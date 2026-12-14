@@ -43,7 +43,7 @@ type OriginDay struct {
 func (o OriginDay) Total() int { return o.Site + o.Web + o.Search + o.Other }
 
 var failNames = map[string]string{"network_error": "网络错误", "timeout": "超时", "not_found": "页面不存在", "access_restricted": "访问受限",
-	"login_required": "需要登录", "server_error": "服务器错误", "robots.txt": "robots.txt 禁止", "excluded": "已排除", "blocked": "被拦截",
+	"login_required": "需要登录", "server_error": "服务器错误", "robots.txt": "robots.txt 禁止", "robots.txt:": "robots.txt 读取失败", "excluded": "已排除", "blocked": "被拦截",
 	"too_large": "页面过大", "rate_limited": "限流", "not": "非网页", "parse:": "解析失败"}
 
 type detailCache struct {
