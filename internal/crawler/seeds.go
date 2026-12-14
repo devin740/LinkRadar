@@ -1,36 +1,166 @@
 package crawler
 
-// DefaultSeeds are the crawler's starting points: web directories (pages that link to very
-// many websites) and websites known to publish netdisk/magnet resources, whose links lead to
-// more of them. Operators edit the list in 管理后台 → 网址库.
-var DefaultSeeds = []string{
-	// web directories
-	"https://www.hao123.com/", "https://hao.360.com/", "https://www.2345.com/", "https://123.sogou.com/",
-	// software / resource blogs and indexes
-	"https://www.appinn.com/", "https://www.iplaysoft.com/", "https://www.ghxi.com/", "https://www.ahhhhfs.com/",
-	"https://488.run/", "https://www.dygang.tv/", "https://www.xb6v.com/",
-	"https://www.haitunsou.com/", "https://www.melost.cn/", "https://miosou.cc/", "https://www.yunso.net/",
-	"https://www.pansearch.me/", "https://sopanya.com/", "https://www.leso.cc/", "https://www.misoso.cc/",
-	"https://1.star2.cn/", "http://www.1lou.me/", "https://xykmovie.com/", "https://www.zxzjhd.com/", "https://ddys.io/",
-	"https://susuifa.com/", "https://www.5266ys.net/", "https://www.btbtlb.com/", "https://www.acgndog.com/",
-	"https://dyyjpro.com/", "https://www.gying.net/", "https://www.hdmoli.pro/", "https://www.kpkuang.fun/",
-	"https://www.libvio.mov/", "https://xzys.fun/", "http://www.mihdr.top/", "https://tv.yydsys.top/", "http://kkv.q-23.cn/",
+// DefaultSeeds are the crawler's built-in starting points. Every run also includes the seeds
+// configured in 管理后台 → 采集设置 (unless 不使用内置种子 is set). They are pages that link to
+// very many websites (web directories, resource navigation sites) and websites that publish
+// netdisk/magnet links; the crawler follows their links to find more such websites, so this
+// list is a starting point, not a limit. Sites that disappear are marked unreachable and
+// skipped automatically.
+var DefaultSeeds = concat(navSeeds, resourceNavSeeds, softwareSeeds, videoSeeds, bookSeeds, gameSeeds,
+	courseSeeds, musicSeeds, forumSeeds, searchSeeds, blogSeeds, designSeeds)
+
+// web directories (网址导航)
+var navSeeds = []string{
+	"https://www.hao123.com/", "https://hao.360.com/", "https://www.2345.com/", "https://123.sogou.com/", "https://hao.qq.com/",
+	"https://www.114la.com/", "https://www.265.com/", "https://www.1616.net/", "https://www.9991.com/", "https://www.lvse.com/",
+	"https://www.dh818.com/", "https://www.92to.com/", "https://www.0460.com/", "https://www.duba.com/", "https://www.2345.cn/",
+	"https://www.hao224.com/", "https://www.uc123.com/", "https://www.hao6v.cc/", "https://www.ttdh.cn/", "https://www.kuzhan.com/",
+	"https://www.webkaka.com/", "https://www.dmoz.cn/", "https://www.chinaz.com/", "https://top.chinaz.com/", "https://www.alexa.cn/",
+	"https://www.ruiwen.com/", "https://www.links.cn/", "https://www.tool.lu/", "https://www.toolnb.com/", "https://www.ailinks.cn/",
+	"https://www.mfdh.cn/", "https://www.123apps.com/", "https://www.jianshu.com/", "https://www.zhihu.com/", "https://www.douban.com/",
+	"https://curlie.org/zh/", "https://www.yuque.com/", "https://www.ifanr.com/", "https://sspai.com/", "https://www.36kr.com/",
 }
 
-// InternationalSeeds are starting points outside mainland China, used when 国际资源 is enabled
-// (for servers that can reach them, e.g. in Hong Kong): link directories and well-known places
-// that publish torrents/magnets or download links legitimately (open-source software, Linux
-// distributions, public-domain books and media, research datasets). The crawler follows their
-// links to further sites like any other seed.
+// resource navigation and netdisk resource sites (资源导航、网盘资源站)
+var resourceNavSeeds = []string{
+	"https://www.ahhhhfs.com/", "https://www.zxki.cn/", "https://www.yunpanziyuan.xyz/", "https://www.xiongdipan.com/", "https://www.dalipan.com/",
+	"https://www.funletu.com/", "https://www.upyunso.com/", "https://www.haitunsou.com/", "https://www.melost.cn/", "https://miosou.cc/",
+	"https://www.yunso.net/", "https://sopanya.com/", "https://www.leso.cc/", "https://www.misoso.cc/", "https://1.star2.cn/",
+	"https://www.kuakeba.com/", "https://www.qkpan.com/", "https://www.uukk.cc/", "https://www.ziyuanpan.com/", "https://www.panziyuan.cn/",
+	"https://www.quarkpan.com/", "https://www.aliyundrive.net/", "https://www.yunpan1.com/", "https://www.jikeso.com/", "https://www.zhaoziyuan.la/",
+	"https://www.uuxiazai.com/", "https://www.pan58.com/", "https://www.ziyuanku.com/", "https://www.ziyuanwu.com/", "https://www.zyshare.cn/",
+	"https://www.wanyunpan.com/", "https://www.kkpan.com/", "https://www.yiso.fun/", "https://www.liupan.cc/", "https://www.niupan.net/",
+	"https://www.pan666.cn/", "https://www.ttpan.cc/", "https://www.yunpanjingling.com/", "https://www.mmpan.cn/", "https://www.pan.la/",
+	"https://www.qianfan.tv/", "https://www.zyfx8.cn/", "https://www.fenxiangba.net/", "https://www.zyw8.cn/", "https://www.ziyuan.tv/",
+	"https://www.ziyuanba.com/", "https://www.shareziyuan.com/", "https://www.ruyiziyuan.com/", "https://www.52ziyuan.com/", "https://www.zykjw.cn/",
+}
+
+// software download sites and software blogs
+var softwareSeeds = []string{
+	"https://www.appinn.com/", "https://www.iplaysoft.com/", "https://www.ghxi.com/", "https://www.423down.com/", "https://www.52pojie.cn/",
+	"https://www.dayanzai.me/", "https://www.luochenzhimu.com/", "https://www.weidown.com/", "https://www.xiazaiba.com/", "https://www.xitongzhijia.net/",
+	"https://www.downkuai.com/", "https://www.onlinedown.net/", "https://www.pcsoft.com.cn/", "https://www.duote.com/", "https://www.crsky.com/",
+	"https://www.orsoon.com/", "https://www.xue51.com/", "https://www.xz7.com/", "https://www.pc6.com/", "https://www.cr173.com/",
+	"https://www.greenxf.com/", "https://www.xpgod.com/", "https://www.uzzf.com/", "https://www.mydown.com/", "https://www.newasp.net/",
+	"https://www.jb51.net/", "https://xiazai.zol.com.cn/", "https://www.yxssp.com/", "https://www.zdfans.com/", "https://488.run/",
+	"https://www.lanzou.com/", "https://www.portablesoft.org/", "https://www.dkxz.com/", "https://www.downza.cn/", "https://www.33lc.com/",
+	"https://www.ddooo.com/", "https://www.mairuan.com/", "https://www.xiaobaixitong.com/", "https://www.ithome.com/", "https://www.landian.vip/",
+	"https://www.lrepacks.net/", "https://www.portableapps.com/", "https://www.softpedia.com/", "https://www.majorgeeks.com/", "https://filehippo.com/",
+	"https://www.fosshub.com/", "https://sourceforge.net/", "https://alternativeto.net/", "https://www.snapfiles.com/", "https://www.techspot.com/downloads/",
+	"https://www.neowin.net/software/", "https://www.softonic.com/", "https://www.filehorse.com/", "https://www.uptodown.com/", "https://www.apkmirror.com/",
+	"https://f-droid.org/", "https://www.apkpure.com/", "https://www.coolapk.com/", "https://www.wandoujia.com/", "https://sj.qq.com/",
+}
+
+// movies, TV and anime resource sites
+var videoSeeds = []string{
+	"https://www.dygang.tv/", "https://www.xb6v.com/", "https://www.dytt8.net/", "https://www.dy2018.com/", "https://www.ygdy8.com/",
+	"https://www.66ys.tv/", "https://www.piaohua.com/", "https://www.dydytt.net/", "http://www.1lou.me/", "https://www.gaoqing.la/",
+	"https://www.domp4.cc/", "https://www.xiaopian.com/", "https://www.btbtt12.com/", "https://www.bttwo.org/", "https://www.mp4us.com/",
+	"https://www.zxzjhd.com/", "https://ddys.io/", "https://susuifa.com/", "https://www.5266ys.net/", "https://www.btbtlb.com/",
+	"https://dyyjpro.com/", "https://www.gying.net/", "https://www.hdmoli.pro/", "https://www.kpkuang.fun/", "https://www.libvio.mov/",
+	"http://www.mihdr.top/", "http://kkv.q-23.cn/", "https://xykmovie.com/", "https://www.hdhome.org/", "https://www.hdarea.co/",
+	"https://www.bt-tt.com/", "https://www.btdx8.com/", "https://www.bd2020.com/", "https://www.yinfans.me/", "https://www.mkvking.com/",
+	"https://www.acgndog.com/", "https://share.dmhy.org/", "https://www.mikanani.me/", "https://bangumi.moe/", "https://acg.rip/",
+	"https://www.comicat.org/", "https://www.kisssub.org/", "https://www.miobt.com/", "https://www.36dm.club/", "https://www.agedm.org/",
+	"https://www.yhdmp.net/", "https://www.dmla.cc/", "https://www.zzzfun.com/", "https://www.ysgc.cc/", "https://www.cupfox.app/",
+	"https://www.douban.com/doulist/", "https://movie.douban.com/", "https://www.imdb.com/chart/top/", "https://www.themoviedb.org/",
+	"https://www.subhd.tv/", "https://www.zimuku.org/", "https://assrt.net/", "https://www.opensubtitles.org/",
+}
+
+// books and documents
+var bookSeeds = []string{
+	"https://www.zxcs.info/", "https://www.99csw.com/", "https://sobooks.cc/", "https://www.jiumodiary.com/", "https://www.kindleren.com/",
+	"https://www.ixinqing.com/", "https://www.ebookhunter.cn/", "https://www.book123.info/", "https://www.yabook.org/", "https://www.shuyy8.cc/",
+	"https://www.qisuu.la/", "https://www.txt80.com/", "https://www.zhishikoo.com/", "https://www.ePUBw.com/", "https://www.liulanqi.cc/",
+	"https://www.docin.com/", "https://www.doc88.com/", "https://wenku.baidu.com/", "https://max.book118.com/", "https://www.renrendoc.com/",
+	"https://www.gutenberg.org/", "https://standardebooks.org/", "https://openlibrary.org/", "https://archive.org/details/texts", "https://www.manybooks.net/",
+	"https://www.feedbooks.com/publicdomain", "https://www.smashwords.com/books/category/1/newest/0/free/any", "https://librivox.org/", "https://www.planetebook.com/",
+}
+
+// games
+var gameSeeds = []string{
+	"https://www.3dmgame.com/", "https://www.gamersky.com/", "https://www.ali213.net/", "https://www.yxdown.com/", "https://www.9game.cn/",
+	"https://www.18183.com/", "https://www.ign.com.cn/", "https://www.youxiduo.com/", "https://www.k73.com/", "https://www.xiaoheihe.cn/",
+	"https://www.gamekuaibao.com/", "https://www.yxbao.com/", "https://www.xdowns.com/", "https://www.downcc.com/", "https://www.gao7.com/",
+	"https://itch.io/games/free", "https://www.gog.com/en/games?priceRange=0,0", "https://opengameart.org/", "https://www.indiedb.com/", "https://www.moddb.com/",
+	"https://store.steampowered.com/genre/Free%20to%20Play/", "https://www.nexusmods.com/", "https://www.myabandonware.com/", "https://www.retrogames.cz/",
+}
+
+// courses and learning
+var courseSeeds = []string{
+	"https://www.51zxw.net/", "https://www.icourse163.org/", "https://www.imooc.com/", "https://www.xuetangx.com/", "https://open.163.com/",
+	"https://www.zxx.edu.cn/", "https://www.smartedu.cn/", "https://www.runoob.com/", "https://www.w3school.com.cn/", "https://www.liaoxuefeng.com/",
+	"https://www.kaoyan.com/", "https://www.gwy.com/", "https://www.zikao365.com/", "https://www.hxw.org.cn/", "https://www.exam8.com/",
+	"https://www.ruanyifeng.com/blog/", "https://www.coursera.org/", "https://www.edx.org/", "https://ocw.mit.edu/", "https://www.khanacademy.org/",
+	"https://www.freecodecamp.org/", "https://www.classcentral.com/", "https://www.theodinproject.com/", "https://cs50.harvard.edu/x/",
+}
+
+// music and audio
+var musicSeeds = []string{
+	"https://www.hifini.com/", "https://www.sq688.com/", "https://www.musicool.cn/", "https://www.51ape.com/", "https://www.lrcgc.com/",
+	"https://www.ximalaya.com/", "https://www.lizhi.fm/", "https://www.qingting.fm/", "https://www.tingshuge.com/", "https://www.ting55.com/",
+	"https://freemusicarchive.org/", "https://musopen.org/", "https://ccmixter.org/", "https://www.jamendo.com/", "https://incompetech.com/",
+	"https://www.free-stock-music.com/", "https://pixabay.com/music/", "https://archive.org/details/audio",
+}
+
+// forums and communities where resources are shared
+var forumSeeds = []string{
+	"https://www.hostloc.com/", "https://www.v2ex.com/", "https://www.right.com.cn/forum/", "https://www.chiphell.com/", "https://bbs.nga.cn/",
+	"https://www.mtbbs.com/", "https://www.dospy.com/", "https://www.pcbeta.com/", "https://bbs.kafan.cn/", "https://www.52pojie.cn/forum.php",
+	"https://www.lkong.com/", "https://bbs.tianya.cn/", "https://tieba.baidu.com/", "https://www.douban.com/group/", "https://www.zhihu.com/topics",
+	"https://linux.do/", "https://www.nodeseek.com/", "https://hostloc.com/forum.php", "https://www.txrjy.com/", "https://www.vfxbbs.cn/",
+	"https://www.reddit.com/r/opendirectories/", "https://www.reddit.com/r/DataHoarder/", "https://www.reddit.com/r/FREEMEDIAHECKYEAH/wiki/index/",
+	"https://news.ycombinator.com/",
+}
+
+// magnet / torrent indexes of open content and Linux distributions
+var searchSeeds = []string{
+	"https://distrowatch.com/", "https://linuxtracker.org/", "https://academictorrents.com/", "https://www.legittorrents.info/",
+	"https://webtorrent.io/free-torrents", "https://www.publicdomaintorrents.info/", "https://archive.org/", "https://www.debian.org/CD/torrent-cd/",
+	"https://ubuntu.com/download/alternative-downloads", "https://archlinux.org/download/", "https://getfedora.org/", "https://www.linuxmint.com/download.php",
+	"https://mirrors.tuna.tsinghua.edu.cn/", "https://mirrors.aliyun.com/", "https://mirrors.ustc.edu.cn/", "https://mirrors.163.com/",
+	"https://msdn.itellyou.cn/", "https://next.itellyou.cn/", "https://www.imsdn.cn/", "https://hellowindows.cn/",
+}
+
+// personal resource blogs and aggregators
+var blogSeeds = []string{
+	"https://www.iyouhun.com/", "https://www.ruancan.com/", "https://www.mpyit.com/", "https://www.yunqishi.net/", "https://www.zhutix.com/",
+	"https://www.lzu.cc/", "https://www.mrdoc.pro/", "https://www.wmzhe.com/", "https://www.yaoyao.vip/", "https://www.sixyin.com/",
+	"https://www.fczbl.vip/", "https://www.bilibili.com/read/home", "https://www.nicetool.net/", "https://www.mfzy.cc/", "https://www.dmzj.com/",
+	"https://www.tiantianquan.xyz/", "https://www.wmpic.me/", "https://www.youbaicai.com/", "https://www.lhndm.com/", "https://www.huodong.org/",
+	"https://www.taoxiaoyao.com/", "https://www.dongxiao.vip/", "https://www.zztuku.com/", "https://www.xiaoyuzhoufm.com/", "https://www.52hrtt.com/",
+}
+
+// design assets, fonts, images, datasets
+var designSeeds = []string{
+	"https://www.zcool.com.cn/", "https://www.uisdc.com/", "https://www.58pic.com/", "https://www.ooopic.com/", "https://www.nipic.com/",
+	"https://www.iconfont.cn/", "https://www.fonts.net.cn/", "https://www.qiuziti.com/", "https://www.zitijia.com/", "https://www.mianfeiziti.com/",
+	"https://www.dafont.com/", "https://www.fontsquirrel.com/", "https://fonts.google.com/", "https://www.pexels.com/", "https://unsplash.com/",
+	"https://pixabay.com/", "https://www.freepik.com/", "https://www.flaticon.com/", "https://www.kaggle.com/datasets", "https://data.gov/",
+	"https://zenodo.org/", "https://figshare.com/", "https://huggingface.co/datasets", "https://www.tianchi.aliyun.com/dataset", "https://opendata.sz.gov.cn/",
+}
+
+// InternationalSeeds are extra starting points outside mainland China, used when 国际资源 is
+// enabled (servers that can reach them directly or through the configured proxy).
 var InternationalSeeds = []string{
-	// link directories
-	"https://curlie.org/", "https://www.dmoz-odp.org/", "https://alternativeto.net/",
-	// open-source and Linux distributions (torrent/magnet downloads)
-	"https://distrowatch.com/", "https://linuxtracker.org/", "https://www.fosshub.com/", "https://sourceforge.net/",
-	"https://ubuntu.com/download/alternative-downloads", "https://www.debian.org/CD/torrent-cd/", "https://archlinux.org/download/",
-	// public-domain and openly licensed media, books and datasets
-	"https://archive.org/", "https://www.gutenberg.org/", "https://academictorrents.com/", "https://www.legittorrents.info/",
-	"https://webtorrent.io/free-torrents", "https://www.publicdomaintorrents.info/", "https://commons.wikimedia.org/",
-	// community indexes of file shares
-	"https://www.reddit.com/r/opendirectories/", "https://news.ycombinator.com/",
+	"https://curlie.org/", "https://www.dmoz-odp.org/", "https://alternativeto.net/", "https://www.producthunt.com/", "https://github.com/sindresorhus/awesome",
+	"https://www.commonsense.org/", "https://www.wikipedia.org/", "https://commons.wikimedia.org/", "https://www.mediafire.com/", "https://mega.io/",
+	"https://www.4shared.com/", "https://www.reddit.com/r/Piracy/wiki/megathread/", "https://www.reddit.com/r/opensource/", "https://www.reddit.com/r/linux/",
+	"https://www.reddit.com/r/freebies/", "https://www.reddit.com/r/FreeGameFindings/", "https://www.reddit.com/r/ebooks/", "https://www.reddit.com/r/datasets/",
+	"https://lemmy.world/", "https://www.mobilism.org/", "https://www.myanonamouse.net/", "https://torrentfreak.com/", "https://www.techradar.com/",
+	"https://www.makeuseof.com/", "https://lifehacker.com/", "https://www.howtogeek.com/", "https://www.ghacks.net/", "https://www.bleepingcomputer.com/download/",
+}
+
+func concat(lists ...[]string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, l := range lists {
+		for _, s := range l {
+			if !seen[s] {
+				seen[s] = true
+				out = append(out, s)
+			}
+		}
+	}
+	return out
 }

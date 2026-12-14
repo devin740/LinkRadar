@@ -15,6 +15,8 @@ x-lr: &lr
     DATABASE_URL: postgres://linkradar:${POSTGRES_PASSWORD}@postgres:5432/linkradar?sslmode=disable
   restart: unless-stopped
   networks: [internal]
+  volumes:
+    - backups:/app/backups   # database backups made from the admin page (数据备份)
   logging:
     driver: json-file
     options: { max-size: "20m", max-file: "5" }
@@ -98,3 +100,4 @@ networks:
 
 volumes:
   pgdata: {}
+  backups: {}

@@ -22,6 +22,104 @@
     });
   });
 
+  // ---------- instant navigation: fetch a page while the pointer rests on its link ----------
+  var prefetched = {};
+  function prefetch(a) {
+    if (!a || a.origin !== location.origin || a.target || a.hasAttribute("download")) return;
+    if (/^\/(admin|lang|api|internal|feed\.xml)/.test(a.pathname)) return;
+    var u = a.href.split("#")[0];
+    if (prefetched[u] || u === location.href.split("#")[0]) return;
+    prefetched[u] = 1;
+    var l = document.createElement("link");
+    l.rel = "prefetch"; l.href = u; l.as = "document";
+    document.head.appendChild(l);
+  }
+  document.addEventListener("mouseover", function (e) {
+    var a = e.target.closest && e.target.closest("a[href]");
+    if (!a) return;
+    clearTimeout(a._lrPrefetch);
+    a._lrPrefetch = setTimeout(function () { prefetch(a); }, 65);
+  }, { passive: true });
+  document.addEventListener("mouseout", function (e) {
+    var a = e.target.closest && e.target.closest("a[href]");
+    if (a) clearTimeout(a._lrPrefetch);
+  }, { passive: true });
+  document.addEventListener("touchstart", function (e) {
+    var a = e.target.closest && e.target.closest("a[href]");
+    if (a) prefetch(a);
+  }, { passive: true });
+
+
+  // ---------- live console: what the collector is doing right now ----------
+  var con = $("[data-activity]");
+  if (con) {
+    var fmtBytes = function (n) {
+      if (!n || n <= 0) return "0 B";
+      var u = ["B", "KB", "MB", "GB", "TB"], i = Math.min(4, Math.floor(Math.log(n) / Math.log(1024)));
+      return (n / Math.pow(1024, i)).toFixed(1) + " " + u[i];
+    };
+    var level = function (p) { return p >= 90 ? "critical" : p >= 75 ? "warning" : "good"; };
+    var seen = {}, firstPoll = true;
+    var fill = function (name, items, cls) {
+      var ul = $('[data-feed="' + name + '"]', con);
+      if (!ul || !items) return;
+      var lim = parseInt(ul.getAttribute("data-limit") || "0", 10);
+      if (lim) items = items.slice(0, lim);
+      var frag = document.createDocumentFragment();
+      items.forEach(function (it) {
+        var li = document.createElement("li");
+        li.className = cls ? cls : (it.ok ? "ok" : "bad");
+        var key = name + "|" + it.text + "|" + (it.at || "");
+        if (!seen[key] && !firstPoll && name !== "running") li.className += " fresh";
+        seen[key] = 1;
+        if (name === "running") { var sp = document.createElement("span"); sp.className = "spinner"; li.appendChild(sp); }
+        var t = document.createElement("span"); t.className = "feed-text"; t.textContent = it.text; li.appendChild(t);
+        if (it.sub) { var sb = document.createElement("span"); sb.className = "feed-sub"; sb.textContent = it.sub; li.appendChild(sb); }
+        if (name !== "running" && it.at) {
+          var tm = document.createElement("time"); var ts = Date.parse(it.at) / 1000;
+          tm.setAttribute("data-ts", ts); tm.textContent = agoText(Math.max(0, Date.now() / 1000 - ts)); li.appendChild(tm);
+        }
+        frag.appendChild(li);
+      });
+      if (!items.length && name === "running") {
+        var idle = document.createElement("li"); idle.className = "faint"; idle.textContent = ul.getAttribute("data-idle") || ""; frag.appendChild(idle);
+      }
+      ul.replaceChildren(frag);
+    };
+    var meter = function (key, pct, sub, lvl) {
+      var m = $('[data-meter="' + key + '"]', con);
+      if (!m || pct < 0) return;
+      m.className = "meter " + (lvl || level(pct));
+      $("[data-meter-val]", m).textContent = pct + "%";
+      $(".meter-bar span", m).style.width = Math.max(0, Math.min(100, pct)) + "%";
+      var sm = $("[data-meter-sub]", m); if (sm && sub) sm.textContent = sub;
+    };
+    var setAct = function (k, v) { var el = $('[data-act="' + k + '"]', con); if (el) el.textContent = v; };
+    var idleUl = $('[data-feed="running"]', con);
+    if (idleUl && idleUl.querySelector("li.faint")) idleUl.setAttribute("data-idle", idleUl.querySelector("li.faint").textContent);
+    var poll = function () {
+      if (document.hidden) return;
+      fetch("/api/activity", { headers: { "Accept": "application/json" } }).then(function (r) { return r.ok ? r.json() : null; }).then(function (a) {
+        if (!a) return;
+        fill("fetches", a.fetches);
+        fill("running", a.running, "run");
+        fill("runs", a.runs);
+        setAct("pages_min", a.pages_min); setAct("new_hour", a.new_hour);
+        var s = a.sys || {};
+        setAct("db_size", fmtBytes(s.db_size));
+        setAct("net", "↓ " + fmtBytes(s.net_rx) + "/s · ↑ " + fmtBytes(s.net_tx) + "/s");
+        meter("cpu", s.cpu_pct);
+        meter("mem", s.mem_pct, fmtBytes(s.mem_used) + " / " + fmtBytes(s.mem_total));
+        meter("disk", s.disk_pct, null, s.disk_level);
+        var mini = function (k, v) { var el = $('[data-mini="' + k + '"]', con); if (el && v >= 0) el.textContent = Math.min(100, v) + "%"; };
+        mini("cpu", s.cpu_pct); mini("mem", s.mem_pct); mini("disk", s.disk_pct);
+        firstPoll = false;
+      }).catch(function () {});
+    };
+    setInterval(poll, 4000);
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) poll(); });
+  }
+
   // ---------- toast ----------
   var toastTimer;
   function toast(msg) {

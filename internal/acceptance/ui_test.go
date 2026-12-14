@@ -76,7 +76,7 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 		return body
 	}
 	public := []string{"/", "/search", "/search?q=" + url.QueryEscape("繁花"), "/c/video", "/c/tv", "/c/movie", fmt.Sprintf("/r/%d", r.ResourceID), "/status", "/admin/login",
-		"/feed.xml", "/sitemap.xml", "/robots.txt", "/api/status", "/sites", "/sites?q=x", "/sites?cat=video&sort=new", "/sites?resource=1", "/sites?cat=res-netdisk", "/sites?tag=x",
+		"/feed.xml", "/sitemap.xml", "/robots.txt", "/api/status", "/sites", "/sites?q=x", "/sites?cat=video&sort=new", "/sites?resource=1", "/sites?cat=res-netdisk", "/sites?tag=x", "/ai", "/api/activity",
 		"/c/files", "/c/course", "/c/video?genre=" + url.QueryEscape("剧情") + "&region=" + url.QueryEscape("大陆") + "&year=2024"}
 	for _, path := range public {
 		get(path)
@@ -117,6 +117,32 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 		t.Fatal("open redirect not refused")
 	}
 	langGet("/lang?l=auto&next=/", "zh-CN")
+	// AI access: MCP initialize, tools/list, tools/call, and the JSON search API
+	mcp := func(body string) string {
+		t.Helper()
+		resp, err := c.Post(srv.URL+"/mcp", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return string(b)
+	}
+	if b := mcp(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`); !strings.Contains(b, `"tools"`) || !strings.Contains(b, "LinkRadar") {
+		t.Fatalf("mcp initialize: %s", b)
+	}
+	if b := mcp(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`); !strings.Contains(b, "search_resources") || !strings.Contains(b, "get_resource") {
+		t.Fatalf("mcp tools/list: %s", b)
+	}
+	if b := mcp(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"search_resources","arguments":{"query":"繁花"}}}`); !strings.Contains(b, "繁花") {
+		t.Fatalf("mcp search: %s", b)
+	}
+	if b := mcp(fmt.Sprintf(`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_resource","arguments":{"id":%d}}}`, r.ResourceID)); !strings.Contains(b, "pan.baidu.com") || !strings.Contains(b, "ab12") {
+		t.Fatalf("mcp get_resource: %s", b)
+	}
+	if b := get("/api/v1/search?q=" + url.QueryEscape("繁花")); !strings.Contains(b, `"total"`) || !strings.Contains(b, "繁花") {
+		t.Fatalf("api search: %s", b)
+	}
 	home := get("/")
 	if !strings.Contains(home, "data-live-status") || !strings.Contains(home, `class="chart"`) {
 		t.Fatal("home lacks live status strip or activity chart")
@@ -149,7 +175,7 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 		t.Fatalf("login: %v", err)
 	}
 	for _, path := range []string{"/admin", "/admin/sources", "/admin/sources/s1", "/admin/jobs", "/admin/events", "/admin/resources",
-		fmt.Sprintf("/admin/resources/%d", r.ResourceID), "/admin/categories", "/admin/integrations", "/admin/settings", "/admin/api/overview", "/admin/sites", "/admin/sites?status=pending&resource=1", "/admin/collect", "/admin/federation"} {
+		fmt.Sprintf("/admin/resources/%d", r.ResourceID), "/admin/categories", "/admin/integrations", "/admin/settings", "/admin/api/overview", "/admin/sites", "/admin/sites?status=pending&resource=1", "/admin/collect", "/admin/federation", "/admin/backups"} {
 		get(path)
 	}
 	dash := get("/admin")

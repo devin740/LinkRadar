@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/url"
 	"path"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -29,7 +30,35 @@ var noCrawlHosts = []string{
 	"api.whatsapp.com", "t.me", "localhost",
 }
 
-var trackingParams = map[string]bool{"spm": true, "fbclid": true, "gclid": true, "yclid": true, "mc_cid": true, "mc_eid": true}
+var trackingParams = map[string]bool{"spm": true, "fbclid": true, "gclid": true, "yclid": true, "mc_cid": true, "mc_eid": true,
+	"from": true, "ref": true, "ref_src": true, "share_from": true, "share_source": true, "sharesource": true, "scene": true, "_t": true, "timestamp": true,
+	"phpsessid": true, "sid": true, "jsessionid": true, "sessionid": true, "replytocom": true, "redirect_to": true, "redirect": true, "return": true, "returnurl": true}
+
+// Pages that never carry resources but multiply endlessly (account pages, comment/print/
+// share variants, calendars): the URL filters crawlers such as Nutch and StormCrawler ship.
+var trapPath = regexp.MustCompile(`(?i)(/wp-login\.php|/wp-admin/|/wp-json/|/xmlrpc\.php|/(login|logout|signin|signup|register|reg|passport|account|member/login|user/(login|register))(\.\w+)?(/|$)|/lostpassword|/forgot|/cart/|/checkout|/print/|/share/|/comment-page-\d+|/trackback/?$|/feed/?$|/calendar/|/tag/[^/]+/page/\d{3,})`)
+var trapQuery = regexp.MustCompile(`(?i)(^|&)(action=(login|register|lostpassword|logout|reply|print)|mod=(logging|register|post|misc)|do=(login|register|reply)|replytocom=|share=|print=|calendar|ical=|outlook-ical=|orderby=.*&order=|sort=.*&sort=)`)
+
+// isTrap reports URLs whose path repeats itself or that are known endless/useless variants.
+func isTrap(u *url.URL) bool {
+	if trapPath.MatchString(u.Path) || trapQuery.MatchString(u.RawQuery) {
+		return true
+	}
+	segs := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(segs) > 10 {
+		return true
+	}
+	seen := map[string]int{}
+	for _, sg := range segs {
+		if sg == "" {
+			continue
+		}
+		if seen[sg]++; seen[sg] >= 3 { // /a/b/a/b/a/...
+			return true
+		}
+	}
+	return strings.Count(u.RawQuery, "&") > 6
+}
 
 // Normalize resolves href against base and returns a canonical crawlable URL, or "".
 func Normalize(base *url.URL, href string) string {
@@ -87,6 +116,9 @@ func Normalize(base *url.URL, href string) string {
 			}
 		}
 		u.RawQuery = b.String()
+	}
+	if isTrap(u) {
+		return ""
 	}
 	s := u.String()
 	if len(s) > 1000 {

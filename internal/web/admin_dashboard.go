@@ -1,9 +1,11 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/devin740/LinkRadar/internal/fetch"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -18,7 +20,7 @@ import (
 func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	st := s.st(ctx)
-	o, err := s.Metrics.Overview(ctx, st.CollectionPaused)
+	o, err := s.overview(ctx, st.CollectionPaused)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -26,7 +28,7 @@ func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request) {
 	var staged struct{ Pending, Failed int }
 	_ = s.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE state='pending'), count(*) FILTER (WHERE state='failed') FROM staged_items`).Scan(&staged.Pending, &staged.Failed)
 	s.render(w, r, "admin_dashboard", "仪表盘", map[string]any{
-		"O": o, "Detail": s.Metrics.Detail(ctx), "Windows": []WindowStats{s.windowStats(ctx, "最近 24 小时", 24*time.Hour), s.windowStats(ctx, "最近 7 天", 7*24*time.Hour)},
+		"O": o, "Detail": s.detail(ctx), "Windows": []WindowStats{s.windowStats(ctx, "最近 24 小时", 24*time.Hour), s.windowStats(ctx, "最近 7 天", 7*24*time.Hour)},
 		"Events": s.recentEvents(ctx, 12), "Staged": staged, "Settings": st,
 		"RunSuccess": pctInt(o.Runs24h-o.RunsFailed24h, o.Runs24h), "CheckValid": pctInt(o.ChecksValid7d, o.Checks7d),
 		"Coverage": pctInt(o.Resources-o.Uncategorized, o.Resources),
@@ -42,7 +44,7 @@ func pctInt(a, b int) string {
 
 // adminOverviewAPI feeds the dashboard's live refresh.
 func (s *Server) adminOverviewAPI(w http.ResponseWriter, r *http.Request) {
-	o, err := s.Metrics.Overview(r.Context(), s.st(r.Context()).CollectionPaused)
+	o, err := s.overview(r.Context(), s.st(r.Context()).CollectionPaused)
 	if err != nil {
 		writeJSON(w, 503, map[string]string{"error": err.Error()})
 		return
@@ -84,7 +86,7 @@ func (s *Server) adminEvents(w http.ResponseWriter, r *http.Request) {
 // ---------------- settings ----------------
 
 func (s *Server) adminSettings(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, "admin_settings", "系统设置", map[string]any{"S": s.Settings.Get(r.Context()), "D": s.Settings.Defaults(),
+	s.render(w, r, "admin_settings", "系统设置", map[string]any{"S": s.Settings.Get(r.Context()), "D": s.Settings.Defaults(), "EnvProxy": s.Cfg.FetchProxy != "",
 		"Env": map[string]any{"llm": s.Cfg.LLMProvider, "internal_api": s.Cfg.InternalToken != "",
 			"workers": fmt.Sprintf("%d / %d / %d / %d", s.Cfg.WorkersBackground, s.Cfg.WorkersInteractive, s.Cfg.WorkersCheck, s.Cfg.WorkersMaintenance),
 			"proxy":   s.Cfg.FetchProxy != "", "public_url": s.Cfg.PublicURL}})
@@ -121,6 +123,26 @@ func (s *Server) adminSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 	case "check":
 		next.LinkCheckEnabled = on("link_check_enabled")
 		next.CheckIntervalDays, next.CheckBatch = n("check_interval_days", cur.CheckIntervalDays), n("check_batch", cur.CheckBatch)
+	case "ai":
+		next.AIEnabled = on("ai_enabled")
+		next.AIToken = strings.TrimSpace(r.FormValue("ai_token"))
+	case "proxy":
+		next.ProxyMode = r.FormValue("proxy_mode")
+		next.ProxyURL = strings.TrimSpace(r.FormValue("proxy_url"))
+		if next.ProxyURL == "" && r.FormValue("keep_proxy") == "1" {
+			next.ProxyURL = cur.ProxyURL // password field left blank: keep the saved address
+		}
+		if next.ProxyMode != "off" && next.ProxyURL != "" {
+			if _, err := fetch.ParseProxy(next.ProxyURL); err != nil {
+				redirectFlash(w, r, "/admin/settings#proxy", err.Error())
+				return
+			}
+		}
+		if r.FormValue("test") == "1" {
+			msg := testProxy(ctx, next.ProxyURL, s.Cfg.FetchProxy)
+			redirectFlash(w, r, "/admin/settings#proxy", msg)
+			return
+		}
 	case "retention":
 		next.RetainRunsDays, next.RetainEventsDays, next.RetainJobsDays = n("retain_runs_days", cur.RetainRunsDays), n("retain_events_days", cur.RetainEventsDays), n("retain_jobs_days", cur.RetainJobsDays)
 	case "reset":
@@ -232,3 +254,39 @@ func n0(v string, d int) int {
 
 var _ = errors.New
 var _ settings.Settings
+
+// testProxy reaches a well-known international endpoint through the proxy (or directly).
+func testProxy(ctx context.Context, proxyURL, envProxy string) string {
+	if proxyURL == "" {
+		proxyURL = envProxy
+	}
+	f := fetch.New(nil, 1<<20, "LinkRadar proxy check", false)
+	if proxyURL != "" {
+		if err := f.SetProxy(proxyURL, fetch.ProxyAll); err != nil {
+			return err.Error()
+		}
+	}
+	var parts []string
+	for _, u := range []string{"https://www.google.com/generate_204", "https://github.com/", "https://www.baidu.com/"} {
+		t := time.Now()
+		ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+		_, err := f.Do(ctx, u, fetch.Options{Timeout: 10 * time.Second, MaxBytes: 1 << 20})
+		cancel()
+		host, _, _ := strings.Cut(strings.TrimPrefix(u, "https://"), "/")
+		if err != nil && !strings.Contains(err.Error(), "status 2") {
+			var fe *fetch.Error
+			if errors.As(err, &fe) && fe.Status > 0 && fe.Status < 500 {
+				parts = append(parts, fmt.Sprintf("%s 可达（HTTP %d，%d ms）", host, fe.Status, time.Since(t).Milliseconds()))
+				continue
+			}
+			parts = append(parts, host+" 不可达")
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s 可达（%d ms）", host, time.Since(t).Milliseconds()))
+	}
+	via := "直连"
+	if proxyURL != "" {
+		via = "经代理"
+	}
+	return "连通性测试（" + via + "）：" + strings.Join(parts, "；")
+}

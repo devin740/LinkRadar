@@ -8,6 +8,7 @@
     {{range $k := (list "cat" "provider" "check" "days" "sort")}}{{if $.Query.Get $k}}<input type="hidden" name="{{$k}}" value="{{$.Query.Get $k}}">{{end}}{{end}}
     <button type="submit" class="primary">{{t "搜索"}}</button>
   </form>
+  {{if .OnlineSearch}}<p class="search-hint left"><span class="hint-live" aria-hidden="true"></span>{{tf "每次搜索都会同时实时联网搜索 %d 个网盘搜索引擎，新结果会自动追加到下面的列表，不只是本站已收录的内容" .Engines}}</p>{{end}}
   {{if .Hot}}{{if not .Filter.Query}}<div class="hot"><span class="faint">{{t "热门搜索"}}</span>{{range .Hot}}<a class="chip" href="/search?q={{.}}">{{.}}</a>{{end}}</div>{{end}}{{end}}
 </header>
 

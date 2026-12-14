@@ -77,10 +77,12 @@ func (rt *Runtime) BuildAdapter(src sources.Source, runID int64) (sources.Adapte
 		var cfg harvestConfig
 		_ = json.Unmarshal(src.Config, &cfg)
 		return &harvestAdapter{rt: rt, manual: cfg.Topics, perRun: cfg.TopicsPerRun}, nil
+	case "github":
+		return &githubAdapter{rt: rt}, nil
 	case federation.KindPush:
 		return &pushAdapter{rt: rt}, nil
 	case federation.KindPull:
-		return &pullAdapter{}, nil
+		return &pullAdapter{rt: rt}, nil
 	case federation.KindPeer:
 		return nil, errors.New("其他实例推送的数据由中心服务器接收，不单独调度")
 	case "search":

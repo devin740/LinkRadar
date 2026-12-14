@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -82,7 +83,8 @@ type Fetcher struct {
 	maxBytes     int64
 	userAgent    string
 	allowPrivate bool
-	proxyAddr    string // host:port of the configured egress proxy (dialled without IP checks)
+	proxy        atomic.Pointer[proxyState] // current egress proxy (nil: direct)
+	transport    *http.Transport
 	mu           sync.Mutex
 	local        map[string]time.Time // fallback throttle when pool is nil
 }
@@ -108,29 +110,44 @@ type Response struct {
 	Body        []byte // UTF-8 decoded for text content
 }
 
+// Proxy modes.
+const (
+	ProxyOff      = "off"
+	ProxyAll      = "all"      // every request goes through the proxy
+	ProxyFallback = "fallback" // direct first; through the proxy when the direct connection fails
+)
+
+type proxyState struct {
+	url  *url.URL
+	addr string // host:port of the proxy (dialled without IP checks)
+	mode string
+}
+
+type viaProxyKey struct{}
+
 // New creates the crawler client. proxy is an optional explicit egress proxy URL
-// (LR_FETCH_PROXY); environment proxy variables are never used implicitly.
+// (LR_FETCH_PROXY); environment proxy variables are never used implicitly. The proxy can be
+// changed at runtime with SetProxy (admin setting).
 func New(pool *pgxpool.Pool, maxBytes int64, userAgent string, allowPrivate bool, proxy ...string) *Fetcher {
 	f := &Fetcher{pool: pool, maxBytes: maxBytes, userAgent: userAgent, allowPrivate: allowPrivate, local: map[string]time.Time{}}
-	var proxyURL *url.URL
 	if len(proxy) > 0 && proxy[0] != "" {
-		if pu, err := url.Parse(proxy[0]); err == nil && pu.Host != "" {
-			proxyURL = pu
-			f.proxyAddr = pu.Host
-			if pu.Port() == "" {
-				f.proxyAddr = net.JoinHostPort(pu.Hostname(), map[string]string{"https": "443"}[pu.Scheme])
-				if pu.Scheme != "https" {
-					f.proxyAddr = net.JoinHostPort(pu.Hostname(), "80")
-				}
-			}
-		}
+		_ = f.SetProxy(proxy[0], ProxyAll)
 	}
 	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
 	transport := &http.Transport{
-		Proxy: func(*http.Request) (*url.URL, error) { return proxyURL, nil }, // explicit LR_FETCH_PROXY only
+		Proxy: func(r *http.Request) (*url.URL, error) {
+			ps := f.proxy.Load()
+			if ps == nil {
+				return nil, nil
+			}
+			if ps.mode == ProxyAll || r.Context().Value(viaProxyKey{}) != nil {
+				return ps.url, nil
+			}
+			return nil, nil
+		},
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			if f.proxyAddr != "" && addr == f.proxyAddr {
-				return dialer.DialContext(ctx, network, addr) // configured egress proxy (trusted, fixed)
+			if ps := f.proxy.Load(); ps != nil && addr == ps.addr {
+				return dialer.DialContext(ctx, network, addr) // configured egress proxy (trusted, operator-set)
 			}
 			host, port, err := net.SplitHostPort(addr)
 			if err != nil {
@@ -154,15 +171,102 @@ func New(pool *pgxpool.Pool, maxBytes int64, userAgent string, allowPrivate bool
 			}
 			return nil, lastErr
 		},
-		MaxIdleConns:          50,
+		MaxIdleConns:          200,
 		MaxIdleConnsPerHost:   4,
-		IdleConnTimeout:       60 * time.Second,
+		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: 30 * time.Second,
 		ForceAttemptHTTP2:     true,
 	}
+	f.transport = transport
 	f.client = &http.Client{Transport: transport}
 	return f
+}
+
+// SetProxy changes the egress proxy: raw is http://, https:// or socks5:// (empty or mode
+// "off" disables it).
+func (f *Fetcher) SetProxy(raw, mode string) error {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || mode == ProxyOff || mode == "" {
+		if f.proxy.Swap(nil) != nil && f.transport != nil {
+			f.transport.CloseIdleConnections()
+		}
+		return nil
+	}
+	pu, err := ParseProxy(raw)
+	if err != nil {
+		return err
+	}
+	if mode != ProxyAll && mode != ProxyFallback {
+		mode = ProxyAll
+	}
+	port := pu.Port()
+	if port == "" {
+		port = map[string]string{"https": "443", "http": "80", "socks5": "1080", "socks5h": "1080"}[pu.Scheme]
+	}
+	next := &proxyState{url: pu, addr: net.JoinHostPort(pu.Hostname(), port), mode: mode}
+	prev := f.proxy.Swap(next)
+	if f.transport != nil && (prev == nil || prev.url.String() != pu.String() || prev.mode != mode) {
+		f.transport.CloseIdleConnections()
+	}
+	return nil
+}
+
+// ProxyFunc is the current proxy as an http.Transport.Proxy function (for other clients).
+func (f *Fetcher) ProxyFunc() func(*http.Request) (*url.URL, error) {
+	return func(*http.Request) (*url.URL, error) {
+		if ps := f.proxy.Load(); ps != nil && ps.mode == ProxyAll {
+			return ps.url, nil
+		}
+		return nil, nil
+	}
+}
+
+// ProxyInfo describes the current proxy for display (credentials removed).
+func (f *Fetcher) ProxyInfo() (redacted, mode string) {
+	ps := f.proxy.Load()
+	if ps == nil {
+		return "", ProxyOff
+	}
+	return ps.url.Redacted(), ps.mode
+}
+
+// ParseProxy validates a proxy URL.
+func ParseProxy(raw string) (*url.URL, error) {
+	pu, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || pu.Hostname() == "" {
+		return nil, errors.New("代理地址无效，格式如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080")
+	}
+	switch pu.Scheme {
+	case "http", "https", "socks5", "socks5h":
+	default:
+		return nil, errors.New("代理只支持 http、https、socks5")
+	}
+	return pu, nil
+}
+
+// checkProxiedHost keeps the private-address protection when a request goes through a proxy
+// (the proxy resolves the name, so we resolve it here first).
+func (f *Fetcher) checkProxiedHost(ctx context.Context, host string) error {
+	if f.allowPrivate {
+		return nil
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		if !IsPublicIP(ip) {
+			return &Error{Kind: KindBlocked, Err: fmt.Errorf("address %s is not public", ip)}
+		}
+		return nil
+	}
+	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return &Error{Kind: KindNetwork, Err: err} // fail closed: we cannot prove the target is public
+	}
+	for _, ip := range ips {
+		if !IsPublicIP(ip) {
+			return &Error{Kind: KindBlocked, Err: fmt.Errorf("address %s of %s is not public", ip, host)}
+		}
+	}
+	return nil
 }
 
 var blockedPrefixes = func() []netip.Prefix {
@@ -217,18 +321,6 @@ func (f *Fetcher) ValidateURL(raw string, allowed []string) (*url.URL, error) {
 	}
 	if len(allowed) > 0 && !HostAllowed(host, allowed) {
 		return nil, &Error{Kind: KindBlocked, Err: fmt.Errorf("host %s outside source scope", host)}
-	}
-	if f.proxyAddr != "" && !f.allowPrivate {
-		// Through a proxy we never dial the target ourselves, so check its addresses up front.
-		ips, err := net.DefaultResolver.LookupNetIP(context.Background(), "ip", host)
-		if err != nil {
-			return nil, &Error{Kind: KindNetwork, Err: err}
-		}
-		for _, ip := range ips {
-			if !IsPublicIP(ip) {
-				return nil, &Error{Kind: KindBlocked, Err: fmt.Errorf("address %s of %s is not public", ip, host)}
-			}
-		}
 	}
 	return u, nil
 }
@@ -410,7 +502,22 @@ func (f *Fetcher) Do(ctx context.Context, raw string, opt Options) (*Response, e
 		}
 		return nil
 	}
+	ps := f.proxy.Load()
+	if ps != nil && ps.mode == ProxyAll {
+		if err := f.checkProxiedHost(ctx, host); err != nil {
+			return nil, err
+		}
+	}
 	resp, err := client.Do(req)
+	if err != nil && ps != nil && ps.mode == ProxyFallback && ctx.Err() == nil && !isBlocked(err) && opt.Body == nil {
+		// direct connection failed (blocked, reset, timeout): retry once through the proxy
+		if cerr := f.checkProxiedHost(ctx, host); cerr == nil {
+			req2 := req.Clone(context.WithValue(ctx, viaProxyKey{}, true))
+			if r2, err2 := client.Do(req2); err2 == nil {
+				resp, err = r2, nil
+			}
+		}
+	}
 	if err != nil {
 		var fe *Error
 		if errors.As(err, &fe) {
@@ -477,4 +584,9 @@ func (f *Fetcher) Do(ctx context.Context, raw string, opt Options) (*Response, e
 func isText(ct string) bool {
 	ct = strings.ToLower(ct)
 	return ct == "" || strings.HasPrefix(ct, "text/") || strings.Contains(ct, "html") || strings.Contains(ct, "xml") || strings.Contains(ct, "json")
+}
+
+func isBlocked(err error) bool {
+	var fe *Error
+	return errors.As(err, &fe) && fe.Kind == KindBlocked
 }

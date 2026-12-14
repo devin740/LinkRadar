@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -24,6 +25,69 @@ type Stats struct {
 	ProcRSS    uint64     `json:"proc_rss"`
 	Goroutines int        `json:"goroutines"`
 	StartedAt  time.Time  `json:"started_at"`
+	// Measured between two consecutive reads in this process (-1 / 0 until the second read).
+	CPUPct     int     `json:"cpu_pct"`     // host CPU busy %, all cores
+	NetRxRate  float64 `json:"net_rx_rate"` // bytes/s received (this container's interfaces)
+	NetTxRate  float64 `json:"net_tx_rate"` // bytes/s sent
+	NetRxTotal uint64  `json:"net_rx_total"`
+	NetTxTotal uint64  `json:"net_tx_total"`
+	Uptime     float64 `json:"uptime"` // host uptime, seconds
+}
+
+type sample struct {
+	at          time.Time
+	busy, total uint64
+	rx, tx      uint64
+}
+
+var (
+	prevMu sync.Mutex
+	prev   sample
+)
+
+// cpuTimes reads aggregate busy and total jiffies from /proc/stat.
+func cpuTimes() (busy, total uint64, ok bool) {
+	b, err := os.ReadFile("/proc/stat")
+	if err != nil {
+		return 0, 0, false
+	}
+	line, _, _ := strings.Cut(string(b), "\n")
+	f := strings.Fields(line)
+	if len(f) < 5 || f[0] != "cpu" {
+		return 0, 0, false
+	}
+	for i, v := range f[1:] {
+		n, _ := strconv.ParseUint(v, 10, 64)
+		total += n
+		if i != 3 && i != 4 { // idle, iowait
+			busy += n
+		}
+	}
+	return busy, total, true
+}
+
+// netBytes sums received/sent bytes of all non-loopback interfaces.
+func netBytes() (rx, tx uint64, ok bool) {
+	b, err := os.ReadFile("/proc/net/dev")
+	if err != nil {
+		return 0, 0, false
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		name, rest, found := strings.Cut(line, ":")
+		name = strings.TrimSpace(name)
+		if !found || name == "lo" {
+			continue
+		}
+		f := strings.Fields(rest)
+		if len(f) < 9 {
+			continue
+		}
+		r, _ := strconv.ParseUint(f[0], 10, 64)
+		t, _ := strconv.ParseUint(f[8], 10, 64)
+		rx += r
+		tx += t
+	}
+	return rx, tx, true
 }
 
 var started = time.Now()
@@ -58,7 +122,40 @@ func Read() Stats {
 	readKB("/proc/meminfo", map[string]*uint64{"MemTotal": &s.MemTotal, "MemAvailable": &s.MemAvail})
 	readKB("/proc/self/status", map[string]*uint64{"VmRSS": &s.ProcRSS})
 	s.DiskTotal, s.DiskFree = disk("/")
+	if b, err := os.ReadFile("/proc/uptime"); err == nil {
+		if f := strings.Fields(string(b)); len(f) > 0 {
+			s.Uptime, _ = strconv.ParseFloat(f[0], 64)
+		}
+	}
+	s.CPUPct = -1
+	busy, total, cpuOK := cpuTimes()
+	rx, tx, netOK := netBytes()
+	s.NetRxTotal, s.NetTxTotal = rx, tx
+	prevMu.Lock()
+	p := prev
+	prev = sample{at: s.At, busy: busy, total: total, rx: rx, tx: tx}
+	prevMu.Unlock()
+	if !p.at.IsZero() {
+		if cpuOK && total > p.total && busy >= p.busy {
+			s.CPUPct = int((busy - p.busy) * 100 / (total - p.total))
+		}
+		if dt := s.At.Sub(p.at).Seconds(); netOK && dt > 0.5 && rx >= p.rx && tx >= p.tx {
+			s.NetRxRate, s.NetTxRate = float64(rx-p.rx)/dt, float64(tx-p.tx)/dt
+		}
+	}
 	return s
+}
+
+// CPUOrLoadPct is the measured CPU busy % when known, else the 1-minute load per core.
+func (s Stats) CPUOrLoadPct() int {
+	if s.CPUPct >= 0 && !s.At.IsZero() && s.Uptime > 0 {
+		return s.CPUPct
+	}
+	if l := s.LoadPct(); l > 100 {
+		return 100 // load beyond the core count: saturated
+	} else {
+		return l
+	}
 }
 
 func pct(a, b uint64) int {

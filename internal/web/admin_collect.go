@@ -76,7 +76,7 @@ func (s *Server) adminCollect(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, "admin_collect", "采集设置", map[string]any{
 		"Crawler": byID["webcrawl"], "CC": eff, "Seeds": strings.Join(cc.Seeds, "\n"), "Exclude": strings.Join(cc.ExcludeHosts, "\n"),
-		"Harvest": byID["netsearch"], "Topics": topics, "Engines": engines, "Sites": sites,
+		"Builtin": len(crawler.DefaultSeeds), "GitHub": byID["github"], "Harvest": byID["netsearch"], "Topics": topics, "Engines": engines, "Sites": sites,
 	})
 }
 
@@ -108,7 +108,7 @@ func (s *Server) adminCollectUpdate(w http.ResponseWriter, r *http.Request) {
 			"candidate_max_depth": num("candidate_max_depth", 3, 0, 20), "resource_max_depth": num("resource_max_depth", 8, 0, 50),
 			"new_hosts_per_page": num("new_hosts_per_page", 40, 0, 500), "recrawl_hours": num("recrawl_hours", 336, 1, 24*365),
 			"resource_recrawl_hours": num("resource_recrawl_hours", 6, 1, 24*30), "queue_cap": num("queue_cap", 400000, 1000, 50000000),
-			"run_minutes": num("run_minutes", 8, 1, 55), "no_render": !on("render"), "international": on("international"),
+			"run_minutes": num("run_minutes", 8, 1, 55), "no_render": !on("render"), "international": on("international"), "no_builtin_seeds": !on("builtin_seeds"),
 		}
 		b, _ := json.Marshal(cfg)
 		_, err = s.Pool.Exec(ctx, `UPDATE sources SET enabled=$1, max_concurrency=$2, page_budget=$3, request_interval_ms=$4, interval_seconds=$5,
@@ -123,6 +123,16 @@ func (s *Server) adminCollectUpdate(w http.ResponseWriter, r *http.Request) {
 		b, _ := json.Marshal(map[string]any{"topics": topics, "topics_per_run": num("topics_per_run", 6, 1, 50)})
 		_, err = s.Pool.Exec(ctx, `UPDATE sources SET enabled=$1, interval_seconds=$2, config = config || $3::jsonb, updated_at=now() WHERE id='netsearch'`,
 			on("enabled"), num("interval_min", 15, 1, 1440)*60, string(b))
+	case "github":
+		cfg := map[string]any{"admin_set": true}
+		if tok := strings.TrimSpace(r.FormValue("token")); tok != "" {
+			cfg["token"] = tok
+		}
+		if r.FormValue("clear_token") == "on" {
+			cfg["token"] = ""
+		}
+		b, _ := json.Marshal(cfg)
+		_, err = s.Pool.Exec(ctx, `UPDATE sources SET enabled=$1, config = config || $2::jsonb, updated_at=now() WHERE id='github'`, on("enabled"), string(b))
 	case "engines":
 		_, engines, _ := s.loadCollectSources(r)
 		for _, e := range engines {

@@ -66,6 +66,12 @@ func Sources(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 		}
 		n += int(tag.RowsAffected())
 	}
+	// GitHub collection starts disabled in its migration; turn it on once for real installs
+	// (an operator's later choice, recorded as config.admin_set, is never overridden).
+	if _, err := pool.Exec(ctx, `UPDATE sources SET enabled=true, config = config || '{"admin_set":true}'::jsonb
+		WHERE id='github' AND last_run_at IS NULL AND NOT (config ? 'admin_set')`); err != nil {
+		return n, err
+	}
 	_, err := pool.Exec(ctx, `INSERT INTO settings (key, value) VALUES ('site', '{"name":"LinkRadar","tagline":"自动整理的网盘与磁力资源索引","logo":""}') ON CONFLICT DO NOTHING`)
 	return n, err
 }

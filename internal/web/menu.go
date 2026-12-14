@@ -1,0 +1,101 @@
+package web
+
+import (
+	"context"
+	"net/url"
+	"time"
+)
+
+// RepoURL is the project's source repository (header GitHub icon).
+const RepoURL = "https://github.com/devin740/LinkRadar"
+
+// MenuItem is one entry of the top navigation; Children form the dropdown (level 2) and
+// their Children the links under each column (level 3).
+type MenuItem struct {
+	Key, Name, Href string
+	NameEN          string // own English name (code taxonomy); otherwise Name is translated
+	Count           int
+	Children        []MenuItem
+}
+
+// menu builds the top navigation from the live category trees (cached).
+func (s *Server) menu(ctx context.Context) []MenuItem {
+	return cached(s, "menu", 2*time.Minute, func(ctx context.Context) ([]MenuItem, error) {
+		cats, err := s.publicCategories(ctx)
+		if err != nil {
+			return nil, err
+		}
+		byTop := map[string]CategoryCount{}
+		for _, c := range cats {
+			byTop[c.Slug] = c
+		}
+		var out []MenuItem
+		for _, sec := range sections {
+			it := MenuItem{Key: sec.Slug, Name: sec.Name, Href: "/c/" + sec.Slug}
+			for _, slug := range sec.Cats {
+				top, ok := byTop[slug]
+				if !ok {
+					continue
+				}
+				it.Count += top.Count
+				kids := top.Children
+				if len(sec.Cats) > 1 { // virtual section (文件): its member categories are the columns
+					kids = []CategoryCount{top}
+				}
+				for _, ch := range kids {
+					if ch.Count == 0 {
+						continue
+					}
+					col := MenuItem{Key: ch.Slug, Name: ch.Name, Href: "/c/" + ch.Slug, Count: ch.Count}
+					// level 3: the most common genres, scoped to this column
+					if sec.Slug == "video" {
+						genres, _, _ := s.facets(ctx, []string{ch.Slug})
+						for i, g := range genres {
+							if i >= 8 {
+								break
+							}
+							col.Children = append(col.Children, MenuItem{Key: g.Value, Name: g.Value, Href: "/c/" + ch.Slug + "?genre=" + url.QueryEscape(g.Value)})
+						}
+					}
+					it.Children = append(it.Children, col)
+				}
+			}
+			out = append(out, it)
+		}
+		sites := MenuItem{Key: "sites", Name: "网址", Href: "/sites"}
+		for _, c := range s.siteCategories(ctx, true) {
+			if c.Count == 0 {
+				continue
+			}
+			col := MenuItem{Key: c.Slug, Name: c.Name, Href: "/sites?cat=" + url.QueryEscape(c.Slug), Count: c.Count}
+			for i, ch := range c.Children {
+				if ch.Count == 0 || i >= 8 {
+					continue
+				}
+				col.Children = append(col.Children, MenuItem{Key: ch.Slug, Name: ch.Name, Href: "/sites?cat=" + url.QueryEscape(ch.Slug), Count: ch.Count})
+			}
+			sites.Children = append(sites.Children, col)
+		}
+		out = append(out, sites)
+		code := MenuItem{Key: "code", Name: "代码", Href: "/code", Count: s.codeCounts(ctx)[""]}
+		en := map[string]string{}
+		for _, c := range s.codeTree(ctx, "", "en") {
+			en[c.Slug] = c.Name
+			for _, k := range c.Children {
+				en[k.Slug] = k.Name
+			}
+		}
+		for _, top := range s.codeTree(ctx, "", "zh-CN") {
+			col := MenuItem{Key: top.Slug, Name: top.Name, NameEN: en[top.Slug], Href: "/code?cat=" + top.Slug, Count: top.Count}
+			for i, ch := range top.Children {
+				if i >= 7 {
+					break
+				}
+				col.Children = append(col.Children, MenuItem{Key: ch.Slug, Name: ch.Name, NameEN: en[ch.Slug], Href: "/code?cat=" + ch.Slug, Count: ch.Count})
+			}
+			code.Children = append(code.Children, col)
+		}
+		out = append(out, code)
+		return out, nil
+	})
+}

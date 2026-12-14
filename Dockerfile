@@ -10,12 +10,20 @@ COPY . .
 ARG VERSION=dev
 RUN go build -ldflags="-s -w" -o /out/linkradar ./cmd/linkradar
 
+# pg_dump/pg_restore 16 for backups from the admin page (Debian's own client is 15, which
+# cannot dump a 16 server); taken from the same PostgreSQL image the stack already uses.
+FROM postgres:16.16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37 AS pgtools
+RUN mkdir -p /out/lib && cp /usr/lib/postgresql/16/bin/pg_dump /usr/lib/postgresql/16/bin/pg_restore /out/ \
+    && cp -L "$(ldconfig -p | awk '/libpq\.so\.5 /{print $NF; exit}')" /out/lib/libpq.so.5
+
 FROM debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe64d6990e4b07ea4171
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata curl \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --home /app linkradar
 WORKDIR /app
 COPY --from=build /out/linkradar /usr/local/bin/linkradar
+COPY --from=pgtools /out/ /usr/local/pgtools/
+RUN mkdir -p /app/backups && chown linkradar /app/backups
 # Offline fixtures are only used by `linkradar demo-load` when LR_DEMO_MODE=true.
 COPY testdata/fixtures /app/testdata/fixtures
 COPY NOTICE.md /app/

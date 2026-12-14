@@ -1,0 +1,299 @@
+package worker
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/devin740/LinkRadar/internal/codecat"
+	"github.com/devin740/LinkRadar/internal/fetch"
+	"github.com/devin740/LinkRadar/internal/sources"
+	"github.com/devin740/LinkRadar/internal/textsearch"
+)
+
+// githubAdapter collects public repositories through the GitHub search API. GitHub returns at
+// most 1000 results per query, so a query that matches more is split into narrower star
+// ranges (and, for a single star count, creation-date ranges) until every window fits; the
+// windows are walked over several runs with the queue kept in the source cursor. A full pass
+// refreshes star counts; new and recently pushed repositories are revisited every pass.
+type githubAdapter struct{ rt *Runtime }
+
+type ghCursor struct {
+	Queue []string `json:"queue"`
+	Query string   `json:"query"`
+	Page  int      `json:"page"`
+	Cycle int      `json:"cycle"`
+}
+
+type ghRepo struct {
+	ID          int64     `json:"id"`
+	FullName    string    `json:"full_name"`
+	Description string    `json:"description"`
+	Homepage    string    `json:"homepage"`
+	Language    string    `json:"language"`
+	Topics      []string  `json:"topics"`
+	Stars       int       `json:"stargazers_count"`
+	Forks       int       `json:"forks_count"`
+	OpenIssues  int       `json:"open_issues_count"`
+	Archived    bool      `json:"archived"`
+	Fork        bool      `json:"fork"`
+	CreatedAt   time.Time `json:"created_at"`
+	PushedAt    time.Time `json:"pushed_at"`
+	License     *struct {
+		SPDX string `json:"spdx_id"`
+	} `json:"license"`
+}
+
+func (a *githubAdapter) Capabilities() []string { return []string{"incremental"} }
+
+func ghInitialQueue() []string {
+	week := time.Now().UTC().AddDate(0, 0, -7).Format("2006-01-02")
+	day := time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02")
+	q := []string{
+		"created:>=" + week + " stars:>=5", // new projects
+		"pushed:>=" + day + " stars:>=200", // active projects
+		"stars:20000..1000000",
+	}
+	for _, w := range [][2]int{{10000, 19999}, {5000, 9999}, {3000, 4999}, {2000, 2999}, {1000, 1999}, {700, 999}, {500, 699},
+		{300, 499}, {200, 299}, {150, 199}, {100, 149}, {70, 99}, {50, 69}} {
+		q = append(q, fmt.Sprintf("stars:%d..%d", w[0], w[1]))
+	}
+	return q
+}
+
+var (
+	reStars   = regexp.MustCompile(`stars:(\d+)\.\.(\d+)`)
+	reCreated = regexp.MustCompile(`created:(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})`)
+)
+
+// splitQuery narrows a query that matches more than 1000 repositories.
+func splitQuery(q string) []string {
+	if m := reStars.FindStringSubmatch(q); m != nil {
+		lo, _ := strconv.Atoi(m[1])
+		hi, _ := strconv.Atoi(m[2])
+		if lo < hi {
+			mid := lo + (hi-lo)/2
+			return []string{strings.Replace(q, m[0], fmt.Sprintf("stars:%d..%d", mid+1, hi), 1), strings.Replace(q, m[0], fmt.Sprintf("stars:%d..%d", lo, mid), 1)}
+		}
+	}
+	if m := reCreated.FindStringSubmatch(q); m != nil {
+		from, e1 := time.Parse("2006-01-02", m[1])
+		to, e2 := time.Parse("2006-01-02", m[2])
+		if e1 == nil && e2 == nil && to.After(from) {
+			mid := from.Add(to.Sub(from) / 2).Truncate(24 * time.Hour)
+			return []string{strings.Replace(q, m[0], "created:"+from.Format("2006-01-02")+".."+mid.Format("2006-01-02"), 1),
+				strings.Replace(q, m[0], "created:"+mid.AddDate(0, 0, 1).Format("2006-01-02")+".."+to.Format("2006-01-02"), 1)}
+		}
+		return nil
+	}
+	if strings.Contains(q, "stars:") && !strings.Contains(q, "created:") && reStars.MatchString(q) {
+		return []string{q + " created:2008-01-01.." + time.Now().UTC().Format("2006-01-02")}
+	}
+	return nil
+}
+
+func (a *githubAdapter) Discover(ctx context.Context, env *sources.Env, mode string, raw json.RawMessage) (*sources.Result, error) {
+	var cfg struct {
+		Token string `json:"token"`
+	}
+	_ = json.Unmarshal(env.Source.Config, &cfg)
+	token := strings.TrimSpace(cfg.Token)
+	if token == "" {
+		token = os.Getenv("GITHUB_TOKEN")
+	}
+	interval := 6500 * time.Millisecond // unauthenticated search: 10 requests per minute
+	budget := 25
+	if token != "" {
+		interval, budget = 2100*time.Millisecond, 80 // 30 per minute with a token
+	}
+	reclassified := a.reclassify(ctx)
+	var cur ghCursor
+	_ = json.Unmarshal(raw, &cur)
+	res := &sources.Result{}
+	saved, created, requests := 0, 0, 0
+	save := func() { res.Cursor, _ = json.Marshal(cur) }
+	for requests < budget && ctx.Err() == nil {
+		if cur.Query == "" {
+			if len(cur.Queue) == 0 {
+				cur.Queue = ghInitialQueue()
+				cur.Cycle++
+			}
+			cur.Query, cur.Queue, cur.Page = cur.Queue[0], cur.Queue[1:], 1
+		}
+		params := url.Values{"q": {cur.Query + " is:public"}, "sort": {"stars"}, "order": {"desc"}, "per_page": {"100"}, "page": {strconv.Itoa(cur.Page)}}
+		hdr := map[string][]string{"Accept": {"application/vnd.github+json"}, "X-GitHub-Api-Version": {"2022-11-28"}}
+		if token != "" {
+			hdr["Authorization"] = []string{"Bearer " + token}
+		}
+		requests++
+		resp, err := a.rt.Fetch.Do(ctx, "https://api.github.com/search/repositories?"+params.Encode(),
+			fetch.Options{Timeout: 30 * time.Second, RequestInterval: interval, MaxWait: 2 * time.Minute, MaxBytes: 16 << 20, Header: hdr})
+		if err != nil {
+			save()
+			var fe *fetch.Error
+			if errors.As(err, &fe) && (fe.Status == 403 || fe.Status == 429) {
+				res.Notes = append(res.Notes, "GitHub 速率限制，下一轮继续（在采集设置中填写 GitHub Token 可提高 3 倍速度）")
+				res.Partial = true
+				return res, nil
+			}
+			if errors.As(err, &fe) && fe.Status == 422 { // invalid window: drop it
+				cur.Query = ""
+				continue
+			}
+			return res, err
+		}
+		var page struct {
+			Total int      `json:"total_count"`
+			Items []ghRepo `json:"items"`
+		}
+		if err := json.Unmarshal(resp.Body, &page); err != nil {
+			save()
+			return res, fmt.Errorf("github: %w", err)
+		}
+		if cur.Page == 1 && page.Total > 1000 {
+			if parts := splitQuery(cur.Query); len(parts) > 0 {
+				cur.Queue = append(parts, cur.Queue...)
+				cur.Query = ""
+				// the first page is still useful (top of the window)
+			}
+		}
+		n, c, err := a.store(ctx, page.Items)
+		if err != nil {
+			save()
+			return res, err
+		}
+		saved += n
+		created += c
+		if cur.Query != "" {
+			if len(page.Items) < 100 || cur.Page >= 10 {
+				cur.Query = ""
+			} else {
+				cur.Page++
+			}
+		}
+		save()
+	}
+	res.Stats.Candidates = saved
+	res.Stats.NewItems = created
+	res.Notes = append(res.Notes, fmt.Sprintf("请求 %d 次，更新项目 %d 个（新增 %d），重新分类 %d，第 %d 轮，剩余窗口 %d", requests, saved, created, reclassified, cur.Cycle, len(cur.Queue)))
+	if saved == 0 {
+		res.ZeroReason = sources.ZeroNoUpdates
+	}
+	return res, nil
+}
+
+func repoTSV(r ghRepo) (title, body []string) {
+	title = textsearch.DocTokens(strings.ReplaceAll(r.FullName, "/", " ") + " " + strings.Join(r.Topics, " "))
+	body = textsearch.DocTokens(r.Description + " " + r.Language)
+	if title == nil {
+		title = []string{}
+	}
+	if body == nil {
+		body = []string{}
+	}
+	return
+}
+
+// store upserts repositories with their classification and today's star count.
+func (a *githubAdapter) store(ctx context.Context, items []ghRepo) (saved, created int, err error) {
+	if len(items) == 0 {
+		return 0, 0, nil
+	}
+	err = pgx.BeginFunc(ctx, a.rt.Pool, func(tx pgx.Tx) error {
+		ids := make([]int64, 0, len(items))
+		for _, r := range items {
+			cr := codecat.Classify(codecat.Repo{Name: r.FullName, Description: r.Description, Language: r.Language, Topics: r.Topics})
+			var path []string
+			for _, c := range codecat.Path(cr.Slug) {
+				path = append(path, c.Slug)
+			}
+			if path == nil {
+				path = []string{}
+			}
+			lic := ""
+			if r.License != nil && r.License.SPDX != "NOASSERTION" {
+				lic = r.License.SPDX
+			}
+			if r.Topics == nil {
+				r.Topics = []string{}
+			}
+			tt, bt := repoTSV(r)
+			var inserted bool
+			if err := tx.QueryRow(ctx, `INSERT INTO repos (id, full_name, description, homepage, language, topics, license, stars, forks, open_issues,
+					archived, is_fork, gh_created_at, pushed_at, category, cat_path, cat_score, cat_version, search_tsv)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
+					setweight(array_to_tsvector($19::text[]),'A') || setweight(array_to_tsvector($20::text[]),'B'))
+				ON CONFLICT (id) DO UPDATE SET full_name=EXCLUDED.full_name, description=EXCLUDED.description, homepage=EXCLUDED.homepage,
+					language=EXCLUDED.language, topics=EXCLUDED.topics, license=EXCLUDED.license, stars=EXCLUDED.stars, forks=EXCLUDED.forks,
+					open_issues=EXCLUDED.open_issues, archived=EXCLUDED.archived, is_fork=EXCLUDED.is_fork, pushed_at=EXCLUDED.pushed_at,
+					category=EXCLUDED.category, cat_path=EXCLUDED.cat_path, cat_score=EXCLUDED.cat_score, cat_version=EXCLUDED.cat_version,
+					search_tsv=EXCLUDED.search_tsv, synced_at=now()
+				RETURNING (xmax = 0)`,
+				r.ID, r.FullName, truncateRunes(r.Description, 1000), truncateRunes(r.Homepage, 300), r.Language, r.Topics, lic, r.Stars, r.Forks, r.OpenIssues,
+				r.Archived, r.Fork, r.CreatedAt, r.PushedAt, cr.Slug, path, cr.Score, codecat.Version, tt, bt).Scan(&inserted); err != nil {
+				return err
+			}
+			if inserted {
+				created++
+			}
+			ids = append(ids, r.ID)
+			if _, err := tx.Exec(ctx, `INSERT INTO repo_star_history (repo_id, day, stars) VALUES ($1, current_date, $2)
+				ON CONFLICT (repo_id, day) DO UPDATE SET stars = EXCLUDED.stars`, r.ID, r.Stars); err != nil {
+				return err
+			}
+		}
+		saved = len(ids)
+		_, err := tx.Exec(ctx, `UPDATE repos r SET stars_7d = r.stars - coalesce((SELECT h.stars FROM repo_star_history h
+			WHERE h.repo_id = r.id AND h.day >= current_date - 7 ORDER BY h.day LIMIT 1), r.stars) WHERE r.id = ANY($1)`, ids)
+		return err
+	})
+	return saved, created, err
+}
+
+// reclassify redoes classifications made by an older taxonomy version (bounded per run).
+func (a *githubAdapter) reclassify(ctx context.Context) int {
+	rows, err := a.rt.Pool.Query(ctx, `SELECT id, full_name, description, language, topics FROM repos WHERE cat_version <> $1 LIMIT 5000`, codecat.Version)
+	if err != nil {
+		return 0
+	}
+	type item struct {
+		id   int64
+		path []string
+		r    codecat.Result
+	}
+	var items []item
+	for rows.Next() {
+		var id int64
+		var r codecat.Repo
+		if rows.Scan(&id, &r.Name, &r.Description, &r.Language, &r.Topics) == nil {
+			cr := codecat.Classify(r)
+			p := []string{}
+			for _, c := range codecat.Path(cr.Slug) {
+				p = append(p, c.Slug)
+			}
+			items = append(items, item{id, p, cr})
+		}
+	}
+	rows.Close()
+	for _, it := range items {
+		_, _ = a.rt.Pool.Exec(ctx, `UPDATE repos SET category=$2, cat_path=$3, cat_score=$4, cat_version=$5 WHERE id=$1`, it.id, it.r.Slug, it.path, it.r.Score, codecat.Version)
+	}
+	return len(items)
+}
+
+func truncateRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n])
+}

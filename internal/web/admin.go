@@ -53,6 +53,9 @@ func (s *Server) adminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin/sites", a(s.adminSites))
 	mux.HandleFunc("GET /admin/collect", a(s.adminCollect))
 	mux.HandleFunc("POST /admin/collect", a(s.adminCollectUpdate))
+	mux.HandleFunc("GET /admin/backups", a(s.adminBackups))
+	mux.HandleFunc("POST /admin/backups", a(s.adminBackupsUpdate))
+	mux.HandleFunc("GET /admin/backups/{name}", a(s.adminBackupDownload))
 	mux.HandleFunc("GET /admin/federation", a(s.adminFederation))
 	mux.HandleFunc("POST /admin/federation", a(s.adminFederationUpdate))
 	mux.HandleFunc("POST /admin/sites", a(s.adminSitesUpdate))
@@ -219,7 +222,7 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	health := map[string]metrics.SourceHealth{}
-	if o, err := s.Metrics.Overview(r.Context(), s.st(r.Context()).CollectionPaused); err == nil {
+	if o, err := s.overview(r.Context(), s.st(r.Context()).CollectionPaused); err == nil {
 		for _, h := range o.Sources {
 			health[h.ID] = h
 		}

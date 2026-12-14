@@ -1,0 +1,118 @@
+package classify
+
+import (
+	"regexp"
+	"strings"
+)
+
+// Structural features: patterns in how titles are written (release tags, version numbers,
+// episode counts, file extensions, publisher conventions) rather than topic words. They
+// complement the keyword rules stored in the database and are what classifies most titles
+// that name a work without saying what kind of work it is ("最后的巫师猎人 (2015)",
+// "IINA 1.4.0", "某某源码", "《…》（8年级）试卷").
+//
+// Weights are calibrated against Threshold (0.6) and Margin (0.2): one strong feature
+// classifies on its own, a weak one needs a second signal.
+type feature struct {
+	cat    string
+	weight float64
+	re     *regexp.Regexp
+	not    *regexp.Regexp // the feature does not apply when this also matches
+	name   string
+}
+
+func f(cat string, w float64, name, pattern string) feature {
+	return feature{cat: cat, weight: w, name: name, re: regexp.MustCompile("(?i)" + pattern)}
+}
+
+func (ft feature) unless(pattern string) feature {
+	ft.not = regexp.MustCompile("(?i)" + pattern)
+	return ft
+}
+
+// BuiltinParents is the category tree the features rely on (the database tree, when loaded,
+// takes precedence).
+var BuiltinParents = map[string]string{
+	"movie": "video", "tv": "video", "anime": "video", "variety": "video", "documentary": "video", "shortdrama": "video",
+	"windows": "software", "macos": "software", "android": "software", "ios": "software", "sourcecode": "software",
+	"exam": "course", "programming": "course", "language": "course", "k12": "course", "skill": "course",
+	"novel": "book", "audiobook": "book", "lossless": "music",
+	"pcgame": "game", "consolegame": "game", "mobilegame": "game",
+	"wallpaper": "material", "template": "material", "font": "material",
+}
+
+// FeaturesVersion changes whenever features change, so stored classifications are redone.
+const FeaturesVersion = "features-v1"
+
+var features = []feature{
+	// ---- video ----
+	f("video", 0.6, "片名(年份)", `^[^\d]{1,30}[（(]\s*(19[3-9]\d|20[0-4]\d)\s*[)）]\s*$`),
+	f("video", 0.75, "视频规格", `\b(4k|8k|1080p|2160p|720p|uhd|hdr10?|dolby\s*vision|web-?dl|blu-?ray|bdrip|remux|x26[45]|h\.?26[45]|hevc|avc|60fps)\b|杜比视界|杜比全景声|蓝光原盘|臻彩|中英双字|国语中字|中字|双语字幕|高清完整版|完整高清`),
+	f("video", 0.9, "IMDb 编号", `\btt\d{7,8}\b`),
+	f("tv", 0.9, "剧集", `第\s*[一二三四五六七八九十\d]+\s*季|全\s*\d+\s*集|\d+\s*集全|更新至\s*第?\s*\d+\s*集|\bs\d{1,2}e\d{1,3}\b|\bep?\d{2,3}\b.*\b(1080p|720p)\b`).unless(`有声|广播剧|评书|小说|漫画|短剧`),
+	f("movie", 0.5, "电影规格", `\b(19[3-9]\d|20[0-4]\d)\b.*\b(1080p|2160p|4k|bluray|web-?dl)\b|院线|导演剪辑版|加长版`),
+	f("anime", 0.7, "动画", `剧场版|新番|番剧|bdrip.*\[|\[(简繁|简日|繁日|chs|cht)\]|ova\b|oad\b`),
+	f("shortdrama", 0.95, "短剧", `短剧|微短剧|\bai短剧|[（(]\s*\d{2,3}\s*集\s*[)）]|竖屏剧|爽剧`),
+	f("documentary", 0.8, "纪录片", `纪录片|国家地理|discovery|bbc\s*地球|cctv\s*纪录`),
+	f("variety", 0.8, "综艺", `综艺|真人秀|脱口秀|晚会|第\s*\d+\s*期`),
+	// ---- software ----
+	f("software", 0.55, "版本号", `(^|[\s\-_])v?\d{1,4}\.\d{1,4}(\.\d{1,6}){1,3}([\s\-_]|$)|\bbuild\s*\d{3,5}\b`),
+	f("software", 0.75, "软件特征", `解锁(会员|高级|永久|vip|专业)|去广告|破解版?|汉化版?|绿色版|便携版|免安装版?|专业版|高级版|旗舰版|企业版|激活|注册机|安装包|精简版|增强版|官方版|\b(pro|premium|portable|repack|x64|x86)\b|\.(exe|msi|apk|dmg|pkg|ipa)\b`),
+	f("software", 0.5, "工具类", `下载器|播放器|浏览器|编辑器|管理器|助手|工具箱?|神器|阅读器|输入法|清理|压缩|转换器|录屏|截图|网盘客户端|tv\s*盒子|影视仓|tvbox`),
+	f("sourcecode", 0.95, "源码", `源码|源代码|系统源码|开源程序|(wordpress|typecho|zblog|discuz|emlog)\s*(主题|插件|模板)|主题\s*v?\d|插件\s*v?\d|小程序源码|php\s*(程序|系统)|html\s*(源码|模板)|引导页`),
+	f("android", 0.7, "安卓", `\.apk\b|安卓|android|手机版|\btv版|盒子版|xposed|magisk`),
+	f("windows", 0.6, "Windows", `windows|\bwin(7|8|10|11|xp)\b|\bwinpe\b|\.exe\b|\.msi\b|\bx64\b`),
+	f("macos", 0.7, "Mac", `\bmac(os)?\b|\.dmg\b|苹果电脑|apple\s*silicon|m[1-4]\s*芯片`),
+	f("ios", 0.7, "iOS", `\bios\b|iphone|ipad|\.ipa\b|巨魔|trollstore`),
+	// ---- games ----
+	f("game", 0.8, "游戏发行", `\bbuild\.?\d{6,}\b|免安装中文版|官方中文版|学习版|豪华版|游戏专区|\bdlc\b|\bsteam\b|switch|\bnsp\b|\bxci\b|模拟器|\bfitgirl\b|\bdodi\b|\bgog\b`),
+	f("pcgame", 0.5, "PC 游戏", `免安装中文版|官方中文版|\bsteam\b|pc\s*版|单机`),
+	f("consolegame", 0.7, "主机游戏", `switch|\bns\b|\bnsp\b|\bxci\b|ps[345]|xbox|\bpkg\b.*(ps4|ps5)`).unless(`pc\s*(版|移植)|steam|免安装`),
+	// ---- courses ----
+	f("course", 0.7, "课程", `课程|教程|网课|讲义|课件|训练营|实战|从入门到|零基础|精讲|讲解|系列课|全套视频`),
+	f("k12", 0.9, "教辅", `[1-9一二三四五六七八九]\s*年级|小学|初中|高中|中考|高考|期末|期中|单元检测|练习册|同步练习|教材帮|试卷|五年|三年模拟|学霸|课时作业|知识清单|学而思|作业帮`),
+	f("exam", 0.85, "考试", `考研|公务员|考公|事业编|教资|四六级|cet-?[46]|雅思|托福|法考|注会|cpa|一建|二建|会计(初级|中级)|真题|题库|押题`),
+	f("programming", 0.7, "编程", `python|java\b|golang|\bgo\s*语言|c\+\+|javascript|前端|后端|算法|机器学习|深度学习|数据结构|linux|docker|k8s|kubernetes|大模型|ai\s*绘画|stable\s*diffusion`),
+	f("language", 0.75, "外语", `英语|日语|韩语|口语|单词|语法|听力|新概念|toefl|ielts`),
+	f("skill", 0.7, "技能", `剪辑|调色|摄影|photoshop|\bps\s*教程|pr\s*教程|ae\s*教程|excel|ppt|word\s*教程|办公技巧|运营|直播带货|自媒体|副业|理财课|小红书|抖音运营`),
+	// ---- books ----
+	f("book", 0.8, "电子书", `\.(epub|azw3|mobi|pdf|txt|djvu)\b|电子书|全本|完本|精校|kindle`),
+	f("novel", 0.6, "小说", `小说|网文|玄幻|仙侠|都市|言情|穿越|重生|txt全集|完结小说`),
+	f("audiobook", 0.95, "有声", `有声剧|有声书|有声小说|多人有声|广播剧|评书|听书`),
+	f("comic", 0.8, "漫画", `漫画|连载|话\s*全|\bcomic\b|manga`).unless(`短剧|\d+\s*集|漫画软件|漫画app|日剧|韩剧|美剧|电视剧|剧集|电影|动画|番剧|全集`),
+	// ---- music ----
+	f("music", 0.8, "音频", `\.(mp3|flac|wav|ape|m4a|aac|dsf|dff)\b|原声带|\bost\b|专辑|单曲|歌曲|铃声|伴奏|\bcue\b|母带|黑胶`),
+	f("lossless", 0.8, "无损", `\b(flac|wav|ape|dsd|dsf|hi-?res|24bit|192khz)\b|无损|母带|原抓`),
+	// ---- material ----
+	f("material", 0.6, "素材", `素材|图包|png\s*免抠|psd|矢量|图标|插画|高清图|图片合集`),
+	f("wallpaper", 0.95, "壁纸", `壁纸|头像|锁屏|表情包|动态壁纸`),
+	f("template", 0.9, "模板", `模板|预设|\blut\b|转场|调色预设|pr模板|ae模板|ppt模板|简历模板|\bmogrt\b`),
+	f("font", 0.95, "字体", `字体|\.ttf\b|\.otf\b|font\b`),
+}
+
+// featureScores adds the structural features of in to scores (raw title, full weight;
+// description, half weight) and returns the evidence.
+func featureScores(in Input, scores map[string]float64) []Evidence {
+	title := strings.TrimSpace(in.Title)
+	desc := in.Description
+	if len([]rune(desc)) > 1500 {
+		desc = string([]rune(desc)[:1500])
+	}
+	var ev []Evidence
+	for _, ft := range features {
+		w := 0.0
+		if ft.not != nil && ft.not.MatchString(title) {
+			continue
+		}
+		if ft.re.MatchString(title) {
+			w = ft.weight
+		} else if desc != "" && ft.re.MatchString(desc) {
+			w = ft.weight / 2
+		}
+		if w > 0 {
+			scores[ft.cat] += w
+			ev = append(ev, Evidence{Category: ft.cat, Kind: "feature", Pattern: ft.name, Score: round(w)})
+		}
+	}
+	return ev
+}

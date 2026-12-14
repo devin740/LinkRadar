@@ -14,6 +14,8 @@
   </div>
 </div>
 
+{{template "console" .Activity}}
+
 <div class="kpis section" style="margin-top:16px">
   <div class="kpi"><div class="k-label">{{t "已收录资源"}}</div><div class="k-value">{{compact .Resources}}</div><div class="k-foot"><span class="small">{{t "30 天每日新增"}}</span>{{sparkline .Daily30 (t "近 30 天每日新增资源")}}</div></div>
   <div class="kpi"><div class="k-label">{{t "24 小时新增"}}</div><div class="k-value">{{.New24h}}</div><div class="k-foot">{{deltaText .New24h .NewPrev24h}}</div></div>
@@ -33,8 +35,11 @@
   <div class="table-wrap"><table>
     <thead><tr><th>{{t "来源"}}</th><th>{{t "状态"}}</th><th>{{t "上次成功"}}</th><th>{{t "24 小时运行"}}</th><th class="num">{{t "24 小时新增"}}</th><th>{{t "近 7 天"}}</th></tr></thead>
     <tbody>
-    {{range .Sources}}{{if .Enabled}}<tr>
-      <td><strong>{{t .Name}}</strong></td>
+    {{range .Sources}}{{if .Enabled}}<tr{{if or (eq .Kind "webcrawl") (eq .Kind "netsearch")}} class="pinned"{{end}}>
+      <td><strong>{{t .Name}}</strong>{{if eq .Kind "webcrawl"}} <span class="pill cat">{{t "主要收录方式"}}</span>
+        <div class="small faint">{{tf "已覆盖 %d 个网站，其中 %d 个有资源；从 %d 个种子网址出发持续发现新网站" $.WebSites $.ResourceSites $.SeedCount}}</div>
+        {{else if eq .Kind "netsearch"}} <span class="pill cat">{{t "主要收录方式"}}</span>
+        <div class="small faint">{{t "用热门搜索、新片名和主题词轮询全部网盘搜索引擎"}}</div>{{end}}</td>
       <td>{{statusBadge .Level .LevelText}}{{if .Cooldown}}<div class="small faint">{{t "冷却至"}} {{datetime .Cooldown}}</div>{{end}}</td>
       <td>{{since .LastSuccess}}</td>
       <td>{{runBar .OK24h .Partial24h .Failed24h}}</td>

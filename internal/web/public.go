@@ -53,10 +53,12 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	}
 	updated, _ := s.list(ctx, Filter{Sort: "updated", PerPage: 8, Public: true})
 	st := s.st(ctx)
-	o, _ := s.Metrics.Overview(ctx, st.CollectionPaused)
+	lang, _ := langOf(r)
+	o, _ := s.overview(ctx, st.CollectionPaused)
 	s.render(w, r, "home", "", map[string]any{
 		"Categories": cats, "Recent": recent.Cards, "Updated": updated.Cards, "Stats": s.libraryStats(ctx), "Providers": s.providers(ctx),
 		"Overview": o, "Hot": s.hotSearches(ctx, 12), "PublicStatus": st.PublicStatus,
+		"Activity": s.activity(ctx).Localized(lang), "OnlineSearch": st.OnlineSearchEnabled, "Engines": s.engineCount(ctx),
 	})
 }
 
@@ -78,7 +80,7 @@ var sections = []section{
 	{"document", "文档", []string{"document"}, true},
 	{"music", "音乐", []string{"music"}, true},
 	// everything that is not one of the above kinds: datasets, other files, not yet classified
-	{"files", "文件", []string{"dataset", "other", "uncategorized"}, true},
+	{"files", "文件", []string{"material", "dataset", "other", "uncategorized"}, true},
 }
 
 // sectionOf returns the section a top-level category belongs to.
@@ -142,7 +144,7 @@ func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 		"Tags": otherTags(s.topTags(ctx, members)), "Genres": genres, "Regions": regions, "Years": years})
 }
 
-func (s *Server) topTags(ctx context.Context, cats []string) []string {
+func (s *Server) topTagsDB(ctx context.Context, cats []string) []string {
 	rows, err := s.Pool.Query(ctx, `SELECT t FROM (SELECT unnest(tags) t FROM resources WHERE status='published'
 		AND category IN (SELECT slug FROM categories WHERE slug = ANY($1) OR parent = ANY($1))
 		ORDER BY created_at DESC LIMIT 2000) x GROUP BY t ORDER BY count(*) DESC LIMIT 20`, cats)
@@ -203,7 +205,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	cats, _ := s.publicCategories(ctx)
 	s.render(w, r, "search", cmp.Or(f.Query, "全部资源"), map[string]any{"Listing": l, "Filter": f, "Categories": cats, "Providers": s.providers(ctx),
-		"Online": online, "Hot": s.hotSearches(ctx, 12)})
+		"Online": online, "Hot": s.hotSearches(ctx, 12), "OnlineSearch": st.OnlineSearchEnabled, "Engines": s.engineCount(ctx)})
 }
 
 type onlineState struct {

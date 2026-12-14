@@ -132,3 +132,29 @@ func TestParseMoreProviders(t *testing.T) {
 		t.Fatalf("ExtractText found %d: %+v", len(got), got)
 	}
 }
+
+func TestDirectLinks(t *testing.T) {
+	for raw, ok := range map[string]bool{
+		"https://dl.example.com/tools/Setup-1.2.exe":         true,
+		"https://www.example.com/files/game.part1.rar?id=3":  true,
+		"https://example.com/book.azw3":                      true,
+		"https://example.com/notice.pdf":                     false,
+		"https://example.com/page.html":                      false,
+		"https://example.com/x.iso?token=abc&expires=1":      true,
+		"thunder://QUFodHRwczovL2V4YW1wbGUuY29tL2EuemlwWlo=": true,
+	} {
+		l, err := Parse(raw)
+		if (err == nil) != ok {
+			t.Errorf("%s: err=%v", raw, err)
+			continue
+		}
+		if ok && l.Provider != Direct {
+			t.Errorf("%s: provider %s", raw, l.Provider)
+		}
+	}
+	a, _ := Parse("https://example.com/x.iso?token=abc&expires=1")
+	b, _ := Parse("https://www.example.com/x.iso?token=zzz&expires=2")
+	if a.Identity != b.Identity {
+		t.Errorf("signed URLs of one file must share an identity: %s vs %s", a.Identity, b.Identity)
+	}
+}

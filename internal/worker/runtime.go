@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/devin740/LinkRadar/internal/version"
 	"log/slog"
 	"math/rand"
 	"os"
@@ -29,7 +30,7 @@ import (
 	"github.com/devin740/LinkRadar/internal/sysstat"
 )
 
-const Version = "1.0.0"
+const Version = version.Version
 
 type Runtime struct {
 	Pool      *pgxpool.Pool
@@ -99,6 +100,7 @@ func New(pool *pgxpool.Pool, cfg *config.Config) *Runtime {
 		"classify_model": rt.handleClassifyModel,
 		"reclassify":     rt.handleReclassify,
 		"retention":      rt.handleRetention,
+		"backup":         rt.handleBackup,
 	}
 	return rt
 }
@@ -312,6 +314,7 @@ func (rt *Runtime) periodics() []periodic {
 		{"ingest_staged", time.Minute, jobs.Spec{Kind: "ingest_staged", Lane: jobs.LaneBackground, Priority: 5, DedupeKey: "ingest_staged"}, always},
 		{"check_links", 10 * time.Minute, jobs.Spec{Kind: "check_links", Lane: jobs.LaneCheck, DedupeKey: "check_links", MaxAttempts: 2}, always},
 		{"retention", time.Hour, jobs.Spec{Kind: "retention", Lane: jobs.LaneMaintenance, DedupeKey: "retention", MaxAttempts: 2}, always},
+		{"backup", 15 * time.Minute, jobs.Spec{Kind: "backup", Lane: jobs.LaneMaintenance, DedupeKey: "backup", MaxAttempts: 1}, always},
 	}
 }
 
@@ -319,6 +322,16 @@ func (rt *Runtime) periodics() []periodic {
 func (rt *Runtime) applySettings(ctx context.Context) settings.Settings {
 	s := rt.Settings.Get(ctx)
 	rt.Pipeline.SetOptions(ingest.Options{AutoPublish: s.AutoPublish, HideAdult: s.HideAdult})
+	proxy, mode := s.ProxyURL, s.ProxyMode
+	if proxy == "" {
+		proxy = rt.Cfg.FetchProxy
+	}
+	if mode == "" {
+		mode = fetch.ProxyAll
+	}
+	if err := rt.Fetch.SetProxy(proxy, mode); err != nil {
+		slog.Warn("proxy setting ignored", "err", err)
+	}
 	return s
 }
 

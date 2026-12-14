@@ -1,0 +1,64 @@
+{{define "code.html"}}{{template "top" .}}
+{{with .Data}}
+<header class="page-title">
+  <nav class="crumbs" aria-label="{{t "位置"}}"><a href="/code">{{t "代码"}}</a>{{range .Path}}<span>/</span><a href="/code?cat={{.Slug}}">{{.Name}}</a>{{end}}</nav>
+  <div class="title-row"><h1><span class="title-ico" aria-hidden="true">🧑‍💻</span>{{if .Path}}{{(index .Path (sub (len .Path) 1)).Name}}{{else}}{{t "开源代码"}}{{end}}</h1></div>
+  <p class="faint small">{{tf "自动采集 GitHub 公开仓库，按用途分成三级分类，并记录星标变化。已收录 %d 个项目。" .All}}</p>
+</header>
+
+<form class="search-box" action="/code" method="get" role="search" style="margin-bottom:14px">
+  <label class="sr" for="cq">{{t "搜索项目"}}</label>{{template "icon-search"}}
+  <input id="cq" type="search" name="q" value="{{.Q}}" placeholder="{{t "项目名、用途、话题，例如 terminal、mcp、下载器"}}" maxlength="60">
+  {{if .Cat}}<input type="hidden" name="cat" value="{{.Cat}}">{{end}}
+  <button type="submit" class="primary">{{t "搜索"}}</button>
+</form>
+
+<section class="facets" aria-label="{{t "筛选"}}">
+  <div class="facet-row"><span class="facet-label">{{t "分类"}}</span><div class="facet-chips">
+    <a href="/code{{if .FacetParent}}?cat={{.FacetParent}}{{end}}" class="chip{{if eq .Cat .FacetParent}} active{{end}}">{{t "全部"}}</a>
+    {{range .Facet}}{{if .Count}}<a href="/code?cat={{.Slug}}" class="chip{{if eq $.Data.Cat .Slug}} active{{end}}">{{.Name}} <small>{{compact .Count}}</small></a>{{end}}{{end}}
+  </div></div>
+  {{if .Languages}}<div class="facet-row"><span class="facet-label">{{t "语言"}}</span><div class="facet-chips">
+    <a href="{{qs $.Query "lang" "" "page" ""}}" class="chip{{if not .Lang}} active{{end}}">{{t "全部"}}</a>
+    {{range .Languages}}<a href="{{qs $.Query "lang" .Value "page" ""}}" class="chip{{if eq $.Data.Lang .Value}} active{{end}}">{{.Value}} <small>{{compact .Count}}</small></a>{{end}}
+  </div></div>{{end}}
+</section>
+
+<div class="result-head">
+  <span class="count">{{tf "共 %s 个资源" (compact .Total)}}</span>
+  <nav class="sort-tabs" aria-label="{{t "排序"}}">
+    <a href="{{qs $.Query "sort" "" "page" ""}}" {{if not .Sort}}aria-current="true"{{end}}>{{t "星标最多"}}</a>
+    <a href="{{qs $.Query "sort" "growth" "page" ""}}" {{if eq .Sort "growth"}}aria-current="true"{{end}}>{{t "本周涨星"}}</a>
+    <a href="{{qs $.Query "sort" "pushed" "page" ""}}" {{if eq .Sort "pushed"}}aria-current="true"{{end}}>{{t "最近更新"}}</a>
+    <a href="{{qs $.Query "sort" "new" "page" ""}}" {{if eq .Sort "new"}}aria-current="true"{{end}}>{{t "新项目"}}</a>
+  </nav>
+</div>
+
+{{if .Cards}}<ul class="res-list repo-list">
+{{range .Cards}}<li class="res-row">
+  <span class="res-ico" aria-hidden="true">📦</span>
+  <div class="res-main">
+    <a class="res-title" href="https://github.com/{{.FullName}}" target="_blank" rel="noopener noreferrer">{{.FullName}}</a>
+    {{if .Description}}<p class="repo-desc">{{.Description}}</p>{{end}}
+    <div class="res-meta">
+      {{with .Path}}{{$last := index . (sub (len .) 1)}}<a class="pill cat" href="/code?cat={{$last.Slug}}">{{if hasPrefix $.L "zh"}}{{$last.ZH}}{{else}}{{$last.EN}}{{end}}</a>{{end}}
+      {{if .Language}}<span class="prov"><span class="dot lang-dot"></span>{{.Language}}</span>{{end}}
+      {{range $i, $tp := .Topics}}{{if lt $i 5}}<span class="tag">{{$tp}}</span>{{end}}{{end}}
+      {{if .Archived}}<span class="pill warn">{{t "已归档"}}</span>{{end}}
+    </div>
+  </div>
+  <div class="res-side">
+    <span class="repo-stars">★ {{compact .Stars}}</span>
+    {{if gt .Stars7d 0}}<span class="ok">+{{compact .Stars7d}} {{t "本周"}}</span>{{end}}
+    {{if .Pushed}}<time class="faint">{{ago .Pushed}}</time>{{end}}
+  </div>
+</li>{{end}}
+</ul>
+{{if gt .Pages 1}}<nav class="pager" aria-label="{{t "分页"}}">
+  {{if gt .Page 1}}<a class="btn" href="{{qs $.Query "page" (printf "%d" (sub .Page 1))}}">← {{t "上一页"}}</a>{{end}}
+  <span>{{tf "第 %d / %d 页" .Page .Pages}}</span>
+  {{if lt .Page .Pages}}<a class="btn" href="{{qs $.Query "page" (printf "%d" (add .Page 1))}}">{{t "下一页"}} →</a>{{end}}
+</nav>{{end}}
+{{else}}<div class="empty">{{t "还没有收录项目。采集进程会自动从 GitHub 采集，稍后再来看看。"}}</div>{{end}}
+{{end}}
+{{template "bottom" .}}{{end}}

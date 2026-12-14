@@ -89,6 +89,9 @@ func (s *Server) requireAdmin(h http.HandlerFunc) http.HandlerFunc {
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		h(w, r.WithContext(context.WithValue(r.Context(), adminKey{}, a)))
+		if r.Method == http.MethodPost {
+			s.invalidate("") // admin changes show up immediately on public pages
+		}
 	}
 }
 

@@ -32,6 +32,16 @@ type Settings struct {
 	HideAdult        bool `json:"hide_adult"`
 	// 数据共享：作为中心服务器接收其他实例推送的数据、向获授权的实例提供同步
 	HubEnabled bool `json:"hub_enabled"`
+	// 网络代理：爬虫、联网搜索与链接检查经由代理访问国际互联网
+	ProxyURL  string `json:"proxy_url"`  // http:// https:// socks5://（空：使用环境变量 LR_FETCH_PROXY）
+	ProxyMode string `json:"proxy_mode"` // off | all | fallback
+	// AI 接入（MCP 与 JSON API）
+	AIEnabled bool   `json:"ai_enabled"`
+	AIToken   string `json:"ai_token"` // empty: open (read-only, rate limited)
+	// 数据备份
+	BackupAuto          bool `json:"backup_auto"`
+	BackupIntervalHours int  `json:"backup_interval_hours"`
+	BackupKeep          int  `json:"backup_keep"`
 	// 在线补充搜索
 	OnlineSearchEnabled   bool `json:"online_search_enabled"`
 	OnlineSearchPerMinute int  `json:"online_search_per_minute"`
@@ -56,6 +66,7 @@ func Defaults(c *config.Config) Settings {
 		OnlineSearchEnabled: true, OnlineSearchPerMinute: c.OnlineSearchPerMinute, LocalSearchPerMinute: c.LocalSearchPerMinute,
 		SearchBudgetSeconds: int(c.SearchTaskBudget.Seconds()),
 		LinkCheckEnabled:    true, CheckIntervalDays: int(c.CheckInterval.Hours() / 24), CheckBatch: c.CheckBatch,
+		BackupAuto: true, BackupIntervalHours: 24, BackupKeep: 7, AIEnabled: true,
 		RetainRunsDays: c.RetainRunsDays, RetainEventsDays: c.RetainEventsDays, RetainJobsDays: c.RetainJobsDays,
 	}
 }
@@ -97,6 +108,8 @@ func (s *Settings) Normalize(def Settings) {
 	s.RetainRunsDays = clamp(s.RetainRunsDays, 3, 365, def.RetainRunsDays)
 	s.RetainEventsDays = clamp(s.RetainEventsDays, 3, 365, def.RetainEventsDays)
 	s.RetainJobsDays = clamp(s.RetainJobsDays, 1, 90, def.RetainJobsDays)
+	s.BackupIntervalHours = clamp(s.BackupIntervalHours, 1, 24*30, def.BackupIntervalHours)
+	s.BackupKeep = clamp(s.BackupKeep, 1, 100, def.BackupKeep)
 }
 
 func (s Settings) CheckInterval() time.Duration {

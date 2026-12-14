@@ -1,0 +1,24 @@
+{{define "ai.html"}}{{template "top" .}}
+{{with .Data}}
+<header class="page-title"><div class="title-row"><h1><span class="title-ico" aria-hidden="true">🤖</span>{{t "AI 接入"}}</h1></div>
+  <p class="faint">{{t "把 AI 助手接到本站资源库：它可以直接搜索资源、读取分享链接与提取码、查看分类和网站目录。只读，不需要账号。"}}</p></header>
+{{if not .Enabled}}<div class="banner warn">{{t "管理员已关闭 AI 接入。"}}</div>{{else}}
+<section class="panel section"><div class="panel-head"><h2>MCP</h2><span class="sub">{{t "Claude、Cursor、Cherry Studio 等支持 MCP 的客户端"}}</span></div>
+  <div class="panel-body stack">
+    <p>{{t "服务器地址（Streamable HTTP）："}}</p>
+    <code class="uri">{{.MCP}}</code> <button type="button" class="sm" data-copy="{{.MCP}}">{{t "复制"}}</button>
+    {{if .NeedToken}}<p class="small warn">{{t "本站要求令牌：在请求头加 Authorization: Bearer <令牌>，令牌向站长索取。"}}</p>{{end}}
+    <p class="small faint">{{t "配置示例（JSON）："}}</p>
+<pre class="pre">{"mcpServers": {"linkradar": {"type": "http", "url": "{{.MCP}}"{{if .NeedToken}}, "headers": {"Authorization": "Bearer …"}{{end}}}}}</pre>
+    <p class="small">{{t "可用工具：search_resources（搜索资源）、get_resource（获取链接与提取码）、list_categories（分类）、search_sites（网站目录）。"}}</p>
+  </div></section>
+<section class="panel section"><div class="panel-head"><h2>JSON API</h2></div>
+  <div class="panel-body stack">
+<pre class="pre">GET {{.API}}?q=三体&amp;category=tv&amp;provider=quark&amp;limit=10
+GET /api/v1/resources/&lt;id&gt;
+GET /api/v1/categories</pre>
+    <p class="small faint">{{t "每个客户端每分钟最多 120 次请求。链接检查结果是带时间的事实，不保证当前可下载。"}}</p>
+  </div></section>
+{{end}}
+{{end}}
+{{template "bottom" .}}{{end}}

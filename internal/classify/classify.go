@@ -91,8 +91,16 @@ func NewEngine(rules []Rule) *Engine { return NewEngineWithTree(rules, nil) }
 
 // NewEngineWithTree builds an engine aware of the category tree (child slug -> parent slug).
 func NewEngineWithTree(rules []Rule, parents map[string]string) *Engine {
+	merged := map[string]string{}
+	for k, v := range BuiltinParents {
+		merged[k] = v
+	}
+	for k, v := range parents { // the database tree wins
+		merged[k] = v
+	}
+	parents = merged
 	h := sha256.New()
-	fmt.Fprintf(h, "engine|library=%.2f|tags-v2\n", LibraryWeight)
+	fmt.Fprintf(h, "engine|library=%.2f|tags-v2|%s\n", LibraryWeight, FeaturesVersion)
 	keys := make([]string, 0, len(parents))
 	for k := range parents {
 		keys = append(keys, k)
@@ -260,6 +268,7 @@ func (e *Engine) Classify(in Input) Result {
 			ev = append(ev, Evidence{Category: r.Category, Kind: r.Kind, Pattern: r.Pattern, Score: round(s)})
 		}
 	}
+	ev = append(ev, featureScores(in, scores)...)
 	if in.LibraryCategory != "" && in.LibraryCategory != Uncategorized {
 		scores[in.LibraryCategory] += LibraryWeight
 		ev = append(ev, Evidence{Category: in.LibraryCategory, Kind: "library", Pattern: "同名作品", Score: LibraryWeight})

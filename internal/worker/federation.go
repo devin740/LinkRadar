@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 
 	"github.com/devin740/LinkRadar/internal/federation"
 	"github.com/devin740/LinkRadar/internal/sources"
@@ -13,10 +14,14 @@ type fedCursor struct {
 	After string `json:"after"`
 }
 
-func fedClient(src sources.Source) (*federation.Client, error) {
+func (rt *Runtime) fedClient(src sources.Source) (*federation.Client, error) {
 	var cfg federation.Config
 	_ = json.Unmarshal(src.Config, &cfg)
-	return federation.NewClient(cfg)
+	c, err := federation.NewClient(cfg)
+	if err == nil {
+		c.HTTP.Transport = &http.Transport{Proxy: rt.Fetch.ProxyFunc()}
+	}
+	return c, err
 }
 
 // pushAdapter shares resources this instance collected itself with the hub. It produces no
@@ -26,7 +31,7 @@ type pushAdapter struct{ rt *Runtime }
 func (a *pushAdapter) Capabilities() []string { return []string{"incremental"} }
 
 func (a *pushAdapter) Discover(ctx context.Context, env *sources.Env, mode string, raw json.RawMessage) (*sources.Result, error) {
-	cl, err := fedClient(env.Source)
+	cl, err := a.rt.fedClient(env.Source)
 	if err != nil {
 		return nil, err
 	}
@@ -63,12 +68,12 @@ func (a *pushAdapter) Discover(ctx context.Context, env *sources.Env, mode strin
 }
 
 // pullAdapter syncs the hub's library into this instance through the normal pipeline.
-type pullAdapter struct{}
+type pullAdapter struct{ rt *Runtime }
 
 func (a *pullAdapter) Capabilities() []string { return []string{"incremental"} }
 
 func (a *pullAdapter) Discover(ctx context.Context, env *sources.Env, mode string, raw json.RawMessage) (*sources.Result, error) {
-	cl, err := fedClient(env.Source)
+	cl, err := a.rt.fedClient(env.Source)
 	if err != nil {
 		return nil, err
 	}

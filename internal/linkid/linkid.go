@@ -101,6 +101,12 @@ func Parse(raw string) (Link, error) {
 		return Link{Provider: Magnet, ShareID: strings.TrimPrefix(strings.TrimPrefix(mi.Identity(), "btih:"), "btmh:"),
 			Identity: mi.Identity(), Canonical: mi.Canonical(), Raw: raw, Magnet: &mi}, nil
 	}
+	if strings.HasPrefix(strings.ToLower(raw), "thunder://") {
+		if d, ok := ParseDirect(raw); ok {
+			return d, nil
+		}
+		return Link{}, ErrUnsupported
+	}
 	if strings.HasPrefix(strings.ToLower(raw), "ed2k://") {
 		m := reED2K.FindStringSubmatch(raw)
 		if m == nil {
@@ -264,6 +270,9 @@ func Parse(raw string) (Link, error) {
 		}
 	}
 	if l.Provider == "" {
+		if d, ok := ParseDirect(raw); ok {
+			return d, nil
+		}
 		return Link{}, ErrUnsupported
 	}
 	if l.URLCode != "" && !reCode4to8.MatchString(l.URLCode) {

@@ -194,7 +194,7 @@ func (s *Server) siteCategories(ctx context.Context, public bool) []SiteCategory
 }
 
 // siteTagCounts returns the most used website tags (optionally within a category).
-func (s *Server) siteTagCounts(ctx context.Context, cat string, n int) []Facet {
+func (s *Server) siteTagCountsDB(ctx context.Context, cat string, n int) []Facet {
 	rows, err := s.Pool.Query(ctx, `SELECT t, count(*) FROM (SELECT unnest(tags) t FROM sites WHERE status='ok'
 		AND ($1='' OR category IN (SELECT slug FROM site_categories WHERE slug=$1 OR parent=$1))) x
 		GROUP BY t HAVING count(*) > 1 ORDER BY 2 DESC LIMIT $2`, cat, n)
@@ -216,7 +216,7 @@ type DirectoryStats struct {
 	Sites, ResourceSites, New24h, Crawled24h, Queued int
 }
 
-func (s *Server) directoryStats(ctx context.Context) DirectoryStats {
+func (s *Server) directoryStatsDB(ctx context.Context) DirectoryStats {
 	var d DirectoryStats
 	_ = s.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status='ok'), count(*) FILTER (WHERE status='ok' AND resource_pages > 0),
 		count(*) FILTER (WHERE first_seen_at > now() - interval '24 hours') FROM sites`).Scan(&d.Sites, &d.ResourceSites, &d.New24h)

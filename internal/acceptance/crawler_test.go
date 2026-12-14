@@ -66,7 +66,7 @@ func TestWholeWebCrawler(t *testing.T) {
 			return n, nil
 		},
 		Classify: &crawler.SiteClassifier{}, AllowLocal: true,
-		Cfg: crawler.Config{Seeds: []string{portal.URL + "/"}, IdleSeconds: 3, RunMinutes: 1, SitePages: 5, CandidatePages: 20}}
+		Cfg: crawler.Config{Seeds: []string{portal.URL + "/"}, NoBuiltinSeeds: true, IdleSeconds: 3, RunMinutes: 1, SitePages: 5, CandidatePages: 20}}
 	env := &sources.Env{Source: sources.Source{ID: "webcrawl", MaxConcurrency: 1, PageBudget: 50, RequestIntervalMS: 1000}}
 	out, err := c.Discover(ctx, env, "incremental", nil)
 	if err != nil {

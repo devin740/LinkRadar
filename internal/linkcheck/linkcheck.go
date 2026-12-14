@@ -37,7 +37,7 @@ const (
 const Version = "linkcheck-1"
 
 // Supported lists the providers this package can check.
-var Supported = map[string]bool{linkid.Baidu: true, linkid.Quark: true, linkid.Aliyun: true, linkid.UC: true, linkid.Tianyi: true, linkid.P123: true}
+var Supported = map[string]bool{linkid.Baidu: true, linkid.Quark: true, linkid.Aliyun: true, linkid.UC: true, linkid.Tianyi: true, linkid.P123: true, linkid.Direct: true}
 
 type Result struct {
 	State   string `json:"state"`
@@ -82,6 +82,8 @@ func (c *Checker) Check(ctx context.Context, rawURL, code string) Result {
 		return c.tianyi(ctx, l.ShareID, code)
 	case linkid.P123:
 		return c.pan123(ctx, l.ShareID)
+	case linkid.Direct:
+		return c.direct(ctx, l.Canonical)
 	}
 	return Result{State: Unsupported, Summary: "该平台暂不支持检查"}
 }
@@ -372,4 +374,24 @@ func firstNonEmpty(v ...string) string {
 		}
 	}
 	return ""
+}
+
+// direct checks an ordinary download link with a one-byte range request.
+func (c *Checker) direct(ctx context.Context, u string) Result {
+	resp, err := c.Fetch.Do(ctx, u, fetch.Options{Timeout: 20 * time.Second, MaxBytes: 64 << 10, RequestInterval: 2 * time.Second,
+		Header: map[string][]string{"Range": {"bytes=0-0"}, "Accept": {"*/*"}}})
+	status := 0
+	if resp != nil {
+		status = resp.Status
+	}
+	switch {
+	case err == nil && (status == 200 || status == 206):
+		if ct := strings.ToLower(resp.ContentType); strings.Contains(ct, "text/html") {
+			return Result{State: Uncertain, Summary: "返回网页而不是文件（可能需要登录或已跳转）", Status: status}
+		}
+		return Result{State: OK, Summary: "文件可下载", Status: status}
+	case status == 404 || status == 410:
+		return Result{State: Bad, Summary: "文件不存在", Status: status}
+	}
+	return Result{State: Uncertain, Summary: "暂时无法确认", Status: status}
 }

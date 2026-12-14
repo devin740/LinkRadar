@@ -5,7 +5,9 @@ import (
 	"encoding/xml"
 	"fmt"
 	"github.com/devin740/LinkRadar/internal/i18n"
+	"github.com/devin740/LinkRadar/internal/metrics"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -31,14 +33,19 @@ func (s *Server) handleStatusPage(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	o, err := s.Metrics.Overview(ctx, st.CollectionPaused)
+	o, err := s.overview(ctx, st.CollectionPaused)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	oc := *o
-	oc.Detail = s.Metrics.Detail(ctx)
-	s.render(w, r, "status", "运行状态", &oc)
+	oc.Detail = s.detail(ctx)
+	lang, _ := langOf(r)
+	s.render(w, r, "status", "运行状态", struct {
+		*metrics.Overview
+		Activity  Activity
+		SeedCount int
+	}{&oc, s.activity(ctx).Localized(lang), s.seedCount(ctx)})
 }
 
 // handleStatusAPI is the public JSON status (no error texts, no internals).
@@ -49,7 +56,7 @@ func (s *Server) handleStatusAPI(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 404, map[string]string{"error": "status page disabled"})
 		return
 	}
-	o, err := s.Metrics.Overview(ctx, st.CollectionPaused)
+	o, err := s.overview(ctx, st.CollectionPaused)
 	if err != nil {
 		writeJSON(w, 503, map[string]string{"error": "unavailable"})
 		return
@@ -91,10 +98,13 @@ func (s *Server) recordSearch(ctx context.Context, q string, results int) {
 	}
 	_, _ = s.Pool.Exec(ctx, `INSERT INTO search_queries (query_key, keyword, last_results) VALUES ($1,$2,$3)
 		ON CONFLICT (query_key) DO UPDATE SET count = search_queries.count + 1, last_results = $3, last_at = now(), keyword = $2`, key, strings.TrimSpace(q), results)
+	if results > 0 && !slices.Contains(s.hotSearches(ctx, 12), strings.TrimSpace(q)) {
+		s.invalidate("hot:") // a term that may now be hot: refresh the list
+	}
 }
 
 // hotSearches: most searched terms of the last 7 days that returned results.
-func (s *Server) hotSearches(ctx context.Context, n int) []string {
+func (s *Server) hotSearchesDB(ctx context.Context, n int) []string {
 	if !s.st(ctx).ShowHotSearches {
 		return nil
 	}

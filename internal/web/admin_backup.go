@@ -1,0 +1,92 @@
+package web
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/devin740/LinkRadar/internal/backup"
+)
+
+// backupState is the in-process status of a backup started from the admin page.
+type backupState struct {
+	mu      sync.Mutex
+	running bool
+	started time.Time
+	lastErr string
+	lastOK  string
+}
+
+func (s *Server) adminBackups(w http.ResponseWriter, r *http.Request) {
+	s.bk.mu.Lock()
+	running, started, lastErr, lastOK := s.bk.running, s.bk.started, s.bk.lastErr, s.bk.lastOK
+	s.bk.mu.Unlock()
+	var dbSize int64
+	_ = s.Pool.QueryRow(r.Context(), `SELECT pg_database_size(current_database())`).Scan(&dbSize)
+	s.render(w, r, "admin_backups", "数据备份", map[string]any{
+		"List": backup.List(), "Available": backup.Available(), "Dir": backup.Dir(), "Free": backup.DiskFree(), "DBSize": dbSize,
+		"Running": running, "Started": started, "LastErr": lastErr, "LastOK": lastOK, "S": s.Settings.Get(r.Context()),
+	})
+}
+
+func (s *Server) adminBackupsUpdate(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	_ = r.ParseForm()
+	msg := ""
+	switch r.FormValue("action") {
+	case "run":
+		s.bk.mu.Lock()
+		if s.bk.running {
+			s.bk.mu.Unlock()
+			msg = "已有备份在进行"
+			break
+		}
+		s.bk.running, s.bk.started, s.bk.lastErr = true, time.Now(), ""
+		s.bk.mu.Unlock()
+		go func() {
+			info, err := backup.Run(context.Background(), s.Pool, s.Cfg.DatabaseURL, "manual")
+			s.bk.mu.Lock()
+			defer s.bk.mu.Unlock()
+			s.bk.running = false
+			if err != nil {
+				s.bk.lastErr = err.Error()
+				return
+			}
+			s.bk.lastOK = fmt.Sprintf("%s（%.1f MB）", info.Name, float64(info.Size)/(1<<20))
+			s.event(context.Background(), "backup_done", "", "手动备份完成："+info.Name, nil)
+		}()
+		msg = "备份已开始，完成后刷新本页即可下载"
+	case "delete":
+		if err := backup.Delete(r.FormValue("name")); err != nil {
+			msg = "删除失败：" + err.Error()
+		} else {
+			msg = "已删除 " + r.FormValue("name")
+		}
+	case "settings":
+		st := s.Settings.Get(ctx)
+		st.BackupAuto = r.FormValue("backup_auto") == "on"
+		st.BackupIntervalHours = atoiDefault(r.FormValue("backup_interval_hours"), st.BackupIntervalHours)
+		st.BackupKeep = atoiDefault(r.FormValue("backup_keep"), st.BackupKeep)
+		if _, err := s.Settings.Save(ctx, st); err != nil {
+			msg = "保存失败：" + err.Error()
+		} else {
+			msg = "已保存自动备份设置"
+		}
+	default:
+		msg = "未知操作"
+	}
+	redirectFlash(w, r, "/admin/backups", msg)
+}
+
+func (s *Server) adminBackupDownload(w http.ResponseWriter, r *http.Request) {
+	p, ok := backup.Path(r.PathValue("name"))
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+r.PathValue("name")+`"`)
+	http.ServeFile(w, r, p)
+}

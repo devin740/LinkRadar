@@ -53,6 +53,40 @@
   </form>
 </section>
 
+<section class="panel" id="proxy">
+  <div class="panel-head"><h2>网络代理</h2><span class="sub">爬虫、联网搜索、链接检查和数据共享经由代理访问国际互联网</span></div>
+  <form method="post" action="/admin/settings" class="panel-body settings-form">
+    {{template "csrf" $}}<input type="hidden" name="section" value="proxy">
+    <div class="form-grid two">
+      <label>代理地址 <input type="password" name="proxy_url" autocomplete="off" spellcheck="false" placeholder="{{if .Data.S.ProxyURL}}已保存（留空则不修改）{{else}}http://127.0.0.1:7890 或 socks5://127.0.0.1:1080{{end}}">
+        <span class="hint">支持 http、https、socks5，可带用户名密码（socks5://user:pass@host:port）。{{if .Data.EnvProxy}}未填写时使用环境变量 LR_FETCH_PROXY。{{end}}</span></label>
+      <label>使用方式 <select name="proxy_mode">
+        <option value="off" {{if eq .Data.S.ProxyMode "off"}}selected{{end}}>不使用代理</option>
+        <option value="fallback" {{if eq .Data.S.ProxyMode "fallback"}}selected{{end}}>直连失败时改走代理（推荐：国内网站直连，被墙网站走代理）</option>
+        <option value="all" {{if or (eq .Data.S.ProxyMode "all") (eq .Data.S.ProxyMode "")}}selected{{end}}>全部经代理</option>
+      </select></label>
+    </div>
+    {{if .Data.S.ProxyURL}}<input type="hidden" name="keep_proxy" value="1">{{end}}
+    <div class="row"><button type="submit" class="primary">保存代理设置</button>
+      <button type="submit" name="test" value="1">测试连通性（Google / GitHub / 百度）</button></div>
+  </form>
+</section>
+
+<section class="panel" id="ai">
+  <div class="panel-head"><h2>AI 接入</h2><span class="sub">MCP 服务器 /mcp 与 JSON API /api/v1，只读、按客户端限流</span></div>
+  <form method="post" action="/admin/settings" class="panel-body settings-form">
+    {{template "csrf" $}}<input type="hidden" name="section" value="ai">
+    <label class="check-inline"><input type="checkbox" name="ai_enabled" {{if .Data.S.AIEnabled}}checked{{end}}> 允许 AI 助手查询资源库（说明页 <a href="/ai" target="_blank">/ai</a>）</label>
+    <div class="form-grid"><label>访问令牌（可选） <input name="ai_token" value="{{.Data.S.AIToken}}" autocomplete="off" spellcheck="false" placeholder="留空则公开访问"><span class="hint">设置后客户端需带 Authorization: Bearer 令牌</span></label></div>
+    <button type="submit" class="primary">保存</button>
+  </form>
+</section>
+
+<section class="panel" id="backup">
+  <div class="panel-head"><h2>数据备份</h2><span class="sub">{{if .Data.S.BackupAuto}}自动备份：每 {{.Data.S.BackupIntervalHours}} 小时，保留 {{.Data.S.BackupKeep}} 份{{else}}自动备份已关闭{{end}}</span></div>
+  <div class="panel-body row"><a class="btn primary" href="/admin/backups">立即备份 / 下载备份</a><span class="hint">备份、下载、自动备份间隔与恢复说明都在「数据备份」页。</span></div>
+</section>
+
 <section class="panel" id="check">
   <div class="panel-head"><h2>链接检查</h2></div>
   <form method="post" action="/admin/settings" class="panel-body form-grid">

@@ -4,7 +4,7 @@
   <p class="sub">控制全网爬虫、关键词采集、网盘搜索引擎和站点来源。保存后在下一轮运行时生效，无需重启。全局开关（暂停全部采集、成人内容、联网搜索限流、链接检查）在 <a href="/admin/settings">系统设置</a>。</p></div>
 
 <nav class="tabs" aria-label="设置分区">
-  <a href="#crawler">全网爬虫</a><a href="#harvest">关键词采集</a><a href="#engines">网盘搜索引擎</a><a href="#sites">站点来源</a>
+  <a href="#crawler">全网爬虫</a><a href="#harvest">关键词采集</a><a href="#engines">网盘搜索引擎</a><a href="#sites">站点来源</a><a href="#github">GitHub 开源项目</a>
 </nav>
 
 {{with .Crawler}}{{$cc := $.Data.CC}}
@@ -18,6 +18,8 @@
       <label class="switch"><input type="checkbox" name="render" {{if not $cc.NoRender}}checked{{end}} aria-label="动态页面渲染"><span></span></label></div>
     <div class="switch-row"><div class="sw-text"><div class="sw-title">国际资源</div><div class="hint">额外从境外网址导航、开源软件与 Linux 发行版下载站、公有领域书籍影音和科研数据集等站点出发（{{len internationalSeeds}} 个），沿链接发现更多境外资源站。服务器需能访问境外网站（例如部署在香港）。</div></div>
       <label class="switch"><input type="checkbox" name="international" {{if $cc.International}}checked{{end}} aria-label="国际资源"><span></span></label></div>
+    <div class="switch-row"><div class="sw-text"><div class="sw-title">使用内置种子（{{$.Data.Builtin}} 个）</div><div class="hint">网址导航、资源导航、软件下载站、影视/书籍/游戏/课程资源站、论坛等，随版本更新；与下面自定义的种子一起使用。</div></div>
+      <label class="switch"><input type="checkbox" name="builtin_seeds" {{if not $cc.NoBuiltinSeeds}}checked{{end}} aria-label="使用内置种子"><span></span></label></div>
     <h3 class="sub-h">速度</h3>
     <div class="form-grid">
       <label>并发数 <input type="number" name="concurrency" value="{{.Concurrency}}" min="1" max="64"><span class="hint">同时抓取的页面数（不同网站之间）</span></label>
@@ -101,5 +103,19 @@
   </form>
   </div>
 </section>
+{{with .GitHub}}
+<section class="panel section" id="github">
+  <div class="panel-head"><h2>GitHub 开源项目</h2><span class="sub">「代码」页面的数据：按星标区间分片遍历 GitHub 公开仓库，记录星标变化并自动分类</span></div>
+  <div class="panel-body">
+  <form method="post" action="/admin/collect" class="settings-form">{{template "csrf" $}}<input type="hidden" name="section" value="github">
+    <div class="switch-row"><div class="sw-text"><div class="sw-title">采集 GitHub 开源项目</div><div class="hint">没有令牌时每分钟 10 次搜索请求；填写令牌后每分钟 30 次。</div></div>
+      <label class="switch"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}} aria-label="采集 GitHub 开源项目"><span></span></label></div>
+    <div class="form-grid two"><label>GitHub Token（可选） <input type="password" name="token" autocomplete="off" placeholder="{{if index .Config "token"}}已保存（留空则不修改）{{else}}ghp_… / github_pat_…（只需公开仓库只读权限）{{end}}"></label></div>
+    {{if index .Config "token"}}<label class="check-inline"><input type="checkbox" name="clear_token"> 删除已保存的令牌</label>{{end}}
+    <button type="submit" class="primary">保存</button>
+  </form>
+  </div>
+</section>
+{{end}}
 {{end}}
 {{template "bottom" .}}{{end}}

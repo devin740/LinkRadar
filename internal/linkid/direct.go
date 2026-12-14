@@ -1,0 +1,85 @@
+package linkid
+
+import (
+	"encoding/base64"
+	"net/url"
+	"path"
+	"strings"
+)
+
+// Direct is an ordinary download link: an http(s) URL of a downloadable file (archive,
+// installer, disk image, package, torrent file, e-book, audio/video file). Thunder links
+// (thunder://, base64 of "AA<url>ZZ") are decoded to the URL they carry.
+const Direct = "direct"
+
+func init() { ProviderNames[Direct] = "直链下载" }
+
+// DirectExts are file types whose links are downloads worth indexing. Documents such as PDF
+// or DOC are left out: sites link them for reading (manuals, notices), not as resources.
+var DirectExts = map[string]bool{
+	"zip": true, "rar": true, "7z": true, "tar": true, "gz": true, "tgz": true, "bz2": true, "xz": true, "zst": true,
+	"iso": true, "img": true, "esd": true, "wim": true, "vhd": true, "vhdx": true,
+	"exe": true, "msi": true, "msix": true, "appx": true, "apk": true, "xapk": true, "apks": true, "ipa": true, "dmg": true, "pkg": true,
+	"deb": true, "rpm": true, "appimage": true, "flatpak": true, "snap": true, "jar": true,
+	"torrent": true, "epub": true, "mobi": true, "azw3": true,
+	"mkv": true, "mp4": true, "avi": true, "rmvb": true, "flac": true, "ape": true, "mp3": true,
+}
+
+// ParseDirect recognises a direct download URL (absolute, or already resolved).
+func ParseDirect(raw string) (Link, bool) {
+	raw = strings.TrimSpace(raw)
+	if strings.HasPrefix(strings.ToLower(raw), "thunder://") {
+		b, err := base64.StdEncoding.DecodeString(strings.TrimRight(raw[len("thunder://"):], "/"))
+		if err != nil {
+			return Link{}, false
+		}
+		inner := strings.TrimSuffix(strings.TrimPrefix(string(b), "AA"), "ZZ")
+		if l, err := Parse(inner); err == nil {
+			l.Raw = raw
+			return l, true
+		}
+		l, ok := ParseDirect(inner)
+		if ok {
+			l.Raw = raw
+		}
+		return l, ok
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+		return Link{}, false
+	}
+	p, err := url.PathUnescape(u.EscapedPath())
+	if err != nil {
+		p = u.Path
+	}
+	e := strings.ToLower(strings.TrimPrefix(path.Ext(p), "."))
+	if !DirectExts[e] {
+		return Link{}, false
+	}
+	host := strings.TrimPrefix(strings.ToLower(u.Host), "www.")
+	u.Fragment = ""
+	id := "dl:" + host + u.EscapedPath()
+	if u.RawQuery != "" && len(u.RawQuery) < 200 && !strings.Contains(strings.ToLower(u.RawQuery), "token") &&
+		!strings.Contains(strings.ToLower(u.RawQuery), "sign") && !strings.Contains(strings.ToLower(u.RawQuery), "expires") {
+		id += "?" + u.RawQuery // a query that names the file is part of it; expiring signatures are not
+	} else {
+		u.RawQuery = ""
+	}
+	if len(id) > 600 {
+		return Link{}, false
+	}
+	return Link{Provider: Direct, ShareID: id, Identity: id, Canonical: u.String(), Raw: raw}, true
+}
+
+// FileName is the file name of a direct link (for titles when a page has none).
+func FileName(l Link) string {
+	if l.Provider != Direct {
+		return ""
+	}
+	u, err := url.Parse(l.Canonical)
+	if err != nil {
+		return ""
+	}
+	n, _ := url.PathUnescape(path.Base(u.EscapedPath()))
+	return n
+}

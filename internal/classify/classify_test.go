@@ -36,20 +36,24 @@ func TestZipAloneIsNotSoftware(t *testing.T) {
 
 func TestRulesCombine(t *testing.T) {
 	e := testEngine()
-	if r := e.Classify(Input{Title: "繁花 第二季 电视剧 4K"}); r.Category != "video" {
+	if r := e.Classify(Input{Title: "繁花 第二季 电视剧 4K"}); r.Category != "tv" {
 		t.Errorf("%+v", r)
 	}
-	if r := e.Classify(Input{Title: "寻妻路上（149集）", SourceHints: []string{"短剧"}}); r.Category != "video" {
+	if r := e.Classify(Input{Title: "寻妻路上（149集）", SourceHints: []string{"短剧"}}); r.Category != "shortdrama" {
 		t.Errorf("%+v", r)
 	}
-	if r := e.Classify(Input{Title: "Python 教程 工具"}); r.Category != "course" {
+	if r := e.Classify(Input{Title: "Python 教程 工具"}); r.Category != "programming" {
 		t.Errorf("%+v", r)
 	}
 	if r := e.Classify(Input{Title: "x", UpstreamType: "movie"}); r.Category != "video" {
 		t.Errorf("%+v", r)
 	}
-	// Ambiguous: software 0.7 vs course 0.7 -> no clear lead -> uncategorized.
-	if r := e.Classify(Input{Title: "软件 教程"}); r.Category != Uncategorized {
+	// a tutorial about software is a course
+	if r := e.Classify(Input{Title: "软件 教程"}); r.Category != "course" {
+		t.Errorf("software tutorial got %s", r.Category)
+	}
+	// Ambiguous: two equal weak signals -> no clear lead -> uncategorized.
+	if r := e.Classify(Input{Title: "资源合集 abc"}); r.Category != Uncategorized {
 		t.Errorf("ambiguous got %s", r.Category)
 	}
 	// word boundary: "ts" must not match inside "tests"
@@ -99,7 +103,7 @@ func TestTreePicksSubcategory(t *testing.T) {
 	if e.Parent("tv") != "video" || e.Parent("video") != "video" {
 		t.Fatal("Parent")
 	}
-	if NewEngineWithTree(rules, nil).Version() == e.Version() {
+	if NewEngineWithTree(rules, nil).Version() == NewEngineWithTree(rules, map[string]string{"bluray": "movie"}).Version() {
 		t.Fatal("tree must be part of the rules version")
 	}
 }
@@ -128,4 +132,34 @@ func contains(s []string, v string) bool {
 		}
 	}
 	return false
+}
+
+// Titles that used to stay uncategorized (samples from the live library).
+func TestStructuralFeatures(t *testing.T) {
+	e := testEngine()
+	for title, want := range map[string]string{
+		"最后的巫师猎人 (2015)":                          "video",
+		"IINA 1.4.0 视频播放器":                        "software",
+		"MAMP PRO 6.9.0 Web服务器集成开发环境":             "software",
+		"最新版闲鱼转转交易猫客服台源码":                         "sourcecode",
+		"7B2 PRO主题5.4.2免授权直接安装":                   "sourcecode",
+		"初音未来 青绿色双马尾 金色麦田 黄昏落日 手机静态壁纸":            "wallpaper",
+		"PR模板-竖屏电影胶片光效闪烁视频转场预设":                   "template",
+		"S-三体.多人有声剧--猫-耳--260集全-【已经完结】":           "audiobook",
+		"动物庄园.azw3":                               "book",
+		"寇雅婷《繁花似锦HQⅡ》(2026) 头版限量编号 低速原抓WAV + CUE": "lossless",
+		"2027《曲一线•5年中考3年模拟初中试卷》（8年级全一册）（化学）":      "k12",
+		"李艳芳《历年考研数学真题解析》（数一二三）":                   "exam",
+		"《罗马之血(Blood Of Rome)》Build27290061官方中文版": "pcgame",
+		"扮演美强马甲的我，虐哭漫画读者（124集）AI短剧 (2026)":        "shortdrama",
+		"极速风流 (臻彩) 4K HDR 杜比视界":                   "video",
+		"Microsoft office 2024 专业增强版":             "software",
+		"雷老师Python2026":                           "programming",
+	} {
+		r := e.Classify(Input{Title: title})
+		got := r.Category
+		if got != want && BuiltinParents[got] != want {
+			t.Errorf("%s: got %s want %s (scores %v)", title, got, want, r.Scores)
+		}
+	}
 }

@@ -4,6 +4,8 @@
 {{define "icon-theme"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>{{end}}
 {{define "icon-menu"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>{{end}}
 
+{{define "icon-github"}}<svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>{{end}}
+{{define "mname"}}{{$l := index . 0}}{{$zh := index . 1}}{{$en := index . 2}}{{if $en}}{{if hasPrefix $l "zh"}}{{$zh}}{{else}}{{$en}}{{end}}{{else}}{{t $zh}}{{end}}{{end}}
 {{define "icon-globe"}}<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>{{end}}
 
 {{define "head"}}<!DOCTYPE html>
@@ -38,6 +40,7 @@
     <a class="side-link" href="/admin/sources" {{if hasPrefix .Path "/admin/sources"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/></svg>{{t "来源"}}</a>
     <a class="side-link" href="/admin/collect" {{if hasPrefix .Path "/admin/collect"}}aria-current="page"{{end}}>{{template "icon-gear"}}{{t "采集设置"}}</a>
     <a class="side-link" href="/admin/federation" {{if hasPrefix .Path "/admin/federation"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="m8.6 10.6 6.8-3.2M8.6 13.4l6.8 3.2"/></svg>{{t "数据共享"}}</a>
+    <a class="side-link" href="/admin/backups" {{if hasPrefix .Path "/admin/backups"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>{{t "数据备份"}}</a>
     <a class="side-link" href="/admin/jobs" {{if or (hasPrefix .Path "/admin/jobs") (hasPrefix .Path "/admin/runs")}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h10M4 18h7"/><circle cx="18" cy="17" r="3"/></svg>{{t "任务中心"}}</a>
     <a class="side-link" href="/admin/events" {{if hasPrefix .Path "/admin/events"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 8v5l3 2"/><circle cx="12" cy="12" r="9"/></svg>{{t "事件日志"}}</a>
     <div class="side-group">{{t "内容"}}</div>
@@ -70,14 +73,24 @@
     <a class="brand" href="/">{{if .Site.Logo}}<img src="{{.Site.Logo}}" alt="" class="logo">{{else}}{{template "brandmark"}}{{end}}<span>{{.Site.Name}}</span></a>
     <nav class="primary-nav" id="main-nav" aria-label="{{t "主导航"}}">
       <a href="/" {{if eq .Nav "home"}}aria-current="page"{{end}}>{{t "首页"}}</a>
-      {{range navSections}}<a href="/c/{{.Slug}}" {{if eq $.Nav .Slug}}aria-current="page"{{end}}>{{t .Name}}</a>{{end}}
-      <a href="/sites" {{if eq .Nav "sites"}}aria-current="page"{{end}}>{{t "网址"}}</a>
+      {{range .Menu}}<div class="nav-item{{if .Children}} has-menu{{end}}">
+        <a href="{{.Href}}" {{if eq $.Nav .Key}}aria-current="page"{{end}}>{{t .Name}}</a>
+        {{if .Children}}<div class="mega" role="group" aria-label="{{t .Name}}">
+          <div class="mega-inner">
+            <a class="mega-all" href="{{.Href}}">{{t "全部"}}{{t .Name}} <small>{{compact .Count}}</small> →</a>
+            <div class="mega-cols">{{range .Children}}<div class="mega-col">
+              <a class="mega-h" href="{{.Href}}">{{template "mname" (list $.L .Name .NameEN)}} <small>{{compact .Count}}</small></a>
+              {{range .Children}}<a href="{{.Href}}">{{template "mname" (list $.L .Name .NameEN)}}</a>{{end}}
+            </div>{{end}}</div>
+          </div>
+        </div>{{end}}
+      </div>{{end}}
     </nav>
     <div class="topbar-tools">
       <form class="quick-search" action="/search" method="get" role="search">
         <label class="sr" for="hq">{{t "搜索资源"}}</label>
         {{template "icon-search"}}
-        <input id="hq" type="search" name="q" value="{{.Query.Get "q"}}" placeholder="{{t "搜索资源…"}}" maxlength="60" autocomplete="off">
+        <input id="hq" type="search" name="q" value="{{.Query.Get "q"}}" placeholder="{{t "搜索资源（同时联网搜索）…"}}" maxlength="60" autocomplete="off">
       </form>
       <details class="menu lang-menu">
         <summary class="icon-btn" title="{{t "语言"}}" aria-label="{{t "语言"}}">{{template "icon-globe"}}</summary>
@@ -87,11 +100,14 @@
         </div>
       </details>
       {{if .Site.PublicStatus}}<a class="icon-btn status-icon" href="/status" title="{{t "运行状态"}}" aria-label="{{t "运行状态"}}"{{if eq .Nav "status"}} aria-current="page"{{end}}>{{template "icon-pulse"}}{{with .Status}}<span class="dot {{.Level}}" aria-hidden="true"></span>{{end}}</a>{{end}}
+      <a class="icon-btn" href="{{.Repo}}" target="_blank" rel="noopener" title="{{t "开源项目 · GitHub"}}" aria-label="GitHub">{{template "icon-github"}}</a>
       <details class="menu settings-menu">
         <summary class="icon-btn" title="{{t "设置"}}" aria-label="{{t "设置"}}">{{template "icon-gear"}}</summary>
         <div class="menu-pop">
           <button type="button" data-theme-toggle>{{template "icon-theme"}}{{t "深色 / 浅色主题"}}</button>
           <a href="/admin">{{template "icon-gear"}}{{if .Admin}}{{t "管理后台"}}{{else}}{{t "后台登录"}}{{end}}</a>
+          <a href="/admin/settings#proxy">{{template "icon-globe"}}{{t "网络代理"}}</a>
+          <a href="/admin/backups">{{template "icon-gear"}}{{t "数据备份"}}</a>
         </div>
       </details>
       <button class="icon-btn nav-toggle" type="button" aria-controls="main-nav" aria-expanded="false" data-nav-toggle aria-label="{{t "菜单"}}">{{template "icon-menu"}}</button>
@@ -130,7 +146,7 @@
       <p class="small faint" style="max-width:520px">{{if .Site.Footer}}{{.Site.Footer}}{{else}}{{t "本站仅索引公开页面上出现的分享链接与磁力链接，不存储任何文件；可用性以检查结果为准，“待检查”或“未知”不代表可下载。"}}{{end}}</p>
     </div>
     <nav aria-label="{{t "资源"}}"><h4>{{t "资源"}}</h4>{{range navSections}}<a href="/c/{{.Slug}}">{{t .Name}}</a>{{end}}</nav>
-    <nav aria-label="{{t "更多"}}"><h4>{{t "更多"}}</h4><a href="/sites">{{t "网址"}}</a>{{if .Site.PublicStatus}}<a href="/status">{{t "运行状态"}}</a>{{end}}<a href="/feed.xml">{{t "RSS 订阅"}}</a><a href="/admin">{{t "管理"}}</a></nav>
+    <nav aria-label="{{t "更多"}}"><h4>{{t "更多"}}</h4><a href="/sites">{{t "网址"}}</a>{{if .Site.PublicStatus}}<a href="/status">{{t "运行状态"}}</a>{{end}}<a href="/feed.xml">{{t "RSS 订阅"}}</a><a href="/ai">{{t "AI 接入"}}</a><a href="{{.Repo}}" target="_blank" rel="noopener">GitHub</a><a href="/admin">{{t "管理"}}</a></nav>
     <nav aria-label="{{t "语言"}}" class="footer-langs"><h4>{{t "语言"}}</h4>{{range .Langs}}<a href="/lang?l={{.Code}}&amp;next={{$.Path}}" lang="{{.Code}}">{{.Name}}</a>{{end}}</nav>
   </div>
 </footer>
@@ -241,12 +257,14 @@
   <div class="panel-body">
     {{$w := .Web}}{{with .Worker}}{{$w = .}}{{end}}
     <div class="kpis gauges">
-      <div class="kpi kpi-ring"><div>{{usageRing $w.LoadPct (t "CPU 负载")}}</div><div><div class="k-label">{{t "CPU 负载"}}</div><div class="k-foot"><span class="small">{{tf "%d 核 · 1 分钟负载 %.2f" $w.CPUs (index $w.Load 0)}}</span></div></div></div>
+      <div class="kpi kpi-ring"><div>{{usageRing $w.CPUOrLoadPct (t "CPU")}}</div><div><div class="k-label">{{t "CPU 使用率"}}</div><div class="k-foot"><span class="small">{{tf "%d 核 · 1 分钟负载 %.2f" $w.CPUs (index $w.Load 0)}}</span></div></div></div>
       <div class="kpi kpi-ring"><div>{{usageRing $w.MemUsedPct (t "内存")}}</div><div><div class="k-label">{{t "内存"}}</div><div class="k-foot"><span class="small">{{size $w.MemUsed}} / {{size $w.MemTotal}}</span></div></div></div>
       <div class="kpi kpi-ring"><div>{{usageRing $w.DiskUsedPct (t "磁盘")}}</div><div><div class="k-label">{{t "磁盘"}}</div><div class="k-foot"><span class="small">{{size $w.DiskUsed}} / {{size $w.DiskTotal}} · {{t "可用"}} {{size $w.DiskFree}}</span></div></div></div>
       <div class="kpi"><div class="k-label">{{t "数据库"}}</div><div class="k-value">{{size .DBSize}}</div><div class="k-foot"><span class="small">{{tf "%d 个连接" .DBConns}}</span></div></div>
       <div class="kpi"><div class="k-label">{{t "采集进程内存"}}</div><div class="k-value">{{with .Worker}}{{size .ProcRSS}}{{else}}—{{end}}</div><div class="k-foot"><span class="small">{{with .Worker}}{{tf "%d 个协程" .Goroutines}} · {{t "启动于"}} {{since .StartedAt}}{{else}}{{t "未上报"}}{{end}}</span></div></div>
       <div class="kpi"><div class="k-label">{{t "网站进程内存"}}</div><div class="k-value">{{size .Web.ProcRSS}}</div><div class="k-foot"><span class="small">{{tf "%d 个协程" .Web.Goroutines}}</span></div></div>
+      <div class="kpi"><div class="k-label">{{t "采集网络"}}</div><div class="k-value small-value">↓ {{rate $w.NetRxRate}}</div><div class="k-foot"><span class="small">↑ {{rate $w.NetTxRate}} · {{t "累计下载"}} {{size $w.NetRxTotal}}</span></div></div>
+      <div class="kpi"><div class="k-label">{{t "持续运行"}}</div><div class="k-value">{{if $w.Uptime}}{{tf "%d 天" (days $w.Uptime)}}{{else}}—{{end}}</div><div class="k-foot"><span class="small">{{t "服务器开机时长"}}</span></div></div>
     </div>
     <h3 class="sub-h">{{t "数据表占用"}}</h3>
     <div class="table-wrap"><table><thead><tr><th>{{t "数据"}}</th><th class="num">{{t "占用"}}</th><th>{{t "占比"}}</th></tr></thead><tbody>
@@ -288,3 +306,60 @@
   </div>
 </section>
 {{end}}{{end}}
+
+{{define "meter"}}<div class="meter {{.Level}}" data-meter="{{.Key}}"><div class="meter-top"><span>{{.Label}}</span><strong data-meter-val>{{.Value}}</strong></div><div class="meter-bar"><span style="width:{{.Pct}}%"></span></div>{{if .Sub}}<div class="meter-sub faint" data-meter-sub>{{.Sub}}</div>{{end}}</div>{{end}}
+
+{{define "console"}}{{$a := .}}
+<section class="console" data-activity aria-label="{{t "实时动态"}}">
+  <div class="console-main">
+    <div class="console-head">
+      <span class="live-badge"><span class="live-dot-anim" aria-hidden="true"></span>{{t "正在工作"}}</span>
+      <h2>{{t "实时动态"}}</h2>
+      <span class="console-rate"><strong data-act="pages_min">{{$a.PagesMin}}</strong> {{t "页/分钟"}} · <strong data-act="new_hour">{{$a.NewHour}}</strong> {{t "条新资源/小时"}}</span>
+    </div>
+    <div class="console-cols">
+      <div class="console-col">
+        <h3>{{t "爬虫正在读取"}}</h3>
+        <ul class="feed mono" data-feed="fetches">{{range $a.Fetches}}<li class="{{if .OK}}ok{{else}}bad{{end}}"><span class="feed-text">{{.Text}}</span><span class="feed-sub">{{.Sub}}</span><time data-ts="{{.At.Unix}}">{{ago .At}}</time></li>{{else}}<li class="faint">{{t "暂无"}}</li>{{end}}</ul>
+      </div>
+      <div class="console-col">
+        <h3>{{t "进行中的任务"}}</h3>
+        <ul class="feed" data-feed="running">{{range $a.Running}}<li class="run"><span class="spinner" aria-hidden="true"></span><span class="feed-text">{{.Text}}</span><span class="feed-sub">{{.Sub}}</span></li>{{else}}<li class="faint">{{t "空闲，等待下一轮调度"}}</li>{{end}}</ul>
+        <h3>{{t "刚刚完成"}}</h3>
+        <ul class="feed" data-feed="runs">{{range $a.Runs}}<li class="{{if .OK}}ok{{else}}bad{{end}}"><span class="feed-text">{{.Text}}</span><span class="feed-sub">{{.Sub}}</span><time data-ts="{{.At.Unix}}">{{ago .At}}</time></li>{{end}}</ul>
+      </div>
+    </div>
+  </div>
+  <aside class="console-side">
+    <h3>{{t "服务器"}}{{if $a.Sys.Uptime}} <span class="faint small">· {{tf "已运行 %d 天" (days $a.Sys.Uptime)}}</span>{{end}}</h3>
+    {{with $a.Sys}}
+    {{template "meter" (dict "Key" "cpu" "Label" (t "CPU") "Value" (printf "%d%%" .CPUPct) "Pct" (clampPct .CPUPct) "Level" (usageLevel .CPUPct) "Sub" (tf "%d 核" .CPUs))}}
+    {{template "meter" (dict "Key" "mem" "Label" (t "内存") "Value" (printf "%d%%" .MemPct) "Pct" (clampPct .MemPct) "Level" (usageLevel .MemPct) "Sub" (printf "%s / %s" (size .MemUsed) (size .MemTotal)))}}
+    {{template "meter" (dict "Key" "disk" "Label" (t "磁盘") "Value" (printf "%d%%" .DiskPct) "Pct" (clampPct .DiskPct) "Level" .DiskLevel "Sub" (printf "%s %s" (t "可用") (size .DiskFree)))}}
+    <div class="side-facts">
+      <div><span>{{t "数据库"}}</span><strong data-act="db_size">{{size .DBSize}}</strong></div>
+      <div><span>{{t "网络"}}</span><strong data-act="net">↓ {{rate .NetRx}} · ↑ {{rate .NetTx}}</strong></div>
+    </div>
+    {{if ne .DiskLevel "good"}}<div class="disk-alert {{.DiskLevel}}" role="alert">{{t "存储空间不足：请清理磁盘、扩容或在后台调低数据保留天数，并及时备份数据库。"}}</div>{{end}}
+    {{end}}
+  </aside>
+</section>
+{{end}}
+
+{{define "console-mini"}}{{$a := .}}
+<section class="console-mini" data-activity aria-label="{{t "实时动态"}}">
+  <div class="cm-head">
+    <span class="live-badge"><span class="live-dot-anim" aria-hidden="true"></span>{{t "正在工作"}}</span>
+    <span class="console-rate"><strong data-act="pages_min">{{$a.PagesMin}}</strong> {{t "页/分钟"}} · <strong data-act="new_hour">{{$a.NewHour}}</strong> {{t "条新资源/小时"}}</span>
+    {{with $a.Sys}}<span class="cm-sys">
+      <span>CPU <strong data-mini="cpu">{{clampPct .CPUPct}}%</strong></span>
+      <span>{{t "内存"}} <strong data-mini="mem">{{.MemPct}}%</strong></span>
+      <span class="{{.DiskLevel}}">{{t "磁盘"}} <strong data-mini="disk">{{.DiskPct}}%</strong></span>
+      <span>{{t "数据库"}} <strong data-act="db_size">{{size .DBSize}}</strong></span>
+    </span>{{end}}
+    <a class="cm-more" href="/status">{{t "查看运行详情"}} →</a>
+  </div>
+  <ul class="feed mono cm-feed" data-feed="fetches" data-limit="3">{{range $i, $f := $a.Fetches}}{{if lt $i 3}}<li class="{{if $f.OK}}ok{{else}}bad{{end}}"><span class="feed-text">{{$f.Text}}</span><span class="feed-sub">{{$f.Sub}}</span><time data-ts="{{$f.At.Unix}}">{{ago $f.At}}</time></li>{{end}}{{end}}</ul>
+  {{with $a.Sys}}{{if ne .DiskLevel "good"}}<div class="disk-alert {{.DiskLevel}}" role="alert">{{t "存储空间不足：请清理磁盘、扩容或在后台调低数据保留天数，并及时备份数据库。"}}</div>{{end}}{{end}}
+</section>
+{{end}}

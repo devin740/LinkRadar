@@ -121,3 +121,27 @@ func TestFeedParsing(t *testing.T) {
 		t.Fatalf("atom: %v", p)
 	}
 }
+
+func TestTrapURLs(t *testing.T) {
+	for _, u := range []string{
+		"https://bgrdh.com/login/?redirect_to=https%3A%2F%2Fwww.bgrdh.com", "https://ex.com/wp-login.php?action=lostpassword",
+		"https://ex.com/a/b/a/b/a/b/x", "https://ex.com/forum.php?mod=logging&action=login",
+		"https://ex.com/user/register", "https://ex.com/feed/",
+	} {
+		if Normalize(nil, u) != "" {
+			t.Errorf("trap not filtered: %s", u)
+		}
+	}
+	for _, u := range []string{"https://ex.com/post/123.html", "https://ex.com/tag/movie/page/2", "https://ex.com/forum.php?mod=viewthread&tid=1",
+		"https://ex.com/login-free-software.html", "https://ex.com/?s=cad"} {
+		if Normalize(nil, u) == "" {
+			t.Errorf("good URL filtered: %s", u)
+		}
+	}
+	if n := Normalize(nil, "https://ex.com/post/1?replytocom=55"); n != "https://ex.com/post/1" {
+		t.Errorf("comment variant not collapsed: %s", n)
+	}
+	if n := Normalize(nil, "https://ex.com/p/1?from=timeline&id=3"); n != "https://ex.com/p/1?id=3" {
+		t.Errorf("tracking param kept: %s", n)
+	}
+}

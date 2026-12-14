@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
@@ -56,6 +57,19 @@ type Config struct {
 	IdleSeconds          int      `json:"idle_seconds"`           // a worker stops after this long without due pages (default 30)
 	NoRender             bool     `json:"no_render"`              // never use the headless browser
 	International        bool     `json:"international"`          // also start from InternationalSeeds
+	NoBuiltinSeeds       bool     `json:"no_builtin_seeds"`       // only the configured seeds, not DefaultSeeds
+}
+
+// AllSeeds is the configured seeds plus the built-in and (optionally) international ones.
+func (c Config) AllSeeds() []string {
+	lists := [][]string{c.Seeds}
+	if !c.NoBuiltinSeeds {
+		lists = append(lists, DefaultSeeds)
+	}
+	if c.International {
+		lists = append(lists, InternationalSeeds)
+	}
+	return concat(lists...)
 }
 
 // Defaults fills unset values.
@@ -103,6 +117,7 @@ type Crawler struct {
 
 	mu        sync.Mutex
 	robots    map[string]*Robots
+	latency   sync.Map                  // host -> smoothed response time
 	boiler    map[string]map[string]int // host -> link identity -> pages in this run
 	queueSize atomic.Int64
 	exclude   []string
@@ -113,7 +128,7 @@ func (c *Crawler) Capabilities() []string {
 }
 
 type runStats struct {
-	pages, failed, skipped, resourcePages, links, newSites, newPages, requests, rendered, sitemapPages atomic.Int64
+	pages, failed, skipped, resourcePages, links, newSites, newPages, requests, rendered, sitemapPages, notModified atomic.Int64
 }
 
 type item struct {
@@ -213,8 +228,8 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _
 	res.Stats = sources.Stats{ListPages: int(st.pages.Load()), DetailPages: int(st.resourcePages.Load()), DetailErrors: int(st.failed.Load()),
 		Links: int(st.links.Load()), NewItems: int(st.newSites.Load()), Requests: int(st.requests.Load()), Skipped: int(st.skipped.Load()),
 		ListItems: int(st.newPages.Load())}
-	res.Notes = append(res.Notes, fmt.Sprintf("读取 %d 页（浏览器渲染 %d、失败 %d、robots 跳过 %d），含资源链接的页面 %d，链接 %d 条，新发现网站 %d 个，新入队页面 %d（其中来自 sitemap %d）",
-		st.pages.Load(), st.rendered.Load(), st.failed.Load(), st.skipped.Load(), st.resourcePages.Load(), st.links.Load(), st.newSites.Load(), st.newPages.Load(), st.sitemapPages.Load()))
+	res.Notes = append(res.Notes, fmt.Sprintf("读取 %d 页（浏览器渲染 %d、失败 %d、robots 跳过 %d），含资源链接的页面 %d，链接 %d 条，新发现网站 %d 个，新入队页面 %d（其中来自 sitemap %d），未变化跳过 %d",
+		st.pages.Load(), st.rendered.Load(), st.failed.Load(), st.skipped.Load(), st.resourcePages.Load(), st.links.Load(), st.newSites.Load(), st.newPages.Load(), st.sitemapPages.Load(), st.notModified.Load()))
 	if st.pages.Load() == 0 {
 		res.ZeroReason = sources.ZeroNoUpdates
 	}
@@ -236,12 +251,30 @@ func (c *Crawler) prepare(ctx context.Context) error {
 	if _, err := c.Pool.Exec(ctx, `UPDATE crawl_frontier SET state='queued', lease_until=NULL WHERE state='running' AND lease_until < now()`); err != nil {
 		return err
 	}
-	seeds := c.Cfg.Seeds
-	if c.Cfg.International {
-		seeds = append(append([]string(nil), seeds...), InternationalSeeds...)
+	seeds := c.Cfg.AllSeeds()
+	// only seeds not queued and not read in the last day need (re)queueing
+	norm := make([]string, 0, len(seeds))
+	for _, sd := range seeds {
+		if n := Normalize(nil, sd); n != "" {
+			norm = append(norm, n)
+		}
 	}
-	for _, s := range seeds {
-		u, err := url.Parse(Normalize(nil, s))
+	fresh := map[string]bool{}
+	if rows, err := c.Pool.Query(ctx, `SELECT url FROM crawl_frontier WHERE url = ANY($1)
+		AND (state IN ('queued','running') OR fetched_at > now() - interval '24 hours')`, norm); err == nil {
+		for rows.Next() {
+			var u string
+			if rows.Scan(&u) == nil {
+				fresh[u] = true
+			}
+		}
+		rows.Close()
+	}
+	for _, s := range norm {
+		if fresh[s] {
+			continue
+		}
+		u, err := url.Parse(s)
 		if err != nil || u.Host == "" || !c.crawlable(u) {
 			continue
 		}
@@ -357,6 +390,11 @@ func (c *Crawler) excluded(host string) bool {
 func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interval time.Duration, st *runStats) {
 	bg := context.Background()
 	u, err := url.Parse(it.URL)
+	if err == nil && !it.IsHome && Normalize(nil, it.URL) == "" { // queued before the trap filters existed
+		c.finish(bg, it, "skipped", 0, 0, "url filter")
+		st.skipped.Add(1)
+		return
+	}
 	if err != nil || c.excluded(it.Host) {
 		c.finish(bg, it, "skipped", 0, 0, "excluded")
 		st.skipped.Add(1)
@@ -399,9 +437,35 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 	if rb.CrawlDelay > iv {
 		iv = min(rb.CrawlDelay, 60*time.Second)
 	}
+	// AutoThrottle: a slow server gets proportionally more time between our requests
+	if lat := c.hostLatency(it.Host); lat > iv {
+		iv = min(lat, 30*time.Second)
+	}
+	hdr := map[string][]string{"Accept": {"text/html,application/xhtml+xml;q=0.9,*/*;q=0.3"}}
+	var etag, lastMod string
+	_ = c.Pool.QueryRow(ctx, `SELECT etag, last_modified FROM crawl_frontier WHERE url=$1`, it.URL).Scan(&etag, &lastMod)
+	if etag != "" {
+		hdr["If-None-Match"] = []string{etag}
+	}
+	if lastMod != "" {
+		hdr["If-Modified-Since"] = []string{lastMod}
+	}
 	st.requests.Add(1)
-	resp, err := c.Fetch.Do(ctx, it.URL, fetch.Options{Timeout: 15 * time.Second, RequestInterval: iv, MaxWait: 10 * time.Second, MaxBytes: 3 << 20,
-		Header: map[string][]string{"Accept": {"text/html,application/xhtml+xml;q=0.9,*/*;q=0.3"}}})
+	t0 := time.Now()
+	resp, err := c.Fetch.Do(ctx, it.URL, fetch.Options{Timeout: 15 * time.Second, RequestInterval: iv, MaxWait: 10 * time.Second, MaxBytes: 3 << 20, Header: hdr})
+	if err == nil {
+		c.observeLatency(it.Host, time.Since(t0))
+	}
+	if err == nil && resp.Status == http.StatusNotModified {
+		st.notModified.Add(1)
+		c.finish(bg, it, "done", resp.Status, 0, "")
+		_, _ = c.Pool.Exec(bg, `UPDATE sites SET last_crawled_at=now() WHERE id=$1`, it.SiteID)
+		return
+	}
+	if err == nil && (resp.Header.Get("ETag") != "" || resp.Header.Get("Last-Modified") != "") {
+		_, _ = c.Pool.Exec(bg, `UPDATE crawl_frontier SET etag=$2, last_modified=$3 WHERE url=$1`, it.URL,
+			cut(resp.Header.Get("ETag"), 200), cut(resp.Header.Get("Last-Modified"), 100))
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			c.deferHost(bg, it, time.Minute)
@@ -462,7 +526,7 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 			return
 		}
 	}
-	nLinks := c.harvestLinks(bg, it, site, doc, page, st)
+	nLinks := c.harvestLinks(bg, it, site, base, doc, page, st)
 	c.followLinks(bg, it, site, base, doc, st)
 	if it.IsHome && (site.ResourcePages > 0 || candidateCategories[site.Category]) {
 		var feeds []string
@@ -477,6 +541,24 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 	}
 	c.finish(bg, it, "done", resp.Status, nLinks, "")
 	_, _ = c.Pool.Exec(bg, `UPDATE sites SET pages_crawled=pages_crawled+1, last_crawled_at=now() WHERE id=$1`, it.SiteID)
+}
+
+// hostLatency is the smoothed response time of a host (Scrapy's AutoThrottle idea: wait
+// about as long between requests as the server takes to answer one).
+func (c *Crawler) hostLatency(host string) time.Duration {
+	if v, ok := c.latency.Load(host); ok {
+		return v.(time.Duration)
+	}
+	return 0
+}
+
+func (c *Crawler) observeLatency(host string, d time.Duration) {
+	prev := c.hostLatency(host)
+	if prev == 0 {
+		c.latency.Store(host, d)
+		return
+	}
+	c.latency.Store(host, (prev*7+d*3)/10)
 }
 
 // queueSitemap adds the pages a resource site lists in its feeds and sitemaps to the frontier (within the
@@ -644,8 +726,9 @@ var genericLabel = map[string]bool{"下载": true, "下载地址": true, "点击
 	"百度网盘": true, "夸克网盘": true, "阿里云盘": true, "迅雷网盘": true, "uc网盘": true, "磁力链接": true, "立即下载": true, "本地下载": true}
 
 // harvestLinks extracts netdisk/magnet links from the page into the resource library.
-func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, doc *goquery.Document, m pageMeta, st *runStats) int {
+func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, base *url.URL, doc *goquery.Document, m pageMeta, st *runStats) int {
 	found := linkid.ExtractHTML(doc.Find("body"))
+	found = append(found, directLinks(base, doc, found)...)
 	if len(found) == 0 {
 		return 0
 	}
@@ -718,6 +801,46 @@ func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, doc 
 		c.reclassifySite(ctx, site.ID, it.Host)
 	}
 	return len(kept)
+}
+
+// directLinks finds ordinary download links (relative hrefs included) that ExtractHTML, which
+// only sees absolute URLs, missed. A page listing very many files (a mirror's directory
+// index) contributes only its first files.
+func directLinks(base *url.URL, doc *goquery.Document, have []linkid.Found) []linkid.Found {
+	seen := map[string]bool{}
+	for _, f := range have {
+		seen[f.Link.Provider+"|"+f.Link.Identity] = true
+	}
+	var out []linkid.Found
+	doc.Find("body a[href]").EachWithBreak(func(_ int, a *goquery.Selection) bool {
+		if len(out) >= 60 {
+			return false
+		}
+		href := strings.TrimSpace(a.AttrOr("href", ""))
+		if href == "" || strings.HasPrefix(href, "#") || strings.HasPrefix(strings.ToLower(href), "javascript:") {
+			return true
+		}
+		ref, err := url.Parse(href)
+		if err != nil {
+			return true
+		}
+		abs := href
+		if base != nil && !strings.HasPrefix(strings.ToLower(href), "thunder:") {
+			abs = base.ResolveReference(ref).String()
+		}
+		l, ok := linkid.ParseDirect(abs)
+		if !ok || seen[l.Provider+"|"+l.Identity] {
+			return true
+		}
+		seen[l.Provider+"|"+l.Identity] = true
+		label := strings.Join(strings.Fields(a.Text()), " ")
+		if n := len([]rune(label)); n < 4 || genericLabel[strings.ToLower(label)] || strings.Contains(label, "下载") && n < 8 {
+			label = linkid.FileName(l)
+		}
+		out = append(out, linkid.Found{Link: l, Evidence: "anchor_href", Label: label})
+		return true
+	})
+	return out
 }
 
 var reLabelNoise = regexp.MustCompile(`(?i)\s*(提取码|访问码|密码|pwd|code)\s*[:：=]?\s*[a-z0-9]{4,8}|(https?://|magnet:)\S+|[（(]?(百度|夸克|阿里|迅雷|天翼|UC|115|123)(网盘|云盘|云)[)）]?`)

@@ -111,7 +111,8 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		p := arg(q.TSQuery())
 		if f.TaskID != "" {
 			// results the online search linked to this query may not repeat the keyword verbatim
-			where = append(where, "(r.search_tsv @@ "+p+"::tsquery OR r.id IN (SELECT resource_id FROM search_task_results WHERE task_id="+arg(f.TaskID)+"::uuid))")
+			// a UNION keeps both sides on their indexes (an OR would scan every resource)
+			where = append(where, "r.id IN (SELECT id FROM resources WHERE search_tsv @@ "+p+"::tsquery UNION SELECT resource_id FROM search_task_results WHERE task_id="+arg(f.TaskID)+"::uuid)")
 		} else {
 			where = append(where, "r.search_tsv @@ "+p+"::tsquery")
 		}
@@ -179,7 +180,7 @@ type CategoryCount struct {
 
 // categoryCounts returns top-level categories (with their subcategories nested) and counts
 // of published resources; a top-level count includes its subcategories.
-func (s *Server) categoryCounts(ctx context.Context) ([]CategoryCount, error) {
+func (s *Server) categoryCountsDB(ctx context.Context) ([]CategoryCount, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT c.slug, c.name, coalesce(c.parent,''), (SELECT count(*) FROM resources r WHERE r.category=c.slug AND r.status='published')
 		FROM categories c ORDER BY c.sort, c.slug`)
 	if err != nil {
@@ -242,7 +243,7 @@ type Facet struct {
 
 // facets returns genre, region and year facet values of published resources in a category
 // (with its subcategories), most frequent first (years newest first).
-func (s *Server) facets(ctx context.Context, slugs []string) (genres, regions, years []Facet) {
+func (s *Server) facetsDB(ctx context.Context, slugs []string) (genres, regions, years []Facet) {
 	rows, err := s.Pool.Query(ctx, `SELECT t, count(*) FROM (SELECT unnest(tags) t FROM resources
 		WHERE status='published' AND category IN (SELECT slug FROM categories WHERE slug = ANY($1) OR parent = ANY($1))) x
 		WHERE t = ANY($2) OR t ~ '^(19|20)[0-9]{2}$' GROUP BY t ORDER BY 2 DESC`, slugs, append(append([]string{}, classify.Genres...), classify.Regions...))
@@ -304,7 +305,7 @@ type LibraryStats struct {
 	LastRun *time.Time
 }
 
-func (s *Server) libraryStats(ctx context.Context) LibraryStats {
+func (s *Server) libraryStatsDB(ctx context.Context) LibraryStats {
 	var st LibraryStats
 	_ = s.Pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE created_at > now() - interval '24 hours'),
 		count(*) FILTER (WHERE content_updated_at > now() - interval '24 hours' AND created_at <= now() - interval '24 hours') FROM resources WHERE status='published'`).
@@ -328,7 +329,7 @@ func (s *Server) libraryStats(ctx context.Context) LibraryStats {
 }
 
 // providers lists provider ids that exist in the library (for filters).
-func (s *Server) providers(ctx context.Context) []string {
+func (s *Server) providersDB(ctx context.Context) []string {
 	rows, err := s.Pool.Query(ctx, `SELECT DISTINCT provider FROM resource_links WHERE status='active' ORDER BY 1`)
 	if err != nil {
 		return nil

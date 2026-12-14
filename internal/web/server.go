@@ -44,6 +44,8 @@ type Server struct {
 	Metrics  *metrics.Collector
 	pages    map[string]map[string]*template.Template // language -> page -> template
 	mu       sync.Mutex
+	cache    swrCache
+	bk       backupState
 }
 
 type siteSettings struct {
@@ -99,13 +101,38 @@ var funcs = template.FuncMap{
 		return map[string]any{"Action": action, "Q": p.Query, "Categories": d["Categories"], "Providers": d["Providers"], "ShowQ": showQ, "ShowCat": showCat,
 			"Checks": []string{"unchecked", "valid", "invalid", "needs_code", "needs_login", "restricted", "unknown", "unsupported"}}
 	},
-	"dict_pager":         func(l any, q url.Values) map[string]any { return map[string]any{"L": l, "Q": q} },
-	"json":               func(v any) string { b, _ := json.MarshalIndent(v, "", "  "); return string(b) },
-	"add":                func(a, b int) int { return a + b },
-	"hasPrefix":          strings.HasPrefix,
-	"dur":                humanDur,
-	"runLabel":           runLabel,
-	"asset":              asset,
+	"dict_pager": func(l any, q url.Values) map[string]any { return map[string]any{"L": l, "Q": q} },
+	"json":       func(v any) string { b, _ := json.MarshalIndent(v, "", "  "); return string(b) },
+	"add":        func(a, b int) int { return a + b },
+	"hasPrefix":  strings.HasPrefix,
+	"hasSuffix":  strings.HasSuffix,
+	"dur":        humanDur,
+	"runLabel":   runLabel,
+	"asset":      asset,
+	"dict": func(kv ...any) map[string]any {
+		m := map[string]any{}
+		for i := 0; i+1 < len(kv); i += 2 {
+			m[fmt.Sprint(kv[i])] = kv[i+1]
+		}
+		return m
+	},
+	"clampPct": func(p int) int { return max(0, min(100, p)) },
+	"usageLevel": func(p int) string {
+		switch {
+		case p >= 90:
+			return "critical"
+		case p >= 75:
+			return "warning"
+		}
+		return "good"
+	},
+	"rate": func(b float64) string {
+		if b <= 0 {
+			return "0 B/s"
+		}
+		return humanSize(b) + "/s"
+	},
+	"days":               func(sec float64) int { return int(sec / 86400) },
 	"internationalSeeds": func() []string { return crawler.InternationalSeeds },
 	"catIcon":            catIcon,
 	"list":               func(v ...string) []string { return v },
@@ -287,7 +314,7 @@ type StatusStrip struct {
 }
 
 func (s *Server) statusStrip(ctx context.Context) *StatusStrip {
-	o, err := s.Metrics.Overview(ctx, s.st(ctx).CollectionPaused)
+	o, err := s.overview(ctx, s.st(ctx).CollectionPaused)
 	if err != nil || o == nil {
 		return nil
 	}
@@ -310,6 +337,8 @@ type page struct {
 	LangSet bool   // chosen explicitly (cookie) rather than from the browser
 	Langs   []i18n.Lang
 	JS      map[string]string // translations for strings that scripts display
+	Menu    []MenuItem
+	Repo    string
 }
 
 // jsStrings are the texts app.js displays (translated per page into page.JS).
@@ -357,6 +386,10 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, tit
 	for _, k := range jsStrings {
 		p.JS[k] = i18n.T(lang, k)
 	}
+	if !strings.HasPrefix(r.URL.Path, "/admin") {
+		p.Menu = s.menu(r.Context())
+	}
+	p.Repo = RepoURL
 	w.Header().Set("Content-Language", lang)
 	w.Header().Add("Vary", "Accept-Language, Cookie")
 	if a, ok := r.Context().Value(adminKey{}).(*adminCtx); ok {
@@ -365,6 +398,8 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, tit
 	switch path := r.URL.Path; {
 	case path == "/":
 		p.Nav = "home"
+	case strings.HasPrefix(path, "/code"):
+		p.Nav = "code"
 	case strings.HasPrefix(path, "/c/"):
 		p.Nav = strings.TrimPrefix(path, "/c/")
 		_ = s.Pool.QueryRow(r.Context(), `SELECT coalesce(parent, slug) FROM categories WHERE slug=$1`, p.Nav).Scan(&p.Nav)
@@ -403,6 +438,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{slug}", s.handleCategory)
 	mux.HandleFunc("GET /sites", s.handleSites)
 	mux.HandleFunc("GET /sites/{id}", s.handleSite)
+	mux.HandleFunc("GET /code", s.handleCode)
 	mux.HandleFunc("GET /search", s.handleSearch)
 	mux.HandleFunc("GET /r/{id}", s.handleResource)
 	mux.HandleFunc("POST /api/search/online", s.handleOnlineSearchCreate)
@@ -410,6 +446,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/resources", s.apiResources)
 	mux.HandleFunc("GET /status", s.handleStatusPage)
 	mux.HandleFunc("GET /api/status", s.handleStatusAPI)
+	mux.HandleFunc("GET /api/activity", s.handleActivityAPI)
+	mux.HandleFunc("/mcp", s.handleMCP)
+	mux.HandleFunc("GET /api/v1/search", s.apiSearchV1)
+	mux.HandleFunc("GET /api/v1/resources/{id}", s.apiResourceV1)
+	mux.HandleFunc("GET /api/v1/categories", s.apiCategoriesV1)
+	mux.HandleFunc("GET /ai", s.handleAIPage)
 	mux.HandleFunc("POST /api/federation/v1/push", s.fedPush)
 	mux.HandleFunc("GET /api/federation/v1/export", s.fedExport)
 	mux.HandleFunc("GET /feed.xml", s.handleFeed)
@@ -423,7 +465,8 @@ func (s *Server) Handler() http.Handler {
 		w.WriteHeader(404)
 		s.render(w, r, "error", "页面不存在", map[string]string{"Message": "页面不存在"})
 	})
-	return s.middleware(mux)
+	go s.warm()
+	return s.middleware(gzipText(mux))
 }
 
 func cacheStatic(h http.Handler) http.Handler {
@@ -607,7 +650,8 @@ func catIcon(slug string) string {
 		"game": "🎮", "comic": "📖", "dataset": "🗂️", "other": "📦", "uncategorized": "❔",
 		"movie": "🎞️", "tv": "📺", "anime": "🧸", "variety": "🎤", "documentary": "🌍", "shortdrama": "📱",
 		"windows": "🪟", "macos": "🍎", "android": "🤖", "ios": "📲", "exam": "📝", "programming": "💻", "language": "🗣️",
-		"novel": "📖", "audiobook": "🎧", "lossless": "💿", "pcgame": "🖥️", "consolegame": "🕹️", "mobilegame": "📱"}[slug]; ok {
+		"novel": "📖", "audiobook": "🎧", "lossless": "💿", "sourcecode": "🧩", "k12": "✏️", "skill": "🛠️",
+		"material": "🎨", "wallpaper": "🖼️", "template": "🧰", "font": "🔤", "pcgame": "🖥️", "consolegame": "🕹️", "mobilegame": "📱"}[slug]; ok {
 		return v
 	}
 	return "📁"
