@@ -37,7 +37,7 @@
     <tbody>
     {{range .Sources}}{{if .Enabled}}<tr{{if or (eq .Kind "webcrawl") (eq .Kind "netsearch")}} class="pinned"{{end}}>
       <td><strong>{{t .Name}}</strong>{{if eq .Kind "webcrawl"}} <span class="pill cat">{{t "主要收录方式"}}</span>
-        <div class="small faint">{{tf "已覆盖 %d 个网站，其中 %d 个有资源；从 %d 个种子网址出发持续发现新网站" $.WebSites $.ResourceSites $.SeedCount}}</div>
+        <div class="small faint">{{tf "已覆盖 %d 个网站，其中 %d 个有资源；从 %d 个种子网址出发持续发现新网站" $.Data.WebSites $.Data.ResourceSites $.Data.SeedCount}}</div>
         {{else if eq .Kind "netsearch"}} <span class="pill cat">{{t "主要收录方式"}}</span>
         <div class="small faint">{{t "用热门搜索、新片名和主题词轮询全部网盘搜索引擎"}}</div>{{end}}</td>
       <td>{{statusBadge .Level .LevelText}}{{if .Cooldown}}<div class="small faint">{{t "冷却至"}} {{datetime .Cooldown}}</div>{{end}}</td>

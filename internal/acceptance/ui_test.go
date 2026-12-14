@@ -35,6 +35,7 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	addSource(t, pool, "s1", "site", "https://example.com", map[string]any{"profile": "dygang"})
+	addSource(t, pool, "webcrawl", "webcrawl", "", map[string]any{"seeds": []string{}, "no_builtin_seeds": true}) // pinned row on /status
 	pool.Exec(ctx, `INSERT INTO crawl_runs (source_id, mode, status, stats, finished_at) VALUES ('s1','incremental','completed','{"candidates":1,"created":1}', now())`)
 	pool.Exec(ctx, `INSERT INTO events (kind, message) VALUES ('test','测试事件')`)
 	if _, err := web.EnsureAdmin(ctx, pool, "admin", "correct-horse-battery", false); err != nil {
@@ -229,6 +230,7 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 	if n := count(t, pool, `SELECT count(*) FROM crawl_runs`); n != 1 {
 		t.Fatalf("paused collection still crawled: %d runs", n)
 	}
+	pool.Exec(ctx, `UPDATE sources SET enabled=false WHERE id='webcrawl'`) // only s1 is expected to dispatch below
 	post("/admin/settings", url.Values{"section": {"collection"}, "auto_publish": {"on"}})
 	rt = worker.New(pool, cfg) // settings are cached up to 10 s per process; a fresh process sees them at once
 	worker.ScheduleTickForTest(ctx, rt)
