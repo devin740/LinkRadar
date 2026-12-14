@@ -1,0 +1,396 @@
+// Package worker runs the scheduler and job handlers. Collection runs entirely here,
+// independent of web traffic: once a source is enabled it is scheduled from the database.
+package worker
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math/rand"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/devin740/LinkRadar/internal/config"
+	"github.com/devin740/LinkRadar/internal/crawler"
+	"github.com/devin740/LinkRadar/internal/fetch"
+	"github.com/devin740/LinkRadar/internal/ingest"
+	"github.com/devin740/LinkRadar/internal/jobs"
+	"github.com/devin740/LinkRadar/internal/linkcheck"
+	"github.com/devin740/LinkRadar/internal/llm"
+	"github.com/devin740/LinkRadar/internal/netsearch"
+	"github.com/devin740/LinkRadar/internal/render"
+	"github.com/devin740/LinkRadar/internal/settings"
+)
+
+const Version = "1.0.0"
+
+type Runtime struct {
+	Pool      *pgxpool.Pool
+	Cfg       *config.Config
+	Queue     *jobs.Queue
+	Fetch     *fetch.Fetcher
+	Pipeline  *ingest.Pipeline
+	Search    *netsearch.Client
+	Engines   []netsearch.Engine // nil: the built-in engines (tests substitute their own)
+	Checker   *linkcheck.Checker
+	SiteRules *crawler.SiteClassifier
+	Render    *render.Renderer
+	LLM       *llm.Classifier
+	Settings  *settings.Store
+	Owner     string
+	handlers  map[string]Handler
+	startedAt time.Time
+}
+
+// Outcome is returned by handlers.
+type Outcome struct {
+	State  string // succeeded | partial
+	Result any
+}
+
+// HandlerError lets handlers control retry behaviour.
+type HandlerError struct {
+	Err        error
+	Retryable  bool
+	RetryAfter time.Duration
+}
+
+func (e *HandlerError) Error() string { return e.Err.Error() }
+func (e *HandlerError) Unwrap() error { return e.Err }
+
+type Handler func(ctx context.Context, j *jobs.Job) (Outcome, error)
+
+func New(pool *pgxpool.Pool, cfg *config.Config) *Runtime {
+	host, _ := os.Hostname()
+	owner := fmt.Sprintf("%s-%d-%04d", host, os.Getpid(), rand.Intn(10000))
+	rt := &Runtime{
+		Pool:      pool,
+		Cfg:       cfg,
+		Queue:     &jobs.Queue{Pool: pool, Owner: owner, Lease: cfg.LeaseDuration},
+		Fetch:     fetch.New(pool, cfg.FetchMaxBytes, cfg.UserAgent, cfg.AllowPrivateFetch, cfg.FetchProxy),
+		Pipeline:  ingest.New(pool, ingest.Options{AutoPublish: cfg.AutoPublish, HideAdult: cfg.HideAdult}),
+		Owner:     owner,
+		SiteRules: &crawler.SiteClassifier{},
+		startedAt: time.Now(),
+	}
+	rt.Search = &netsearch.Client{Fetch: rt.Fetch}
+	rt.Render = render.New(cfg.BrowserURL, cfg.BrowserSlots)
+	rt.Checker = &linkcheck.Checker{Fetch: rt.Fetch}
+	rt.Settings = settings.NewStore(pool, cfg)
+	rt.LLM = llm.New(cfg)
+	if rt.LLM.Enabled() {
+		rt.Pipeline.OnUncertain = func(ctx context.Context, id int64) {
+			_, _, _ = jobs.Enqueue(ctx, pool, jobs.Spec{Kind: "classify_model", Lane: jobs.LaneMaintenance, Payload: map[string]int64{"resource_id": id},
+				DedupeKey: fmt.Sprintf("classify_model:%d", id), MaxAttempts: 2})
+		}
+	}
+	rt.handlers = map[string]Handler{
+		"discover":       rt.handleDiscover,
+		"ingest_staged":  rt.handleIngestStaged,
+		"online_search":  rt.handleOnlineSearch,
+		"check_links":    rt.handleCheckLinks,
+		"classify_model": rt.handleClassifyModel,
+		"reclassify":     rt.handleReclassify,
+		"retention":      rt.handleRetention,
+	}
+	return rt
+}
+
+// Event records an operational event (pruned by retention).
+func (rt *Runtime) Event(ctx context.Context, level, kind, source, msg string, data any) {
+	b, _ := json.Marshal(data)
+	if data == nil {
+		b = []byte("{}")
+	}
+	_, err := rt.Pool.Exec(ctx, `INSERT INTO events (level, kind, source_id, message, data) VALUES ($1,$2,$3,$4,$5)`, level, kind, source, msg, b)
+	if err != nil {
+		slog.Warn("event insert failed", "err", err)
+	}
+	slog.Info(msg, "kind", kind, "source", source, "level", level)
+}
+
+// reclassifyOnRuleChange queues a full reclassification when the rule set (or category tree)
+// differs from the one the library was last classified with, e.g. after an upgrade that
+// adds subcategories. Manually locked categories are kept by the reclassify job.
+func (rt *Runtime) reclassifyOnRuleChange(ctx context.Context) {
+	v := rt.Pipeline.Engine().Version()
+	var last string
+	_ = rt.Pool.QueryRow(ctx, `SELECT value #>> '{}' FROM settings WHERE key='classifier_version'`).Scan(&last)
+	if last == v {
+		return
+	}
+	var resources int
+	_ = rt.Pool.QueryRow(ctx, `SELECT count(*) FROM resources`).Scan(&resources)
+	if resources > 0 { // an empty library has nothing to reclassify
+		if _, _, err := jobs.Enqueue(ctx, rt.Pool, jobs.Spec{Kind: "reclassify", Lane: jobs.LaneMaintenance, Payload: map[string]int64{"after_id": 0}, DedupeKey: "reclassify_all"}); err != nil {
+			slog.Warn("queue reclassify", "err", err)
+			return
+		}
+		rt.Event(ctx, "info", "reclassify_queued", "", "分类规则已变化，已排队重新分类全部资源", map[string]string{"from": last, "to": v})
+	}
+	_, _ = rt.Pool.Exec(ctx, `INSERT INTO settings (key, value) VALUES ('classifier_version', to_jsonb($1::text))
+		ON CONFLICT (key) DO UPDATE SET value=excluded.value`, v)
+}
+
+// Run starts the scheduler and lane workers until ctx is cancelled.
+func (rt *Runtime) Run(ctx context.Context) error {
+	if err := rt.Pipeline.ReloadRules(ctx); err != nil {
+		return fmt.Errorf("load rules: %w", err)
+	}
+	rt.reclassifyOnRuleChange(ctx)
+	rt.seedHarvestTopics(ctx)
+	rt.Event(ctx, "info", "worker_start", "", "worker started "+rt.Owner, map[string]any{"version": Version})
+	var wg sync.WaitGroup
+	lanes := map[string]int{
+		jobs.LaneBackground:  rt.Cfg.WorkersBackground,
+		jobs.LaneInteractive: rt.Cfg.WorkersInteractive,
+		jobs.LaneCheck:       rt.Cfg.WorkersCheck,
+		jobs.LaneMaintenance: rt.Cfg.WorkersMaintenance,
+	}
+	for lane, n := range lanes {
+		for i := 0; i < n; i++ {
+			wg.Add(1)
+			go func(lane string, i int) {
+				defer wg.Done()
+				rt.laneLoop(ctx, lane)
+			}(lane, i)
+		}
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		rt.schedulerLoop(ctx)
+	}()
+	<-ctx.Done()
+	wg.Wait()
+	ctx2, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	rt.Event(ctx2, "info", "worker_stop", "", "worker stopped "+rt.Owner, nil)
+	return nil
+}
+
+func (rt *Runtime) laneLoop(ctx context.Context, lane string) {
+	for ctx.Err() == nil {
+		j, err := rt.Queue.Claim(ctx, lane)
+		if err != nil {
+			if ctx.Err() == nil {
+				slog.Warn("claim failed", "lane", lane, "err", err)
+			}
+			sleep(ctx, 5*time.Second)
+			continue
+		}
+		if j == nil {
+			idle := time.Duration(1000+rand.Intn(1500)) * time.Millisecond
+			if lane == jobs.LaneInteractive {
+				// a visitor is waiting on interactive jobs (online search): pick them up fast
+				idle = time.Duration(250+rand.Intn(250)) * time.Millisecond
+			}
+			sleep(ctx, idle)
+			continue
+		}
+		rt.runJob(ctx, j)
+	}
+}
+
+func sleep(ctx context.Context, d time.Duration) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+	case <-t.C:
+	}
+}
+
+func (rt *Runtime) runJob(parent context.Context, j *jobs.Job) {
+	h, ok := rt.handlers[j.Kind]
+	if !ok {
+		_ = rt.Queue.Fail(parent, j, fmt.Errorf("unknown job kind %q", j.Kind), false, 0)
+		return
+	}
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	// Heartbeat keeps the lease; losing it cancels the handler.
+	go func() {
+		t := time.NewTicker(rt.Cfg.LeaseDuration / 3)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if err := rt.Queue.Heartbeat(context.Background(), j.ID); err != nil {
+					slog.Warn("lease lost, cancelling job", "job", j.ID, "err", err)
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	start := time.Now()
+	out, err := func() (o Outcome, err error) {
+		defer func() {
+			if r := recover(); r != nil {
+				err = &HandlerError{Err: fmt.Errorf("panic: %v", r), Retryable: true}
+			}
+		}()
+		return h(ctx, j)
+	}()
+	bg := context.Background()
+	if err != nil {
+		var he *HandlerError
+		retry, after := true, time.Duration(0)
+		if errors.As(err, &he) {
+			retry, after = he.Retryable, he.RetryAfter
+		}
+		if parent.Err() != nil {
+			// Shutting down: give the job back immediately.
+			_, _ = rt.Pool.Exec(bg, `UPDATE jobs SET state='queued', attempts=greatest(attempts-1,0), lease_owner='', lease_until=NULL, run_after=now()
+				WHERE id=$1 AND lease_owner=$2`, j.ID, rt.Owner)
+			return
+		}
+		slog.Warn("job failed", "job", j.ID, "kind", j.Kind, "attempt", j.Attempts, "err", err)
+		_ = rt.Queue.Fail(bg, j, err, retry, after)
+		return
+	}
+	if err := rt.Queue.Complete(bg, j.ID, out.State, out.Result); err != nil {
+		slog.Warn("complete failed", "job", j.ID, "err", err)
+	}
+	slog.Debug("job done", "job", j.ID, "kind", j.Kind, "took", time.Since(start))
+}
+
+// ---------------- scheduler ----------------
+
+const schedulerLockID = 7731002
+
+func (rt *Runtime) schedulerLoop(ctx context.Context) {
+	t := time.NewTicker(10 * time.Second)
+	defer t.Stop()
+	rulesAt := time.Now()
+	for {
+		rt.heartbeat(ctx)
+		if err := rt.scheduleTick(ctx); err != nil && ctx.Err() == nil {
+			slog.Warn("scheduler tick failed", "err", err)
+		}
+		if time.Since(rulesAt) > time.Minute {
+			if err := rt.Pipeline.ReloadRules(ctx); err == nil {
+				rulesAt = time.Now()
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func (rt *Runtime) heartbeat(ctx context.Context) {
+	info, _ := json.Marshal(map[string]any{"lanes": map[string]int{"background": rt.Cfg.WorkersBackground, "interactive": rt.Cfg.WorkersInteractive,
+		"check": rt.Cfg.WorkersCheck, "maintenance": rt.Cfg.WorkersMaintenance}, "llm": rt.LLM.Enabled()})
+	_, _ = rt.Pool.Exec(ctx, `INSERT INTO worker_heartbeats (worker_id, role, version, started_at, seen_at, info) VALUES ($1,'worker',$2,$3,now(),$4)
+		ON CONFLICT (worker_id) DO UPDATE SET seen_at=now(), info=$4`, rt.Owner, Version, rt.startedAt, info)
+}
+
+type periodic struct {
+	name    string
+	every   time.Duration
+	spec    jobs.Spec
+	enabled func() bool
+}
+
+func (rt *Runtime) periodics() []periodic {
+	always := func() bool { return true }
+	return []periodic{
+		{"ingest_staged", time.Minute, jobs.Spec{Kind: "ingest_staged", Lane: jobs.LaneBackground, Priority: 5, DedupeKey: "ingest_staged"}, always},
+		{"check_links", 10 * time.Minute, jobs.Spec{Kind: "check_links", Lane: jobs.LaneCheck, DedupeKey: "check_links", MaxAttempts: 2}, always},
+		{"retention", time.Hour, jobs.Spec{Kind: "retention", Lane: jobs.LaneMaintenance, DedupeKey: "retention", MaxAttempts: 2}, always},
+	}
+}
+
+// applySettings pushes admin-editable settings into long-lived components.
+func (rt *Runtime) applySettings(ctx context.Context) settings.Settings {
+	s := rt.Settings.Get(ctx)
+	rt.Pipeline.SetOptions(ingest.Options{AutoPublish: s.AutoPublish, HideAdult: s.HideAdult})
+	return s
+}
+
+func (rt *Runtime) scheduleTick(ctx context.Context) error {
+	st := rt.applySettings(ctx)
+	if n, err := jobs.Reap(ctx, rt.Pool); err == nil && n > 0 {
+		rt.Event(ctx, "warn", "lease_reaped", "", fmt.Sprintf("%d expired job leases returned to queue", n), nil)
+	}
+	return pgx.BeginFunc(ctx, rt.Pool, func(tx pgx.Tx) error {
+		var leader bool
+		if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock($1)`, schedulerLockID).Scan(&leader); err != nil || !leader {
+			return err
+		}
+		// Due sources -> discover jobs (dedupe prevents double dispatch). Paused globally -> none.
+		rows, err := tx.Query(ctx, `SELECT id, interval_seconds, backfill_enabled AND NOT backfill_done AND next_backfill_at <= now(),
+				next_run_at <= now(), backfill_interval_seconds
+			FROM sources WHERE enabled AND kind <> 'search' AND NOT $1 AND (cooldown_until IS NULL OR cooldown_until <= now())
+			AND (next_run_at <= now() OR (backfill_enabled AND NOT backfill_done AND next_backfill_at <= now()))`, st.CollectionPaused)
+		if err != nil {
+			return err
+		}
+		type due struct {
+			id                    string
+			interval, bfInterval  int
+			backfill, incremental bool
+		}
+		var dues []due
+		for rows.Next() {
+			var d due
+			if err := rows.Scan(&d.id, &d.interval, &d.backfill, &d.incremental, &d.bfInterval); err != nil {
+				rows.Close()
+				return err
+			}
+			dues = append(dues, d)
+		}
+		rows.Close()
+		for _, d := range dues {
+			if d.incremental {
+				if _, _, err := jobs.Enqueue(ctx, tx, jobs.Spec{Kind: "discover", Lane: jobs.LaneBackground, Priority: 10,
+					Payload: map[string]string{"source_id": d.id, "mode": "incremental"}, DedupeKey: "discover:" + d.id + ":incremental", MaxAttempts: 4}); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `UPDATE sources SET next_run_at = now() + interval_seconds * interval '1 second' WHERE id=$1`, d.id); err != nil {
+					return err
+				}
+			}
+			if d.backfill {
+				if _, _, err := jobs.Enqueue(ctx, tx, jobs.Spec{Kind: "discover", Lane: jobs.LaneBackground, Priority: 1,
+					Payload: map[string]string{"source_id": d.id, "mode": "backfill"}, DedupeKey: "discover:" + d.id + ":backfill", MaxAttempts: 4}); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `UPDATE sources SET next_backfill_at = now() + backfill_interval_seconds * interval '1 second' WHERE id=$1`, d.id); err != nil {
+					return err
+				}
+			}
+		}
+		// Durable periodic maintenance.
+		for _, p := range rt.periodics() {
+			if !p.enabled() || (p.name == "check_links" && !st.LinkCheckEnabled) {
+				continue
+			}
+			key := "schedule:" + p.name
+			tag, err := tx.Exec(ctx, `INSERT INTO integration_state (key, state, updated_at) VALUES ($1, jsonb_build_object('next_at', now() + $2 * interval '1 second'), now())
+				ON CONFLICT (key) DO UPDATE SET state = jsonb_build_object('next_at', now() + $2 * interval '1 second'), updated_at=now()
+				WHERE (integration_state.state->>'next_at')::timestamptz <= now()`, key, int(p.every.Seconds()))
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() > 0 {
+				if _, _, err := jobs.Enqueue(ctx, tx, p.spec); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}

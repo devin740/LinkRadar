@@ -1,0 +1,229 @@
+package acceptance
+
+import (
+	"context"
+	"encoding/json"
+	"encoding/xml"
+	"fmt"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/devin740/LinkRadar/internal/ingest"
+	"github.com/devin740/LinkRadar/internal/jobs"
+	"github.com/devin740/LinkRadar/internal/settings"
+	"github.com/devin740/LinkRadar/internal/testdb"
+	"github.com/devin740/LinkRadar/internal/web"
+	"github.com/devin740/LinkRadar/internal/worker"
+)
+
+// Every public and admin page renders without template errors, with data and logged in.
+func TestAllPagesRenderAndSettings(t *testing.T) {
+	pool := testdb.New(t)
+	cfg := testConfig(t)
+	ctx := context.Background()
+	p := ingest.New(pool, ingest.Options{AutoPublish: true})
+	p.ReloadRules(ctx)
+	r, err := p.Ingest(ctx, ingest.Candidate{SourceID: "s1", ItemKey: "1", PageURL: "https://example.com/1", Title: "繁花 电视剧 4K", Description: "简介",
+		Meta:  ingest.Meta{Size: 1 << 30, FilesCount: 2},
+		Links: []ingest.CandidateLink{{URI: "https://pan.baidu.com/s/1abcdef", Code: "ab12"}, {URI: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=x"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addSource(t, pool, "s1", "site", "https://example.com", map[string]any{"profile": "dygang"})
+	pool.Exec(ctx, `INSERT INTO crawl_runs (source_id, mode, status, stats, finished_at) VALUES ('s1','incremental','completed','{"candidates":1,"created":1}', now())`)
+	pool.Exec(ctx, `INSERT INTO events (kind, message) VALUES ('test','测试事件')`)
+	if _, err := web.EnsureAdmin(ctx, pool, "admin", "correct-horse-battery", false); err != nil {
+		t.Fatal(err)
+	}
+	s, err := web.New(pool, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	jar, _ := cookiejar.New(nil)
+	c := &http.Client{Jar: jar}
+	get := func(path string) string {
+		t.Helper()
+		resp, err := c.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var b strings.Builder
+		buf := make([]byte, 32<<10)
+		for {
+			n, err := resp.Body.Read(buf)
+			b.Write(buf[:n])
+			if err != nil {
+				break
+			}
+		}
+		body := b.String()
+		if resp.StatusCode != 200 {
+			t.Fatalf("%s: HTTP %d: %.400s", path, resp.StatusCode, body)
+		}
+		for _, bad := range []string{"ZgotmplZ", "<no value>", "template:"} {
+			if strings.Contains(body, bad) {
+				t.Fatalf("%s contains %q", path, bad)
+			}
+		}
+		return body
+	}
+	public := []string{"/", "/search", "/search?q=" + url.QueryEscape("繁花"), "/c/video", "/c/tv", "/c/movie", fmt.Sprintf("/r/%d", r.ResourceID), "/status", "/admin/login",
+		"/feed.xml", "/sitemap.xml", "/robots.txt", "/api/status", "/sites", "/sites?q=x", "/sites?cat=video&sort=new", "/sites?resource=1"}
+	for _, path := range public {
+		get(path)
+	}
+	// two-level categories: "电视剧" lands in 影视 > 电视剧; the top-level page includes it
+	if !strings.Contains(get("/c/video"), "繁花 电视剧 4K") || !strings.Contains(get("/c/tv"), "繁花 电视剧 4K") || strings.Contains(get("/c/movie"), "繁花 电视剧 4K") {
+		t.Fatal("category subtree filtering")
+	}
+	if !strings.Contains(get("/c/tv"), `class="subcats"`) || !strings.Contains(get("/"), `class="cat-subs"`) {
+		t.Fatal("subcategory navigation missing")
+	}
+	home := get("/")
+	if !strings.Contains(home, "data-live-status") || !strings.Contains(home, `class="chart"`) {
+		t.Fatal("home lacks live status strip or activity chart")
+	}
+	// hot searches come from real searches that returned results
+	if !strings.Contains(get("/search?q="+url.QueryEscape("繁花")), "繁花") || !strings.Contains(get("/"), `href="/search?q=%e7%b9%81%e8%8a%b1"`) {
+		t.Fatal("hot search not recorded")
+	}
+	// RSS and sitemap are well-formed XML containing the resource
+	var rss struct {
+		Items []struct {
+			Title string `xml:"title"`
+		} `xml:"channel>item"`
+	}
+	if err := xml.Unmarshal([]byte(get("/feed.xml")), &rss); err != nil || len(rss.Items) != 1 {
+		t.Fatalf("feed: %v %+v", err, rss)
+	}
+	var st map[string]any
+	json.Unmarshal([]byte(get("/api/status")), &st)
+	if st["resources"].(float64) != 1 || st["level"] == nil {
+		t.Fatalf("status api %v", st)
+	}
+
+	// login + admin pages
+	form := url.Values{"username": {"admin"}, "password": {"correct-horse-battery"}}
+	req, _ := http.NewRequest("POST", srv.URL+"/admin/login", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", srv.URL)
+	if resp, err := c.Do(req); err != nil || resp.StatusCode != 200 {
+		t.Fatalf("login: %v", err)
+	}
+	for _, path := range []string{"/admin", "/admin/sources", "/admin/sources/s1", "/admin/jobs", "/admin/events", "/admin/resources",
+		fmt.Sprintf("/admin/resources/%d", r.ResourceID), "/admin/categories", "/admin/integrations", "/admin/settings", "/admin/api/overview", "/admin/sites", "/admin/sites?status=pending&resource=1"} {
+		get(path)
+	}
+	dash := get("/admin")
+	if !strings.Contains(dash, "来源健康") || !strings.Contains(dash, `class="spark"`) {
+		t.Fatal("dashboard missing sections")
+	}
+	csrf := between(get("/admin/settings"), `name="csrf" value="`, `"`)
+
+	post := func(path string, v url.Values) {
+		v.Set("csrf", csrf)
+		req, _ := http.NewRequest("POST", srv.URL+path, strings.NewReader(v.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", srv.URL)
+		resp, err := c.Do(req)
+		if err != nil || resp.StatusCode != 200 {
+			t.Fatalf("POST %s: %v %v", path, err, resp)
+		}
+	}
+	// site settings take effect immediately for the web process
+	post("/admin/settings", url.Values{"section": {"site"}, "site_name": {"雷达测试站"}, "tagline": {"x"}, "theme": {"dark"}, "page_size": {"999"}})
+	home = get("/")
+	if !strings.Contains(home, "雷达测试站") || !strings.Contains(home, `data-theme="dark"`) {
+		t.Fatal("site settings not applied")
+	}
+	saved := settings.NewStore(pool, cfg).Get(ctx)
+	if saved.PageSize != 60 || saved.PublicStatus {
+		t.Fatalf("bounds/checkbox handling wrong: %+v", saved)
+	}
+	// public status disabled -> 404
+	resp, _ := c.Get(srv.URL + "/api/status")
+	if resp.StatusCode != 200 { // still logged in as admin -> allowed
+		t.Fatalf("admin should still see status: %d", resp.StatusCode)
+	}
+	anon, _ := http.Get(srv.URL + "/status")
+	if anon.StatusCode != 404 {
+		t.Fatalf("status page should be hidden for visitors: %d", anon.StatusCode)
+	}
+
+	// pause collection: the scheduler stops dispatching discover jobs
+	post("/admin/settings", url.Values{"section": {"collection"}, "collection_paused": {"on"}, "auto_publish": {"on"}})
+	rt := worker.New(pool, cfg)
+	rt.Pipeline.ReloadRules(ctx)
+	pool.Exec(ctx, `UPDATE sources SET next_run_at = now() - interval '1 minute'`)
+	worker.ScheduleTickForTest(ctx, rt)
+	if n := count(t, pool, `SELECT count(*) FROM jobs WHERE kind='discover'`); n != 0 {
+		t.Fatalf("paused collection still dispatched %d jobs", n)
+	}
+	// a queued (non-manual) discover job is skipped while paused
+	jobs.Enqueue(ctx, pool, jobs.Spec{Kind: "discover", Payload: map[string]string{"source_id": "s1"}, DedupeKey: "x"})
+	runPending(t, rt, jobs.LaneBackground)
+	if n := count(t, pool, `SELECT count(*) FROM crawl_runs`); n != 1 {
+		t.Fatalf("paused collection still crawled: %d runs", n)
+	}
+	post("/admin/settings", url.Values{"section": {"collection"}, "auto_publish": {"on"}})
+	rt = worker.New(pool, cfg) // settings are cached up to 10 s per process; a fresh process sees them at once
+	worker.ScheduleTickForTest(ctx, rt)
+	if n := count(t, pool, `SELECT count(*) FROM jobs WHERE kind='discover' AND state='queued'`); n != 1 {
+		t.Fatalf("resumed collection did not dispatch: %d", n)
+	}
+
+	// add an RSS source from the UI
+	post("/admin/sources", url.Values{"kind": {"rss"}, "id": {"my-feed"}, "name": {"我的订阅"}, "url": {"https://example.org/feed.xml"}, "interval_minutes": {"30"}})
+	var kind string
+	var interval int
+	pool.QueryRow(ctx, `SELECT kind, interval_seconds FROM sources WHERE id='my-feed'`).Scan(&kind, &interval)
+	if kind != "rss" || interval != 1800 {
+		t.Fatalf("source not created: %s %d", kind, interval)
+	}
+}
+
+func between(s, a, b string) string {
+	i := strings.Index(s, a)
+	if i < 0 {
+		return ""
+	}
+	s = s[i+len(a):]
+	if j := strings.Index(s, b); j >= 0 {
+		return s[:j]
+	}
+	return s
+}
+
+func TestOriginCheckWithBrowserHeaders(t *testing.T) {
+	pool := testdb.New(t)
+	cfg := testConfig(t)
+	s, _ := web.New(pool, cfg)
+	h := s.Handler()
+	try := func(hdr map[string]string) int {
+		req := httptest.NewRequest("POST", "/admin/login", strings.NewReader("username=x&password=y"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	// Real browser same-origin form post (Origin may be "null" under strict referrer policies).
+	if c := try(map[string]string{"Sec-Fetch-Site": "same-origin", "Origin": "null"}); c == 403 {
+		t.Fatal("same-origin browser login rejected")
+	}
+	if c := try(map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "http://example.com"}); c != 403 {
+		t.Fatalf("cross-site post accepted: %d", c)
+	}
+	if c := try(map[string]string{"Origin": "null"}); c != 403 {
+		t.Fatalf("bare Origin null accepted: %d", c)
+	}
+}

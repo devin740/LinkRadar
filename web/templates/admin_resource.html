@@ -1,0 +1,76 @@
+{{define "admin_resource.html"}}{{template "top" .}}{{template "adminnav" .}}
+{{with .Data}}{{$r := .R}}
+<h1>资源 #{{$r.ID}} <small class="muted">{{statusLabel $r.Status}}</small></h1>
+<p>{{if eq $r.Status "published"}}<a href="/r/{{$r.ID}}">查看前台页面</a> · {{end}}{{.Why}}{{if $r.MergedInto}} → <a href="/admin/resources/{{$r.MergedInto}}">#{{$r.MergedInto}}</a>{{end}}</p>
+
+<div class="actions">
+  {{if ne $r.Status "published"}}<form method="post" action="/admin/resources/{{$r.ID}}" class="inline">{{template "csrf" $}}<input type="hidden" name="action" value="publish"><button>发布</button></form>{{end}}
+  {{if ne $r.Status "hidden"}}<form method="post" action="/admin/resources/{{$r.ID}}" class="inline">{{template "csrf" $}}<input type="hidden" name="action" value="hide"><button>隐藏</button></form>{{end}}
+  <form method="post" action="/admin/resources/{{$r.ID}}" class="inline" data-confirm="删除后其链接会加入抑制列表，之后再被采集也不会自动公开。确定？">{{template "csrf" $}}<input type="hidden" name="action" value="delete"><button class="danger">删除</button></form>
+  <form method="post" action="/admin/resources/{{$r.ID}}" class="inline">{{template "csrf" $}}<input type="hidden" name="action" value="reclassify"><button>按规则重新分类</button></form>
+  <form method="post" action="/admin/resources/{{$r.ID}}" class="inline">{{template "csrf" $}}<input type="hidden" name="action" value="unlock"><button>解除全部人工锁定</button></form>
+  <form method="post" action="/admin/resources/{{$r.ID}}" class="inline">{{template "csrf" $}}<input type="hidden" name="action" value="merge"><label>合并到资源 # <input name="target" size="6" inputmode="numeric" required></label><button>合并</button></form>
+</div>
+
+<h2>编辑</h2>
+<form method="post" action="/admin/resources/{{$r.ID}}" class="grid-form">
+  {{template "csrf" $}}<input type="hidden" name="action" value="edit">
+  <label class="wide">标题 <input name="title" value="{{$r.Title}}" required maxlength="300"></label>
+  <label class="wide">简介 <textarea name="description" rows="6">{{$r.Description}}</textarea></label>
+  <label>分类 <select name="category">{{range .Categories}}<option value="{{.Slug}}" {{if eq .Slug $r.Category}}selected{{end}}>{{.Name}}</option>{{range .Children}}<option value="{{.Slug}}" {{if eq .Slug $r.Category}}selected{{end}}>　· {{.Name}}</option>{{end}}{{end}}</select></label>
+  <label>标签（逗号分隔）<input name="tags" value="{{range $i, $t := $r.Tags}}{{if $i}}, {{end}}{{$t}}{{end}}"></label>
+  <fieldset class="wide"><legend>人工锁定（重新采集不会覆盖被锁定的字段；修改过的字段自动锁定）</legend>
+    {{range $f := (slice_locks)}}<label class="check"><input type="checkbox" name="lock_{{$f}}" {{if has $r.Locks $f}}checked{{end}}> {{$f}}</label>{{end}}
+  </fieldset>
+  <button type="submit">保存</button>
+</form>
+
+<h2>链接</h2>
+<form method="post" action="/admin/resources/{{$r.ID}}/split" class="stack">
+{{template "csrf" $}}
+<table class="grid"><thead><tr><th>拆分</th><th>平台</th><th>链接</th><th>提取码</th><th>检查</th><th>状态</th><th>操作</th></tr></thead><tbody>
+{{range $r.Links}}<tr>
+  <td><input type="checkbox" name="link" value="{{.ID}}" aria-label="拆分链接 {{.ID}}"></td>
+  <td>{{provider .Provider}}</td>
+  <td class="small"><code>{{.URL}}</code><br><span class="muted">原始：{{.RawURI}}</span></td>
+  <td>{{.Code}} <small class="muted">{{.CodeSource}}</small>{{if gt (len .Codes) 1}}<br><small class="warn">冲突：{{range .Codes}}{{.Code}}({{len .Sources}}) {{end}}</small>{{end}}</td>
+  <td>{{checkLabel .CheckState}}{{if .CheckedAt}}<br><small>{{ago .CheckedAt}} {{.CheckReason}}</small>{{end}}</td>
+  <td>{{.Status}}</td>
+  <td></td>
+</tr>{{end}}
+</tbody></table>
+<label>新资源标题 <input name="title" placeholder="拆分出的新资源标题"></label>
+<button type="submit">将选中的链接拆分为新资源</button>
+</form>
+{{range $r.Links}}
+<form method="post" action="/admin/links/{{.ID}}" class="inline-row">{{template "csrf" $}}
+  <span class="small">链接 #{{.ID}} {{provider .Provider}}</span>
+  <input type="hidden" name="action" value="code">
+  {{if ne .Provider "magnet"}}<label>人工提取码 <input name="code" value="{{.Code}}" size="8"></label><button>保存提取码</button>{{end}}
+</form>
+<form method="post" action="/admin/links/{{.ID}}" class="inline">{{template "csrf" $}}<input type="hidden" name="action" value="recheck"><button {{if eq .Provider "magnet"}}disabled{{end}}>重新检查</button></form>
+<form method="post" action="/admin/links/{{.ID}}" class="inline">{{template "csrf" $}}<input type="hidden" name="action" value="{{if eq .Status "active"}}hide{{else}}show{{end}}"><button>{{if eq .Status "active"}}隐藏此链接{{else}}恢复此链接{{end}}</button></form>
+{{end}}
+
+<h2>来源追溯</h2>
+<table class="grid"><thead><tr><th>链接</th><th>来源</th><th>页面</th><th>原始标题</th><th>来源分类</th><th>提取依据</th><th>来源发布</th><th>首次/最近</th><th>次数</th></tr></thead><tbody>
+{{range $r.Occurrences}}<tr><td>#{{.LinkID}}</td><td>{{.SourceName}}</td><td class="small">{{if .PageIsWeb}}<a href="{{.PageURL}}" rel="noopener noreferrer nofollow" target="_blank">{{.PageURL}}</a>{{else}}{{.PageURL}}{{end}}</td>
+<td class="small">{{.RawTitle}}</td><td>{{.SourceCat}}</td><td class="small">{{.Evidence}}</td><td>{{if .Published}}{{date .Published}}{{else}}未知{{end}}</td><td class="small">{{datetime .FirstSeen}}<br>{{datetime .LastSeen}}</td><td>{{.SeenCount}}</td></tr>{{end}}
+</tbody></table>
+
+<h2>分类记录</h2>
+<p class="muted small">当前分类置信度 {{printf "%.2f" $r.Confidence}}。规则分类在分数 ≥ 0.6 且领先第二名 ≥ 0.2 时才生效，否则保持未分类。</p>
+{{range .Classes}}
+<details><summary>{{datetime .Created}} · {{.Method}} · {{.Category}} · 置信度 {{printf "%.2f" .Confidence}} · {{.Version}}{{if not .Applied}} · <span class="warn">未应用（人工锁定或置信度不足）</span>{{end}}</summary>
+<pre class="pre">{{.Evidence}}</pre></details>
+{{else}}<p class="muted">无</p>{{end}}
+
+<h2>检查记录</h2>
+<table class="grid"><thead><tr><th>链接</th><th>结果</th><th>原因</th><th>检查器</th><th>是否应用</th><th>时间</th></tr></thead><tbody>
+{{range .Checks}}<tr><td>#{{.LinkID}}</td><td>{{checkLabel .State}}</td><td class="small">{{.Reason}}</td><td>{{.Checker}}</td><td>{{if .Applied}}是{{else}}<span class="warn">否（检查器异常保护）</span>{{end}}</td><td>{{datetime .Checked}}</td></tr>{{else}}<tr><td colspan="6" class="muted">尚未检查</td></tr>{{end}}
+</tbody></table>
+
+<h2>元数据</h2>
+<pre class="pre">{{.MetaJSON}}</pre>
+{{end}}
+{{template "bottom" .}}{{end}}

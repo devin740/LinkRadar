@@ -1,0 +1,6 @@
+.env
+/linkradar
+*.log
+/backups/
+/observe/
+.DS_Store

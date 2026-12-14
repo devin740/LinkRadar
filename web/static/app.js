@@ -1,0 +1,199 @@
+// LinkRadar progressive enhancement. All dynamic text is inserted with textContent.
+(function () {
+  "use strict";
+  var $ = function (sel, root) { return (root || document).querySelector(sel); };
+  var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
+
+  // ---------- toast ----------
+  var toastTimer;
+  function toast(msg) {
+    var t = $("#toast");
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove("show"); }, 1600);
+  }
+
+  // ---------- theme ----------
+  function currentTheme() {
+    var attr = document.documentElement.getAttribute("data-theme");
+    if (attr) return attr;
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  $$("[data-theme-toggle]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var next = currentTheme() === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      try { localStorage.setItem("lr-theme", next); } catch (e) {}
+      toast(next === "dark" ? "已切换到深色主题" : "已切换到浅色主题");
+    });
+  });
+
+  // ---------- mobile nav ----------
+  $$("[data-nav-toggle]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var nav = document.getElementById(b.getAttribute("aria-controls"));
+      if (!nav) return;
+      var open = nav.classList.toggle("open");
+      b.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+  });
+
+  // ---------- copy ----------
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-copy]");
+    if (!b) return;
+    var text = b.getAttribute("data-copy");
+    var done = function () { toast("已复制到剪贴板"); };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(done, function () { fallback(text); done(); });
+    } else { fallback(text); done(); }
+  });
+  function fallback(text) {
+    var ta = document.createElement("textarea");
+    ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); } catch (_) {}
+    document.body.removeChild(ta);
+  }
+
+  // ---------- confirm & select-all ----------
+  document.addEventListener("submit", function (e) {
+    var msg = e.target.getAttribute("data-confirm") || (e.submitter && e.submitter.getAttribute("data-confirm"));
+    if (msg && !window.confirm(msg)) e.preventDefault();
+  }, true);
+  document.addEventListener("change", function (e) {
+    var name = e.target.getAttribute && e.target.getAttribute("data-select-all");
+    if (!name) return;
+    var form = e.target.form || document;
+    $$('input[type=checkbox][name="' + name + '"]', form).forEach(function (c) { c.checked = e.target.checked; });
+  });
+
+  // ---------- new source form: sitemap-only fields ----------
+  var kindSel = $("[data-kind-select]");
+  if (kindSel) {
+    var sync = function () { $$("[data-sitemap-only]").forEach(function (el) { el.style.display = kindSel.value === "sitemap" ? "" : "none"; }); };
+    kindSel.addEventListener("change", sync); sync();
+  }
+
+  // ---------- auto-submitting selects (admin quick edits) ----------
+  $$("select[data-autosubmit]").forEach(function (s) { s.addEventListener("change", function () { s.form.submit(); }); });
+
+  // ---------- relative "updated x ago" ----------
+  function agoText(sec) {
+    if (sec < 60) return "刚刚";
+    if (sec < 3600) return Math.floor(sec / 60) + " 分钟前";
+    return Math.floor(sec / 3600) + " 小时前";
+  }
+  setInterval(function () {
+    $$("[data-live-age]").forEach(function (el) {
+      var ts = parseInt(el.getAttribute("data-ts"), 10);
+      if (ts) el.textContent = "数据更新于 " + agoText(Math.max(0, Date.now() / 1000 - ts));
+    });
+  }, 15000);
+
+  // ---------- public live status strip ----------
+  var strip = $("[data-live-status]");
+  if (strip) {
+    var refreshStrip = function () {
+      fetch("/api/status", { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+        if (!d) return;
+        var set = function (k, v) { var el = $('[data-live="' + k + '"]', strip); if (el) el.textContent = v; };
+        set("level_text", d.level_text);
+        set("last_run_ago", d.last_run_ago);
+        set("new_24h", d.new_24h);
+        set("sources", d.sources_ok + "/" + d.sources_enabled);
+        var p = $('[data-live="pulse"]', strip);
+        if (p) p.className = "pulse " + d.level;
+      }).catch(function () {});
+    };
+    setInterval(function () { if (!document.hidden) refreshStrip(); }, 30000);
+  }
+
+  // ---------- admin dashboard auto refresh (re-renders the page body) ----------
+  var auto = $("[data-autorefresh]");
+  if (auto) {
+    var key = "lr-autorefresh";
+    try { if (localStorage.getItem(key) === "off") auto.checked = false; } catch (e) {}
+    auto.addEventListener("change", function () { try { localStorage.setItem(key, auto.checked ? "on" : "off"); } catch (e) {} });
+    var secs = parseInt(auto.getAttribute("data-autorefresh"), 10) || 30;
+    setInterval(function () {
+      if (!auto.checked || document.hidden) return;
+      fetch(location.href, { credentials: "same-origin" }).then(function (r) { return r.ok ? r.text() : null; }).then(function (html) {
+        if (!html) return;
+        var doc = new DOMParser().parseFromString(html, "text/html");
+        var next = doc.querySelector("#main"), cur = $("#main");
+        if (!next || !cur) return;
+        var openDetails = $$("details[open]", cur).length;
+        var checked = auto.checked;
+        cur.innerHTML = next.innerHTML; // same-origin server-rendered markup (escaped by html/template)
+        auto = $("[data-autorefresh]");
+        if (auto) { auto.checked = checked; auto.addEventListener("change", function () { try { localStorage.setItem(key, auto.checked ? "on" : "off"); } catch (e) {} }); }
+        if (openDetails) $$("details", cur).forEach(function (d) { d.open = true; });
+      }).catch(function () {});
+    }, secs * 1000);
+  }
+
+  // ---------- live online search (starts automatically with every keyword search) ----------
+  var live = document.getElementById("live-search");
+  if (!live || !live.dataset.task) return;
+  var task = live.dataset.task;
+  var lsText = document.getElementById("ls-text");
+  var lsMeta = document.getElementById("ls-meta");
+  var lsBar = document.getElementById("ls-bar");
+  var lastFound = -1, lastRefresh = 0, refreshing = false;
+  var finalStates = { completed: 1, partial: 1, timeout: 1, failed: 1 };
+
+  function refreshResults(force) {
+    if (refreshing || (!force && Date.now() - lastRefresh < 2500)) return;
+    refreshing = true; lastRefresh = Date.now();
+    fetch(location.href, { credentials: "same-origin", headers: { "X-LR-Partial": "1" } })
+      .then(function (r) { return r.ok ? r.text() : null; })
+      .then(function (html) {
+        refreshing = false;
+        if (!html) return;
+        var doc = new DOMParser().parseFromString(html, "text/html");
+        var next = doc.getElementById("results"), cur = document.getElementById("results");
+        if (next && cur) cur.innerHTML = next.innerHTML; // same-origin server-rendered markup (escaped by html/template)
+      })
+      .catch(function () { refreshing = false; });
+  }
+
+  function show(t) {
+    var budget = (t.progress && t.progress.budget_seconds) || 90;
+    var engines = (t.progress && t.progress.engines) || [];
+    var reports = (t.progress && t.progress.reports) || [];
+    var done = !!finalStates[t.status];
+    var elapsed = (Date.now() - new Date(t.created_at).getTime()) / 1000;
+    lsBar.style.width = (done ? 100 : Math.min(95, Math.max(6, elapsed / budget * 100))) + "%";
+    live.classList.toggle("is-done", done);
+    if (!done) lsText.textContent = "正在联网搜索" + (engines.length ? " " + engines.length + " 个网盘搜索引擎（已返回 " + reports.length + " 个）" : "网盘搜索引擎") + "…";
+    else if (t.status === "failed") lsText.textContent = "联网搜索失败，已显示本地结果";
+    else lsText.textContent = "联网搜索完成";
+    var parts = [];
+    if (t.found) parts.push("合并 " + t.found + " 个资源");
+    if (t.new_links) parts.push("新增链接 " + t.new_links + " 条");
+    if (!done) parts.push("已用 " + Math.round(elapsed) + " 秒");
+    lsMeta.textContent = parts.join(" · ");
+    if (t.found !== lastFound) {
+      var first = lastFound < 0;
+      lastFound = t.found;
+      if (!first || t.found > 0) refreshResults(done);
+    } else if (done) {
+      refreshResults(true);
+    }
+  }
+
+  function poll(delay) {
+    fetch("/api/search/tasks/" + encodeURIComponent(task), { credentials: "same-origin" })
+      .then(function (r) { return r.json(); })
+      .then(function (t) {
+        show(t);
+        if (!finalStates[t.status]) setTimeout(function () { poll(Math.min(delay * 1.2, 3000)); }, delay);
+      })
+      .catch(function () { setTimeout(function () { poll(4000); }, 4000); });
+  }
+  if (finalStates[live.dataset.status]) { live.classList.add("is-done"); lsBar.style.width = "100%"; poll(0); }
+  else poll(800);
+})();

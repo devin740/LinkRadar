@@ -1,0 +1,234 @@
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/devin740/LinkRadar/internal/jobs"
+	"github.com/devin740/LinkRadar/internal/settings"
+)
+
+func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	st := s.st(ctx)
+	o, err := s.Metrics.Overview(ctx, st.CollectionPaused)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	var staged struct{ Pending, Failed int }
+	_ = s.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE state='pending'), count(*) FILTER (WHERE state='failed') FROM staged_items`).Scan(&staged.Pending, &staged.Failed)
+	s.render(w, r, "admin_dashboard", "仪表盘", map[string]any{
+		"O": o, "Windows": []WindowStats{s.windowStats(ctx, "最近 24 小时", 24*time.Hour), s.windowStats(ctx, "最近 7 天", 7*24*time.Hour)},
+		"Events": s.recentEvents(ctx, 12), "Staged": staged, "Settings": st,
+		"RunSuccess": pctInt(o.Runs24h-o.RunsFailed24h, o.Runs24h), "CheckValid": pctInt(o.ChecksValid7d, o.Checks7d),
+		"Coverage": pctInt(o.Resources-o.Uncategorized, o.Resources),
+	})
+}
+
+func pctInt(a, b int) string {
+	if b <= 0 {
+		return "—"
+	}
+	return fmt.Sprintf("%.0f%%", float64(a)*100/float64(b))
+}
+
+// adminOverviewAPI feeds the dashboard's live refresh.
+func (s *Server) adminOverviewAPI(w http.ResponseWriter, r *http.Request) {
+	o, err := s.Metrics.Overview(r.Context(), s.st(r.Context()).CollectionPaused)
+	if err != nil {
+		writeJSON(w, 503, map[string]string{"error": err.Error()})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Write(o.JSON())
+}
+
+func (s *Server) adminEvents(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	level := r.URL.Query().Get("level")
+	kind := r.URL.Query().Get("kind")
+	rows, err := s.Pool.Query(ctx, `SELECT id, level, kind, source_id, message, created_at FROM events
+		WHERE ($1='' OR level=$1) AND ($2='' OR kind=$2) ORDER BY id DESC LIMIT 300`, level, kind)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	var list []EventRow
+	for rows.Next() {
+		var e EventRow
+		_ = rows.Scan(&e.ID, &e.Level, &e.Kind, &e.Source, &e.Message, &e.Created)
+		list = append(list, e)
+	}
+	rows.Close()
+	var kinds []string
+	krows, _ := s.Pool.Query(ctx, `SELECT DISTINCT kind FROM events ORDER BY 1`)
+	for krows != nil && krows.Next() {
+		var k string
+		_ = krows.Scan(&k)
+		kinds = append(kinds, k)
+	}
+	if krows != nil {
+		krows.Close()
+	}
+	s.render(w, r, "admin_events", "事件日志", map[string]any{"Events": list, "Kinds": kinds, "Level": level, "Kind": kind})
+}
+
+// ---------------- settings ----------------
+
+func (s *Server) adminSettings(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, "admin_settings", "系统设置", map[string]any{"S": s.Settings.Get(r.Context()), "D": s.Settings.Defaults(),
+		"Env": map[string]any{"llm": s.Cfg.LLMProvider, "internal_api": s.Cfg.InternalToken != "",
+			"workers": fmt.Sprintf("%d / %d / %d / %d", s.Cfg.WorkersBackground, s.Cfg.WorkersInteractive, s.Cfg.WorkersCheck, s.Cfg.WorkersMaintenance),
+			"proxy":   s.Cfg.FetchProxy != "", "public_url": s.Cfg.PublicURL}})
+}
+
+func (s *Server) adminSettingsUpdate(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	cur := s.Settings.Get(ctx)
+	n := func(k string, d int) int {
+		if v, err := strconv.Atoi(strings.TrimSpace(r.FormValue(k))); err == nil {
+			return v
+		}
+		return d
+	}
+	on := func(k string) bool { return r.FormValue(k) == "on" }
+	section := r.FormValue("section")
+	next := cur
+	switch section {
+	case "site":
+		next.SiteName, next.Tagline = r.FormValue("site_name"), strings.TrimSpace(r.FormValue("tagline"))
+		next.Logo, next.Notice, next.FooterText = strings.TrimSpace(r.FormValue("logo")), strings.TrimSpace(r.FormValue("notice")), strings.TrimSpace(r.FormValue("footer_text"))
+		next.Theme, next.PageSize = r.FormValue("theme"), n("page_size", cur.PageSize)
+		next.PublicStatus, next.ShowHotSearches = on("public_status"), on("show_hot_searches")
+		if next.Logo != "" && !strings.HasPrefix(next.Logo, "/static/") {
+			redirectFlash(w, r, "/admin/settings", "Logo 只支持 /static/ 下的路径")
+			return
+		}
+	case "collection":
+		next.CollectionPaused, next.AutoPublish, next.HideAdult = on("collection_paused"), on("auto_publish"), on("hide_adult")
+	case "search":
+		next.OnlineSearchEnabled = on("online_search_enabled")
+		next.OnlineSearchPerMinute, next.LocalSearchPerMinute = n("online_search_per_minute", cur.OnlineSearchPerMinute), n("local_search_per_minute", cur.LocalSearchPerMinute)
+		next.SearchBudgetSeconds = n("search_budget_seconds", cur.SearchBudgetSeconds)
+	case "check":
+		next.LinkCheckEnabled = on("link_check_enabled")
+		next.CheckIntervalDays, next.CheckBatch = n("check_interval_days", cur.CheckIntervalDays), n("check_batch", cur.CheckBatch)
+	case "retention":
+		next.RetainRunsDays, next.RetainEventsDays, next.RetainJobsDays = n("retain_runs_days", cur.RetainRunsDays), n("retain_events_days", cur.RetainEventsDays), n("retain_jobs_days", cur.RetainJobsDays)
+	case "reset":
+		next = s.Settings.Defaults()
+	default:
+		redirectFlash(w, r, "/admin/settings", "未知的设置分组")
+		return
+	}
+	saved, err := s.Settings.Save(ctx, next)
+	if err != nil {
+		redirectFlash(w, r, "/admin/settings", "保存失败："+err.Error())
+		return
+	}
+	msg := "已保存，所有进程将在 10 秒内生效"
+	if section == "collection" && saved.CollectionPaused != cur.CollectionPaused {
+		if saved.CollectionPaused {
+			msg = "已暂停全部自动采集（手动“立即运行”仍可执行）"
+		} else {
+			msg = "已恢复自动采集"
+		}
+	}
+	b, _ := json.Marshal(map[string]any{"section": section, "by": adminName(r)})
+	_, _ = s.Pool.Exec(ctx, `INSERT INTO events (level, kind, message, data) VALUES ('info','settings_changed',$1,$2)`, "管理员修改设置："+sectionName(section), b)
+	redirectFlash(w, r, "/admin/settings#"+section, msg)
+}
+
+func sectionName(s string) string {
+	return map[string]string{"site": "站点与外观", "collection": "采集与发布", "search": "搜索", "check": "链接检查", "retention": "数据保留", "reset": "恢复默认"}[s]
+}
+
+// ---------------- create source ----------------
+
+var reSourceID = regexp.MustCompile(`^[a-z][a-z0-9_-]{1,30}$`)
+
+// adminSourceCreate adds an RSS/Atom feed or a sitemap source from the UI.
+func (s *Server) adminSourceCreate(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id := strings.TrimSpace(r.FormValue("id"))
+	kind := r.FormValue("kind")
+	name := strings.TrimSpace(r.FormValue("name"))
+	feed := strings.TrimSpace(r.FormValue("url"))
+	hint := strings.TrimSpace(r.FormValue("category_hint"))
+	fail := func(msg string) { redirectFlash(w, r, "/admin/sources", "新增失败："+msg) }
+	if !reSourceID.MatchString(id) {
+		fail("ID 需为小写字母开头的 2-31 位字母、数字、-、_")
+		return
+	}
+	u, err := url.Parse(feed)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		fail("地址必须是 http/https URL")
+		return
+	}
+	host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+	var cfg map[string]any
+	var caps []string
+	switch kind {
+	case "rss":
+		cfg = map[string]any{"feed_url": feed, "hosts": []string{host}, "category_hint": hint}
+		caps = []string{"rss", "latest"}
+	case "sitemap":
+		pattern := strings.TrimSpace(r.FormValue("url_pattern"))
+		if pattern != "" {
+			if _, err := regexp.Compile(pattern); err != nil {
+				fail("URL 正则无效")
+				return
+			}
+		}
+		cfg = map[string]any{"sitemap_url": feed, "url_pattern": pattern, "title_selector": strings.TrimSpace(r.FormValue("title_selector")),
+			"content_selector": strings.TrimSpace(r.FormValue("content_selector")), "category_hint": hint, "hosts": []string{host}, "overlap_hours": 24}
+		caps = []string{"sitemap", "latest", "backfill", "detail"}
+	default:
+		fail("类型只支持 rss 与 sitemap")
+		return
+	}
+	if name == "" {
+		name = id
+	}
+	interval := n0(r.FormValue("interval_minutes"), 60) * 60
+	if interval < 300 {
+		interval = 300
+	}
+	b, _ := json.Marshal(cfg)
+	tag, err := s.Pool.Exec(ctx, `INSERT INTO sources (id, kind, name, base_url, capabilities, config, enabled, interval_seconds, backfill_enabled,
+		request_interval_ms, page_budget, item_budget, timeout_seconds, cooldown_seconds)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,3000,5,20,30,1800) ON CONFLICT (id) DO NOTHING`,
+		id, kind, name, u.Scheme+"://"+u.Host, caps, b, r.FormValue("enabled") == "on", interval, kind == "sitemap")
+	if err != nil {
+		fail(err.Error())
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		fail("ID 已存在")
+		return
+	}
+	if r.FormValue("enabled") == "on" {
+		_, _, _ = jobs.Enqueue(ctx, s.Pool, jobs.Spec{Kind: "discover", Lane: jobs.LaneBackground, Priority: 50,
+			Payload: map[string]string{"source_id": id, "mode": "incremental"}, DedupeKey: "discover:" + id + ":incremental", MaxAttempts: 2})
+	}
+	s.event(ctx, "source_created", id, fmt.Sprintf("管理员新增来源 %s（%s）", id, kind), map[string]string{"by": adminName(r), "url": feed})
+	redirectFlash(w, r, "/admin/sources/"+id, "来源已创建"+map[bool]string{true: "，已触发首次运行", false: ""}[r.FormValue("enabled") == "on"])
+}
+
+func n0(v string, d int) int {
+	if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n > 0 {
+		return n
+	}
+	return d
+}
+
+var _ = errors.New
+var _ settings.Settings

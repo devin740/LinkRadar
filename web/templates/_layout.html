@@ -1,0 +1,223 @@
+{{define "brandmark"}}<svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lrg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#338ced"/><stop offset="1" stop-color="#00a888"/></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#lrg)"/><circle cx="16" cy="16" r="9.5" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.6"/><circle cx="16" cy="16" r="5" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="1.6"/><path d="M16 16 L24.5 9.5" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><circle cx="16" cy="16" r="1.9" fill="#fff"/><circle cx="21.5" cy="20.5" r="1.6" fill="#fff"/></svg>{{end}}
+
+{{define "icon-search"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>{{end}}
+{{define "icon-theme"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>{{end}}
+{{define "icon-menu"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>{{end}}
+
+{{define "head"}}<!DOCTYPE html>
+<html lang="zh-CN"{{if ne .Site.Theme "auto"}} data-theme="{{.Site.Theme}}"{{end}} data-default-theme="{{.Site.Theme}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{if .Title}}{{.Title}} · {{end}}{{.Site.Name}}</title>
+<meta name="referrer" content="same-origin">
+<meta name="description" content="{{.Site.Tagline}}">
+<link rel="alternate" type="application/rss+xml" title="{{.Site.Name}} 最近新增" href="/feed.xml">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css?v=2">
+<script src="/static/theme.js?v=2"></script>
+<script src="/static/app.js?v=2" defer></script>
+</head>
+{{end}}
+
+{{define "top"}}{{template "head" .}}
+{{if and .Admin (hasPrefix .Path "/admin")}}
+<body class="admin">
+<a class="skip" href="#main">跳到正文</a>
+<div class="admin-shell">
+  <aside class="sidebar" aria-label="管理导航">
+    <a class="brand" href="/admin">{{template "brandmark"}}<span>{{.Site.Name}}</span></a>
+    <div class="side-group">概览</div>
+    <a class="side-link" href="/admin" {{if eq .Path "/admin"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z"/></svg>仪表盘</a>
+    <a class="side-link" href="/status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>运行状态（前台）</a>
+    <div class="side-group">采集</div>
+    <a class="side-link" href="/admin/sources" {{if hasPrefix .Path "/admin/sources"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/></svg>来源</a>
+    <a class="side-link" href="/admin/jobs" {{if or (hasPrefix .Path "/admin/jobs") (hasPrefix .Path "/admin/runs")}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h10M4 18h7"/><circle cx="18" cy="17" r="3"/></svg>任务中心</a>
+    <a class="side-link" href="/admin/events" {{if hasPrefix .Path "/admin/events"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 8v5l3 2"/><circle cx="12" cy="12" r="9"/></svg>事件日志</a>
+    <div class="side-group">内容</div>
+    <a class="side-link" href="/admin/resources" {{if hasPrefix .Path "/admin/resources"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16v6H4zM4 14h16v6H4z"/></svg>资源</a>
+    <a class="side-link" href="/admin/sites" {{if hasPrefix .Path "/admin/sites"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>网址库</a>
+    <a class="side-link" href="/admin/categories" {{if hasPrefix .Path "/admin/categories"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 12l-8 8-9-9V3h8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>分类与规则</a>
+    <div class="side-group">系统</div>
+    <a class="side-link" href="/admin/integrations" {{if hasPrefix .Path "/admin/integrations"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01"/></svg>集成状态</a>
+    <a class="side-link" href="/admin/settings" {{if hasPrefix .Path "/admin/settings"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>系统设置</a>
+    <div class="side-foot">
+      <a class="side-link" href="/" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3h7v7M10 14 21 3M21 14v7H3V3h7"/></svg>打开前台</a>
+      <form method="post" action="/admin/logout"><input type="hidden" name="csrf" value="{{.Admin.CSRF}}"><button class="side-link link-btn" type="submit" style="width:100%"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>退出登录</button></form>
+    </div>
+  </aside>
+  <div class="admin-main">
+    <header class="admin-top">
+      <span class="crumb">{{.Title}}</span>
+      <div class="right">
+        <span>{{.Admin.Username}}</span>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="切换深色/浅色主题">{{template "icon-theme"}}</button>
+      </div>
+    </header>
+    {{if .Flash}}<div class="admin-content" style="padding-bottom:0"><div class="flash" role="status">{{.Flash}}</div></div>{{end}}
+    <main id="main" class="admin-content">
+{{else}}
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<header class="site-header">
+  <div class="wrap header-row">
+    <a class="brand" href="/">{{if .Site.Logo}}<img src="{{.Site.Logo}}" alt="" class="logo">{{else}}{{template "brandmark"}}{{end}}<span>{{.Site.Name}}</span></a>
+    <nav class="main-nav" id="main-nav" aria-label="主导航">
+      <a href="/" {{if eq .Path "/"}}aria-current="page"{{end}}>首页</a>
+      <a href="/search?sort=new" {{if eq .Path "/search"}}aria-current="page"{{end}}>全部资源</a>
+      {{range $c := navCats}}<a href="/c/{{index $c 0}}" {{if eq $.Path (printf "/c/%s" (index $c 0))}}aria-current="page"{{end}}{{if index $c 2}} class="nav-extra"{{end}}>{{index $c 1}}</a>
+      {{end}}
+      <a href="/sites" {{if hasPrefix .Path "/sites"}}aria-current="page"{{end}}>网址导航</a>
+      {{if .Site.PublicStatus}}<a href="/status" {{if eq .Path "/status"}}aria-current="page"{{end}}>运行状态</a>{{end}}
+      {{if .Admin}}<a href="/admin">管理后台</a>{{end}}
+    </nav>
+    <form class="header-search" action="/search" method="get" role="search">
+      <label class="sr" for="hq">搜索资源</label>
+      {{template "icon-search"}}
+      <input id="hq" type="search" name="q" value="{{.Query.Get "q"}}" placeholder="搜索资源标题、关键词…" maxlength="60" autocomplete="off">
+    </form>
+    <button class="icon-btn" type="button" data-theme-toggle aria-label="切换深色/浅色主题">{{template "icon-theme"}}</button>
+    <button class="icon-btn nav-toggle" type="button" aria-controls="main-nav" aria-expanded="false" data-nav-toggle aria-label="菜单">{{template "icon-menu"}}</button>
+  </div>
+</header>
+{{with .Status}}
+<div class="status-strip" data-live-status>
+  <div class="wrap">
+    <span class="item"><span class="pulse {{.Level}}" data-live="pulse" aria-hidden="true"></span><strong data-live="level_text">{{.Text}}</strong></span>
+    <span class="item">上次采集 <strong data-live="last_run_ago">{{since .LastRun}}</strong></span>
+    <span class="item">24 小时新增 <strong data-live="new_24h">{{.New24h}}</strong></span>
+    <span class="item">来源在线 <strong data-live="sources">{{.SourcesOK}}/{{.Sources}}</strong></span>
+    {{if $.Site.PublicStatus}}<a href="/status">查看运行状态 →</a>{{end}}
+  </div>
+</div>
+{{end}}
+<div class="wrap">
+{{if .Demo}}<div class="banner warn" role="status">离线演示模式：带「测试数据」标记的条目来自本地样本，不是真实采集结果。</div>{{end}}
+{{if .Site.Notice}}<div class="banner info">{{.Site.Notice}}</div>{{end}}
+{{if .Flash}}<div class="flash" role="status">{{.Flash}}</div>{{end}}
+</div>
+<main id="main" class="wrap">
+{{end}}
+{{end}}
+
+{{define "bottom"}}
+</main>
+{{if and .Admin (hasPrefix .Path "/admin")}}
+  </div>
+</div>
+{{else}}
+<footer class="site-footer">
+  <div class="wrap">
+    <div>
+      <strong>{{.Site.Name}}</strong>{{if .Site.Tagline}} · {{.Site.Tagline}}{{end}}
+      <p class="small">{{if .Site.Footer}}{{.Site.Footer}}{{else}}本站仅索引公开页面上出现的分享链接与磁力链接，不存储任何文件；可用性以检查结果为准，“待检查”或“未知”不代表可下载。{{end}}</p>
+    </div>
+    <nav aria-label="页脚">
+      <a href="/sites">网址导航</a>
+      {{if .Site.PublicStatus}}<a href="/status">运行状态</a>{{end}}
+      <a href="/feed.xml">RSS 订阅</a>
+      <a href="/admin">管理</a>
+    </nav>
+  </div>
+</footer>
+{{end}}
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
+{{end}}
+
+{{define "provbadge"}}<span class="badge prov-{{.}}"><span class="dot"></span>{{provider .}}</span>{{end}}
+
+{{define "cards"}}
+{{if .}}
+<ul class="cards">
+{{range .}}
+  <li class="card">
+    <div class="card-top">
+      <span class="cat-ico" aria-hidden="true">{{catIcon .Category}}</span>
+      <div style="min-width:0">
+        <a class="card-title" href="/r/{{.ID}}">{{.Title}}</a>
+        <div class="card-meta" style="margin-top:6px">
+          <a class="badge cat" href="/c/{{.Category}}">{{.CategoryName}}</a>
+          {{range .Providers}}{{template "provbadge" .}}{{end}}
+          {{if .IsTest}}<span class="badge test">测试数据</span>{{end}}
+          {{if ne .Status "published"}}<span class="badge warn">{{statusLabel .Status}}</span>{{end}}
+        </div>
+      </div>
+    </div>
+    {{if .Tags}}<div class="tags">{{range .Tags}}<span class="tag">{{.}}</span>{{end}}</div>{{end}}
+    <div class="card-sub">
+      <span>大小 {{size .Size}}</span>
+      <span title="本站首次发现时间">{{ago .FirstSeen}}发现</span>
+      {{if gt .Valid 0}}<span class="ok">✓ 链接有效</span>{{else if gt .Invalid 0}}<span class="bad">× 链接失效</span>{{else}}<span>待检查</span>{{end}}
+    </div>
+  </li>
+{{end}}
+</ul>
+{{else}}
+<div class="empty">暂无内容。</div>
+{{end}}
+{{end}}
+
+{{define "pager"}}
+{{if gt .L.Pages 1}}
+<nav class="pager" aria-label="分页">
+  {{if gt .L.Page 1}}<a class="btn" href="{{qs .Q "page" (printf "%d" (sub .L.Page 1))}}">← 上一页</a>{{end}}
+  <span>第 {{.L.Page}} / {{.L.Pages}} 页 · 共 {{.L.Total}}{{if .L.Capped}}+{{end}} 条</span>
+  {{if lt .L.Page .L.Pages}}<a class="btn" href="{{qs .Q "page" (printf "%d" (add .L.Page 1))}}">下一页 →</a>{{end}}
+</nav>
+{{end}}
+{{end}}
+
+{{define "filters"}}
+<aside class="filter-panel panel">
+  <div class="panel-head"><h2>筛选</h2>{{if or (.Q.Get "provider") (.Q.Get "check") (.Q.Get "days") (.Q.Get "tag")}}<a class="small" style="margin-left:auto" href="{{.Action}}{{if .Q.Get "q"}}?q={{.Q.Get "q"}}{{end}}">清除</a>{{end}}</div>
+  <div class="panel-body">
+  <form method="get" action="{{.Action}}">
+    {{if .ShowQ}}<label>关键词 <input type="search" name="q" value="{{.Q.Get "q"}}" maxlength="60"></label>{{end}}
+    {{if .ShowCat}}<label>分类 <select name="cat"><option value="">全部分类</option>{{range .Categories}}{{if or .Count (eq ($.Q.Get "cat") .Slug)}}<option value="{{.Slug}}" {{if eq ($.Q.Get "cat") .Slug}}selected{{end}}>{{.Name}}（{{.Count}}）</option>{{range .Children}}{{if or .Count (eq ($.Q.Get "cat") .Slug)}}<option value="{{.Slug}}" {{if eq ($.Q.Get "cat") .Slug}}selected{{end}}>　· {{.Name}}（{{.Count}}）</option>{{end}}{{end}}{{end}}{{end}}</select></label>{{end}}
+    <label>网盘平台 <select name="provider"><option value="">全部平台</option>{{range .Providers}}<option value="{{.}}" {{if eq ($.Q.Get "provider") .}}selected{{end}}>{{provider .}}</option>{{end}}</select></label>
+    <label>检查状态 <select name="check"><option value="">不限</option>
+      {{range $k := .Checks}}<option value="{{$k}}" {{if eq ($.Q.Get "check") $k}}selected{{end}}>{{checkLabel $k}}</option>{{end}}</select></label>
+    <label>更新时间 <select name="days"><option value="">不限</option>
+      <option value="1" {{if eq ($.Q.Get "days") "1"}}selected{{end}}>24 小时内</option>
+      <option value="7" {{if eq ($.Q.Get "days") "7"}}selected{{end}}>7 天内</option>
+      <option value="30" {{if eq ($.Q.Get "days") "30"}}selected{{end}}>30 天内</option></select></label>
+    {{if .Q.Get "sort"}}<input type="hidden" name="sort" value="{{.Q.Get "sort"}}">{{end}}
+    {{if .Q.Get "tag"}}<input type="hidden" name="tag" value="{{.Q.Get "tag"}}">{{end}}
+    <button type="submit" class="primary">应用筛选</button>
+  </form>
+  </div>
+</aside>
+{{end}}
+
+{{define "sorttabs"}}
+<nav class="sort-tabs" aria-label="排序">
+  {{if .ShowRel}}<a href="{{qs .Q "sort" "relevance" "page" ""}}" {{if or (eq (.Q.Get "sort") "relevance") (eq (.Q.Get "sort") "")}}aria-current="true"{{end}}>相关度</a>{{end}}
+  <a href="{{qs .Q "sort" "new" "page" ""}}" {{if or (eq (.Q.Get "sort") "new") (and (not .ShowRel) (eq (.Q.Get "sort") ""))}}aria-current="true"{{end}}>最新</a>
+  <a href="{{qs .Q "sort" "updated" "page" ""}}" {{if eq (.Q.Get "sort") "updated"}}aria-current="true"{{end}}>最近更新</a>
+</nav>
+{{end}}
+
+{{define "sitecards"}}
+{{if .}}
+<ul class="site-grid">
+{{range .}}
+  <li class="site-card">
+    <span class="site-ava" style="--h:{{.Hue}}" aria-hidden="true">{{.Initial}}</span>
+    <div class="site-body">
+      <a class="site-name" href="/sites/{{.ID}}">{{.Name}}</a>
+      <div class="site-host">{{.Host}}</div>
+      {{if .Description}}<p class="site-desc">{{.Description}}</p>{{end}}
+      <div class="site-meta">
+        <a class="badge cat" href="/sites?cat={{.Category}}">{{.CategoryIcon}} {{.CategoryName}}</a>
+        {{if gt .ResourceLinks 0}}<span class="badge ok-badge">资源链接 {{.ResourceLinks}}</span>{{end}}
+        {{if gt .Inbound 0}}<span class="faint small" title="链接到该网站的其他网站数">被 {{.Inbound}} 站引用</span>{{end}}
+      </div>
+    </div>
+    <a class="site-go" href="{{.URL}}" target="_blank" rel="nofollow noopener noreferrer" aria-label="访问 {{.Name}}（新窗口）">↗</a>
+  </li>
+{{end}}
+</ul>
+{{else}}<div class="empty">暂无网站。爬虫在后台持续运行，新发现的网站会自动出现在这里。</div>{{end}}
+{{end}}

@@ -1,0 +1,790 @@
+// Package crawler is LinkRadar's whole-web crawler. It is not tied to any particular website:
+// starting from seed pages it follows links to new websites, records every website it
+// reaches in the website directory (`sites`, classified by rules) and extracts netdisk and
+// magnet links from any page it reads into the resource library.
+//
+// Politeness: robots.txt is honoured (RFC 9309, cached for a day; while it cannot be read the
+// site is not crawled), every host has a minimum request spacing shared by all workers
+// (fetch.host_throttle, raised to the site's Crawl-delay), 429/Retry-After block the host,
+// and bot-challenge pages are recorded as restricted, never worked around.
+//
+// Budget: ordinary websites are only sampled (home page and a few pages near it, to
+// describe and classify them); websites whose titles look like resource sites get a larger
+// budget, and websites where resource links were actually found get a large budget, a deeper
+// crawl and a frequent revisit of their home and list pages.
+package crawler
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"regexp"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/PuerkitoBio/goquery"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/devin740/LinkRadar/internal/fetch"
+	"github.com/devin740/LinkRadar/internal/ingest"
+	"github.com/devin740/LinkRadar/internal/linkid"
+	"github.com/devin740/LinkRadar/internal/render"
+	"github.com/devin740/LinkRadar/internal/sources"
+)
+
+// Config is the crawler source's JSON config (sources.config of the "webcrawl" source).
+type Config struct {
+	Seeds                []string `json:"seeds"`
+	ExcludeHosts         []string `json:"exclude_hosts"`
+	SitePages            int      `json:"site_pages"`             // ordinary website: pages sampled (default 8)
+	CandidatePages       int      `json:"candidate_pages"`        // looks like a resource site (default 150)
+	ResourceSitePages    int      `json:"resource_site_pages"`    // resource links found (default 20000)
+	MaxDepth             int      `json:"max_depth"`              // ordinary website (default 1)
+	CandidateMaxDepth    int      `json:"candidate_max_depth"`    // default 3
+	ResourceMaxDepth     int      `json:"resource_max_depth"`     // default 8
+	NewHostsPerPage      int      `json:"new_hosts_per_page"`     // default 40
+	RecrawlHours         int      `json:"recrawl_hours"`          // ordinary home page revisit (default 336 = 14 days)
+	ResourceRecrawlHours int      `json:"resource_recrawl_hours"` // resource site home/list revisit (default 6)
+	QueueCap             int      `json:"queue_cap"`              // queued pages above which only high-value links are added (default 400000)
+	RunMinutes           int      `json:"run_minutes"`            // length of one run (default 8)
+	IdleSeconds          int      `json:"idle_seconds"`           // a worker stops after this long without due pages (default 30)
+}
+
+func (c *Config) defaults() {
+	def := func(p *int, v int) {
+		if *p <= 0 {
+			*p = v
+		}
+	}
+	def(&c.SitePages, 8)
+	def(&c.CandidatePages, 150)
+	def(&c.ResourceSitePages, 20000)
+	def(&c.MaxDepth, 1)
+	def(&c.CandidateMaxDepth, 3)
+	def(&c.ResourceMaxDepth, 8)
+	def(&c.NewHostsPerPage, 40)
+	def(&c.RecrawlHours, 336)
+	def(&c.ResourceRecrawlHours, 6)
+	def(&c.QueueCap, 400000)
+	def(&c.RunMinutes, 8)
+	def(&c.IdleSeconds, 30)
+}
+
+// Agent is the robots.txt product token the crawler obeys (besides "*").
+const Agent = "LinkRadar"
+
+// candidateCategories are website categories whose sites are crawled deeper while no
+// resource link has been found yet.
+var candidateCategories = map[string]bool{"resource": true, "video": true, "anime": true, "reading": true, "music": true, "game": true}
+
+// resourceHint maps a website category to the category label a resource page gets as a hint.
+var resourceHint = map[string]string{"video": "影视", "anime": "动漫", "music": "音乐", "reading": "书籍", "game": "游戏", "education": "课程"}
+
+type Crawler struct {
+	Pool     *pgxpool.Pool
+	Fetch    *fetch.Fetcher
+	Ingest   func(ctx context.Context, cands []ingest.Candidate) (int, error)
+	Classify *SiteClassifier
+	Cfg      Config
+	// Render, when set, loads pages whose static HTML is an empty JavaScript shell in a
+	// headless browser before reading them.
+	Render *render.Renderer
+	// AllowLocal lets tests crawl 127.0.0.1 test servers (never set in production).
+	AllowLocal bool
+
+	mu        sync.Mutex
+	robots    map[string]*Robots
+	boiler    map[string]map[string]int // host -> link identity -> pages in this run
+	queueSize atomic.Int64
+	exclude   []string
+}
+
+func (c *Crawler) Capabilities() []string {
+	return []string{"crawl", "discover", "detail", "directory"}
+}
+
+type runStats struct {
+	pages, failed, skipped, resourcePages, links, newSites, newPages, requests, rendered atomic.Int64
+}
+
+type item struct {
+	URL      string
+	Host     string
+	SiteID   int64
+	Depth    int
+	Priority int
+	IsHome   bool
+	Attempts int
+}
+
+type siteInfo struct {
+	ID            int64
+	Category      string
+	ResourcePages int
+	PagesQueued   int
+	Locks         []string
+}
+
+func (s siteInfo) tier(cfg Config) (pages, depth int, prio func(depth int) int) {
+	switch {
+	case s.ResourcePages > 0:
+		return cfg.ResourceSitePages, cfg.ResourceMaxDepth, func(d int) int { return max(30, 85-3*d) }
+	case candidateCategories[s.Category]:
+		return cfg.CandidatePages, cfg.CandidateMaxDepth, func(d int) int { return max(20, 62-6*d) }
+	}
+	return cfg.SitePages, cfg.MaxDepth, func(d int) int { return max(5, 32-8*d) }
+}
+
+// Discover runs the crawler for one bounded run (RunMinutes, the source's page budget, and
+// max_concurrency parallel workers). Failures of individual websites never fail the run.
+func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _ json.RawMessage) (*sources.Result, error) {
+	res := &sources.Result{}
+	if mode == "backfill" {
+		res.Done, res.ZeroReason = true, sources.ZeroNoUpdates
+		return res, nil
+	}
+	c.Cfg.defaults()
+	c.robots = map[string]*Robots{}
+	c.boiler = map[string]map[string]int{}
+	for _, h := range c.Cfg.ExcludeHosts {
+		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
+			c.exclude = append(c.exclude, strings.TrimPrefix(h, "www."))
+		}
+	}
+	if c.Classify != nil {
+		if err := c.Classify.Load(ctx, c.Pool); err != nil {
+			return res, err
+		}
+	}
+	if err := c.prepare(ctx); err != nil {
+		return res, err
+	}
+	c.reclassifyPending(ctx)
+	workers := env.Source.MaxConcurrency
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > 64 {
+		workers = 64
+	}
+	budget := int64(env.Source.PageBudget)
+	if budget <= 0 {
+		budget = 2000
+	}
+	interval := env.Source.RequestInterval()
+	if interval < time.Second {
+		interval = time.Second
+	}
+	rctx, cancel := context.WithTimeout(ctx, time.Duration(c.Cfg.RunMinutes)*time.Minute)
+	defer cancel()
+	var st runStats
+	var claimed atomic.Int64
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			lastWork := time.Now()
+			for rctx.Err() == nil && claimed.Load() < budget {
+				it, ok, err := c.claim(rctx)
+				if err != nil || !ok {
+					if time.Since(lastWork) > time.Duration(c.Cfg.IdleSeconds)*time.Second {
+						return // queue empty (or nothing due) for a while
+					}
+					sleepCtx(rctx, 500*time.Millisecond)
+					continue
+				}
+				lastWork = time.Now()
+				claimed.Add(1)
+				c.process(rctx, env, it, interval, &st)
+			}
+		}()
+	}
+	wg.Wait()
+	res.Stats = sources.Stats{ListPages: int(st.pages.Load()), DetailPages: int(st.resourcePages.Load()), DetailErrors: int(st.failed.Load()),
+		Links: int(st.links.Load()), NewItems: int(st.newSites.Load()), Requests: int(st.requests.Load()), Skipped: int(st.skipped.Load()),
+		ListItems: int(st.newPages.Load())}
+	res.Notes = append(res.Notes, fmt.Sprintf("读取 %d 页（浏览器渲染 %d、失败 %d、robots 跳过 %d），含资源链接的页面 %d，链接 %d 条，新发现网站 %d 个，新入队页面 %d",
+		st.pages.Load(), st.rendered.Load(), st.failed.Load(), st.skipped.Load(), st.resourcePages.Load(), st.links.Load(), st.newSites.Load(), st.newPages.Load()))
+	if st.pages.Load() == 0 {
+		res.ZeroReason = sources.ZeroNoUpdates
+	}
+	return res, nil
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+	case <-t.C:
+	}
+}
+
+// prepare returns stale leases to the queue, injects seeds and re-queues websites due for a
+// revisit.
+func (c *Crawler) prepare(ctx context.Context) error {
+	if _, err := c.Pool.Exec(ctx, `UPDATE crawl_frontier SET state='queued', lease_until=NULL WHERE state='running' AND lease_until < now()`); err != nil {
+		return err
+	}
+	for _, s := range c.Cfg.Seeds {
+		u, err := url.Parse(Normalize(nil, s))
+		if err != nil || u.Host == "" || !c.crawlable(u) {
+			continue
+		}
+		id, _, err := c.ensureSite(ctx, u, "seed")
+		if err != nil {
+			return err
+		}
+		if _, err := c.Pool.Exec(ctx, `INSERT INTO crawl_frontier (url, host, site_id, depth, priority, is_home) VALUES ($1,$2,$3,0,100,$4)
+			ON CONFLICT (url) DO UPDATE SET state='queued', next_at=now(), priority=100
+			WHERE crawl_frontier.state IN ('done','failed','skipped') AND crawl_frontier.fetched_at < now() - interval '24 hours'`,
+			u.String(), HostKey(u), id, u.Path == "/" && u.RawQuery == ""); err != nil {
+			return err
+		}
+	}
+	// home pages due for a revisit
+	if _, err := c.Pool.Exec(ctx, `UPDATE crawl_frontier f SET state='queued', next_at=now(), lease_until=NULL,
+			priority = CASE WHEN s.resource_pages > 0 THEN 90 ELSE 35 END
+		FROM sites s WHERE f.url = s.url AND f.state IN ('done','failed','skipped') AND s.id IN (
+			SELECT id FROM sites WHERE status IN ('ok','unreachable') AND next_crawl_at <= now() ORDER BY resource_pages DESC, next_crawl_at LIMIT 500)`); err != nil {
+		return err
+	}
+	// list pages near the home page of resource sites (new posts appear there)
+	if _, err := c.Pool.Exec(ctx, `UPDATE crawl_frontier f SET state='queued', next_at=now(), priority=80
+		WHERE f.url IN (SELECT f2.url FROM crawl_frontier f2 JOIN sites s ON s.id=f2.site_id
+			WHERE s.resource_pages > 0 AND f2.depth = 1 AND f2.state='done' AND f2.found_links = 0
+			AND f2.fetched_at < now() - $1 * interval '1 hour' ORDER BY f2.fetched_at LIMIT 300)`, c.Cfg.ResourceRecrawlHours); err != nil {
+		return err
+	}
+	var n int64
+	_ = c.Pool.QueryRow(ctx, `SELECT count(*) FROM crawl_frontier WHERE state='queued'`).Scan(&n)
+	c.queueSize.Store(n)
+	return nil
+}
+
+// reclassifyPending gives uncategorized websites another pass with the current rules and
+// facts (resource links found since their home page was read), a few hundred per run.
+func (c *Crawler) reclassifyPending(ctx context.Context) {
+	rows, err := c.Pool.Query(ctx, `SELECT id, host FROM sites WHERE category='uncategorized' AND title <> '' AND status='ok'
+		AND NOT ('category' = ANY(manual_locks)) ORDER BY resource_pages DESC, updated_at LIMIT 300`)
+	if err != nil {
+		return
+	}
+	type sh struct {
+		id   int64
+		host string
+	}
+	var list []sh
+	for rows.Next() {
+		var x sh
+		if rows.Scan(&x.id, &x.host) == nil {
+			list = append(list, x)
+		}
+	}
+	rows.Close()
+	for _, x := range list {
+		c.reclassifySite(ctx, x.id, x.host)
+		_, _ = c.Pool.Exec(ctx, `UPDATE sites SET updated_at=now() WHERE id=$1`, x.id)
+	}
+}
+
+func (c *Crawler) claim(ctx context.Context) (item, bool, error) {
+	var it item
+	err := c.Pool.QueryRow(ctx, `UPDATE crawl_frontier SET state='running', lease_until=now() + interval '5 minutes', attempts=attempts+1
+		WHERE url = (SELECT url FROM crawl_frontier WHERE state='queued' AND next_at <= now() ORDER BY priority DESC, next_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+		RETURNING url, host, coalesce(site_id,0), depth, priority, is_home, attempts`).Scan(&it.URL, &it.Host, &it.SiteID, &it.Depth, &it.Priority, &it.IsHome, &it.Attempts)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return it, false, nil
+	}
+	return it, err == nil, err
+}
+
+// defer puts an item back and pushes the host's other queued pages back as well, so workers
+// do not keep picking pages of a host that is not ready.
+func (c *Crawler) deferHost(ctx context.Context, it item, d time.Duration) {
+	if d < 10*time.Second {
+		d = 10 * time.Second
+	}
+	ms := d.Milliseconds()
+	_, _ = c.Pool.Exec(ctx, `UPDATE crawl_frontier SET state='queued', lease_until=NULL, attempts=greatest(attempts-1,0), next_at=now() + $2 * interval '1 millisecond' WHERE url=$1`, it.URL, ms)
+	_, _ = c.Pool.Exec(ctx, `UPDATE crawl_frontier SET next_at = greatest(next_at, now() + $2 * interval '1 millisecond') WHERE host=$1 AND state='queued'`, it.Host, ms)
+}
+
+func (c *Crawler) finish(ctx context.Context, it item, state string, status, links int, errText string) {
+	if len(errText) > 300 {
+		errText = errText[:300]
+	}
+	_, _ = c.Pool.Exec(ctx, `UPDATE crawl_frontier SET state=$2, lease_until=NULL, fetched_at=now(), http_status=$3, found_links=$4, error=$5 WHERE url=$1`,
+		it.URL, state, status, links, errText)
+}
+
+func (c *Crawler) crawlable(u *url.URL) bool {
+	if c.AllowLocal && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost") {
+		return true
+	}
+	return Crawlable(u)
+}
+
+func (c *Crawler) excluded(host string) bool {
+	for _, x := range c.exclude {
+		if host == x || strings.HasSuffix(host, "."+x) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interval time.Duration, st *runStats) {
+	bg := context.Background()
+	u, err := url.Parse(it.URL)
+	if err != nil || c.excluded(it.Host) {
+		c.finish(bg, it, "skipped", 0, 0, "excluded")
+		st.skipped.Add(1)
+		return
+	}
+	// do not reserve a politeness slot for a host that is not ready (reserving moves it on)
+	var wait time.Duration
+	var nextAt *time.Time
+	_ = c.Pool.QueryRow(ctx, `SELECT greatest(next_at, coalesce(blocked_until, next_at)) FROM host_throttle WHERE host=$1`, strings.ToLower(u.Hostname())).Scan(&nextAt)
+	if nextAt != nil {
+		wait = time.Until(*nextAt)
+	}
+	if wait > 3*time.Second {
+		c.deferHost(bg, it, wait)
+		return
+	}
+	rb, rerr := c.robotsFor(ctx, u, interval, st)
+	if rerr != nil {
+		if ctx.Err() != nil {
+			c.deferHost(bg, it, time.Minute)
+			return
+		}
+		if fe := (*fetch.Error)(nil); errors.As(rerr, &fe) && (fe.Kind == fetch.KindRateLimited || fe.Kind == fetch.KindThrottled) {
+			c.deferHost(bg, it, fe.RetryAfter)
+			return
+		}
+		c.fail(bg, it, 0, "robots.txt: "+rerr.Error(), "unreachable", st)
+		return
+	}
+	if !rb.Allowed(u.RequestURI()) {
+		c.finish(bg, it, "skipped", 0, 0, "robots.txt disallows")
+		st.skipped.Add(1)
+		if it.IsHome {
+			_, _ = c.Pool.Exec(bg, `UPDATE sites SET status=CASE WHEN 'status' = ANY(manual_locks) THEN status ELSE 'blocked' END, error='robots.txt 禁止抓取',
+				next_crawl_at=now() + interval '7 days', updated_at=now() WHERE id=$1`, it.SiteID)
+		}
+		return
+	}
+	iv := interval
+	if rb.CrawlDelay > iv {
+		iv = min(rb.CrawlDelay, 60*time.Second)
+	}
+	st.requests.Add(1)
+	resp, err := c.Fetch.Do(ctx, it.URL, fetch.Options{Timeout: 15 * time.Second, RequestInterval: iv, MaxWait: 10 * time.Second, MaxBytes: 3 << 20,
+		Header: map[string][]string{"Accept": {"text/html,application/xhtml+xml;q=0.9,*/*;q=0.3"}}})
+	if err != nil {
+		if ctx.Err() != nil {
+			c.deferHost(bg, it, time.Minute)
+			return
+		}
+		var fe *fetch.Error
+		if errors.As(err, &fe) && (fe.Kind == fetch.KindRateLimited || fe.Kind == fetch.KindThrottled) {
+			c.deferHost(bg, it, fe.RetryAfter)
+			return
+		}
+		status := 0
+		if fe != nil {
+			status = fe.Status
+		}
+		siteStatus := "unreachable"
+		if k := fetch.KindOf(err); k == fetch.KindRestricted || k == fetch.KindLoginRequired {
+			siteStatus = "blocked"
+		}
+		c.fail(bg, it, status, err.Error(), siteStatus, st)
+		return
+	}
+	st.pages.Add(1)
+	ct := strings.ToLower(resp.ContentType)
+	if !strings.Contains(ct, "html") && !(ct == "" && bytes.Contains(bytes.ToLower(resp.Body[:min(len(resp.Body), 512)]), []byte("<html"))) {
+		c.finish(bg, it, "done", resp.Status, 0, "not html: "+ct)
+		return
+	}
+	body, final := resp.Body, resp.FinalURL
+	if c.Render != nil && render.LooksLikeShell(body) {
+		if html, fin, rerr := c.Render.Render(ctx, it.URL, 25*time.Second); rerr == nil && len(html) > len(body)/2 {
+			body, final = []byte(html), fin
+			st.rendered.Add(1)
+		}
+	}
+	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
+	if err != nil {
+		c.finish(bg, it, "done", resp.Status, 0, "parse: "+err.Error())
+		return
+	}
+	base, _ := url.Parse(final)
+	if base == nil {
+		base = u
+	}
+	if b, ok := doc.Find("base[href]").Attr("href"); ok {
+		if bu, err := base.Parse(b); err == nil {
+			base = bu
+		}
+	}
+	site, err := c.siteByID(bg, it.SiteID)
+	if err != nil {
+		c.finish(bg, it, "failed", resp.Status, 0, "site: "+err.Error())
+		return
+	}
+	page := readPage(doc)
+	if it.IsHome {
+		if err := c.updateSite(bg, &site, it, page, resp.Status); err != nil {
+			c.finish(bg, it, "failed", resp.Status, 0, "site update: "+err.Error())
+			return
+		}
+	}
+	nLinks := c.harvestLinks(bg, it, site, doc, page, st)
+	c.followLinks(bg, it, site, base, doc, st)
+	c.finish(bg, it, "done", resp.Status, nLinks, "")
+	_, _ = c.Pool.Exec(bg, `UPDATE sites SET pages_crawled=pages_crawled+1, last_crawled_at=now() WHERE id=$1`, it.SiteID)
+}
+
+func (c *Crawler) fail(ctx context.Context, it item, status int, errText, siteStatus string, st *runStats) {
+	st.failed.Add(1)
+	state := "failed"
+	if it.Attempts < 2 && status != 404 && status != 410 && siteStatus == "unreachable" {
+		// one retry later for transient errors
+		_, _ = c.Pool.Exec(ctx, `UPDATE crawl_frontier SET state='queued', lease_until=NULL, next_at=now() + interval '3 hours', error=$2, http_status=$3 WHERE url=$1`,
+			it.URL, cut(errText, 300), status)
+	} else {
+		c.finish(ctx, it, state, status, 0, errText)
+	}
+	if it.IsHome {
+		_, _ = c.Pool.Exec(ctx, `UPDATE sites SET status=CASE WHEN 'status' = ANY(manual_locks) OR status='ok' AND $3='unreachable' AND pages_crawled > 0 THEN status ELSE $3 END,
+			http_status=$2, error=$4, next_crawl_at=now() + interval '3 days', updated_at=now() WHERE id=$1`, it.SiteID, status, siteStatus, cut(errText, 300))
+	}
+}
+
+func cut(s string, n int) string {
+	r := []rune(s)
+	if len(r) > n {
+		return string(r[:n])
+	}
+	return s
+}
+
+// robotsFor returns the robots policy of u's host (memory, then database for a day, then fetch).
+func (c *Crawler) robotsFor(ctx context.Context, u *url.URL, interval time.Duration, st *runStats) (*Robots, error) {
+	key := u.Scheme + "://" + u.Host
+	c.mu.Lock()
+	r, ok := c.robots[key]
+	c.mu.Unlock()
+	if ok {
+		return r, nil
+	}
+	var status int
+	var body string
+	err := c.Pool.QueryRow(ctx, `SELECT status, body FROM robots_cache WHERE host=$1 AND fetched_at > now() - CASE WHEN status BETWEEN 200 AND 499 THEN interval '24 hours' ELSE interval '1 hour' END`, key).Scan(&status, &body)
+	if errors.Is(err, pgx.ErrNoRows) {
+		st.requests.Add(1)
+		resp, ferr := c.Fetch.Do(ctx, key+"/robots.txt", fetch.Options{Timeout: 10 * time.Second, RequestInterval: interval, MaxWait: 10 * time.Second, MaxBytes: 512 << 10})
+		switch {
+		case ferr == nil:
+			status, body = resp.Status, string(resp.Body)
+		case resp != nil && resp.Status >= 400 && resp.Status < 500 && resp.Status != 429:
+			status = resp.Status // no robots.txt: everything allowed
+		default:
+			var fe *fetch.Error
+			if errors.As(ferr, &fe) && (fe.Kind == fetch.KindRateLimited || fe.Kind == fetch.KindThrottled || ctx.Err() != nil) {
+				return nil, ferr
+			}
+			if resp == nil || resp.Status == 0 {
+				_, _ = c.Pool.Exec(context.Background(), `INSERT INTO robots_cache (host, status, body) VALUES ($1,0,'') ON CONFLICT (host) DO UPDATE SET status=0, body='', fetched_at=now()`, key)
+				return nil, ferr // host unreachable
+			}
+			status = resp.Status // 5xx: treated as disallow for now
+		}
+		if len(body) > 256<<10 {
+			body = body[:256<<10]
+		}
+		_, _ = c.Pool.Exec(context.Background(), `INSERT INTO robots_cache (host, status, body) VALUES ($1,$2,$3) ON CONFLICT (host) DO UPDATE SET status=$2, body=$3, fetched_at=now()`, key, status, body)
+	} else if err != nil {
+		return nil, err
+	}
+	switch {
+	case status == 0:
+		return nil, errors.New("host unreachable")
+	case status >= 200 && status < 300:
+		if strings.Contains(strings.ToLower(body[:min(len(body), 512)]), "<html") {
+			r = AllowAll // an HTML page served as robots.txt
+		} else {
+			r = ParseRobots(body, Agent)
+		}
+	case status >= 400 && status < 500:
+		r = AllowAll
+	default:
+		r = DisallowAll
+	}
+	c.mu.Lock()
+	c.robots[key] = r
+	c.mu.Unlock()
+	return r, nil
+}
+
+// ---------- page reading ----------
+
+type pageMeta struct {
+	Title, SiteName, Description, Keywords, Lang, Icon, H1, Text string
+}
+
+func readPage(doc *goquery.Document) pageMeta {
+	var m pageMeta
+	m.Title = squash(doc.Find("title").First().Text())
+	meta := func(sel string) string { return squash(doc.Find(sel).First().AttrOr("content", "")) }
+	m.SiteName = meta(`meta[property="og:site_name"]`)
+	m.Description = meta(`meta[name="description"]`)
+	if m.Description == "" {
+		m.Description = meta(`meta[property="og:description"]`)
+	}
+	m.Keywords = meta(`meta[name="keywords"]`)
+	if og := meta(`meta[property="og:title"]`); og != "" && m.Title == "" {
+		m.Title = og
+	}
+	m.Lang = strings.TrimSpace(doc.Find("html").AttrOr("lang", ""))
+	m.Icon = doc.Find(`link[rel~="icon"]`).First().AttrOr("href", "")
+	m.H1 = squash(doc.Find("h1").First().Text())
+	body := doc.Find("body").Clone()
+	body.Find("script,style,noscript,nav,header,footer").Remove()
+	m.Text = cut(squash(body.Text()), 600)
+	return m
+}
+
+func squash(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// workTitle picks the title of the work a page is about.
+func workTitle(m pageMeta) string {
+	if n := len([]rune(m.H1)); n >= 2 && n <= 120 {
+		return m.H1
+	}
+	t := m.Title
+	for _, sep := range []string{" - ", " | ", "_", " — ", "｜", " – "} {
+		if i := strings.Index(t, sep); i > 0 {
+			t = t[:i]
+			break
+		}
+	}
+	return cut(strings.TrimSpace(t), 120)
+}
+
+var genericLabel = map[string]bool{"下载": true, "下载地址": true, "点击下载": true, "网盘": true, "网盘下载": true, "链接": true, "点击": true,
+	"百度网盘": true, "夸克网盘": true, "阿里云盘": true, "迅雷网盘": true, "uc网盘": true, "磁力链接": true, "立即下载": true, "本地下载": true}
+
+// harvestLinks extracts netdisk/magnet links from the page into the resource library.
+func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, doc *goquery.Document, m pageMeta, st *runStats) int {
+	found := linkid.ExtractHTML(doc.Find("body"))
+	if len(found) == 0 {
+		return 0
+	}
+	// a link repeated on several pages of one site in this run is boilerplate (sidebar, footer)
+	c.mu.Lock()
+	seen := c.boiler[it.Host]
+	if seen == nil {
+		seen = map[string]int{}
+		c.boiler[it.Host] = seen
+	}
+	kept := found[:0]
+	for _, f := range found {
+		k := f.Link.Provider + "|" + f.Link.Identity
+		seen[k]++
+		if seen[k] <= 2 {
+			kept = append(kept, f)
+		}
+	}
+	c.mu.Unlock()
+	if len(kept) == 0 {
+		return 0
+	}
+	title := workTitle(m)
+	if title == "" {
+		title = it.Host
+	}
+	desc := m.Description
+	if desc == "" {
+		desc = m.Text
+	}
+	hint := resourceHint[site.Category]
+	srcID := "web:" + it.Host
+	link := func(f linkid.Found) ingest.CandidateLink {
+		return ingest.CandidateLink{URI: f.Link.Raw, Code: f.Code, CodeEvidence: f.CodeEvidence, Evidence: "crawler_" + f.Evidence, Label: cut(f.Label, 80)}
+	}
+	var cands []ingest.Candidate
+	if len(kept) <= 6 {
+		c := ingest.Candidate{SourceID: srcID, ItemKey: it.URL, PageURL: it.URL, Title: title, Description: cut(desc, 1000), SourceCategory: hint}
+		for _, f := range kept {
+			c.Links = append(c.Links, link(f))
+		}
+		cands = append(cands, c)
+	} else {
+		// a list of many works: each link with a meaningful label becomes its own item
+		var rest []ingest.CandidateLink
+		for i, f := range kept {
+			lbl := cleanLabel(f.Label)
+			if n := len([]rune(lbl)); n >= 4 && n <= 120 && !genericLabel[strings.ToLower(lbl)] && !strings.HasPrefix(lbl, "http") {
+				cands = append(cands, ingest.Candidate{SourceID: srcID, ItemKey: fmt.Sprintf("%s#%d", it.URL, i), PageURL: it.URL, Title: lbl,
+					Description: title, SourceCategory: hint, Links: []ingest.CandidateLink{link(f)}})
+			} else {
+				rest = append(rest, link(f))
+			}
+		}
+		if len(rest) > 0 {
+			cands = append(cands, ingest.Candidate{SourceID: srcID, ItemKey: it.URL, PageURL: it.URL, Title: title, Description: cut(desc, 1000), SourceCategory: hint, Links: rest})
+		}
+	}
+	if c.Ingest != nil {
+		_, _ = c.Ingest(ctx, cands)
+	}
+	st.resourcePages.Add(1)
+	st.links.Add(int64(len(kept)))
+	first := site.ResourcePages == 0
+	_, _ = c.Pool.Exec(ctx, `UPDATE sites SET resource_pages=resource_pages+1, resource_links=resource_links+$2, updated_at=now() WHERE id=$1`, site.ID, len(kept))
+	if first {
+		// newly found resource site: crawl it deeper and soon, and reclassify with the new fact
+		_, _ = c.Pool.Exec(ctx, `UPDATE crawl_frontier SET priority=greatest(priority, 80) WHERE site_id=$1 AND state='queued'`, site.ID)
+		_, _ = c.Pool.Exec(ctx, `UPDATE sites SET next_crawl_at=least(next_crawl_at, now() + interval '10 minutes') WHERE id=$1`, site.ID)
+		c.reclassifySite(ctx, site.ID, it.Host)
+	}
+	return len(kept)
+}
+
+var reLabelNoise = regexp.MustCompile(`(?i)\s*(提取码|访问码|密码|pwd|code)\s*[:：=]?\s*[a-z0-9]{4,8}|(https?://|magnet:)\S+|[（(]?(百度|夸克|阿里|迅雷|天翼|UC|115|123)(网盘|云盘|云)[)）]?`)
+
+// cleanLabel removes extraction codes, raw URLs and platform names from a link label.
+func cleanLabel(s string) string {
+	s = reLabelNoise.ReplaceAllString(s, " ")
+	return strings.Trim(strings.Join(strings.Fields(s), " "), " -_|:：、，,。")
+}
+
+var resourceURLHints = []string{"download", "down", "/s/", "pan", "share", "resource", "soft", "movie", "film", "tv", "book", "detail", "post", "article", "view", "thread", "html"}
+
+// followLinks queues links on the page: pages of the same website within its budget, and the
+// home pages of websites not seen before.
+func (c *Crawler) followLinks(ctx context.Context, it item, site siteInfo, base *url.URL, doc *goquery.Document, st *runStats) {
+	pages, maxDepth, prio := site.tier(c.Cfg)
+	room := pages - site.PagesQueued
+	full := c.queueSize.Load() > int64(c.Cfg.QueueCap)
+	var inURLs []string
+	var inPrio []int32
+	inSeen := map[string]bool{}
+	type ext struct{ host, home string }
+	var exts []ext
+	extSeen := map[string]bool{}
+	doc.Find("a[href]").EachWithBreak(func(i int, a *goquery.Selection) bool {
+		if i > 600 {
+			return false
+		}
+		n := Normalize(base, a.AttrOr("href", ""))
+		if n == "" {
+			return true
+		}
+		u, err := url.Parse(n)
+		if err != nil || !c.crawlable(u) {
+			return true
+		}
+		h := HostKey(u)
+		if h == it.Host {
+			if it.Depth+1 > maxDepth || len(inURLs) >= room || inSeen[n] || n == it.URL {
+				return true
+			}
+			if strings.Contains(strings.ToLower(a.AttrOr("rel", "")), "nofollow") {
+				return true
+			}
+			p := prio(it.Depth + 1)
+			low := strings.ToLower(n)
+			for _, w := range resourceURLHints {
+				if strings.Contains(low, w) {
+					p += 4
+					break
+				}
+			}
+			if full && p < 70 {
+				return true
+			}
+			inSeen[n] = true
+			inURLs = append(inURLs, n)
+			inPrio = append(inPrio, int32(p))
+			return true
+		}
+		if extSeen[h] || len(exts) >= c.Cfg.NewHostsPerPage || c.excluded(h) {
+			return true
+		}
+		extSeen[h] = true
+		exts = append(exts, ext{h, HomeURL(u)})
+		return true
+	})
+	if len(inURLs) > 0 {
+		var added int
+		err := c.Pool.QueryRow(ctx, `WITH ins AS (INSERT INTO crawl_frontier (url, host, site_id, depth, priority)
+			SELECT u, $2, $3, $4, p FROM unnest($1::text[], $5::int[]) AS t(u, p) ON CONFLICT (url) DO NOTHING RETURNING 1)
+			SELECT count(*) FROM ins`, inURLs, it.Host, site.ID, it.Depth+1, inPrio).Scan(&added)
+		if err == nil && added > 0 {
+			_, _ = c.Pool.Exec(ctx, `UPDATE sites SET pages_queued=pages_queued+$2 WHERE id=$1`, site.ID, added)
+			st.newPages.Add(int64(added))
+			c.queueSize.Add(int64(added))
+		}
+	}
+	if len(exts) == 0 {
+		return
+	}
+	hosts := make([]string, len(exts))
+	homes := make([]string, len(exts))
+	for i, e := range exts {
+		hosts[i], homes[i] = e.host, e.home
+	}
+	// new websites
+	rows, err := c.Pool.Query(ctx, `INSERT INTO sites (host, url, discovered_from) SELECT h, u, $3 FROM unnest($1::text[], $2::text[]) AS t(h, u)
+		ON CONFLICT (host) DO NOTHING RETURNING id, url`, hosts, homes, it.Host)
+	if err != nil {
+		return
+	}
+	var newIDs []int64
+	var newHomes []string
+	for rows.Next() {
+		var id int64
+		var home string
+		if rows.Scan(&id, &home) == nil {
+			newIDs = append(newIDs, id)
+			newHomes = append(newHomes, home)
+		}
+	}
+	rows.Close()
+	if len(newIDs) > 0 {
+		hp := 55
+		if site.ResourcePages > 0 {
+			hp = 72 // websites linked from resource sites are often resource sites too
+		} else if candidateCategories[site.Category] {
+			hp = 62
+		}
+		if !full || hp >= 70 {
+			newHosts := make([]string, len(newHomes))
+			for i, h := range newHomes {
+				pu, _ := url.Parse(h)
+				newHosts[i] = HostKey(pu)
+			}
+			_, _ = c.Pool.Exec(ctx, `INSERT INTO crawl_frontier (url, host, site_id, depth, priority, is_home)
+				SELECT u, h, id, 0, $4, true FROM unnest($1::text[], $2::text[], $3::bigint[]) AS t(u, h, id) ON CONFLICT (url) DO NOTHING`, newHomes, newHosts, newIDs, hp)
+			c.queueSize.Add(int64(len(newIDs)))
+		}
+		st.newSites.Add(int64(len(newIDs)))
+	}
+	// link graph: inbound counts raise the priority of not-yet-crawled home pages
+	_, _ = c.Pool.Exec(ctx, `WITH t AS (SELECT id FROM sites WHERE host = ANY($2::text[]) AND id <> $1),
+		ins AS (INSERT INTO site_links (from_site, to_site) SELECT $1, id FROM t ON CONFLICT DO NOTHING RETURNING to_site),
+		upd AS (UPDATE sites s SET inbound = inbound + 1 FROM ins WHERE s.id = ins.to_site RETURNING s.id)
+		UPDATE crawl_frontier f SET priority = least(f.priority + 2, 95) FROM upd WHERE f.site_id = upd.id AND f.is_home AND f.state='queued'`, site.ID, hosts)
+}

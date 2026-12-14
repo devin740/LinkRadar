@@ -1,0 +1,67 @@
+{{define "home.html"}}{{template "top" .}}
+{{with .Data}}
+<section class="hero">
+  <h1>{{$.Site.Name}}</h1>
+  <p class="lead">{{if $.Site.Tagline}}{{$.Site.Tagline}}{{else}}自动发现、整理与检索公开的网盘与磁力资源{{end}}</p>
+  <form class="big-search" action="/search" method="get" role="search">
+    <label class="sr" for="bq">搜索</label>
+    <input id="bq" type="search" name="q" placeholder="输入片名、软件名、课程名…" maxlength="60" required autocomplete="off">
+    <button type="submit" class="primary">搜索</button>
+  </form>
+  {{if .Hot}}<div class="chips"><span class="label">热门搜索</span>{{range .Hot}}<a class="chip" href="/search?q={{.}}">{{.}}</a>{{end}}</div>{{end}}
+  {{with .Overview}}
+  <div class="kpis">
+    <div class="kpi"><div class="k-label">已收录资源</div><div class="k-value">{{compact .Resources}}</div>
+      <div class="k-foot"><span class="small">近 30 天每日新增</span>{{sparkline .Daily30 "近 30 天每日新增资源"}}</div></div>
+    <div class="kpi"><div class="k-label">24 小时新增</div><div class="k-value">{{.New24h}}</div><div class="k-foot">{{deltaText .New24h .NewPrev24h}}</div></div>
+    <div class="kpi"><div class="k-label">链接记录</div><div class="k-value">{{compact .Links}}</div><div class="k-foot"><span class="small">{{len .Providers}} 个平台</span></div></div>
+    <div class="kpi"><div class="k-label">采集状态</div><div class="k-value" style="font-size:1.1rem;margin-top:10px">{{statusBadge .Level .LevelText}}</div>
+      <div class="k-foot"><span class="small">来源 {{.SourcesOK}}/{{.SourcesTotal}} 正常 · 上次 {{since .LastRun}}</span></div></div>
+  </div>
+  {{end}}
+</section>
+
+<section class="section" aria-labelledby="cat-h">
+  <div class="section-head"><h2 id="cat-h">分类浏览</h2></div>
+  <ul class="cat-grid">
+    {{range .Categories}}{{if or .Count (ne .Slug "uncategorized")}}<li><a href="/c/{{.Slug}}"><span class="cat-ico" aria-hidden="true">{{catIcon .Slug}}</span><span><span class="cat-name">{{.Name}}</span><br><span class="cat-count">{{.Count}} 个资源</span></span></a>
+      {{if .Children}}<div class="cat-subs">{{range .Children}}<a href="/c/{{.Slug}}">{{.Name}}{{if .Count}} <small>{{.Count}}</small>{{end}}</a>{{end}}</div>{{end}}</li>{{end}}{{end}}
+  </ul>
+</section>
+
+<section class="section" aria-labelledby="new-h">
+  <div class="section-head"><h2 id="new-h">最近新增</h2><a class="more" href="/search?sort=new">查看全部 →</a></div>
+  {{if .Recent}}{{template "cards" .Recent}}{{else}}
+  <div class="empty">资源库还是空的。后台采集会自动运行并产生条目，无需有人访问本页{{if .PublicStatus}}，可在 <a href="/status">运行状态</a> 查看进度{{end}}。</div>{{end}}
+</section>
+
+<div class="grid-main-side section">
+  <section aria-labelledby="upd-h">
+    <div class="section-head"><h2 id="upd-h">最近更新</h2><a class="more" href="/search?sort=updated">更多 →</a></div>
+    {{if .Updated}}{{template "cards" .Updated}}{{else}}<div class="empty">暂无更新</div>{{end}}
+  </section>
+  {{with .Overview}}
+  <aside class="stack">
+    <div class="panel">
+      <div class="panel-head"><h2>采集动态</h2><span class="sub">最近 48 小时</span></div>
+      <div class="panel-body">
+        <div class="legend"><span><span class="sw s1"></span>新增</span><span><span class="sw s2"></span>更新</span></div>
+        {{hourlyChart .Hourly true}}
+        <details class="table-view"><summary>查看数据表</summary>{{hourlyTable .Hourly}}</details>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>链接平台</h2></div>
+      <div class="panel-body">{{hbars .Providers 6 "/search?provider="}}</div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>数据来源</h2>{{if $.Data.PublicStatus}}<a class="small" style="margin-left:auto" href="/status">详情</a>{{end}}</div>
+      <div class="panel-body flush"><table><tbody>
+        {{range .Sources}}{{if .Enabled}}<tr><td>{{.Name}}</td><td class="num">{{statusBadge .Level .LevelText}}</td></tr>{{end}}{{end}}
+      </tbody></table></div>
+    </div>
+  </aside>
+  {{end}}
+</div>
+{{end}}
+{{template "bottom" .}}{{end}}

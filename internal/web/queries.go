@@ -1,0 +1,291 @@
+package web
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/devin740/LinkRadar/internal/textsearch"
+)
+
+type Card struct {
+	ID              int64
+	Title           string
+	Category        string
+	CategoryName    string
+	Tags            []string
+	Providers       []string
+	Size            int64
+	FirstSeen       time.Time
+	Updated         time.Time
+	SourcePublished *time.Time
+	Valid, Invalid  int
+	IsTest          bool
+	Status          string
+}
+
+type Filter struct {
+	Query        string
+	Category     string
+	Tag          string
+	Provider     string
+	Check        string
+	Days         int
+	Sort         string // new | updated | relevance
+	Page         int
+	PerPage      int
+	Statuses     []string // default published
+	TaskID       string   // with Query: also include this online search task's results
+	Public       bool     // visitor-facing listing: honours the "hide adult content" setting
+	OriginSource string   // resources created from this source (e.g. "web:<host>")
+}
+
+type Listing struct {
+	Cards  []Card
+	Total  int
+	Capped bool
+	Page   int
+	Pages  int
+	Filter Filter
+	Empty  bool // query had no searchable terms
+}
+
+const cardCols = `r.id, r.title, r.category, c.name, r.tags, coalesce((r.meta->>'size')::bigint,0), r.first_seen_at, r.content_updated_at,
+	r.source_published_at, r.is_test_data, r.status,
+	coalesce((SELECT array_agg(DISTINCT provider ORDER BY provider) FROM resource_links WHERE resource_id=r.id AND status='active'), '{}'),
+	(SELECT count(*) FROM resource_links WHERE resource_id=r.id AND check_state='valid'),
+	(SELECT count(*) FROM resource_links WHERE resource_id=r.id AND check_state='invalid')`
+
+func scanCards(rows interface {
+	Next() bool
+	Scan(...any) error
+	Close()
+}) ([]Card, error) {
+	defer rows.Close()
+	var out []Card
+	for rows.Next() {
+		var c Card
+		if err := rows.Scan(&c.ID, &c.Title, &c.Category, &c.CategoryName, &c.Tags, &c.Size, &c.FirstSeen, &c.Updated, &c.SourcePublished, &c.IsTest, &c.Status,
+			&c.Providers, &c.Valid, &c.Invalid); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
+	if f.PerPage <= 0 || f.PerPage > 100 {
+		f.PerPage = 24
+	}
+	if f.Page < 1 {
+		f.Page = 1
+	}
+	if f.Page > 200 {
+		f.Page = 200
+	}
+	var where []string
+	var args []any
+	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
+	statuses := f.Statuses
+	if len(statuses) == 0 {
+		statuses = []string{"published"}
+	}
+	where = append(where, "r.status = ANY("+arg(statuses)+")")
+	rank := "0"
+	res := &Listing{Filter: f, Page: f.Page}
+	if strings.TrimSpace(f.Query) != "" {
+		q := textsearch.ParseQuery(f.Query)
+		if q.Empty() {
+			res.Empty = true
+			return res, nil
+		}
+		p := arg(q.TSQuery())
+		if f.TaskID != "" {
+			// results the online search linked to this query may not repeat the keyword verbatim
+			where = append(where, "(r.search_tsv @@ "+p+"::tsquery OR r.id IN (SELECT resource_id FROM search_task_results WHERE task_id="+arg(f.TaskID)+"::uuid))")
+		} else {
+			where = append(where, "r.search_tsv @@ "+p+"::tsquery")
+		}
+		rank = "ts_rank(r.search_tsv, " + p + "::tsquery)"
+	}
+	if f.Category != "" {
+		// a top-level category includes its subcategories
+		where = append(where, "r.category IN (SELECT slug FROM categories WHERE slug="+arg(f.Category)+" OR parent=$"+fmt.Sprint(len(args))+")")
+	}
+	if f.OriginSource != "" {
+		where = append(where, "r.origin_source = "+arg(f.OriginSource))
+	}
+	if f.Public && s.st(ctx).HideAdult {
+		where = append(where, "r.category <> 'adult'")
+	}
+	if f.Tag != "" {
+		where = append(where, "r.tags @> ARRAY["+arg(f.Tag)+"]::text[]")
+	}
+	if f.Provider != "" {
+		where = append(where, "EXISTS (SELECT 1 FROM resource_links l WHERE l.resource_id=r.id AND l.status='active' AND l.provider="+arg(f.Provider)+")")
+	}
+	if f.Check != "" {
+		where = append(where, "EXISTS (SELECT 1 FROM resource_links l WHERE l.resource_id=r.id AND l.status='active' AND l.check_state="+arg(f.Check)+")")
+	}
+	if f.Days > 0 {
+		where = append(where, "r.content_updated_at > now() - "+arg(f.Days)+" * interval '1 day'")
+	}
+	w := strings.Join(where, " AND ")
+	order := "r.created_at DESC, r.id DESC"
+	switch f.Sort {
+	case "updated":
+		order = "r.content_updated_at DESC, r.id DESC"
+	case "relevance", "":
+		if rank != "0" {
+			order = rank + " DESC, r.content_updated_at DESC"
+		}
+	}
+	// Counting is capped so that broad queries stay fast.
+	const capN = 2000
+	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM resources r WHERE `+w+` LIMIT `+fmt.Sprint(capN+1)+`) x`, args...).Scan(&res.Total); err != nil {
+		return nil, err
+	}
+	if res.Total > capN {
+		res.Total, res.Capped = capN, true
+	}
+	res.Pages = (res.Total + f.PerPage - 1) / f.PerPage
+	rows, err := s.Pool.Query(ctx, `SELECT `+cardCols+` FROM resources r JOIN categories c ON c.slug=r.category WHERE `+w+
+		` ORDER BY `+order+fmt.Sprintf(" LIMIT %d OFFSET %d", f.PerPage, (f.Page-1)*f.PerPage), args...)
+	if err != nil {
+		return nil, err
+	}
+	res.Cards, err = scanCards(rows)
+	return res, err
+}
+
+type CategoryCount struct {
+	Slug, Name, Parent string
+	Count              int // including subcategories
+	Own                int // resources classified at this level only
+	Children           []CategoryCount
+}
+
+// categoryCounts returns top-level categories (with their subcategories nested) and counts
+// of published resources; a top-level count includes its subcategories.
+func (s *Server) categoryCounts(ctx context.Context) ([]CategoryCount, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT c.slug, c.name, coalesce(c.parent,''), (SELECT count(*) FROM resources r WHERE r.category=c.slug AND r.status='published')
+		FROM categories c ORDER BY c.sort, c.slug`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var flat []CategoryCount
+	for rows.Next() {
+		var c CategoryCount
+		if err := rows.Scan(&c.Slug, &c.Name, &c.Parent, &c.Own); err != nil {
+			return nil, err
+		}
+		c.Count = c.Own
+		flat = append(flat, c)
+	}
+	idx := map[string]int{}
+	var out []CategoryCount
+	for _, c := range flat {
+		if c.Parent == "" {
+			idx[c.Slug] = len(out)
+			out = append(out, c)
+		}
+	}
+	for _, c := range flat {
+		if c.Parent == "" {
+			continue
+		}
+		i, ok := idx[c.Parent]
+		if !ok { // orphan: show as top-level
+			out = append(out, c)
+			continue
+		}
+		out[i].Children = append(out[i].Children, c)
+		out[i].Count += c.Count
+	}
+	return out, nil
+}
+
+// publicCategories is categoryCounts for visitors: the 成人 category is left out while adult
+// content is hidden.
+func (s *Server) publicCategories(ctx context.Context) ([]CategoryCount, error) {
+	cats, err := s.categoryCounts(ctx)
+	if err != nil || !s.st(ctx).HideAdult {
+		return cats, err
+	}
+	out := cats[:0]
+	for _, c := range cats {
+		if c.Slug != "adult" {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+// findCategory returns the category and its top-level parent from a categoryCounts result.
+func findCategory(cats []CategoryCount, slug string) (cur, top *CategoryCount) {
+	for i := range cats {
+		if cats[i].Slug == slug {
+			return &cats[i], &cats[i]
+		}
+		for j := range cats[i].Children {
+			if cats[i].Children[j].Slug == slug {
+				return &cats[i].Children[j], &cats[i]
+			}
+		}
+	}
+	return nil, nil
+}
+
+type LibraryStats struct {
+	Resources  int
+	Links      int
+	New24h     int
+	Updated24h int
+	Providers  []struct {
+		Provider string
+		Count    int
+	}
+	LastRun *time.Time
+}
+
+func (s *Server) libraryStats(ctx context.Context) LibraryStats {
+	var st LibraryStats
+	_ = s.Pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE created_at > now() - interval '24 hours'),
+		count(*) FILTER (WHERE content_updated_at > now() - interval '24 hours' AND created_at <= now() - interval '24 hours') FROM resources WHERE status='published'`).
+		Scan(&st.Resources, &st.New24h, &st.Updated24h)
+	rows, err := s.Pool.Query(ctx, `SELECT l.provider, count(*) FROM resource_links l JOIN resources r ON r.id=l.resource_id
+		WHERE r.status='published' AND l.status='active' GROUP BY l.provider ORDER BY 2 DESC`)
+	if err == nil {
+		for rows.Next() {
+			var p struct {
+				Provider string
+				Count    int
+			}
+			_ = rows.Scan(&p.Provider, &p.Count)
+			st.Links += p.Count
+			st.Providers = append(st.Providers, p)
+		}
+		rows.Close()
+	}
+	_ = s.Pool.QueryRow(ctx, `SELECT max(finished_at) FROM crawl_runs WHERE status IN ('completed','partial','no_updates')`).Scan(&st.LastRun)
+	return st
+}
+
+// providers lists provider ids that exist in the library (for filters).
+func (s *Server) providers(ctx context.Context) []string {
+	rows, err := s.Pool.Query(ctx, `SELECT DISTINCT provider FROM resource_links WHERE status='active' ORDER BY 1`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var p string
+		_ = rows.Scan(&p)
+		out = append(out, p)
+	}
+	return out
+}

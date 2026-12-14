@@ -1,0 +1,92 @@
+{{define "resource.html"}}{{template "top" .}}
+{{with .Data}}
+<nav class="crumbs" aria-label="位置"><a href="/">首页</a> / <a href="/c/{{.Category}}">{{.CategoryName}}</a></nav>
+<div class="grid-main-side">
+  <article class="stack" style="gap:18px">
+    <header class="panel panel-body detail-head">
+      <div class="card-top">
+        <span class="cat-ico" style="width:48px;height:48px;font-size:1.5rem" aria-hidden="true">{{catIcon .Category}}</span>
+        <div style="min-width:0">
+          <h1>{{.Title}}</h1>
+          <div class="card-meta">
+            <a class="badge cat" href="/c/{{.Category}}">{{.CategoryName}}</a>
+            {{if eq .Category "uncategorized"}}<span class="small faint">自动分类无法确定</span>{{end}}
+            {{range .Tags}}<a class="tag" href="/search?tag={{.}}">{{.}}</a>{{end}}
+            {{if .IsTest}}<span class="badge test">测试数据</span>{{end}}
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <section class="panel" aria-labelledby="links-h">
+      <div class="panel-head"><h2 id="links-h">资源链接</h2><span class="sub">{{len .Links}} 个</span></div>
+      <div class="panel-body">
+      <ul class="links">
+      {{range .Links}}
+        <li class="link">
+          <div class="link-head">
+            {{template "provbadge" .Provider}}
+            {{if eq .Provider "magnet"}}
+              <span class="check">{{if .TorrentState.metadata_fetched_at}}✓ 元数据已获取{{else}}元数据未知{{end}}</span>
+            {{else}}
+              <span class="check check-{{.CheckState}}" title="{{.CheckReason}}">{{if eq .CheckState "valid"}}✓ {{else if eq .CheckState "invalid"}}× {{end}}{{checkLabel .CheckState}}{{if .CheckedAt}} · {{ago .CheckedAt}}检查{{end}}</span>
+            {{end}}
+            <span class="spacer"></span>
+            <span class="small faint">最近出现 {{ago .LastSeen}}</span>
+          </div>
+          <code class="uri">{{.URL}}</code>
+          {{if eq .Provider "magnet"}}
+            {{$href := magnetHref .RawURI}}
+            <div class="actions">
+              <button type="button" class="primary" data-copy="{{.URL}}">复制磁力链接</button>
+              {{if $href}}<a class="btn" href="{{$href}}" rel="nofollow">用下载工具打开</a>{{end}}
+            </div>
+            <p class="small faint" style="margin-top:8px">信息哈希 {{.Identity}}{{with .Magnet}}{{if eq (index . "version") "v2"}} · BitTorrent v2（如实保存，未按 v1 处理）{{end}}{{end}}。
+            {{if .TorrentState.peers_observed_at}}来源记录做种 {{.TorrentState.seeders}} / 下载 {{.TorrentState.leechers}}（截至 {{datetime .TorrentState.peers_observed_at}}，不代表当前可下载）{{else}}未观察到做种信息{{end}}</p>
+          {{else}}
+            <div class="actions">
+              <a class="btn btn-primary" href="{{.URL}}" target="_blank" rel="noopener noreferrer nofollow">打开分享页</a>
+              <button type="button" data-copy="{{.URL}}">复制链接</button>
+              {{if .Code}}<span class="code-pill">提取码 <strong>{{.Code}}</strong> <button type="button" class="sm" data-copy="{{.Code}}">复制</button></span>{{end}}
+            </div>
+            {{if gt (len .Codes) 1}}<p class="small warn" style="margin-top:8px">不同页面给出了不同的提取码：{{range .Codes}}<code>{{.Code}}</code>（{{len .Sources}} 个来源） {{end}}已优先显示来源最多的一个。</p>{{end}}
+          {{end}}
+        </li>
+      {{end}}
+      </ul>
+      </div>
+    </section>
+
+    {{if .Description}}<section class="panel"><div class="panel-head"><h2>简介</h2></div><div class="panel-body"><p class="desc">{{.Description}}</p></div></section>{{end}}
+
+    {{if .Meta.Files}}
+    <section class="panel" aria-labelledby="files-h">
+      <div class="panel-head"><h2 id="files-h">文件目录</h2><span class="sub">{{if .Meta.FilesCount}}共 {{.Meta.FilesCount}} 个，{{end}}显示前 {{len .Meta.Files}} 个</span></div>
+      <div class="table-wrap"><table class="files"><thead><tr><th>路径</th><th class="num">大小</th></tr></thead><tbody>
+      {{range .Meta.Files}}<tr><td>{{.Path}}</td><td class="num">{{size .Size}}</td></tr>{{end}}
+      </tbody></table></div>
+    </section>
+    {{end}}
+  </article>
+
+  <aside class="stack">
+    <div class="panel"><div class="panel-head"><h2>资源信息</h2></div>
+      <div class="panel-body"><dl class="aside-facts">
+        <div><dt>大小</dt><dd>{{size .Meta.Size}}</dd></div>
+        <div><dt>文件数</dt><dd>{{if .Meta.FilesCount}}{{.Meta.FilesCount}}{{else}}未知{{end}}</dd></div>
+        {{if .Meta.Year}}<div><dt>年份</dt><dd>{{.Meta.Year}}</dd></div>{{end}}
+        <div><dt>来源发布时间</dt><dd>{{if .SourcePublished}}{{date .SourcePublished}}{{else}}未知{{end}}</dd></div>
+        <div><dt>本站首次发现</dt><dd>{{datetime .FirstSeen}}</dd></div>
+        <div><dt>最近更新</dt><dd>{{datetime .Updated}}</dd></div>
+      </dl></div>
+    </div>
+    <div class="panel"><div class="panel-head"><h2>来源记录</h2><span class="sub">{{len .Occurrences}} 条</span></div>
+      <div class="panel-body flush"><table><tbody>
+      {{range .Occurrences}}<tr><td><div>{{.SourceName}}</div>
+        <div class="small faint">{{if .PageIsWeb}}<a href="{{.PageURL}}" target="_blank" rel="noopener noreferrer nofollow">原始页面</a> · {{end}}{{date .FirstSeen}} 发现</div></td></tr>{{end}}
+      </tbody></table></div>
+    </div>
+  </aside>
+</div>
+{{end}}
+{{template "bottom" .}}{{end}}

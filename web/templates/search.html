@@ -1,0 +1,41 @@
+{{define "search.html"}}{{template "top" .}}
+{{with .Data}}
+<div class="page-head">
+  <h1>{{if .Filter.Query}}搜索「{{.Filter.Query}}」{{else}}全部资源{{end}}</h1>
+  {{if .Hot}}{{if not .Filter.Query}}<div class="chips"><span class="label">热门搜索</span>{{range .Hot}}<a class="chip" href="/search?q={{.}}">{{.}}</a>{{end}}</div>{{end}}{{end}}
+</div>
+<div class="list-layout">
+  {{template "filters" (dict_filters "/search" $ true true)}}
+  <div class="stack" style="gap:18px">
+    {{if .Online.Enabled}}
+    <div class="live-search{{if .Online.TaskID}} is-on{{end}}" id="live-search" role="status" aria-live="polite"
+         {{if .Online.TaskID}}data-task="{{.Online.TaskID}}" data-status="{{.Online.Status}}"{{end}}>
+      {{if .Online.TaskID}}
+      <span class="ls-dot" aria-hidden="true"></span>
+      <span class="ls-text" id="ls-text">{{if or (eq .Online.Status "queued") (eq .Online.Status "running")}}正在联网搜索外部网盘来源…{{else}}已合并联网搜索结果{{end}}</span>
+      <span class="ls-meta faint small" id="ls-meta"></span>
+      <div class="progress" aria-hidden="true"><span id="ls-bar"></span></div>
+      {{else}}<span class="ls-text faint">{{.Online.Note}}</span>{{end}}
+    </div>
+    {{end}}
+
+    <section aria-labelledby="local-h" id="results">
+      {{if .Listing}}
+        {{if .Listing.Empty}}<div class="empty">关键词中没有可搜索的文字。</div>
+        {{else if and (not .Listing.Cards) .Online.TaskID (or (eq .Online.Status "queued") (eq .Online.Status "running"))}}
+        <div class="empty" id="ls-wait">本地暂无结果，正在联网搜索，结果会自动出现在这里…</div>
+        {{else}}
+        <div class="result-head">
+          <h2 id="local-h" class="sr">本地资源库结果</h2>
+          <span class="count">找到 <strong>{{.Listing.Total}}{{if .Listing.Capped}}+{{end}}</strong> 个资源 <span class="faint">{{if .Online.TaskID}}· 本地资源库 + 联网搜索{{else}}· 本地资源库{{end}}</span></span>
+          {{template "sorttabs" (dict_sort $.Query (ne .Filter.Query ""))}}
+        </div>
+        {{template "cards" .Listing.Cards}}
+        {{template "pager" (dict_pager .Listing $.Query)}}
+        {{end}}
+      {{else}}<div class="empty">输入关键词，或在左侧选择分类、平台等条件。</div>{{end}}
+    </section>
+  </div>
+</div>
+{{end}}
+{{template "bottom" .}}{{end}}

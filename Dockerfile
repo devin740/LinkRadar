@@ -1,0 +1,25 @@
+# LinkRadar: one image for web, worker and migrate roles.
+FROM golang:1.25.5-bookworm@sha256:d9132cce84391efab786495288756d60e1da215b1f94e87860aeefc3d4c45b6d AS build
+WORKDIR /src
+# Override with e.g. --build-arg GOPROXY=https://goproxy.cn,direct where proxy.golang.org is unreachable.
+ARG GOPROXY=https://proxy.golang.org,direct
+ENV CGO_ENABLED=0 GOFLAGS=-trimpath GOPROXY=${GOPROXY}
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+ARG VERSION=dev
+RUN go build -ldflags="-s -w" -o /out/linkradar ./cmd/linkradar
+
+FROM debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe64d6990e4b07ea4171
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --home /app linkradar
+WORKDIR /app
+COPY --from=build /out/linkradar /usr/local/bin/linkradar
+# Offline fixtures are only used by `linkradar demo-load` when LR_DEMO_MODE=true.
+COPY testdata/fixtures /app/testdata/fixtures
+COPY NOTICE.md /app/
+USER linkradar
+EXPOSE 8080
+ENTRYPOINT ["linkradar"]
+CMD ["web"]

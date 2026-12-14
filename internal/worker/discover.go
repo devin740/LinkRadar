@@ -1,0 +1,414 @@
+package worker
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/devin740/LinkRadar/internal/crawler"
+	"github.com/devin740/LinkRadar/internal/fetch"
+	"github.com/devin740/LinkRadar/internal/ingest"
+	"github.com/devin740/LinkRadar/internal/jobs"
+	"github.com/devin740/LinkRadar/internal/sources"
+)
+
+// LoadSource reads a source row.
+func (rt *Runtime) LoadSource(ctx context.Context, id string) (sources.Source, error) {
+	var s sources.Source
+	err := rt.Pool.QueryRow(ctx, `SELECT id, kind, name, base_url, entry_urls, capabilities, config, enabled, interval_seconds, backfill_enabled,
+		request_interval_ms, max_concurrency, page_budget, item_budget, timeout_seconds, max_retries, cooldown_seconds FROM sources WHERE id=$1`, id).
+		Scan(&s.ID, &s.Kind, &s.Name, &s.BaseURL, &s.EntryURLs, &s.Capabilities, &s.Config, &s.Enabled, &s.IntervalSeconds, &s.BackfillEnabled,
+			&s.RequestIntervalMS, &s.MaxConcurrency, &s.PageBudget, &s.ItemBudget, &s.TimeoutSeconds, &s.MaxRetries, &s.CooldownSeconds)
+	return s, err
+}
+
+// directIngest ingests candidates straight into the library (used by sync sources whose
+// cursor must only move after the page is durably stored).
+func (rt *Runtime) directIngest(runID int64) func(ctx context.Context, cands []ingest.Candidate) (int, error) {
+	return func(ctx context.Context, cands []ingest.Candidate) (int, error) {
+		results := rt.Pipeline.IngestBatch(ctx, cands)
+		newLinks := 0
+		var failed []string
+		agg := map[string]int{}
+		for _, r := range results {
+			agg[r.Status]++
+			newLinks += r.NewLinks
+			if r.Status == "failed" {
+				failed = append(failed, r.ItemKey+": "+r.Error)
+			}
+		}
+		rt.addRunStats(ctx, runID, agg, newLinks)
+		if len(failed) > 0 {
+			return newLinks, fmt.Errorf("%d/%d items failed to ingest, first: %s", len(failed), len(results), failed[0])
+		}
+		return newLinks, nil
+	}
+}
+
+func (rt *Runtime) addRunStats(ctx context.Context, runID int64, agg map[string]int, newLinks int) {
+	if runID == 0 {
+		return
+	}
+	_, _ = rt.Pool.Exec(ctx, `UPDATE crawl_runs SET stats = stats || jsonb_build_object(
+		'created', coalesce((stats->>'created')::int,0) + $2::int,
+		'updated', coalesce((stats->>'updated')::int,0) + $3::int,
+		'unchanged', coalesce((stats->>'unchanged')::int,0) + $4::int,
+		'rejected', coalesce((stats->>'rejected')::int,0) + $5::int,
+		'ingest_failed', coalesce((stats->>'ingest_failed')::int,0) + $6::int,
+		'new_links', coalesce((stats->>'new_links')::int,0) + $7::int) WHERE id=$1`,
+		runID, agg["created"], agg["updated"], agg["unchanged"], agg["rejected"], agg["failed"], newLinks)
+}
+
+// BuildAdapter constructs the adapter for a source.
+func (rt *Runtime) BuildAdapter(src sources.Source, runID int64) (sources.Adapter, error) {
+	switch src.Kind {
+	case "site":
+		return sources.NewSiteAdapter(src)
+	case "sitemap":
+		return sources.NewSitemapAdapter(src)
+	case "rss":
+		return sources.NewRSSAdapter(src)
+	case "netsearch":
+		var cfg harvestConfig
+		_ = json.Unmarshal(src.Config, &cfg)
+		return &harvestAdapter{rt: rt, manual: cfg.Topics, perRun: cfg.TopicsPerRun}, nil
+	case "search":
+		return nil, errors.New("搜索引擎按需调用（用户搜索与关键词采集），不单独调度")
+	case "webcrawl":
+		var cfg crawler.Config
+		_ = json.Unmarshal(src.Config, &cfg)
+		return &crawler.Crawler{Pool: rt.Pool, Fetch: rt.Fetch, Ingest: rt.directIngest(runID), Classify: rt.SiteRules, Cfg: cfg, Render: rt.Render}, nil
+	}
+	return nil, fmt.Errorf("unknown source kind %q", src.Kind)
+}
+
+type discoverPayload struct {
+	SourceID string `json:"source_id"`
+	Mode     string `json:"mode"`
+}
+
+// acquireCursor leases a source cursor for one job. The holder is "<worker>#<job id>"; the
+// lease is also released as soon as the holding job is no longer running under a live lease
+// (crashed worker -> job reaped), so recovery never waits for the cursor lease to time out.
+func (rt *Runtime) acquireCursor(ctx context.Context, sourceID, lane, holder string) (json.RawMessage, bool, error) {
+	if _, err := rt.Pool.Exec(ctx, `INSERT INTO source_cursors (source_id, lane) VALUES ($1,$2) ON CONFLICT DO NOTHING`, sourceID, lane); err != nil {
+		return nil, false, err
+	}
+	var cur json.RawMessage
+	err := rt.Pool.QueryRow(ctx, `UPDATE source_cursors c SET lease_owner=$3, lease_until=now() + interval '30 minutes', updated_at=now()
+		WHERE c.source_id=$1 AND c.lane=$2 AND (c.lease_until IS NULL OR c.lease_until < now() OR c.lease_owner=$3 OR c.lease_owner = ''
+			OR NOT EXISTS (SELECT 1 FROM jobs j WHERE j.state='running' AND j.lease_until > now() AND (j.lease_owner || '#' || j.id::text) = c.lease_owner))
+		RETURNING c.cursor`, sourceID, lane, holder).Scan(&cur)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, nil
+	}
+	return cur, err == nil, err
+}
+
+func (rt *Runtime) releaseCursor(ctx context.Context, sourceID, lane, holder string) {
+	_, _ = rt.Pool.Exec(ctx, `UPDATE source_cursors SET lease_owner='', lease_until=NULL WHERE source_id=$1 AND lane=$2 AND lease_owner=$3`, sourceID, lane, holder)
+}
+
+func (rt *Runtime) handleDiscover(ctx context.Context, j *jobs.Job) (Outcome, error) {
+	var p discoverPayload
+	if err := json.Unmarshal(j.Payload, &p); err != nil {
+		return Outcome{}, &HandlerError{Err: err}
+	}
+	if p.Mode != "backfill" {
+		p.Mode = "incremental"
+	}
+	src, err := rt.LoadSource(ctx, p.SourceID)
+	if err != nil {
+		return Outcome{}, &HandlerError{Err: fmt.Errorf("load source: %w", err)}
+	}
+	if !src.Enabled && j.Priority < 50 { // manual "run now" uses priority 50 and may run paused sources
+		return Outcome{State: "succeeded", Result: map[string]string{"skipped": "source disabled"}}, nil
+	}
+	if j.Priority < 50 && rt.Settings.Get(ctx).CollectionPaused {
+		return Outcome{State: "succeeded", Result: map[string]string{"skipped": "collection paused in settings"}}, nil
+	}
+	// A source in cooldown is not crawled by queued retries either; only a manual run may.
+	var cooling bool
+	if err := rt.Pool.QueryRow(ctx, `SELECT coalesce(cooldown_until > now(), false) FROM sources WHERE id=$1`, src.ID).Scan(&cooling); err != nil {
+		return Outcome{}, &HandlerError{Err: err, Retryable: true}
+	}
+	if cooling && j.Priority < 50 {
+		return Outcome{State: "succeeded", Result: map[string]string{"skipped": "source in cooldown"}}, nil
+	}
+	holder := fmt.Sprintf("%s#%d", rt.Owner, j.ID)
+	lane := p.Mode
+	cursor, ok, err := rt.acquireCursor(ctx, src.ID, lane, holder)
+	if err != nil {
+		return Outcome{}, &HandlerError{Err: err, Retryable: true}
+	}
+	if !ok {
+		// Another run of this source holds the cursor: skip; the scheduler dispatches again.
+		return Outcome{State: "succeeded", Result: map[string]string{"skipped": "cursor busy (another run of this source is active)"}}, nil
+	}
+	defer rt.releaseCursor(context.Background(), src.ID, lane, holder)
+
+	var runID int64
+	if err := rt.Pool.QueryRow(ctx, `INSERT INTO crawl_runs (job_id, source_id, mode) VALUES ($1,$2,$3) RETURNING id`, j.ID, src.ID, p.Mode).Scan(&runID); err != nil {
+		return Outcome{}, &HandlerError{Err: err, Retryable: true}
+	}
+	_, _ = rt.Pool.Exec(ctx, `UPDATE sources SET last_run_at=now() WHERE id=$1`, src.ID)
+	adapter, err := rt.BuildAdapter(src, runID)
+	if err != nil {
+		rt.finishRun(context.Background(), runID, src, p.Mode, nil, err)
+		return Outcome{}, &HandlerError{Err: err}
+	}
+	env := &sources.Env{
+		Fetch:  rt.Fetch,
+		Source: src,
+		Lane:   "background",
+		Known: func(ctx context.Context, key string) (sources.KnownItem, bool) {
+			var k sources.KnownItem
+			var lf *time.Time
+			err := rt.Pool.QueryRow(ctx, `SELECT last_fetched_at, fetch_state FROM source_items WHERE source_id=$1 AND item_key=$2`, src.ID, key).Scan(&lf, &k.FetchState)
+			if err != nil {
+				return k, false
+			}
+			if lf != nil {
+				k.LastFetched = *lf
+			}
+			return k, true
+		},
+		SaveSample: func(url string, status int, body []byte, reason string) {
+			if len(body) > 256<<10 {
+				body = body[:256<<10]
+			}
+			_, _ = rt.Pool.Exec(context.Background(), `INSERT INTO raw_samples (source_id, url, status_code, reason, body) VALUES ($1,$2,$3,$4,$5)`, src.ID, url, status, reason, body)
+		},
+	}
+	runCtx, cancel := context.WithTimeout(ctx, 20*time.Minute)
+	defer cancel()
+	res, derr := adapter.Discover(runCtx, env, p.Mode, cursor)
+	if res == nil {
+		res = &sources.Result{}
+	}
+	if n := sources.DropBoilerplate(res.Candidates, 4); n > 0 {
+		res.Notes = append(res.Notes, fmt.Sprintf("dropped %d boilerplate link occurrences (same share on >=4 pages of this run)", n))
+		kept := res.Candidates[:0]
+		for _, c := range res.Candidates {
+			if len(c.Links) > 0 {
+				kept = append(kept, c)
+			}
+		}
+		res.Candidates = kept
+	}
+	// Persist candidates into the staging area, item bookkeeping and the cursor in ONE
+	// transaction: the cursor never advances past items that were not durably recorded.
+	staged := 0
+	err = pgx.BeginFunc(context.Background(), rt.Pool, func(tx pgx.Tx) error {
+		for _, c := range res.Candidates {
+			b, _ := json.Marshal(c)
+			if _, err := tx.Exec(ctx, `INSERT INTO staged_items (source_id, item_key, run_id, payload) VALUES ($1,$2,$3,$4)`, src.ID, c.ItemKey, runID, b); err != nil {
+				return err
+			}
+			staged++
+		}
+		for _, it := range res.Items {
+			if _, err := tx.Exec(ctx, `INSERT INTO source_items (source_id, item_key, page_url, title, last_fetched_at, fetch_state, fetch_error)
+				VALUES ($1,$2,$3,$4, CASE WHEN $5 = 'failed' THEN NULL ELSE now() END, $5, $6)
+				ON CONFLICT (source_id, item_key) DO UPDATE SET last_listed_at=now(), title=EXCLUDED.title,
+					last_fetched_at = CASE WHEN EXCLUDED.fetch_state='failed' THEN source_items.last_fetched_at ELSE now() END,
+					fetch_state=EXCLUDED.fetch_state, fetch_error=EXCLUDED.fetch_error`,
+				src.ID, it.ItemKey, it.PageURL, it.Title, it.State, it.Error); err != nil {
+				return err
+			}
+		}
+		if len(res.Cursor) > 0 && (derr == nil || len(res.Candidates) > 0 || src.Kind == "netsearch") {
+			if _, err := tx.Exec(ctx, `UPDATE source_cursors SET cursor=$3, updated_at=now() WHERE source_id=$1 AND lane=$2 AND lease_owner=$4`,
+				src.ID, lane, []byte(res.Cursor), holder); err != nil {
+				return err
+			}
+		}
+		if staged > 0 {
+			if _, _, err := jobs.Enqueue(ctx, tx, jobs.Spec{Kind: "ingest_staged", Lane: jobs.LaneBackground, Priority: 5, DedupeKey: "ingest_staged"}); err != nil {
+				return err
+			}
+		}
+		if p.Mode == "backfill" && res.Done {
+			if _, err := tx.Exec(ctx, `UPDATE sources SET backfill_done=true WHERE id=$1`, src.ID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		rt.finishRun(context.Background(), runID, src, p.Mode, res, fmt.Errorf("persist batch: %w", err))
+		return Outcome{}, &HandlerError{Err: err, Retryable: true}
+	}
+	rt.finishRun(context.Background(), runID, src, p.Mode, res, derr)
+	if derr != nil {
+		kind := fetch.KindOf(derr)
+		var fe *fetch.Error
+		var retryAfter time.Duration
+		if errors.As(derr, &fe) {
+			retryAfter = fe.RetryAfter
+		}
+		retry := kind == fetch.KindNetwork || kind == fetch.KindTimeout || kind == fetch.KindServer || kind == fetch.KindThrottled || kind == ""
+		if len(res.Candidates) > 0 {
+			return Outcome{State: "partial", Result: map[string]any{"run_id": runID, "error": derr.Error(), "staged": staged}}, nil
+		}
+		return Outcome{}, &HandlerError{Err: derr, Retryable: retry && src.Kind != "netsearch", RetryAfter: retryAfter}
+	}
+	state := "succeeded"
+	if res.Partial {
+		state = "partial"
+	}
+	return Outcome{State: state, Result: map[string]any{"run_id": runID, "staged": staged, "stats": res.Stats, "zero_reason": res.ZeroReason, "notes": res.Notes}}, nil
+}
+
+func (rt *Runtime) finishRun(ctx context.Context, runID int64, src sources.Source, mode string, res *sources.Result, derr error) {
+	status := "completed"
+	zero := ""
+	var stats sources.Stats
+	var notes []string
+	if res != nil {
+		stats = res.Stats
+		zero = res.ZeroReason
+		notes = res.Notes
+		if res.Partial {
+			status = "partial"
+		}
+		if res.Stats.Candidates == 0 && zero == sources.ZeroNoUpdates && derr == nil {
+			status = "no_updates"
+		}
+	}
+	errText := ""
+	if derr != nil {
+		errText = derr.Error()
+		if res == nil || res.Stats.Candidates == 0 {
+			status = "failed"
+			if fetch.KindOf(derr) == fetch.KindTimeout || errors.Is(derr, context.DeadlineExceeded) {
+				status = "timeout"
+			}
+			if zero == "" {
+				zero = sources.ZeroReasonFor(derr)
+			}
+		} else {
+			status = "partial"
+		}
+	}
+	sb, _ := json.Marshal(map[string]any{"list_pages": stats.ListPages, "list_items": stats.ListItems, "new_items": stats.NewItems, "detail_pages": stats.DetailPages,
+		"detail_errors": stats.DetailErrors, "candidates": stats.Candidates, "links": stats.Links, "skipped_known": stats.Skipped, "requests": stats.Requests, "notes": notes})
+	_, _ = rt.Pool.Exec(ctx, `UPDATE crawl_runs SET status=$2, zero_reason=$3, stats = stats || $4::jsonb, error=$5, finished_at=now() WHERE id=$1`,
+		runID, status, zero, sb, errText)
+
+	yield, _ := json.Marshal(map[string]any{"run_id": runID, "mode": mode, "status": status, "zero_reason": zero, "candidates": stats.Candidates, "links": stats.Links, "at": time.Now().UTC()})
+	if derr == nil || (res != nil && res.Stats.Candidates > 0) {
+		srcStatus := "ok"
+		if status == "partial" {
+			srcStatus = "degraded"
+		}
+		_, _ = rt.Pool.Exec(ctx, `UPDATE sources SET status=$2, last_success_at=now(), consecutive_failures=0, last_yield=$3,
+			last_error = CASE WHEN $4 = '' THEN last_error ELSE $4 END, updated_at=now() WHERE id=$1`, src.ID, srcStatus, yield, errText)
+		return
+	}
+	// Failure: back off this source only (others keep running). Restricted / rate limited /
+	// login sources cool down with exponential backoff instead of hammering the site.
+	kind := zero
+	cooldown := time.Duration(src.CooldownSeconds) * time.Second
+	if cooldown <= 0 {
+		cooldown = 15 * time.Minute
+	}
+	var fe *fetch.Error
+	if errors.As(derr, &fe) && fe.RetryAfter > cooldown {
+		cooldown = fe.RetryAfter
+	}
+	var failures int
+	_ = rt.Pool.QueryRow(ctx, `UPDATE sources SET consecutive_failures = consecutive_failures + 1, last_error=$2, last_error_kind=$3, last_yield=$4, updated_at=now()
+		WHERE id=$1 RETURNING consecutive_failures`, src.ID, errText, kind, yield).Scan(&failures)
+	if kind == sources.ZeroRestricted || kind == sources.ZeroRateLimited || kind == sources.ZeroLoginRequired || failures >= 3 {
+		mult := 1 << min(failures-1, 6)
+		d := cooldown * time.Duration(mult)
+		if d > 24*time.Hour {
+			d = 24 * time.Hour
+		}
+		_, _ = rt.Pool.Exec(ctx, `UPDATE sources SET status='cooldown', cooldown_until = now() + $2 * interval '1 second' WHERE id=$1`, src.ID, int(d.Seconds()))
+		rt.Event(ctx, "warn", "source_cooldown", src.ID, fmt.Sprintf("来源 %s 进入冷却 %s：%s", src.ID, d.Round(time.Minute), kind), map[string]any{"error": errText, "failures": failures})
+	} else {
+		_, _ = rt.Pool.Exec(ctx, `UPDATE sources SET status='error' WHERE id=$1`, src.ID)
+	}
+}
+
+// ---------------- staged items -> library ----------------
+
+func (rt *Runtime) handleIngestStaged(ctx context.Context, j *jobs.Job) (Outcome, error) {
+	total := map[string]int{}
+	for round := 0; round < 40 && ctx.Err() == nil; round++ {
+		n := 0
+		err := pgx.BeginFunc(ctx, rt.Pool, func(tx pgx.Tx) error {
+			rows, err := tx.Query(ctx, `SELECT id, run_id, payload, attempts FROM staged_items WHERE state='pending' AND (attempts = 0 OR now() - created_at > attempts * interval '2 minutes') ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED`)
+			if err != nil {
+				return err
+			}
+			type row struct {
+				id       int64
+				runID    *int64
+				payload  []byte
+				attempts int
+			}
+			var batch []row
+			for rows.Next() {
+				var r row
+				if err := rows.Scan(&r.id, &r.runID, &r.payload, &r.attempts); err != nil {
+					rows.Close()
+					return err
+				}
+				batch = append(batch, r)
+			}
+			rows.Close()
+			n = len(batch)
+			perRun := map[int64]map[string]int{}
+			perRunLinks := map[int64]int{}
+			for _, r := range batch {
+				var c ingest.Candidate
+				var res ingest.ItemResult
+				err := json.Unmarshal(r.payload, &c)
+				if err == nil {
+					res, err = rt.Pipeline.Ingest(ctx, c)
+				}
+				if err != nil {
+					state := "pending"
+					if r.attempts+1 >= 5 {
+						state = "failed"
+					}
+					if _, e := tx.Exec(ctx, `UPDATE staged_items SET attempts=attempts+1, last_error=$2, state=$3 WHERE id=$1`, r.id, err.Error(), state); e != nil {
+						return e
+					}
+					total["failed"]++
+					continue
+				}
+				rb, _ := json.Marshal(res)
+				if _, err := tx.Exec(ctx, `UPDATE staged_items SET state='done', processed_at=now(), result=$2, attempts=attempts+1 WHERE id=$1`, r.id, rb); err != nil {
+					return err
+				}
+				total[res.Status]++
+				if r.runID != nil {
+					if perRun[*r.runID] == nil {
+						perRun[*r.runID] = map[string]int{}
+					}
+					perRun[*r.runID][res.Status]++
+					perRunLinks[*r.runID] += res.NewLinks
+				}
+			}
+			for runID, agg := range perRun {
+				rt.addRunStats(ctx, runID, agg, perRunLinks[runID])
+			}
+			return nil
+		})
+		if err != nil {
+			return Outcome{}, &HandlerError{Err: err, Retryable: true}
+		}
+		if n == 0 {
+			break
+		}
+	}
+	return Outcome{State: "succeeded", Result: total}, nil
+}

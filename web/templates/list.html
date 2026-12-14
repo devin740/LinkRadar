@@ -1,0 +1,25 @@
+{{define "list.html"}}{{template "top" .}}
+{{with .Data}}
+<div class="page-head">
+  <nav class="crumbs" aria-label="位置"><a href="/">首页</a> / 分类</nav>
+  <h1><span aria-hidden="true">{{catIcon .Slug}}</span> {{.Heading}}</h1>
+  <p class="sub">共 {{.Listing.Total}}{{if .Listing.Capped}}+{{end}} 个资源 · <a href="/feed.xml?cat={{.Slug}}">订阅 RSS</a></p>
+</div>
+<nav class="tabs" aria-label="分类">{{range .Categories}}{{if or .Count (eq .Slug $.Data.Slug)}}<a href="/c/{{.Slug}}" {{if and $.Data.Top (eq .Slug $.Data.Top.Slug)}}aria-current="page"{{end}}>{{.Name}} <small>{{.Count}}</small></a>{{end}}{{end}}</nav>
+{{with .Top}}{{if .Children}}<nav class="subcats" aria-label="{{.Name}}子分类">
+  <a href="/c/{{.Slug}}" class="chip{{if eq .Slug $.Data.Slug}} active{{end}}">全部{{.Name}} <small>{{.Count}}</small></a>
+  {{range .Children}}<a href="/c/{{.Slug}}" class="chip{{if eq .Slug $.Data.Slug}} active{{end}}"><span aria-hidden="true">{{catIcon .Slug}}</span> {{.Name}} <small>{{.Count}}</small></a>{{end}}
+</nav>{{end}}{{end}}
+<div class="list-layout">
+  {{template "filters" (dict_filters (printf "/c/%s" .Slug) $ false false)}}
+  <div>
+    <div class="result-head">
+      {{if .Tags}}<div class="chips" style="margin:0">{{range .Tags}}<a class="chip{{if eq ($.Query.Get "tag") .}} active{{end}}" href="{{qs $.Query "tag" . "page" ""}}">{{.}}</a>{{end}}{{if $.Query.Get "tag"}}<a class="chip" href="{{qs $.Query "tag" "" "page" ""}}">清除标签 <span class="x">×</span></a>{{end}}</div>{{end}}
+      {{template "sorttabs" (dict_sort $.Query false)}}
+    </div>
+    {{template "cards" .Listing.Cards}}
+    {{template "pager" (dict_pager .Listing $.Query)}}
+  </div>
+</div>
+{{end}}
+{{template "bottom" .}}{{end}}

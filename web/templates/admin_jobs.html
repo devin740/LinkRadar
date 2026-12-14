@@ -1,0 +1,33 @@
+{{define "admin_jobs.html"}}{{template "top" .}}{{template "adminnav" .}}
+{{with .Data}}
+<h1>任务中心</h1>
+<p>{{range $k, $v := .Counts}}<a class="badge" href="/admin/jobs?state={{$k}}">{{$k}} {{$v}}</a> {{end}} <a href="/admin/jobs">全部</a></p>
+<p class="muted small">状态：queued 待执行 · running 运行中（带租约，Worker 崩溃后租约过期会自动回到队列）· partial 部分完成 · failed 不可重试的失败 · dead 重试耗尽，可手动重试。</p>
+
+<h2>最近采集运行</h2>
+<table class="grid"><thead><tr><th>#</th><th>来源</th><th>模式</th><th>状态</th><th>零产出原因</th><th>候选/新增/更新/重复/失败</th><th>开始</th><th>错误</th></tr></thead><tbody>
+{{range .Runs}}<tr><td><a href="/admin/runs/{{.ID}}">{{.ID}}</a></td><td><a href="/admin/sources/{{.SourceID}}">{{.SourceID}}</a></td><td>{{.Mode}}</td><td>{{runLabel .Status}}</td><td>{{zeroLabel .ZeroReason}}</td>
+<td>{{stat .Stats "candidates"}} / {{stat .Stats "created"}} / {{stat .Stats "updated"}} / {{stat .Stats "unchanged"}} / {{stat .Stats "ingest_failed"}}</td><td>{{datetime .Started}}</td><td class="small">{{.Error}}</td></tr>{{end}}
+</tbody></table>
+
+{{if .FailedStaged}}
+<h2>入库失败的条目</h2>
+<form method="post" action="/admin/staged/retry">{{template "csrf" $}}<button>全部重新入库</button></form>
+<table class="grid"><thead><tr><th>#</th><th>来源</th><th>条目</th><th>尝试</th><th>错误</th></tr></thead><tbody>
+{{range .FailedStaged}}<tr><td>{{.ID}}</td><td>{{.Source}}</td><td class="small">{{.ItemKey}}</td><td>{{.Attempts}}</td><td class="small">{{.Error}}</td></tr>{{end}}
+</tbody></table>
+{{end}}
+
+<h2>任务</h2>
+<table class="grid"><thead><tr><th>#</th><th>类型</th><th>通道</th><th>状态</th><th>尝试</th><th>计划时间</th><th>租约</th><th>参数</th><th>结果/错误</th><th></th></tr></thead><tbody>
+{{range .Jobs}}<tr>
+  <td>{{.ID}}</td><td>{{.Kind}}</td><td>{{.Lane}}</td><td>{{.State}}</td><td>{{.Attempts}}/{{.MaxAttempts}}</td><td>{{datetime .RunAfter}}</td>
+  <td class="small">{{if .LeaseUntil}}{{.LeaseOwner}}<br>至 {{datetime .LeaseUntil}}{{end}}</td>
+  <td class="small"><code>{{.Payload}}</code></td>
+  <td class="small">{{if .LastError}}<span class="bad">{{.LastError}}</span><br>{{end}}{{.Result}}</td>
+  <td>{{if or (eq .State "failed") (eq .State "dead") (eq .State "partial")}}<form method="post" action="/admin/jobs/{{.ID}}/action">{{template "csrf" $}}<input type="hidden" name="action" value="retry"><button>重试</button></form>{{end}}
+      {{if eq .State "queued"}}<form method="post" action="/admin/jobs/{{.ID}}/action">{{template "csrf" $}}<input type="hidden" name="action" value="cancel"><button>取消</button></form>{{end}}</td>
+</tr>{{end}}
+</tbody></table>
+{{end}}
+{{template "bottom" .}}{{end}}

@@ -1,0 +1,8 @@
+{{define "error.html"}}{{template "top" .}}
+<section class="error-page">
+  <div class="code" aria-hidden="true">{{template "brandmark"}}</div>
+  <h1 style="margin-top:14px">{{.Title}}</h1>
+  <p class="muted">{{.Data.Message}}</p>
+  <p style="margin-top:18px"><a class="btn" href="/">返回首页</a></p>
+</section>
+{{template "bottom" .}}{{end}}

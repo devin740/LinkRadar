@@ -1,0 +1,46 @@
+{{define "admin_resources.html"}}{{template "top" .}}{{template "adminnav" .}}
+{{with .Data}}
+<h1>资源管理</h1>
+<form class="filters" method="get" action="/admin/resources">
+  <label>关键词 <input type="search" name="q" value="{{$.Query.Get "q"}}"></label>
+  <label>状态 <select name="status">
+    {{range $k := (slice_status)}}<option value="{{$k}}" {{if eq $.Data.Status $k}}selected{{end}}>{{if eq $k ""}}默认（非删除/合并）{{else if eq $k "all"}}全部{{else}}{{statusLabel $k}}{{end}}</option>{{end}}
+  </select></label>
+  <label>分类 <select name="cat"><option value="">全部</option>{{range .Categories}}<option value="{{.Slug}}" {{if eq ($.Query.Get "cat") .Slug}}selected{{end}}>{{.Name}}</option>{{range .Children}}<option value="{{.Slug}}" {{if eq ($.Query.Get "cat") .Slug}}selected{{end}}>　· {{.Name}}</option>{{end}}{{end}}</select></label>
+  <label>平台 <select name="provider"><option value="">全部</option>{{range .Providers}}<option value="{{.}}" {{if eq ($.Query.Get "provider") .}}selected{{end}}>{{provider .}}</option>{{end}}</select></label>
+  <button>筛选</button>
+</form>
+
+<form method="post" action="/admin/resources/bulk" id="bulk">
+  {{template "csrf" $}}
+  <input type="hidden" name="back" value="{{$.Path}}{{qs $.Query}}">
+  <div class="bulk-bar">
+    <label><input type="checkbox" data-select-all="id"> 全选</label>
+    <select name="action" aria-label="批量操作">
+      <option value="category">设置分类为 →</option>
+      <option value="hide">隐藏（并抑制链接）</option>
+      <option value="publish">发布</option>
+      <option value="recheck">重新检查链接</option>
+      <option value="reclassify">按规则重新分类</option>
+      <option value="merge">合并到第一个选中的资源</option>
+    </select>
+    <select name="category" aria-label="目标分类">{{range .Categories}}<option value="{{.Slug}}">{{.Name}}</option>{{range .Children}}<option value="{{.Slug}}">　· {{.Name}}</option>{{end}}{{end}}</select>
+    <button type="submit" data-confirm="确定执行批量操作？">执行</button>
+  </div>
+  <table class="grid">
+  <thead><tr><th></th><th>#</th><th>标题</th><th>分类</th><th>平台</th><th>状态</th><th>发现</th><th>更新</th></tr></thead>
+  <tbody>
+  {{range .Listing.Cards}}<tr>
+    <td><input type="checkbox" name="id" value="{{.ID}}" aria-label="选择 {{.Title}}"></td>
+    <td>{{.ID}}</td>
+    <td><a href="/admin/resources/{{.ID}}">{{.Title}}</a>{{if .IsTest}} <span class="badge test">测试数据</span>{{end}}</td>
+    <td>{{.CategoryName}}</td>
+    <td>{{range .Providers}}<span class="badge prov prov-{{.}}">{{provider .}}</span>{{end}}</td>
+    <td>{{statusLabel .Status}}</td>
+    <td>{{ago .FirstSeen}}</td><td>{{ago .Updated}}</td>
+  </tr>{{else}}<tr><td colspan="8" class="muted">无结果</td></tr>{{end}}
+  </tbody></table>
+</form>
+{{template "pager" (dict_pager .Listing $.Query)}}
+{{end}}
+{{template "bottom" .}}{{end}}

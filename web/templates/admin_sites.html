@@ -1,0 +1,62 @@
+{{define "admin_sites.html"}}{{template "top" .}}{{template "adminnav" .}}
+{{with .Data}}{{$st := .Stats}}
+<div class="page-head"><h1>网址库与全网爬虫</h1>
+  <p class="sub">爬虫从种子网址出发，沿链接发现新网站：每个网站读取首页并自动分类收入网址库；任何页面上出现的网盘/磁力链接都会进入资源库。发现资源链接的网站会被抓得更深、更频繁。爬虫遵守 robots.txt 与每个网站的访问间隔。{{if not .Enabled}}<strong class="warn">全网爬虫来源当前已停用。</strong>{{end}}
+  <a href="/admin/sources/webcrawl">爬虫来源设置（并发、每轮页数、访问间隔）→</a></p></div>
+
+<div class="kpis k6">
+  <div class="kpi"><div class="kpi-label">网站总数</div><div class="kpi-value">{{$st.Sites}}</div><div class="kpi-sub">正常 {{$st.OK}} · 待抓取 {{$st.Pending}}</div></div>
+  <div class="kpi"><div class="kpi-label">资源站点</div><div class="kpi-value">{{$st.ResourceSites}}</div><div class="kpi-sub">页面上发现过网盘/磁力链接</div></div>
+  <div class="kpi"><div class="kpi-label">24 小时新网站</div><div class="kpi-value">{{$st.New24h}}</div><div class="kpi-sub">无法访问 {{$st.Unreachable}} · 禁止/受限 {{$st.Blocked}}</div></div>
+  <div class="kpi"><div class="kpi-label">近 1 小时抓取</div><div class="kpi-value">{{$st.Pages1h}}</div><div class="kpi-sub">24 小时 {{$st.Pages24h}} 页</div></div>
+  <div class="kpi"><div class="kpi-label">24 小时资源页</div><div class="kpi-value">{{$st.ResourcePages24h}}</div><div class="kpi-sub">含网盘/磁力链接的页面</div></div>
+  <div class="kpi"><div class="kpi-label">待抓取队列</div><div class="kpi-value">{{compact $st.Queued}}</div><div class="kpi-sub">完成 {{compact $st.Done}} · 失败 {{$st.Failed}} · robots 跳过 {{$st.Skipped}}</div></div>
+</div>
+
+<div class="grid-main-side" style="margin-top:18px">
+  <section class="panel">
+    <div class="panel-head"><h2>网站</h2><span class="sub">{{.Listing.Total}}{{if .Listing.Capped}}+{{end}} 个</span></div>
+    <div class="panel-body">
+      <form method="get" action="/admin/sites" class="inline-row">
+        <label>搜索 <input type="search" name="q" value="{{.Filter.Query}}"></label>
+        <label>分类 <select name="cat"><option value="">全部</option>{{range .Categories}}<option value="{{.Slug}}" {{if eq .Slug $.Data.Filter.Category}}selected{{end}}>{{.Icon}} {{.Name}}（{{.Count}}）</option>{{end}}</select></label>
+        <label>状态 <select name="status"><option value="">全部</option>{{range $k := (slice "ok" "pending" "unreachable" "blocked" "hidden")}}<option value="{{$k}}" {{if eq ($.Query.Get "status") $k}}selected{{end}}>{{siteStatus $k}}</option>{{end}}</select></label>
+        <label class="check"><input type="checkbox" name="resource" value="1" {{if .Filter.Resource}}checked{{end}}> 仅资源站点</label>
+        <button type="submit">筛选</button>
+      </form>
+      <div class="table-wrap"><table class="grid">
+        <thead><tr><th>网站</th><th>分类</th><th>状态</th><th class="num">被引用</th><th class="num">资源链接</th><th>首次发现</th><th>操作</th></tr></thead>
+        <tbody>{{range .Listing.Cards}}<tr>
+          <td><a href="/sites/{{.ID}}" target="_blank" rel="noopener">{{.Name}}</a><div class="faint small">{{.Host}}</div></td>
+          <td><form method="post" action="/admin/sites" class="inline">{{template "csrf" $}}<input type="hidden" name="action" value="site"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="back" value="{{$.Path}}?{{$.Query.Encode}}">
+            <select name="category" aria-label="分类" data-autosubmit>{{$c := .Category}}{{range $.Data.Categories}}<option value="{{.Slug}}" {{if eq .Slug $c}}selected{{end}}>{{.Name}}</option>{{end}}</select>
+            <noscript><button>改</button></noscript></form></td>
+          <td>{{siteStatus .Status}}</td>
+          <td class="num">{{.Inbound}}</td><td class="num">{{.ResourceLinks}}</td><td class="nowrap">{{ago .FirstSeen}}</td>
+          <td class="nowrap">
+            <form method="post" action="/admin/sites" class="inline">{{template "csrf" $}}<input type="hidden" name="action" value="site"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="back" value="{{$.Path}}?{{$.Query.Encode}}">
+              {{if eq .Status "hidden"}}<input type="hidden" name="status" value="ok"><button>显示</button>{{else}}<input type="hidden" name="status" value="hidden"><button>隐藏</button>{{end}}</form>
+            <form method="post" action="/admin/sites" class="inline">{{template "csrf" $}}<input type="hidden" name="action" value="recrawl"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="back" value="{{$.Path}}?{{$.Query.Encode}}"><button>重抓</button></form>
+            <form method="post" action="/admin/sites" class="inline">{{template "csrf" $}}<input type="hidden" name="action" value="unlock"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="back" value="{{$.Path}}?{{$.Query.Encode}}"><button title="解除人工锁定的分类/状态">自动</button></form>
+          </td></tr>{{else}}<tr><td colspan="7" class="faint">暂无网站</td></tr>{{end}}</tbody>
+      </table></div>
+      {{template "pager" (dict_pager .Listing $.Query)}}
+    </div>
+  </section>
+  <aside class="stack" style="gap:18px">
+    <section class="panel"><div class="panel-head"><h2>种子网址</h2></div>
+      <div class="panel-body">
+        <form method="post" action="/admin/sites">{{template "csrf" $}}<input type="hidden" name="action" value="seeds">
+          <label>爬虫的起点，每行一个（网址导航站、资源博客等链接多的页面效果最好）
+            <textarea name="seeds" rows="12" spellcheck="false">{{.Seeds}}</textarea></label>
+          <label>排除的域名，每行一个（含其子域名）
+            <textarea name="exclude" rows="4" spellcheck="false">{{.Exclude}}</textarea></label>
+          <button type="submit" class="primary">保存</button>
+        </form>
+      </div></section>
+    <section class="panel"><div class="panel-head"><h2>近 1 小时抓取最多的网站</h2></div>
+      <div class="panel-body">{{if .RecentHosts}}<ul class="mini-sites">{{range .RecentHosts}}<li>{{.Host}} <span class="faint small">{{.Pages}} 页</span></li>{{end}}</ul>{{else}}<p class="faint">近 1 小时没有抓取。</p>{{end}}</div></section>
+  </aside>
+</div>
+{{end}}
+{{template "bottom" .}}{{end}}

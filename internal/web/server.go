@@ -1,0 +1,486 @@
+// Package web serves the public resource library, the admin console and the versioned
+// internal ingest API. Pages are server-rendered with html/template (contextual escaping);
+// all crawled text is rendered as plain text.
+package web
+
+import (
+	"context"
+	"crypto/rand"
+	"embed"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"log/slog"
+	"math"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/devin740/LinkRadar/internal/config"
+	"github.com/devin740/LinkRadar/internal/ingest"
+	"github.com/devin740/LinkRadar/internal/linkid"
+	"github.com/devin740/LinkRadar/internal/metrics"
+	"github.com/devin740/LinkRadar/internal/settings"
+	webassets "github.com/devin740/LinkRadar/web"
+)
+
+type Server struct {
+	Pool     *pgxpool.Pool
+	Cfg      *config.Config
+	Pipeline *ingest.Pipeline
+	Settings *settings.Store
+	Metrics  *metrics.Collector
+	pages    map[string]*template.Template
+	mu       sync.Mutex
+}
+
+type siteSettings struct {
+	Name         string
+	Tagline      string
+	Logo         string
+	Notice       string
+	Footer       string
+	Theme        string
+	PublicStatus bool
+	OnlineSearch bool
+}
+
+var _ embed.FS
+
+func New(pool *pgxpool.Pool, cfg *config.Config) (*Server, error) {
+	s := &Server{Pool: pool, Cfg: cfg, Pipeline: ingest.New(pool, ingest.Options{AutoPublish: cfg.AutoPublish, HideAdult: cfg.HideAdult}),
+		Settings: settings.NewStore(pool, cfg), Metrics: metrics.New(pool)}
+	if err := s.Pipeline.ReloadRules(context.Background()); err != nil {
+		return nil, err
+	}
+	if err := s.loadTemplates(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+var funcs = template.FuncMap{
+	"size":     humanSize,
+	"ago":      ago,
+	"date":     func(t any) string { return fmtTime(t, "2006-01-02") },
+	"datetime": func(t any) string { return fmtTime(t, "2006-01-02 15:04") },
+	"provider": func(p string) string {
+		if n, ok := linkid.ProviderNames[p]; ok {
+			return n
+		}
+		return p
+	},
+	"checkLabel": checkLabel,
+	"statusLabel": func(s string) string {
+		return map[string]string{"published": "已发布", "pending": "待审核", "hidden": "已隐藏", "deleted": "已删除", "merged": "已合并"}[s]
+	},
+	"zeroLabel": zeroLabel,
+	"magnetHref": func(raw string) template.URL {
+		// Only well-formed magnet URIs become links; anything else is rendered as text.
+		if _, err := linkid.ParseMagnet(raw); err == nil && !strings.ContainsAny(raw, "\"'<> \n") {
+			return template.URL(raw)
+		}
+		return ""
+	},
+	"dict_filters": func(action string, p page, showQ, showCat bool) map[string]any {
+		d, _ := p.Data.(map[string]any)
+		return map[string]any{"Action": action, "Q": p.Query, "Categories": d["Categories"], "Providers": d["Providers"], "ShowQ": showQ, "ShowCat": showCat,
+			"Checks": []string{"unchecked", "valid", "invalid", "needs_code", "needs_login", "restricted", "unknown", "unsupported"}}
+	},
+	"dict_pager": func(l any, q url.Values) map[string]any { return map[string]any{"L": l, "Q": q} },
+	"json":       func(v any) string { b, _ := json.MarshalIndent(v, "", "  "); return string(b) },
+	"add":        func(a, b int) int { return a + b },
+	"hasPrefix":  strings.HasPrefix,
+	"dur":        humanDur,
+	"runLabel":   runLabel,
+	"catIcon":    catIcon,
+	"siteStatus": func(st string) string {
+		return map[string]string{"ok": "正常", "pending": "待抓取", "unreachable": "无法访问", "blocked": "禁止抓取/受限", "hidden": "已隐藏"}[st]
+	},
+	"navCats": func() [][]any { return navCats },
+	"dict_cat": func(root any, c CategoryCount, parent string) map[string]any {
+		return map[string]any{"Root": root, "C": c, "Parent": parent}
+	},
+	"dict_sort":    func(q url.Values, showRel bool) map[string]any { return map[string]any{"Q": q, "ShowRel": showRel} },
+	"hourlyChart":  hourlyChart,
+	"hourlyTable":  hourlyTable,
+	"sparkline":    sparkline,
+	"hbars":        hbars,
+	"runBar":       runBar,
+	"statusBadge":  statusBadge,
+	"deltaText":    deltaText,
+	"since":        since,
+	"compact":      compact,
+	"slice_locks":  func() []string { return []string{"title", "description", "category", "tags", "status"} },
+	"slice_status": func() []string { return []string{"", "published", "pending", "hidden", "deleted", "merged", "all"} },
+	"stat": func(m map[string]any, k string) any {
+		if v, ok := m[k]; ok && v != nil {
+			return v
+		}
+		return 0
+	},
+	"sub": func(a, b int) int { return a - b },
+	"has": func(list []string, v string) bool {
+		for _, x := range list {
+			if x == v {
+				return true
+			}
+		}
+		return false
+	},
+	"pct": func(a, b int) string {
+		if b == 0 {
+			return "—"
+		}
+		return fmt.Sprintf("%.0f%%", float64(a)*100/float64(b))
+	},
+	"qs": func(base url.Values, kv ...string) string {
+		v := url.Values{}
+		for k, vs := range base {
+			v[k] = append([]string(nil), vs...)
+		}
+		for i := 0; i+1 < len(kv); i += 2 {
+			if kv[i+1] == "" {
+				v.Del(kv[i])
+			} else {
+				v.Set(kv[i], kv[i+1])
+			}
+		}
+		if e := v.Encode(); e != "" {
+			return "?" + e
+		}
+		return ""
+	},
+}
+
+func (s *Server) loadTemplates() error {
+	base := template.New("").Funcs(funcs)
+	base, err := base.ParseFS(webassets.FS, "templates/_*.html")
+	if err != nil {
+		return err
+	}
+	pages, err := fs.Glob(webassets.FS, "templates/*.html")
+	if err != nil {
+		return err
+	}
+	s.pages = map[string]*template.Template{}
+	for _, p := range pages {
+		name := strings.TrimSuffix(strings.TrimPrefix(p, "templates/"), ".html")
+		if strings.HasPrefix(name, "_") {
+			continue
+		}
+		t, err := base.Clone()
+		if err != nil {
+			return err
+		}
+		if _, err := t.ParseFS(webassets.FS, p); err != nil {
+			return fmt.Errorf("%s: %w", p, err)
+		}
+		s.pages[name] = t
+	}
+	return nil
+}
+
+// st returns runtime settings and keeps the import pipeline's publication options in sync.
+func (s *Server) st(ctx context.Context) settings.Settings {
+	v := s.Settings.Get(ctx)
+	s.Pipeline.SetOptions(ingest.Options{AutoPublish: v.AutoPublish, HideAdult: v.HideAdult})
+	return v
+}
+
+func (s *Server) siteInfo(ctx context.Context) siteSettings {
+	v := s.st(ctx)
+	return siteSettings{Name: v.SiteName, Tagline: v.Tagline, Logo: v.Logo, Notice: v.Notice, Footer: v.FooterText, Theme: v.Theme,
+		PublicStatus: v.PublicStatus, OnlineSearch: v.OnlineSearchEnabled}
+}
+
+// StatusStrip is the compact live status shown in the public header.
+type StatusStrip struct {
+	Level     string
+	Text      string
+	LastRun   *time.Time
+	New24h    int
+	Resources int
+	SourcesOK int
+	Sources   int
+}
+
+func (s *Server) statusStrip(ctx context.Context) *StatusStrip {
+	o, err := s.Metrics.Overview(ctx, s.st(ctx).CollectionPaused)
+	if err != nil || o == nil {
+		return nil
+	}
+	return &StatusStrip{Level: o.Level, Text: o.LevelText, LastRun: o.LastRun, New24h: o.New24h, Resources: o.Resources, SourcesOK: o.SourcesOK, Sources: o.SourcesTotal}
+}
+
+type page struct {
+	Status *StatusStrip
+	Site   siteSettings
+	Title  string
+	Admin  *adminCtx
+	Demo   bool
+	Data   any
+	Flash  string
+	Query  url.Values
+	Path   string
+	Year   int
+}
+
+func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, title string, data any) {
+	t, ok := s.pages[name]
+	if !ok {
+		http.Error(w, "template not found", 500)
+		return
+	}
+	p := page{Site: s.siteInfo(r.Context()), Title: title, Data: data, Query: r.URL.Query(), Path: r.URL.Path, Demo: s.Cfg.DemoMode, Year: time.Now().Year()}
+	if a, ok := r.Context().Value(adminKey{}).(*adminCtx); ok {
+		p.Admin = a
+	}
+	if p.Admin == nil || !strings.HasPrefix(r.URL.Path, "/admin") {
+		p.Status = s.statusStrip(r.Context())
+	}
+	p.Flash = r.URL.Query().Get("flash")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := t.ExecuteTemplate(w, name+".html", p); err != nil {
+		slog.Error("render", "page", name, "err", err)
+	}
+}
+
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	static, _ := fs.Sub(webassets.FS, "static")
+	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheStatic(http.FileServer(http.FS(static)))))
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
+	mux.HandleFunc("GET /readyz", s.handleReady)
+
+	mux.HandleFunc("GET /{$}", s.handleHome)
+	mux.HandleFunc("GET /c/{slug}", s.handleCategory)
+	mux.HandleFunc("GET /sites", s.handleSites)
+	mux.HandleFunc("GET /sites/{id}", s.handleSite)
+	mux.HandleFunc("GET /search", s.handleSearch)
+	mux.HandleFunc("GET /r/{id}", s.handleResource)
+	mux.HandleFunc("POST /api/search/online", s.handleOnlineSearchCreate)
+	mux.HandleFunc("GET /api/search/tasks/{id}", s.handleSearchTask)
+	mux.HandleFunc("GET /api/v1/resources", s.apiResources)
+	mux.HandleFunc("GET /status", s.handleStatusPage)
+	mux.HandleFunc("GET /api/status", s.handleStatusAPI)
+	mux.HandleFunc("GET /feed.xml", s.handleFeed)
+	mux.HandleFunc("GET /sitemap.xml", s.handleSitemap)
+	mux.HandleFunc("GET /robots.txt", s.handleRobots)
+
+	mux.HandleFunc("POST /internal/v1/ingest", s.handleInternalIngest)
+
+	s.adminRoutes(mux)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(404)
+		s.render(w, r, "error", "页面不存在", map[string]string{"Message": "页面不存在"})
+	})
+	return s.middleware(mux)
+}
+
+func cacheStatic(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		h.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) middleware(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hd := w.Header()
+		hd.Set("X-Content-Type-Options", "nosniff")
+		hd.Set("X-Frame-Options", "DENY")
+		hd.Set("Referrer-Policy", "same-origin") // external links (netdisk pages, sources) get no referrer
+		hd.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; style-src-attr 'unsafe-inline'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
+		defer func() {
+			if rec := recover(); rec != nil {
+				slog.Error("panic", "err", rec, "path", r.URL.Path)
+				http.Error(w, "internal error", 500)
+			}
+		}()
+		h.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	var n int
+	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM schema_migrations`).Scan(&n); err != nil || n == 0 {
+		http.Error(w, "database not ready", 503)
+		return
+	}
+	w.Write([]byte("ready"))
+}
+
+// clientIP returns the caller address; X-Forwarded-For is trusted only when configured.
+func (s *Server) clientIP(r *http.Request) string {
+	if s.Cfg.TrustProxy {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			return strings.TrimSpace(strings.Split(xff, ",")[0])
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// allow implements a fixed-window counter stored in PostgreSQL (shared by all web replicas).
+func (s *Server) allow(ctx context.Context, key string, limit int, window time.Duration) bool {
+	if limit <= 0 {
+		return true
+	}
+	start := time.Now().Truncate(window)
+	var n int
+	err := s.Pool.QueryRow(ctx, `INSERT INTO rate_counters (key, window_start, count) VALUES ($1,$2,1)
+		ON CONFLICT (key, window_start) DO UPDATE SET count = rate_counters.count + 1 RETURNING count`, key, start).Scan(&n)
+	if err != nil {
+		return true // fail open for availability; the queue still bounds upstream load
+	}
+	return n <= limit
+}
+
+func randomHex(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func atoiDefault(s string, d int) int {
+	if n, err := strconv.Atoi(s); err == nil {
+		return n
+	}
+	return d
+}
+
+func humanSize(v any) string {
+	var n float64
+	switch x := v.(type) {
+	case int64:
+		n = float64(x)
+	case int:
+		n = float64(x)
+	case float64:
+		n = x
+	}
+	if n <= 0 {
+		return "未知"
+	}
+	units := []string{"B", "KB", "MB", "GB", "TB"}
+	i := int(math.Min(math.Floor(math.Log(n)/math.Log(1024)), 4))
+	return fmt.Sprintf("%.1f %s", n/math.Pow(1024, float64(i)), units[i])
+}
+
+func toTime(t any) (time.Time, bool) {
+	switch x := t.(type) {
+	case time.Time:
+		return x, !x.IsZero()
+	case *time.Time:
+		if x != nil {
+			return *x, !x.IsZero()
+		}
+	}
+	return time.Time{}, false
+}
+
+var cst = time.FixedZone("CST", 8*3600)
+
+func fmtTime(t any, layout string) string {
+	tt, ok := toTime(t)
+	if !ok {
+		return "未知"
+	}
+	return tt.In(cst).Format(layout)
+}
+
+func ago(t any) string {
+	tt, ok := toTime(t)
+	if !ok {
+		return "未知"
+	}
+	d := time.Since(tt)
+	switch {
+	case d < time.Minute:
+		return "刚刚"
+	case d < time.Hour:
+		return fmt.Sprintf("%d 分钟前", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%d 小时前", int(d.Hours()))
+	case d < 30*24*time.Hour:
+		return fmt.Sprintf("%d 天前", int(d.Hours()/24))
+	}
+	return tt.In(cst).Format("2006-01-02")
+}
+
+func checkLabel(s string) string {
+	return map[string]string{"unchecked": "未检查", "valid": "有效", "invalid": "已失效", "needs_code": "需要提取码", "needs_login": "需要登录",
+		"restricted": "访问受限", "unknown": "暂时未知", "unsupported": "不支持检查"}[s]
+}
+
+func zeroLabel(s string) string {
+	m := map[string]string{"no_updates": "没有更新", "structure_changed": "页面结构变化", "login_required": "需要登录", "access_restricted": "访问受限/验证",
+		"parse_error": "解析错误", "network_error": "网络错误", "rate_limited": "被限流", "no_links_in_details": "详情页无链接"}
+	if v, ok := m[s]; ok {
+		return v
+	}
+	return s
+}
+
+// navCats are the header shortcuts: slug, label, and whether the link hides on narrow screens.
+var navCats = [][]any{
+	{"movie", "电影", false}, {"tv", "电视剧", false}, {"anime", "动漫", false}, {"variety", "综艺", true},
+	{"shortdrama", "短剧", true}, {"software", "软件", false}, {"game", "游戏", true},
+}
+
+func catIcon(slug string) string {
+	if v, ok := map[string]string{"video": "🎬", "software": "💾", "course": "🎓", "book": "📚", "document": "📄", "music": "🎵",
+		"game": "🎮", "comic": "📖", "dataset": "🗂️", "other": "📦", "uncategorized": "❔",
+		"movie": "🎞️", "tv": "📺", "anime": "🧸", "variety": "🎤", "documentary": "🌍", "shortdrama": "📱",
+		"windows": "🪟", "macos": "🍎", "android": "🤖", "ios": "📲", "exam": "📝", "programming": "💻", "language": "🗣️",
+		"novel": "📖", "audiobook": "🎧", "lossless": "💿", "pcgame": "🖥️", "consolegame": "🕹️", "mobilegame": "📱"}[slug]; ok {
+		return v
+	}
+	return "📁"
+}
+
+func humanDur(v any) string {
+	var sec int
+	switch x := v.(type) {
+	case int:
+		sec = x
+	case int64:
+		sec = int(x)
+	case float64:
+		sec = int(x)
+	}
+	switch {
+	case sec <= 0:
+		return "—"
+	case sec%86400 == 0:
+		return fmt.Sprintf("%d 天", sec/86400)
+	case sec%3600 == 0:
+		return fmt.Sprintf("%d 小时", sec/3600)
+	case sec >= 60:
+		return fmt.Sprintf("%d 分钟", sec/60)
+	}
+	return fmt.Sprintf("%d 秒", sec)
+}
+
+func runLabel(v any) string {
+	s := fmt.Sprint(v)
+	if l, ok := map[string]string{"completed": "完成", "partial": "部分完成", "no_updates": "无更新", "failed": "失败", "timeout": "超时", "running": "运行中"}[s]; ok {
+		return l
+	}
+	return s
+}

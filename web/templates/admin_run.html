@@ -1,0 +1,21 @@
+{{define "admin_run.html"}}{{template "top" .}}{{template "adminnav" .}}
+{{with .Data}}
+<h1>运行 #{{.Run.ID}} <small class="muted"><a href="/admin/sources/{{.Run.SourceID}}">{{.Run.SourceID}}</a> · {{.Run.Mode}}</small></h1>
+<dl class="facts">
+  <div><dt>状态</dt><dd>{{runLabel .Run.Status}}</dd></div>
+  <div><dt>零产出原因</dt><dd>{{if .Run.ZeroReason}}{{zeroLabel .Run.ZeroReason}}{{else}}—{{end}}</dd></div>
+  <div><dt>开始</dt><dd>{{datetime .Run.Started}}</dd></div>
+  <div><dt>结束</dt><dd>{{if .Run.Finished}}{{datetime .Run.Finished}}{{else}}运行中{{end}}</dd></div>
+  <div><dt>任务</dt><dd>{{if .Run.JobID}}#{{.Run.JobID}}{{end}}</dd></div>
+</dl>
+{{if .Run.Error}}<p class="bad">{{.Run.Error}}</p>{{end}}
+<h2>统计</h2>
+<pre class="pre">{{.StatsJSON}}</pre>
+<h2>暂存条目（{{len .Items}}）</h2>
+<table class="grid"><thead><tr><th>#</th><th>标题</th><th>状态</th><th>结果</th><th>错误</th></tr></thead><tbody>
+{{range .Items}}<tr><td>{{.ID}}</td><td>{{.Title}}<br><small class="muted">{{.ItemKey}}</small></td><td>{{.State}}</td>
+<td>{{with .Result}}{{stat . "status"}}{{with stat . "resource_id"}}{{if ne (printf "%v" .) "0"}} → <a href="/admin/resources/{{.}}">资源 {{.}}</a>{{end}}{{end}}{{end}}</td><td class="small">{{.Error}}</td></tr>{{end}}
+</tbody></table>
+<p class="muted small">聚合搜索、全网爬虫、DHT 同步这类来源按页直接入库（先入库后推进游标），因此不经过暂存区，结果计入上方统计。</p>
+{{end}}
+{{template "bottom" .}}{{end}}

@@ -1,0 +1,55 @@
+{{define "admin_source.html"}}{{template "top" .}}{{template "adminnav" .}}
+{{with .Data}}{{$s := .Source}}
+<h1>{{$s.Name}} <small class="muted">{{$s.ID}} · {{$s.Kind}}</small></h1>
+<div class="actions">
+  <form method="post" action="/admin/sources/{{$s.ID}}/action" class="inline">{{template "csrf" $}}<input type="hidden" name="action" value="run"><button>立即运行（增量）</button></form>
+  {{if has $s.Capabilities "backfill"}}<form method="post" action="/admin/sources/{{$s.ID}}/action" class="inline">{{template "csrf" $}}<input type="hidden" name="action" value="backfill"><button>立即运行回补</button></form>
+  <form method="post" action="/admin/sources/{{$s.ID}}/action" class="inline" data-confirm="确定让历史回补从头开始？">{{template "csrf" $}}<input type="hidden" name="action" value="reset_backfill"><button>重置回补</button></form>{{end}}
+  {{if $s.Enabled}}<form method="post" action="/admin/sources/{{$s.ID}}/action" class="inline">{{template "csrf" $}}<input type="hidden" name="action" value="pause"><button>暂停</button></form>
+  {{else}}<form method="post" action="/admin/sources/{{$s.ID}}/action" class="inline">{{template "csrf" $}}<input type="hidden" name="action" value="resume"><button>恢复</button></form>{{end}}
+  {{if $s.CooldownUntil}}<form method="post" action="/admin/sources/{{$s.ID}}/action" class="inline">{{template "csrf" $}}<input type="hidden" name="action" value="clear_cooldown"><button>解除冷却</button></form>{{end}}
+</div>
+
+<dl class="facts">
+  <div><dt>状态</dt><dd>{{$s.Status}}{{if $s.CooldownUntil}}（冷却至 {{datetime $s.CooldownUntil}}）{{end}}</dd></div>
+  <div><dt>连续失败</dt><dd>{{$s.ConsecutiveFailures}}</dd></div>
+  <div><dt>最近运行 / 成功</dt><dd>{{if $s.LastRun}}{{ago $s.LastRun}}{{else}}—{{end}} / {{if $s.LastSuccess}}{{ago $s.LastSuccess}}{{else}}—{{end}}</dd></div>
+  <div><dt>下次增量 / 回补</dt><dd>{{datetime $s.NextRun}} / {{if $s.BackfillEnabled}}{{if $s.BackfillDone}}已完成{{else}}{{datetime $s.NextBackfill}}{{end}}{{else}}未启用{{end}}</dd></div>
+  <div><dt>详情页记录</dt><dd>{{.Items.Total}}（有链接 {{.Items.OK}} · 无链接 {{.Items.NoLinks}} · 失败 {{.Items.Failed}}）</dd></div>
+  <div><dt>最近错误</dt><dd class="small">{{if $s.LastErrorKind}}{{zeroLabel $s.LastErrorKind}}：{{end}}{{$s.LastError}}</dd></div>
+</dl>
+
+<h2>配置</h2>
+<form method="post" action="/admin/sources/{{$s.ID}}" class="grid-form">
+  {{template "csrf" $}}
+  <label>名称 <input name="name" value="{{$s.Name}}"></label>
+  <label class="check"><input type="checkbox" name="enabled" {{if $s.Enabled}}checked{{end}}> 启用自动采集</label>
+  <label>增量间隔（秒）<input type="number" name="interval_seconds" value="{{$s.IntervalSeconds}}" min="60"></label>
+  <label class="check"><input type="checkbox" name="backfill_enabled" {{if $s.BackfillEnabled}}checked{{end}}> 启用历史回补</label>
+  <label>回补间隔（秒）<input type="number" name="backfill_interval_seconds" value="{{$s.BackfillInterval}}" min="60"></label>
+  <label>同站请求间隔（毫秒）<input type="number" name="request_interval_ms" value="{{$s.RequestIntervalMS}}" min="200"></label>
+  <label>每次列表页预算 <input type="number" name="page_budget" value="{{$s.PageBudget}}" min="1"></label>
+  <label>每次详情页预算 <input type="number" name="item_budget" value="{{$s.ItemBudget}}" min="0"></label>
+  <label>超时（秒）<input type="number" name="timeout_seconds" value="{{$s.TimeoutSeconds}}" min="3"></label>
+  <label>最大重试 <input type="number" name="max_retries" value="{{$s.MaxRetries}}" min="0"></label>
+  <label>冷却（秒）<input type="number" name="cooldown_seconds" value="{{$s.CooldownSeconds}}" min="60"></label>
+  <label>最大并发 <input type="number" name="max_concurrency" value="{{$s.MaxConcurrency}}" min="1" max="4"></label>
+  <label class="wide">适配器配置（JSON）<textarea name="config" rows="8" spellcheck="false">{{$s.ConfigText}}</textarea></label>
+  <button type="submit">保存</button>
+</form>
+
+<h2>游标与租约</h2>
+<pre class="pre">{{.Cursors}}</pre>
+
+<h2>最近运行</h2>
+<table class="grid"><thead><tr><th>#</th><th>模式</th><th>状态</th><th>零产出原因</th><th>候选/新增/更新/重复</th><th>请求</th><th>开始</th><th>耗时</th><th>错误</th></tr></thead><tbody>
+{{range .Runs}}<tr><td><a href="/admin/runs/{{.ID}}">{{.ID}}</a></td><td>{{.Mode}}</td><td>{{runLabel .Status}}</td><td>{{zeroLabel .ZeroReason}}</td>
+<td>{{stat .Stats "candidates"}} / {{stat .Stats "created"}} / {{stat .Stats "updated"}} / {{stat .Stats "unchanged"}}</td><td>{{stat .Stats "requests"}}</td>
+<td>{{datetime .Started}}</td><td>{{if .Finished}}{{printf "%.0f" (.Finished.Sub .Started).Seconds}} 秒{{else}}运行中{{end}}</td><td class="small">{{.Error}}</td></tr>{{end}}
+</tbody></table>
+
+<h2>原始页面样本</h2>
+<p class="muted small">零产出或解析失败时保存（最多 256KB/条，总数受保留策略限制），以纯文本查看。</p>
+<ul>{{range .Samples}}<li><a href="/admin/samples/{{.ID}}">{{.URL}}</a> · HTTP {{.Status}} · {{zeroLabel .Reason}} · {{datetime .Captured}}</li>{{else}}<li class="muted">无</li>{{end}}</ul>
+{{end}}
+{{template "bottom" .}}{{end}}

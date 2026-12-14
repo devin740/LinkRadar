@@ -1,0 +1,100 @@
+# LinkRadar deployment: web, worker (crawlers, aggregate search, link checks) and PostgreSQL.
+# Start with:
+#   ./scripts/init.sh && docker compose up -d --build
+# Only the web port is published; PostgreSQL stays on the internal network.
+name: linkradar
+
+x-lr: &lr
+  build:
+    context: .
+    args:
+      GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
+  image: linkradar:1.0.0
+  env_file: .env
+  environment:
+    DATABASE_URL: postgres://linkradar:${POSTGRES_PASSWORD}@postgres:5432/linkradar?sslmode=disable
+  restart: unless-stopped
+  networks: [internal]
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+
+services:
+  postgres:
+    image: postgres:16.16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37
+    environment:
+      POSTGRES_USER: linkradar
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: linkradar
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    shm_size: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U linkradar -d linkradar"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+    networks: [internal]
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "3" }
+
+  # Single migration owner for the library schema. Runs once and exits.
+  migrate:
+    <<: *lr
+    command: ["migrate"]
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  web:
+    <<: *lr
+    command: ["web"]
+    environment:
+      DATABASE_URL: postgres://linkradar:${POSTGRES_PASSWORD}@postgres:5432/linkradar?sslmode=disable
+      LR_LISTEN: ":8080"
+    ports:
+      - "${LR_HTTP_BIND:-0.0.0.0}:${LR_HTTP_PORT:-8080}:8080"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      # readiness: database reachable and migrated (liveness alone would be /healthz)
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/readyz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  worker:
+    <<: *lr
+    command: ["worker"]
+    environment:
+      DATABASE_URL: postgres://linkradar:${POSTGRES_PASSWORD}@postgres:5432/linkradar?sslmode=disable
+      LR_BROWSER_URL: ${LR_BROWSER_URL-http://browser:9222}
+    networks: [internal, render]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    stop_grace_period: 30s
+
+  # Headless Chrome for pages that only show content after running JavaScript. It is on its
+  # own network shared only with the worker, so pages it loads cannot reach the database or
+  # the web service. Set LR_BROWSER_URL= (empty) in .env to disable rendering.
+  browser:
+    image: chromedp/headless-shell:${LR_BROWSER_TAG:-latest}
+    command: ["--disable-gpu", "--no-first-run", "--disable-dev-shm-usage", "--blink-settings=imagesEnabled=false"]
+    shm_size: 512m
+    mem_limit: 1g
+    restart: unless-stopped
+    networks: [render]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  internal: {}
+  render: {}
+
+volumes:
+  pgdata: {}

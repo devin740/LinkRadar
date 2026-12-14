@@ -1,0 +1,159 @@
+// Package settings holds runtime settings editable in the admin console. They are stored in
+// the settings table (key "app") and picked up by web and worker processes within seconds,
+// without restarts. Environment variables provide the initial defaults.
+package settings
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/devin740/LinkRadar/internal/config"
+)
+
+type Settings struct {
+	// 站点
+	SiteName        string `json:"site_name"`
+	Tagline         string `json:"tagline"`
+	Logo            string `json:"logo"`
+	Notice          string `json:"notice"`
+	FooterText      string `json:"footer_text"`
+	Theme           string `json:"theme"` // auto | light | dark
+	PageSize        int    `json:"page_size"`
+	PublicStatus    bool   `json:"public_status"`
+	ShowHotSearches bool   `json:"show_hot_searches"`
+	// 采集
+	CollectionPaused bool `json:"collection_paused"`
+	AutoPublish      bool `json:"auto_publish"`
+	HideAdult        bool `json:"hide_adult"`
+	// 在线补充搜索
+	OnlineSearchEnabled   bool `json:"online_search_enabled"`
+	OnlineSearchPerMinute int  `json:"online_search_per_minute"`
+	LocalSearchPerMinute  int  `json:"local_search_per_minute"`
+	SearchBudgetSeconds   int  `json:"search_budget_seconds"`
+	// 链接检查
+	LinkCheckEnabled  bool `json:"link_check_enabled"`
+	CheckIntervalDays int  `json:"check_interval_days"`
+	CheckBatch        int  `json:"check_batch"`
+	// 保留
+	RetainRunsDays   int `json:"retain_runs_days"`
+	RetainEventsDays int `json:"retain_events_days"`
+	RetainJobsDays   int `json:"retain_jobs_days"`
+}
+
+// Defaults derives settings from environment configuration.
+func Defaults(c *config.Config) Settings {
+	return Settings{
+		SiteName: "LinkRadar", Tagline: "自动发现、整理与检索公开的网盘与磁力资源", Theme: "auto", PageSize: 24,
+		PublicStatus: true, ShowHotSearches: true,
+		AutoPublish: c.AutoPublish, HideAdult: c.HideAdult,
+		OnlineSearchEnabled: true, OnlineSearchPerMinute: c.OnlineSearchPerMinute, LocalSearchPerMinute: c.LocalSearchPerMinute,
+		SearchBudgetSeconds: int(c.SearchTaskBudget.Seconds()),
+		LinkCheckEnabled:    true, CheckIntervalDays: int(c.CheckInterval.Hours() / 24), CheckBatch: c.CheckBatch,
+		RetainRunsDays: c.RetainRunsDays, RetainEventsDays: c.RetainEventsDays, RetainJobsDays: c.RetainJobsDays,
+	}
+}
+
+func clamp(v, lo, hi, def int) int {
+	if v == 0 {
+		return def
+	}
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+// Normalize enforces bounds so a bad value can never disable safety limits.
+func (s *Settings) Normalize(def Settings) {
+	s.SiteName = strings.TrimSpace(s.SiteName)
+	if s.SiteName == "" {
+		s.SiteName = def.SiteName
+	}
+	if len([]rune(s.SiteName)) > 40 {
+		s.SiteName = string([]rune(s.SiteName)[:40])
+	}
+	if s.Theme != "light" && s.Theme != "dark" {
+		s.Theme = "auto"
+	}
+	if s.Logo != "" && !strings.HasPrefix(s.Logo, "/static/") {
+		s.Logo = ""
+	}
+	s.PageSize = clamp(s.PageSize, 12, 60, def.PageSize)
+	s.OnlineSearchPerMinute = clamp(s.OnlineSearchPerMinute, 1, 60, def.OnlineSearchPerMinute)
+	s.LocalSearchPerMinute = clamp(s.LocalSearchPerMinute, 10, 1000, def.LocalSearchPerMinute)
+	s.SearchBudgetSeconds = clamp(s.SearchBudgetSeconds, 20, 300, def.SearchBudgetSeconds)
+	s.CheckIntervalDays = clamp(s.CheckIntervalDays, 1, 90, max(def.CheckIntervalDays, 1))
+	s.CheckBatch = clamp(s.CheckBatch, 5, 100, def.CheckBatch)
+	s.RetainRunsDays = clamp(s.RetainRunsDays, 3, 365, def.RetainRunsDays)
+	s.RetainEventsDays = clamp(s.RetainEventsDays, 3, 365, def.RetainEventsDays)
+	s.RetainJobsDays = clamp(s.RetainJobsDays, 1, 90, def.RetainJobsDays)
+}
+
+func (s Settings) CheckInterval() time.Duration {
+	return time.Duration(s.CheckIntervalDays) * 24 * time.Hour
+}
+
+// Store caches settings for a few seconds per process.
+type Store struct {
+	pool *pgxpool.Pool
+	def  Settings
+	mu   sync.Mutex
+	cur  Settings
+	at   time.Time
+}
+
+func NewStore(pool *pgxpool.Pool, cfg *config.Config) *Store {
+	return &Store{pool: pool, def: Defaults(cfg)}
+}
+
+func (st *Store) Defaults() Settings { return st.def }
+
+// Get returns current settings (refreshed at most every 10 seconds).
+func (st *Store) Get(ctx context.Context) Settings {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if !st.at.IsZero() && time.Since(st.at) < 10*time.Second {
+		return st.cur
+	}
+	s := st.def
+	var raw []byte
+	if err := st.pool.QueryRow(ctx, `SELECT value FROM settings WHERE key='app'`).Scan(&raw); err == nil {
+		_ = json.Unmarshal(raw, &s)
+	} else if err := st.pool.QueryRow(ctx, `SELECT value FROM settings WHERE key='site'`).Scan(&raw); err == nil {
+		// legacy key from v1.0
+		var legacy struct{ Name, Tagline, Logo, Notice string }
+		if json.Unmarshal(raw, &legacy) == nil {
+			if legacy.Name != "" {
+				s.SiteName = legacy.Name
+			}
+			if legacy.Tagline != "" {
+				s.Tagline = legacy.Tagline
+			}
+			s.Logo, s.Notice = legacy.Logo, legacy.Notice
+		}
+	} else if !st.at.IsZero() {
+		return st.cur // database hiccup: keep last known settings
+	}
+	s.Normalize(st.def)
+	st.cur, st.at = s, time.Now()
+	return s
+}
+
+// Save validates and persists settings; the cache is invalidated.
+func (st *Store) Save(ctx context.Context, s Settings) (Settings, error) {
+	s.Normalize(st.def)
+	b, _ := json.Marshal(s)
+	_, err := st.pool.Exec(ctx, `INSERT INTO settings (key, value) VALUES ('app', $1) ON CONFLICT (key) DO UPDATE SET value=$1, updated_at=now()`, b)
+	st.mu.Lock()
+	st.at = time.Time{}
+	st.mu.Unlock()
+	return s, err
+}

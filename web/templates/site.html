@@ -1,0 +1,43 @@
+{{define "site.html"}}{{template "top" .}}
+{{with .Data}}{{$s := .S}}
+<nav class="crumbs" aria-label="位置"><a href="/sites">网址导航</a> / <a href="/sites?cat={{$s.Category}}">{{$s.CategoryName}}</a></nav>
+<section class="site-head panel">
+  <span class="site-ava big" style="--h:{{$s.Hue}}" aria-hidden="true">{{$s.Initial}}</span>
+  <div class="site-body">
+    <h1>{{$s.Name}}</h1>
+    <div class="site-host">{{$s.URL}}</div>
+    {{if $s.Description}}<p class="site-desc full">{{$s.Description}}</p>{{end}}
+    <div class="site-meta">
+      <a class="badge cat" href="/sites?cat={{$s.Category}}">{{$s.CategoryIcon}} {{$s.CategoryName}}</a>
+      {{if ne $s.Status "ok"}}<span class="badge warn">{{if eq $s.Status "blocked"}}禁止抓取或访问受限{{else}}暂时无法访问{{end}}</span>{{end}}
+      {{if gt $s.ResourceLinks 0}}<span class="badge ok-badge">发现资源链接 {{$s.ResourceLinks}} 条</span>{{end}}
+    </div>
+  </div>
+  <a class="btn btn-primary" href="{{$s.URL}}" target="_blank" rel="nofollow noopener noreferrer">访问网站 ↗</a>
+</section>
+
+<div class="grid-main-side" style="margin-top:18px">
+  <div class="stack" style="gap:18px">
+    {{if .Resources.Cards}}
+    <section class="panel"><div class="panel-head"><h2>在该网站发现的资源</h2><span class="sub">已收入资源库</span></div>
+      <div class="panel-body">{{template "cards" .Resources.Cards}}</div></section>
+    {{end}}
+    {{if .SameCat}}<section class="panel"><div class="panel-head"><h2>同类网站</h2></div><div class="panel-body">{{template "sitecards" .SameCat}}</div></section>{{end}}
+  </div>
+  <aside class="stack" style="gap:18px">
+    <section class="panel"><div class="panel-head"><h2>网站信息</h2></div>
+      <div class="panel-body"><dl class="kv">
+        <dt>域名</dt><dd>{{$s.Host}}</dd>
+        {{if .X.Lang}}<dt>语言</dt><dd>{{.X.Lang}}</dd>{{end}}
+        {{if .X.Keywords}}<dt>关键词</dt><dd>{{.X.Keywords}}</dd>{{end}}
+        <dt>首次发现</dt><dd>{{ago $s.FirstSeen}}{{if .FromID}}，来自 <a href="/sites/{{.FromID}}">{{.X.From}}</a>{{else if eq .X.From "seed"}}（种子网站）{{end}}</dd>
+        {{if $s.LastCrawled}}<dt>最近抓取</dt><dd>{{ago $s.LastCrawled}}</dd>{{end}}
+        <dt>被引用</dt><dd>{{$s.Inbound}} 个网站链接到这里</dd>
+        <dt>已抓取页面</dt><dd>{{.X.Pages}}{{if $s.ResourcePages}}（其中 {{$s.ResourcePages}} 页含资源链接）{{end}}</dd>
+      </dl></div></section>
+    {{if .LinksIn}}<section class="panel"><div class="panel-head"><h2>链接到本站的网站</h2></div><div class="panel-body"><ul class="mini-sites">{{range .LinksIn}}<li><a href="/sites/{{.ID}}">{{.Name}}</a> <span class="faint small">{{.Host}}</span></li>{{end}}</ul></div></section>{{end}}
+    {{if .LinksOut}}<section class="panel"><div class="panel-head"><h2>本站链接的网站</h2></div><div class="panel-body"><ul class="mini-sites">{{range .LinksOut}}<li><a href="/sites/{{.ID}}">{{.Name}}</a> <span class="faint small">{{.Host}}</span></li>{{end}}</ul></div></section>{{end}}
+  </aside>
+</div>
+{{end}}
+{{template "bottom" .}}{{end}}

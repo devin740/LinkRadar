@@ -1,0 +1,279 @@
+package web
+
+import (
+	"context"
+	"fmt"
+	"hash/fnv"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/devin740/LinkRadar/internal/textsearch"
+)
+
+// ---------------- website directory (网址导航) ----------------
+// Websites the crawler reached, separate from the resource library.
+
+type SiteCard struct {
+	ID            int64
+	Host, URL     string
+	Title         string
+	Description   string
+	Category      string
+	CategoryName  string
+	CategoryIcon  string
+	Inbound       int
+	ResourceLinks int
+	ResourcePages int
+	FirstSeen     time.Time
+	LastCrawled   *time.Time
+	Status        string
+}
+
+// Initial and Hue give a text avatar (no third-party icons are loaded).
+func (c SiteCard) Initial() string {
+	t := strings.TrimSpace(c.Title)
+	if t == "" {
+		t = c.Host
+	}
+	r, _ := utf8.DecodeRuneInString(strings.ToUpper(t))
+	return string(r)
+}
+
+func (c SiteCard) Hue() int {
+	h := fnv.New32a()
+	h.Write([]byte(c.Host))
+	return int(h.Sum32() % 360)
+}
+
+func (c SiteCard) Name() string {
+	if c.Title != "" {
+		return c.Title
+	}
+	return c.Host
+}
+
+type SiteFilter struct {
+	Query    string
+	Category string
+	Sort     string // popular | new | resource
+	Resource bool
+	Page     int
+	PerPage  int
+	Statuses []string // default ok
+	Public   bool
+}
+
+type SiteListing struct {
+	Cards       []SiteCard
+	Total       int
+	Capped      bool
+	Page, Pages int
+	Filter      SiteFilter
+}
+
+const siteCols = `s.id, s.host, s.url, s.title, s.description, s.category, c.name, c.icon, s.inbound, s.resource_links, s.resource_pages, s.first_seen_at, s.last_crawled_at, s.status`
+
+func scanSites(rows pgx.Rows) ([]SiteCard, error) {
+	defer rows.Close()
+	var out []SiteCard
+	for rows.Next() {
+		var c SiteCard
+		if err := rows.Scan(&c.ID, &c.Host, &c.URL, &c.Title, &c.Description, &c.Category, &c.CategoryName, &c.CategoryIcon, &c.Inbound,
+			&c.ResourceLinks, &c.ResourcePages, &c.FirstSeen, &c.LastCrawled, &c.Status); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (s *Server) siteList(ctx context.Context, f SiteFilter) (*SiteListing, error) {
+	if f.PerPage <= 0 || f.PerPage > 100 {
+		f.PerPage = 30
+	}
+	f.Page = max(1, min(f.Page, 200))
+	var where []string
+	var args []any
+	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
+	if len(f.Statuses) == 0 {
+		f.Statuses = []string{"ok"}
+	}
+	where = append(where, "s.status = ANY("+arg(f.Statuses)+")")
+	rank := ""
+	if q := strings.TrimSpace(f.Query); q != "" {
+		pq := textsearch.ParseQuery(q)
+		if pq.Empty() {
+			return &SiteListing{Filter: f, Page: 1}, nil
+		}
+		p := arg(pq.TSQuery())
+		where = append(where, "(s.search_tsv @@ "+p+"::tsquery OR s.host ILIKE "+arg("%"+strings.ToLower(q)+"%")+")")
+		rank = "ts_rank(s.search_tsv, " + p + "::tsquery) DESC, "
+	}
+	if f.Category != "" {
+		where = append(where, "s.category = "+arg(f.Category))
+	}
+	if f.Resource {
+		where = append(where, "s.resource_pages > 0")
+	}
+	if f.Public && s.st(ctx).HideAdult {
+		where = append(where, "s.category <> 'adult'")
+	}
+	w := strings.Join(where, " AND ")
+	order := rank + "s.inbound DESC, s.resource_pages DESC, s.id"
+	switch f.Sort {
+	case "new":
+		order = "s.first_seen_at DESC, s.id DESC"
+	case "resource":
+		order = "s.resource_links DESC, s.inbound DESC"
+	}
+	res := &SiteListing{Filter: f, Page: f.Page}
+	const capN = 5000
+	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM sites s WHERE `+w+fmt.Sprintf(" LIMIT %d) x", capN+1), args...).Scan(&res.Total); err != nil {
+		return nil, err
+	}
+	if res.Total > capN {
+		res.Total, res.Capped = capN, true
+	}
+	res.Pages = (res.Total + f.PerPage - 1) / f.PerPage
+	rows, err := s.Pool.Query(ctx, `SELECT `+siteCols+` FROM sites s JOIN site_categories c ON c.slug=s.category WHERE `+w+
+		` ORDER BY `+order+fmt.Sprintf(" LIMIT %d OFFSET %d", f.PerPage, (f.Page-1)*f.PerPage), args...)
+	if err != nil {
+		return nil, err
+	}
+	res.Cards, err = scanSites(rows)
+	return res, err
+}
+
+type SiteCategoryCount struct {
+	Slug, Name, Icon string
+	Count            int
+}
+
+func (s *Server) siteCategories(ctx context.Context, public bool) []SiteCategoryCount {
+	rows, err := s.Pool.Query(ctx, `SELECT c.slug, c.name, c.icon, count(s.id) FROM site_categories c
+		LEFT JOIN sites s ON s.category=c.slug AND s.status='ok' WHERE NOT ($1 AND c.slug='adult')
+		GROUP BY c.slug, c.name, c.icon, c.sort ORDER BY c.sort`, public && s.st(ctx).HideAdult)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []SiteCategoryCount
+	for rows.Next() {
+		var c SiteCategoryCount
+		if rows.Scan(&c.Slug, &c.Name, &c.Icon, &c.Count) == nil {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+type DirectoryStats struct {
+	Sites, ResourceSites, New24h, Crawled24h, Queued int
+}
+
+func (s *Server) directoryStats(ctx context.Context) DirectoryStats {
+	var d DirectoryStats
+	_ = s.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status='ok'), count(*) FILTER (WHERE status='ok' AND resource_pages > 0),
+		count(*) FILTER (WHERE first_seen_at > now() - interval '24 hours') FROM sites`).Scan(&d.Sites, &d.ResourceSites, &d.New24h)
+	_ = s.Pool.QueryRow(ctx, `SELECT count(*) FROM crawl_frontier WHERE fetched_at > now() - interval '24 hours'`).Scan(&d.Crawled24h)
+	_ = s.Pool.QueryRow(ctx, `SELECT count(*) FROM crawl_frontier WHERE state='queued'`).Scan(&d.Queued)
+	return d
+}
+
+func (s *Server) handleSites(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	q := r.URL.Query()
+	f := SiteFilter{Query: strings.TrimSpace(q.Get("q")), Category: q.Get("cat"), Sort: q.Get("sort"), Resource: q.Get("resource") == "1",
+		Page: atoiDefault(q.Get("page"), 1), Public: true}
+	if utf8.RuneCountInString(f.Query) > 60 {
+		f.Query = string([]rune(f.Query)[:60])
+	}
+	if f.Category == "adult" && s.st(ctx).HideAdult {
+		f.Category = ""
+	}
+	data := map[string]any{"Filter": f, "Categories": s.siteCategories(ctx, true), "Stats": s.directoryStats(ctx)}
+	browsing := f.Query != "" || f.Category != "" || f.Resource || f.Sort != "" || f.Page > 1
+	if browsing {
+		if !s.allow(ctx, "local:"+s.clientIP(r), s.st(ctx).LocalSearchPerMinute, time.Minute) {
+			w.WriteHeader(http.StatusTooManyRequests)
+			s.render(w, r, "error", "请求过于频繁", map[string]string{"Message": "请求过于频繁，请稍后再试。"})
+			return
+		}
+		qctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		l, err := s.siteList(qctx, f)
+		cancel()
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		data["Listing"] = l
+		for _, c := range data["Categories"].([]SiteCategoryCount) {
+			if c.Slug == f.Category {
+				data["CatName"], data["CatIcon"] = c.Name, c.Icon
+			}
+		}
+	} else {
+		pop, _ := s.siteList(ctx, SiteFilter{PerPage: 24, Public: true})
+		res, _ := s.siteList(ctx, SiteFilter{Resource: true, Sort: "resource", PerPage: 12, Public: true})
+		recent, _ := s.siteList(ctx, SiteFilter{Sort: "new", PerPage: 12, Public: true})
+		data["Popular"], data["ResourceSites"], data["Recent"] = pop, res, recent
+	}
+	title := "网址导航"
+	if f.Query != "" {
+		title = "搜索网站 " + f.Query
+	}
+	s.render(w, r, "sites", title, data)
+}
+
+func (s *Server) handleSite(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		s.notFound(w, r)
+		return
+	}
+	rows, err := s.Pool.Query(ctx, `SELECT `+siteCols+` FROM sites s JOIN site_categories c ON c.slug=s.category WHERE s.id=$1 AND s.status IN ('ok','unreachable','blocked')`, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	cards, err := scanSites(rows)
+	if err != nil || len(cards) == 0 || cards[0].Category == "adult" && s.st(ctx).HideAdult {
+		s.notFound(w, r)
+		return
+	}
+	site := cards[0]
+	var extra struct {
+		Keywords, Lang, From, Error string
+		Pages                       int
+		HTTP                        int
+	}
+	_ = s.Pool.QueryRow(ctx, `SELECT keywords, lang, discovered_from, error, pages_crawled, http_status FROM sites WHERE id=$1`, id).
+		Scan(&extra.Keywords, &extra.Lang, &extra.From, &extra.Error, &extra.Pages, &extra.HTTP)
+	related := func(q string) []SiteCard {
+		rows, err := s.Pool.Query(ctx, `SELECT `+siteCols+` FROM sites s JOIN site_categories c ON c.slug=s.category `+q+
+			` AND s.status='ok' AND NOT ($2 AND s.category='adult') ORDER BY s.inbound DESC LIMIT 12`, id, s.st(ctx).HideAdult)
+		if err != nil {
+			return nil
+		}
+		out, _ := scanSites(rows)
+		return out
+	}
+	var fromID int64
+	if extra.From != "" && extra.From != "seed" {
+		_ = s.Pool.QueryRow(ctx, `SELECT id FROM sites WHERE host=$1`, extra.From).Scan(&fromID)
+	}
+	resources, _ := s.list(ctx, Filter{Public: true, Sort: "new", PerPage: 12, OriginSource: "web:" + site.Host})
+	s.render(w, r, "site", site.Name(), map[string]any{
+		"S": site, "X": extra, "FromID": fromID,
+		"LinksIn":   related(`JOIN site_links l ON l.from_site=s.id WHERE l.to_site=$1`),
+		"LinksOut":  related(`JOIN site_links l ON l.to_site=s.id WHERE l.from_site=$1`),
+		"SameCat":   related(`WHERE s.category=(SELECT category FROM sites WHERE id=$1) AND s.category<>'uncategorized' AND s.id<>$1`),
+		"Resources": resources,
+	})
+}

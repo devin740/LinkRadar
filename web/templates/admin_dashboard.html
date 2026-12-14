@@ -1,0 +1,95 @@
+{{define "admin_dashboard.html"}}{{template "top" .}}
+{{with .Data}}{{$o := .O}}
+<div class="row" style="margin-bottom:16px">
+  <h1>仪表盘</h1>
+  <span class="spacer"></span>
+  <label class="live-dot"><input type="checkbox" data-autorefresh="30" checked> 每 30 秒自动刷新</label>
+  <span class="small faint" data-live-age data-ts="{{$o.GeneratedAt.Unix}}">数据更新于 {{datetime $o.GeneratedAt}}</span>
+</div>
+
+<div class="overall lvl-{{$o.Level}}">
+  {{statusBadge $o.Level $o.LevelText}}
+  <div>
+    <div class="o-title">{{$o.LevelText}}</div>
+    <div class="o-sub">Worker {{$o.WorkersAlive}} 个在线 · 来源 {{$o.SourcesOK}}/{{$o.SourcesTotal}} 正常 · 上次采集 {{since $o.LastRun}} · 队列待执行 {{index $o.Queue "queued"}} / 运行中 {{index $o.Queue "running"}}</div>
+  </div>
+  <span class="spacer"></span>
+  <form method="post" action="/admin/settings">{{template "csrf" $}}<input type="hidden" name="section" value="collection">
+    {{if .Settings.AutoPublish}}<input type="hidden" name="auto_publish" value="on">{{end}}{{if .Settings.HideAdult}}<input type="hidden" name="hide_adult" value="on">{{end}}
+    {{if $o.Paused}}<button class="primary" type="submit">恢复自动采集</button>
+    {{else}}<input type="hidden" name="collection_paused" value="on"><button type="submit" data-confirm="暂停后所有来源停止自动采集（手动立即运行仍可执行）。确定？">暂停全部采集</button>{{end}}
+  </form>
+</div>
+
+<div class="kpis k6" style="margin-top:16px">
+  <div class="kpi"><div class="k-label">已发布资源</div><div class="k-value">{{compact $o.Resources}}</div><div class="k-foot"><span class="small">30 天每日新增</span>{{sparkline $o.Daily30 "近 30 天每日新增"}}</div></div>
+  <div class="kpi"><div class="k-label">24 小时新增</div><div class="k-value">{{$o.New24h}}</div><div class="k-foot">{{deltaText $o.New24h $o.NewPrev24h}}</div></div>
+  <div class="kpi"><div class="k-label">24 小时运行成功率</div><div class="k-value">{{.RunSuccess}}</div><div class="k-foot"><span class="small">{{$o.Runs24h}} 次运行，失败 {{$o.RunsFailed24h}}</span></div></div>
+  <div class="kpi"><div class="k-label">分类覆盖</div><div class="k-value">{{.Coverage}}</div><div class="k-foot"><span class="small">未分类 {{$o.Uncategorized}}</span></div></div>
+  <div class="kpi"><div class="k-label">链接检查有效率（7 天）</div><div class="k-value">{{.CheckValid}}</div><div class="k-foot"><span class="small">共检查 {{$o.Checks7d}} 次</span></div></div>
+  <div class="kpi"><div class="k-label">队列与暂存</div><div class="k-value">{{index $o.Queue "queued"}}</div><div class="k-foot"><span class="small">死信 {{index $o.Queue "dead"}} · 暂存 {{.Staged.Pending}} · 失败 {{.Staged.Failed}}</span></div></div>
+</div>
+
+<section class="panel section">
+  <div class="panel-head"><h2>每小时新增与更新</h2><span class="sub">最近 48 小时 · 北京时间</span>
+    <div class="actions legend"><span><span class="sw s1"></span>新增</span><span><span class="sw s2"></span>更新</span></div></div>
+  <div class="panel-body">{{hourlyChart $o.Hourly true}}<details class="table-view"><summary>查看数据表</summary>{{hourlyTable $o.Hourly}}</details></div>
+</section>
+
+<section class="panel section">
+  <div class="panel-head"><h2>来源健康</h2><span class="sub">最近 24 小时</span><div class="actions"><a class="btn btn-sm" href="/admin/sources">管理来源</a></div></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>来源</th><th>状态</th><th>上次成功</th><th>运行（24h）</th><th class="num">新增（24h）</th><th>近 7 天</th><th>下次运行</th><th>最近错误</th></tr></thead>
+    <tbody>
+    {{range $o.Sources}}<tr>
+      <td><a href="/admin/sources/{{.ID}}"><strong>{{.Name}}</strong></a><div class="small faint">{{.ID}} · {{.Kind}}</div></td>
+      <td>{{statusBadge .Level .LevelText}}{{if .Cooldown}}<div class="small faint">冷却至 {{datetime .Cooldown}}</div>{{end}}</td>
+      <td class="nowrap">{{since .LastSuccess}}</td>
+      <td>{{runBar .OK24h .Partial24h .Failed24h}}</td>
+      <td class="num">{{.Created24h}}</td>
+      <td>{{sparkline .Daily7d (printf "%s 近 7 天每日新增" .Name)}}</td>
+      <td class="small nowrap">{{if .Enabled}}{{if .NextRun}}{{datetime .NextRun}}{{end}}{{else}}已停用{{end}}</td>
+      <td class="small">{{if .ErrorKind}}<span class="warn">{{zeroLabel .ErrorKind}}</span>{{end}}</td>
+    </tr>{{end}}
+    </tbody>
+  </table></div>
+</section>
+
+<section class="panel section">
+  <div class="panel-head"><h2>资源来源网站</h2><span class="sub">全网爬虫已收录 {{$o.WebSites}} 个网站，其中 {{$o.ResourceSites}} 个提供了网盘/磁力资源 · 近 7 天按新增资源排序</span><div class="actions"><a class="btn btn-sm" href="/admin/sites?resource=1">网址库</a></div></div>
+  <div class="panel-body">{{if $o.SiteSources}}{{hbars $o.SiteSources 15 "/admin/sites?q="}}{{else}}<p class="faint">爬虫还没有从网站发现资源。</p>{{end}}</div>
+</section>
+
+<div class="grid-3 section">
+  <section class="panel"><div class="panel-head"><h2>内容分类</h2></div><div class="panel-body">{{hbars $o.Categories 8 "/admin/resources?cat="}}</div></section>
+  <section class="panel"><div class="panel-head"><h2>链接平台</h2></div><div class="panel-body">{{hbars $o.Providers 8 "/admin/resources?provider="}}</div></section>
+  <section class="panel"><div class="panel-head"><h2>检查状态</h2><span class="sub">网盘链接</span></div><div class="panel-body">{{hbars $o.CheckStates 8 ""}}</div></section>
+</div>
+
+<div class="grid-2 section">
+  <section class="panel">
+    <div class="panel-head"><h2>采集统计</h2><span class="sub">按运行开始时间统计</span></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>窗口</th><th class="num">运行</th><th class="num">失败</th><th class="num">候选</th><th class="num">新增</th><th class="num">更新</th><th class="num">重复</th><th class="num">平均耗时</th></tr></thead>
+      <tbody>{{range .Windows}}<tr><td>{{.Label}}</td><td class="num">{{.Runs}}</td><td class="num">{{.RunsFailed}}</td><td class="num">{{.Candidates}}</td><td class="num">{{.Created}}</td><td class="num">{{.Updated}}</td><td class="num">{{.Unchanged}}</td><td class="num">{{printf "%.0f" .AvgSeconds}} 秒</td></tr>{{end}}</tbody>
+    </table></div>
+    <div class="panel-body small faint">候选 = 解析出的条目；新增/更新/重复为入库后的实际结果。</div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Worker</h2><span class="sub">心跳 1 分钟内视为在线</span></div>
+    <div class="table-wrap"><table><thead><tr><th>ID</th><th>状态</th><th>已运行</th><th>最近心跳</th></tr></thead><tbody>
+      {{range $o.Workers}}<tr><td class="small mono">{{.ID}}</td><td>{{if .Alive}}{{statusBadge "good" "在线"}}{{else}}{{statusBadge "idle" "离线"}}{{end}}</td><td>{{ago .Started}}启动</td><td>{{ago .Seen}}</td></tr>
+      {{else}}<tr><td colspan="4" class="bad">没有 Worker 心跳，自动采集不会运行。</td></tr>{{end}}
+    </tbody></table></div>
+  </section>
+</div>
+
+<section class="panel section">
+  <div class="panel-head"><h2>最近事件</h2><div class="actions"><a class="btn btn-sm" href="/admin/events">全部事件</a></div></div>
+  <div class="table-wrap"><table><thead><tr><th>时间</th><th>级别</th><th>类型</th><th>来源</th><th>内容</th></tr></thead><tbody>
+  {{range .Events}}<tr><td class="small">{{datetime .Created}}</td><td>{{if eq .Level "warn"}}{{statusBadge "warning" "警告"}}{{else}}<span class="badge">信息</span>{{end}}</td><td class="small mono">{{.Kind}}</td><td>{{.Source}}</td><td>{{.Message}}</td></tr>
+  {{else}}<tr><td colspan="5" class="muted">暂无事件</td></tr>{{end}}
+  </tbody></table></div>
+</section>
+{{end}}
+{{template "bottom" .}}{{end}}

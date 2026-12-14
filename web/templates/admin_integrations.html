@@ -1,0 +1,17 @@
+{{define "admin_integrations.html"}}{{template "top" .}}{{template "adminnav" .}}
+{{with .Data}}
+<h1>集成状态</h1>
+<p class="muted small">以下为本次打开页面时实际探测的结果。</p>
+<table class="grid"><thead><tr><th>组件</th><th>状态</th><th>详情</th></tr></thead><tbody>
+{{range .Health}}<tr><td>{{.Name}}</td><td>{{if .OK}}<span class="ok">{{.Status}}</span>{{else}}<span class="bad">{{.Status}}</span>{{end}}</td><td class="small">{{.Detail}}</td></tr>{{end}}
+</tbody></table>
+
+<h2>同步检查点与对账</h2>
+{{range $k, $v := .States}}<h3>{{$k}}</h3><pre class="pre">{{$v}}</pre>{{else}}<p class="muted">暂无</p>{{end}}
+
+<h2>被限流/封禁的站点</h2>
+<table class="grid"><thead><tr><th>主机</th><th>暂停至</th><th>原因</th></tr></thead><tbody>
+{{range .Blocked}}<tr><td>{{index . "Host"}}</td><td>{{datetime (index . "Until")}}</td><td>{{index . "Reason"}}</td></tr>{{else}}<tr><td colspan="3" class="muted">无</td></tr>{{end}}
+</tbody></table>
+{{end}}
+{{template "bottom" .}}{{end}}

@@ -1,0 +1,172 @@
+package acceptance
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/devin740/LinkRadar/internal/crawler"
+	"github.com/devin740/LinkRadar/internal/fetch"
+	"github.com/devin740/LinkRadar/internal/ingest"
+	"github.com/devin740/LinkRadar/internal/sources"
+	"github.com/devin740/LinkRadar/internal/testdb"
+	"github.com/devin740/LinkRadar/internal/web"
+)
+
+// Scenario: the whole-web crawler starts at a seed portal, discovers a second website by
+// following a link, describes and classifies both, harvests a netdisk link from a page of
+// the second site into the resource library, records the link graph, and honours robots.txt.
+func TestWholeWebCrawler(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	var privateHits int
+	res := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		switch r.URL.Path {
+		case "/robots.txt":
+			w.Header().Set("Content-Type", "text/plain")
+			fmt.Fprint(w, "User-agent: *\nDisallow: /private/\n")
+		case "/":
+			fmt.Fprint(w, `<html lang="zh-CN"><head><title>小鱼资源分享网</title><meta name="description" content="电影电视剧网盘资源分享"></head>
+				<body><a href="/post/1.html">流浪地球3 4K</a> <a href="/private/x">内部</a></body></html>`)
+		case "/post/1.html":
+			fmt.Fprint(w, `<html><head><title>流浪地球3 4K 国语中字 - 小鱼资源分享网</title></head><body><h1>流浪地球3 4K 国语中字</h1>
+				<p>夸克网盘：<a href="https://pan.quark.cn/s/abcdef123456">https://pan.quark.cn/s/abcdef123456</a> 提取码：ab12</p></body></html>`)
+		case "/private/x":
+			privateHits++
+			fmt.Fprint(w, `<html><body>secret <a href="https://pan.quark.cn/s/ffffffffffff">x</a></body></html>`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer res.Close()
+	portal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/robots.txt" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprintf(w, `<html><head><title>好用网址导航 - 网址大全</title></head><body><a href="%s/">小鱼资源</a></body></html>`, res.URL)
+	}))
+	defer portal.Close()
+
+	p := ingest.New(pool, ingest.Options{AutoPublish: true, HideAdult: true})
+	if err := p.ReloadRules(ctx); err != nil {
+		t.Fatal(err)
+	}
+	c := &crawler.Crawler{Pool: pool, Fetch: fetch.New(pool, 1<<20, "Mozilla/5.0 (compatible; LinkRadar/1.0)", true),
+		Ingest: func(ctx context.Context, cands []ingest.Candidate) (int, error) {
+			n := 0
+			for _, r := range p.IngestBatch(ctx, cands) {
+				n += r.NewLinks
+			}
+			return n, nil
+		},
+		Classify: &crawler.SiteClassifier{}, AllowLocal: true,
+		Cfg: crawler.Config{Seeds: []string{portal.URL + "/"}, IdleSeconds: 3, RunMinutes: 1, SitePages: 5, CandidatePages: 20}}
+	env := &sources.Env{Source: sources.Source{ID: "webcrawl", MaxConcurrency: 1, PageBudget: 50, RequestIntervalMS: 1000}}
+	out, err := c.Discover(ctx, env, "incremental", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Log(out.Notes)
+	host := strings.TrimPrefix(res.URL, "http://")
+	var title, cat, status string
+	var inbound, resPages int
+	if err := pool.QueryRow(ctx, `SELECT title, category, status, inbound, resource_pages FROM sites WHERE host=$1`, host).Scan(&title, &cat, &status, &inbound, &resPages); err != nil {
+		t.Fatal(err)
+	}
+	if title != "小鱼资源分享网" || cat != "resource" || status != "ok" || inbound != 1 || resPages != 1 {
+		t.Fatalf("resource site: %q %s %s inbound=%d resource_pages=%d", title, cat, status, inbound, resPages)
+	}
+	pool.QueryRow(ctx, `SELECT category FROM sites WHERE host=$1`, strings.TrimPrefix(portal.URL, "http://")).Scan(&cat)
+	if cat != "portal" {
+		t.Fatalf("portal classified %s", cat)
+	}
+	var rtitle, code, src string
+	if err := pool.QueryRow(ctx, `SELECT r.title, l.share_code, r.origin_source FROM resources r JOIN resource_links l ON l.resource_id=r.id
+		WHERE l.identity='abcdef123456'`).Scan(&rtitle, &code, &src); err != nil {
+		t.Fatal(err)
+	}
+	if rtitle != "流浪地球3 4K 国语中字" || code != "ab12" || src != "web:"+host {
+		t.Fatalf("harvested %q %q %q", rtitle, code, src)
+	}
+	if privateHits != 0 || count(t, pool, `SELECT count(*) FROM crawl_frontier WHERE url LIKE '%/private/x' AND state='skipped'`) != 1 {
+		t.Fatal("robots.txt not honoured")
+	}
+	if count(t, pool, `SELECT count(*) FROM resource_links WHERE identity='ffffffffffff'`) != 0 {
+		t.Fatal("link from a disallowed page harvested")
+	}
+	// directory pages
+	s, err := web.New(pool, testConfig(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := s.Handler()
+	for _, path := range []string{"/sites", "/sites?q=" + "资源", "/sites?resource=1"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), "小鱼资源分享网") {
+			t.Fatalf("%s: %d lacks the site", path, rec.Code)
+		}
+	}
+	var sid int64
+	pool.QueryRow(ctx, `SELECT id FROM sites WHERE host=$1`, host).Scan(&sid)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", fmt.Sprintf("/sites/%d", sid), nil))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "流浪地球3") || !strings.Contains(rec.Body.String(), `rel="nofollow noopener noreferrer"`) {
+		b := rec.Body.String()
+		if i := strings.Index(b, "site-head"); i > 0 {
+			b = b[i:]
+		}
+		t.Fatalf("site page %d: %.3000s", rec.Code, b)
+	}
+}
+
+// Scenario: adult content is a category that the hide_adult setting shows or hides on the
+// public pages at display time; nothing is deleted and switching it back restores it.
+func TestAdultContentToggle(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	p := ingest.New(pool, ingest.Options{AutoPublish: true})
+	if err := p.ReloadRules(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r, err := p.Ingest(ctx, ingest.Candidate{SourceID: "s1", ItemKey: "a1", PageURL: "https://x.example/a1", Title: "成人影片 18禁 合集",
+		Links: []ingest.CandidateLink{{URI: "magnet:?xt=urn:btih:2223456789abcdef0123456789abcdef01234567"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM resources WHERE category='adult' AND status='published'`); n != 1 {
+		t.Fatalf("adult resources %d", n)
+	}
+	visible := func(want bool) {
+		t.Helper()
+		s, _ := web.New(pool, testConfig(t))
+		h := s.Handler()
+		for _, path := range []string{"/search?q=" + "成人影片", "/", fmt.Sprintf("/r/%d", r.ResourceID)} {
+			req := httptest.NewRequest("GET", path, nil)
+			req.Header.Set("X-LR-Partial", "1")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if got := strings.Contains(rec.Body.String(), "成人影片 18禁 合集"); got != want {
+				t.Fatalf("%s: visible=%v want %v (status %d)", path, got, want, rec.Code)
+			}
+		}
+	}
+	s, _ := web.New(pool, testConfig(t))
+	st := s.Settings.Get(ctx)
+	st.HideAdult = true
+	if _, err := s.Settings.Save(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	visible(false)
+	st.HideAdult = false
+	if _, err := s.Settings.Save(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	visible(true)
+}

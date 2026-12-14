@@ -1,0 +1,51 @@
+{{define "admin_sources.html"}}{{template "top" .}}
+{{with .Data}}
+<div class="row" style="margin-bottom:16px">
+  <h1>来源</h1>
+  <span class="muted small">已启用的来源由 Worker 按间隔自动调度，不依赖网页访问或用户搜索。</span>
+  <span class="spacer"></span>
+  <a class="btn btn-primary" href="#new-source">＋ 新增来源</a>
+</div>
+
+<section class="panel">
+  <div class="table-wrap"><table>
+  <thead><tr><th>来源</th><th>状态</th><th>间隔</th><th>上次成功</th><th>最近产出</th><th>近 7 天新增</th><th>下次运行</th><th>操作</th></tr></thead>
+  <tbody>
+  {{range .List}}{{$h := index $.Data.Health .ID}}<tr>
+    <td><a href="/admin/sources/{{.ID}}"><strong>{{.Name}}</strong></a><div class="small faint">{{.ID}} · {{.Kind}}</div></td>
+    <td>{{if $h}}{{statusBadge $h.Level $h.LevelText}}{{end}}{{if .CooldownUntil}}<div class="small faint">冷却至 {{datetime .CooldownUntil}}</div>{{end}}</td>
+    <td class="small nowrap">每 {{dur .IntervalSeconds}}{{if .BackfillEnabled}}<div class="faint">回补{{if .BackfillDone}}已完成{{else}}进行中{{end}}</div>{{end}}</td>
+    <td class="nowrap">{{if .LastSuccess}}{{ago .LastSuccess}}{{else}}—{{end}}</td>
+    <td class="small">{{with .LastYield}}<span class="nowrap">{{runLabel (stat . "status")}} · {{stat . "candidates"}} 条</span>{{with stat . "zero_reason"}}{{if .}}<div class="faint">{{zeroLabel .}}</div>{{end}}{{end}}{{else}}—{{end}}</td>
+    <td>{{if $h}}{{sparkline $h.Daily7d (printf "%s 近 7 天每日新增" .Name)}}{{end}}<div class="small faint">{{.Yield7d.Created}} 个</div></td>
+    <td class="small nowrap">{{if .Enabled}}{{datetime .NextRun}}{{else}}已停用{{end}}</td>
+    <td><div class="actions">
+      <form method="post" action="/admin/sources/{{.ID}}/action">{{template "csrf" $}}<input type="hidden" name="action" value="run"><button class="sm" type="submit">立即运行</button></form>
+      {{if .Enabled}}<form method="post" action="/admin/sources/{{.ID}}/action">{{template "csrf" $}}<input type="hidden" name="action" value="pause"><button class="sm" type="submit">停用</button></form>
+      {{else}}<form method="post" action="/admin/sources/{{.ID}}/action">{{template "csrf" $}}<input type="hidden" name="action" value="resume"><button class="sm primary" type="submit">启用</button></form>{{end}}
+    </div></td>
+  </tr>{{end}}
+  </tbody></table></div>
+</section>
+
+<section class="panel section" id="new-source">
+  <div class="panel-head"><h2>新增来源</h2><span class="sub">支持任意 RSS/Atom（含 Jackett/Prowlarr 的 Torznab RSS）与 sitemap.xml 站点</span></div>
+  <div class="panel-body">
+  <form method="post" action="/admin/sources" class="form-grid">
+    {{template "csrf" $}}
+    <label>类型 <select name="kind" data-kind-select><option value="rss">RSS / Atom 订阅</option><option value="sitemap">Sitemap 站点</option></select></label>
+    <label>ID <input name="id" required pattern="[a-z][a-z0-9_-]{1,30}" placeholder="例如 my-feed"><span class="hint">小写字母开头，创建后不可修改</span></label>
+    <label>名称 <input name="name" placeholder="显示名称"></label>
+    <label class="wide">地址 <input name="url" type="url" required placeholder="https://example.com/feed.xml 或 https://example.com/sitemap.xml"><span class="hint">只会访问该域名；请遵守站点的公开访问规则</span></label>
+    <label>分类提示 <input name="category_hint" placeholder="如 软件、影视、电子书"><span class="hint">作为分类规则的参考</span></label>
+    <label>采集间隔（分钟） <input name="interval_minutes" type="number" min="5" value="60"></label>
+    <label data-sitemap-only>详情页 URL 正则 <input name="url_pattern" placeholder="^https://example\.com/post/\d+$"></label>
+    <label data-sitemap-only>标题选择器 <input name="title_selector" placeholder="h1"></label>
+    <label data-sitemap-only>正文选择器 <input name="content_selector" placeholder="article, .post-content"></label>
+    <label class="check wide"><input type="checkbox" name="enabled" checked> 创建后立即启用并运行一次</label>
+    <div class="wide"><button type="submit" class="primary">创建来源</button></div>
+  </form>
+  </div>
+</section>
+{{end}}
+{{template "bottom" .}}{{end}}
