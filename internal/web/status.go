@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/xml"
 	"fmt"
+	"github.com/devin740/LinkRadar/internal/i18n"
 	"net/http"
 	"strings"
 	"time"
@@ -60,17 +61,23 @@ func (s *Server) handleStatusAPI(w http.ResponseWriter, r *http.Request) {
 		LastSuccess *time.Time `json:"last_success,omitempty"`
 		Created24h  int        `json:"created_24h"`
 	}
+	lang, _ := langOf(r)
 	var srcs []src
 	for _, x := range o.Sources {
 		if x.Enabled {
-			srcs = append(srcs, src{x.Name, x.Level, x.LevelText, x.LastSuccess, x.Created24h})
+			srcs = append(srcs, src{i18n.T(lang, x.Name), x.Level, i18n.T(lang, x.LevelText), x.LastSuccess, x.Created24h})
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, 200, map[string]any{
-		"generated_at": o.GeneratedAt, "level": o.Level, "level_text": o.LevelText, "paused": o.Paused,
+		"generated_at": o.GeneratedAt, "level": o.Level, "level_text": i18n.T(lang, o.LevelText), "paused": o.Paused,
 		"resources": o.Resources, "links": o.Links, "new_24h": o.New24h, "updated_24h": o.Updated24h,
-		"last_run": o.LastRun, "last_run_ago": since(o.LastRun), "sources_ok": o.SourcesOK, "sources_enabled": o.SourcesTotal,
+		"last_run": o.LastRun, "last_run_ago": func() string {
+			if o.LastRun == nil {
+				return "—"
+			}
+			return agoIn(lang, *o.LastRun)
+		}(), "sources_ok": o.SourcesOK, "sources_enabled": o.SourcesTotal,
 		"workers_alive": o.WorkersAlive, "sources": srcs, "hourly": o.Hourly,
 	})
 }

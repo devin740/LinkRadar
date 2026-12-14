@@ -108,7 +108,7 @@ func (s *Server) adminCollectUpdate(w http.ResponseWriter, r *http.Request) {
 			"candidate_max_depth": num("candidate_max_depth", 3, 0, 20), "resource_max_depth": num("resource_max_depth", 8, 0, 50),
 			"new_hosts_per_page": num("new_hosts_per_page", 40, 0, 500), "recrawl_hours": num("recrawl_hours", 336, 1, 24*365),
 			"resource_recrawl_hours": num("resource_recrawl_hours", 6, 1, 24*30), "queue_cap": num("queue_cap", 400000, 1000, 50000000),
-			"run_minutes": num("run_minutes", 8, 1, 55), "no_render": !on("render"),
+			"run_minutes": num("run_minutes", 8, 1, 55), "no_render": !on("render"), "international": on("international"),
 		}
 		b, _ := json.Marshal(cfg)
 		_, err = s.Pool.Exec(ctx, `UPDATE sources SET enabled=$1, max_concurrency=$2, page_budget=$3, request_interval_ms=$4, interval_seconds=$5,

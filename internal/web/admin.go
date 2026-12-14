@@ -53,6 +53,8 @@ func (s *Server) adminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin/sites", a(s.adminSites))
 	mux.HandleFunc("GET /admin/collect", a(s.adminCollect))
 	mux.HandleFunc("POST /admin/collect", a(s.adminCollectUpdate))
+	mux.HandleFunc("GET /admin/federation", a(s.adminFederation))
+	mux.HandleFunc("POST /admin/federation", a(s.adminFederationUpdate))
 	mux.HandleFunc("POST /admin/sites", a(s.adminSitesUpdate))
 }
 

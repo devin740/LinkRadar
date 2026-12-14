@@ -1,41 +1,51 @@
 {{define "search.html"}}{{template "top" .}}
 {{with .Data}}
-<div class="page-head">
-  <h1>{{if .Filter.Query}}搜索「{{.Filter.Query}}」{{else}}全部资源{{end}}</h1>
-  {{if .Hot}}{{if not .Filter.Query}}<div class="chips"><span class="label">热门搜索</span>{{range .Hot}}<a class="chip" href="/search?q={{.}}">{{.}}</a>{{end}}</div>{{end}}{{end}}
-</div>
-<div class="list-layout">
-  {{template "filters" (dict_filters "/search" $ true true)}}
-  <div class="stack" style="gap:18px">
-    {{if .Online.Enabled}}
-    <div class="live-search{{if .Online.TaskID}} is-on{{end}}" id="live-search" role="status" aria-live="polite"
-         {{if .Online.TaskID}}data-task="{{.Online.TaskID}}" data-status="{{.Online.Status}}"{{end}}>
-      {{if .Online.TaskID}}
-      <span class="ls-dot" aria-hidden="true"></span>
-      <span class="ls-text" id="ls-text">{{if or (eq .Online.Status "queued") (eq .Online.Status "running")}}正在联网搜索外部网盘来源…{{else}}已合并联网搜索结果{{end}}</span>
-      <span class="ls-meta faint small" id="ls-meta"></span>
-      <div class="progress" aria-hidden="true"><span id="ls-bar"></span></div>
-      {{else}}<span class="ls-text faint">{{.Online.Note}}</span>{{end}}
-    </div>
-    {{end}}
+<header class="search-hero">
+  <form class="search-box" action="/search" method="get" role="search">
+    <label class="sr" for="sq">{{t "搜索资源"}}</label>
+    {{template "icon-search"}}
+    <input id="sq" type="search" name="q" value="{{.Filter.Query}}" placeholder="{{t "输入片名、软件名、课程名…"}}" maxlength="60" autocomplete="off">
+    {{range $k := (list "cat" "provider" "check" "days" "sort")}}{{if $.Query.Get $k}}<input type="hidden" name="{{$k}}" value="{{$.Query.Get $k}}">{{end}}{{end}}
+    <button type="submit" class="primary">{{t "搜索"}}</button>
+  </form>
+  {{if .Hot}}{{if not .Filter.Query}}<div class="hot"><span class="faint">{{t "热门搜索"}}</span>{{range .Hot}}<a class="chip" href="/search?q={{.}}">{{.}}</a>{{end}}</div>{{end}}{{end}}
+</header>
 
-    <section aria-labelledby="local-h" id="results">
-      {{if .Listing}}
-        {{if .Listing.Empty}}<div class="empty">关键词中没有可搜索的文字。</div>
-        {{else if and (not .Listing.Cards) .Online.TaskID (or (eq .Online.Status "queued") (eq .Online.Status "running"))}}
-        <div class="empty" id="ls-wait">本地暂无结果，正在联网搜索，结果会自动出现在这里…</div>
-        {{else}}
-        <div class="result-head">
-          <h2 id="local-h" class="sr">本地资源库结果</h2>
-          <span class="count">找到 <strong>{{.Listing.Total}}{{if .Listing.Capped}}+{{end}}</strong> 个资源 <span class="faint">{{if .Online.TaskID}}· 本地资源库 + 联网搜索{{else}}· 本地资源库{{end}}</span></span>
-          {{template "sorttabs" (dict_sort $.Query (ne .Filter.Query ""))}}
-        </div>
-        {{template "cards" .Listing.Cards}}
-        {{template "pager" (dict_pager .Listing $.Query)}}
-        {{end}}
-      {{else}}<div class="empty">输入关键词，或在左侧选择分类、平台等条件。</div>{{end}}
-    </section>
-  </div>
+<section class="facets" aria-label="{{t "筛选"}}">
+  <div class="facet-row"><span class="facet-label">{{t "分类"}}</span><div class="facet-chips">
+    <a href="{{qs $.Query "cat" "" "page" ""}}" class="chip{{if not ($.Query.Get "cat")}} active{{end}}">{{t "全部"}}</a>
+    {{range .Categories}}{{if .Count}}<a href="{{qs $.Query "cat" .Slug "page" ""}}" class="chip{{if eq ($.Query.Get "cat") .Slug}} active{{end}}">{{t .Name}} <small>{{compact .Count}}</small></a>{{end}}{{end}}
+  </div></div>
+  {{template "commonfacets" (dict_filters "" $ false false)}}
+</section>
+
+{{if .Online.Enabled}}
+<div class="live-search{{if .Online.TaskID}} is-on{{end}}" id="live-search" role="status" aria-live="polite"
+     {{if .Online.TaskID}}data-task="{{.Online.TaskID}}" data-status="{{.Online.Status}}"{{end}}>
+  {{if .Online.TaskID}}
+  <span class="ls-dot" aria-hidden="true"></span>
+  <span class="ls-text" id="ls-text">{{if or (eq .Online.Status "queued") (eq .Online.Status "running")}}{{t "正在联网搜索外部网盘来源…"}}{{else}}{{t "已合并联网搜索结果"}}{{end}}</span>
+  <span class="ls-meta faint small" id="ls-meta"></span>
+  <div class="progress" aria-hidden="true"><span id="ls-bar"></span></div>
+  {{else}}<span class="ls-text faint">{{t .Online.Note}}</span>{{end}}
 </div>
+{{end}}
+
+<section aria-labelledby="local-h" id="results">
+  {{if .Listing}}
+    {{if .Listing.Empty}}<div class="empty">{{t "关键词中没有可搜索的文字。"}}</div>
+    {{else if and (not .Listing.Cards) .Online.TaskID (or (eq .Online.Status "queued") (eq .Online.Status "running"))}}
+    <div class="empty" id="ls-wait">{{t "本地暂无结果，正在联网搜索，结果会自动出现在这里…"}}</div>
+    {{else}}
+    <div class="result-head">
+      <h2 id="local-h" class="sr">{{t "搜索结果"}}</h2>
+      <span class="count">{{tf "共 %s 个资源" (printf "%s%s" (compact .Listing.Total) (or (and .Listing.Capped "+") ""))}}{{if .Filter.Query}} · 「{{.Filter.Query}}」{{end}}</span>
+      {{template "sorttabs" (dict_sort $.Query (ne .Filter.Query ""))}}
+    </div>
+    {{template "cards" .Listing.Cards}}
+    {{template "pager" (dict_pager .Listing $.Query)}}
+    {{end}}
+  {{else}}<div class="empty">{{t "输入关键词，或选择分类、平台等条件。"}}</div>{{end}}
+</section>
 {{end}}
 {{template "bottom" .}}{{end}}

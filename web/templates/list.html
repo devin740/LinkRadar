@@ -1,44 +1,45 @@
 {{define "list.html"}}{{template "top" .}}
 {{with .Data}}
-<div class="page-head">
-  <nav class="crumbs" aria-label="位置"><a href="/">首页</a>{{with .Top}} / <a href="/c/{{.Slug}}">{{.Name}}</a>{{end}}{{if and .Top (ne .Top.Slug .Slug)}} / {{.Heading}}{{end}}</nav>
-  <h1><span aria-hidden="true">{{catIcon .Slug}}</span> {{.Heading}}</h1>
-  <p class="sub">共 {{.Listing.Total}}{{if .Listing.Capped}}+{{end}} 个资源 · <a href="/feed.xml?cat={{.Slug}}">订阅 RSS</a></p>
-</div>
+<header class="page-title">
+  <nav class="crumbs" aria-label="{{t "位置"}}"><a href="/">{{t "首页"}}</a>{{with .Top}}<span>/</span><a href="/c/{{.Slug}}">{{t .Name}}</a>{{end}}{{if and .Top (ne .Top.Slug .Slug)}}<span>/</span>{{t .Heading}}{{end}}</nav>
+  <div class="title-row">
+    <h1><span class="title-ico" aria-hidden="true">{{catIcon .Slug}}</span>{{t .Heading}}</h1>
+    <a class="btn ghost sm" href="/feed.xml?cat={{.Slug}}">RSS</a>
+  </div>
+</header>
 
-<section class="facets panel" aria-label="细分筛选">
-  {{with .Top}}{{if .Children}}<div class="facet-row"><span class="facet-label">类型</span><div class="facet-chips">
-    <a href="/c/{{.Slug}}" class="chip{{if eq .Slug $.Data.Slug}} active{{end}}">全部 <small>{{.Count}}</small></a>
-    {{range .Children}}{{if or .Count (eq .Slug $.Data.Slug)}}<a href="/c/{{.Slug}}{{with $.Query.Encode}}?{{.}}{{end}}" class="chip{{if eq .Slug $.Data.Slug}} active{{end}}">{{.Name}} <small>{{.Count}}</small></a>{{end}}{{end}}
+<section class="facets" aria-label="{{t "筛选"}}">
+  {{with .Top}}{{if .Children}}<div class="facet-row"><span class="facet-label">{{t "类型"}}</span><div class="facet-chips">
+    <a href="/c/{{.Slug}}" class="chip{{if eq .Slug $.Data.Slug}} active{{end}}">{{t "全部"}} <small>{{compact .Count}}</small></a>
+    {{range .Children}}{{if or .Count (eq .Slug $.Data.Slug)}}<a href="/c/{{.Slug}}{{with $.Query.Encode}}?{{.}}{{end}}" class="chip{{if eq .Slug $.Data.Slug}} active{{end}}">{{t .Name}} <small>{{compact .Count}}</small></a>{{end}}{{end}}
   </div></div>{{end}}{{end}}
-  {{if .Genres}}<div class="facet-row"><span class="facet-label">题材</span><div class="facet-chips">
-    <a href="{{qs $.Query "genre" "" "page" ""}}" class="chip{{if not ($.Query.Get "genre")}} active{{end}}">全部</a>
-    {{range .Genres}}<a href="{{qs $.Query "genre" .Value "page" ""}}" class="chip{{if eq ($.Query.Get "genre") .Value}} active{{end}}">{{.Value}} <small>{{.Count}}</small></a>{{end}}
+  {{if .Genres}}<div class="facet-row"><span class="facet-label">{{t "题材"}}</span><div class="facet-chips">
+    <a href="{{qs $.Query "genre" "" "page" ""}}" class="chip{{if not ($.Query.Get "genre")}} active{{end}}">{{t "全部"}}</a>
+    {{range .Genres}}<a href="{{qs $.Query "genre" .Value "page" ""}}" class="chip{{if eq ($.Query.Get "genre") .Value}} active{{end}}">{{t .Value}} <small>{{compact .Count}}</small></a>{{end}}
   </div></div>{{end}}
-  {{if .Regions}}<div class="facet-row"><span class="facet-label">地区</span><div class="facet-chips">
-    <a href="{{qs $.Query "region" "" "page" ""}}" class="chip{{if not ($.Query.Get "region")}} active{{end}}">全部</a>
-    {{range .Regions}}<a href="{{qs $.Query "region" .Value "page" ""}}" class="chip{{if eq ($.Query.Get "region") .Value}} active{{end}}">{{.Value}} <small>{{.Count}}</small></a>{{end}}
+  {{if .Regions}}<div class="facet-row"><span class="facet-label">{{t "地区"}}</span><div class="facet-chips">
+    <a href="{{qs $.Query "region" "" "page" ""}}" class="chip{{if not ($.Query.Get "region")}} active{{end}}">{{t "全部"}}</a>
+    {{range .Regions}}<a href="{{qs $.Query "region" .Value "page" ""}}" class="chip{{if eq ($.Query.Get "region") .Value}} active{{end}}">{{t .Value}} <small>{{compact .Count}}</small></a>{{end}}
   </div></div>{{end}}
-  {{if .Years}}<div class="facet-row"><span class="facet-label">年份</span><div class="facet-chips">
-    <a href="{{qs $.Query "year" "" "page" ""}}" class="chip{{if not ($.Query.Get "year")}} active{{end}}">全部</a>
+  {{if .Years}}<div class="facet-row"><span class="facet-label">{{t "年份"}}</span><div class="facet-chips">
+    <a href="{{qs $.Query "year" "" "page" ""}}" class="chip{{if not ($.Query.Get "year")}} active{{end}}">{{t "全部"}}</a>
     {{range .Years}}<a href="{{qs $.Query "year" .Value "page" ""}}" class="chip{{if eq ($.Query.Get "year") .Value}} active{{end}}">{{.Value}}</a>{{end}}
   </div></div>{{end}}
-  {{if .Tags}}<div class="facet-row"><span class="facet-label">标签</span><div class="facet-chips">
-    <a href="{{qs $.Query "tag" "" "page" ""}}" class="chip{{if not ($.Query.Get "tag")}} active{{end}}">全部</a>
-    {{range .Tags}}<a class="chip{{if eq ($.Query.Get "tag") .}} active{{end}}" href="{{qs $.Query "tag" . "page" ""}}">{{.}}</a>{{end}}
+  {{if .Tags}}<div class="facet-row"><span class="facet-label">{{t "标签"}}</span><div class="facet-chips">
+    <a href="{{qs $.Query "tag" "" "page" ""}}" class="chip{{if not ($.Query.Get "tag")}} active{{end}}">{{t "全部"}}</a>
+    {{range .Tags}}<a class="chip{{if eq ($.Query.Get "tag") .}} active{{end}}" href="{{qs $.Query "tag" . "page" ""}}">{{t .}}</a>{{end}}
   </div></div>{{end}}
+  <details class="facet-more"{{if or ($.Query.Get "provider") ($.Query.Get "check") ($.Query.Get "days")}} open{{end}}>
+    <summary>{{t "更多筛选"}}</summary>
+    {{template "commonfacets" (dict_filters "" $ false false)}}
+  </details>
 </section>
 
-<div class="list-layout">
-  {{template "filters" (dict_filters (printf "/c/%s" .Slug) $ false false)}}
-  <div>
-    <div class="result-head">
-      <span class="count">共 <strong>{{.Listing.Total}}{{if .Listing.Capped}}+{{end}}</strong> 个</span>
-      {{template "sorttabs" (dict_sort $.Query false)}}
-    </div>
-    {{template "cards" .Listing.Cards}}
-    {{template "pager" (dict_pager .Listing $.Query)}}
-  </div>
+<div class="result-head">
+  <span class="count">{{tf "共 %s 个资源" (printf "%s%s" (compact .Listing.Total) (or (and .Listing.Capped "+") ""))}}</span>
+  {{template "sorttabs" (dict_sort $.Query false)}}
 </div>
+{{template "cards" .Listing.Cards}}
+{{template "pager" (dict_pager .Listing $.Query)}}
 {{end}}
 {{template "bottom" .}}{{end}}

@@ -2,6 +2,7 @@ package web
 
 import (
 	"sort"
+	"strconv"
 
 	"context"
 	"fmt"
@@ -262,7 +263,9 @@ func (s *Server) facets(ctx context.Context, slugs []string) (genres, regions, y
 		case isRegion[f.Value]:
 			regions = append(regions, f)
 		case len(f.Value) == 4 && f.Value[0] >= '0' && f.Value[0] <= '9':
-			years = append(years, f)
+			if y, _ := strconv.Atoi(f.Value); y >= 1900 && y <= time.Now().Year()+1 {
+				years = append(years, f)
+			}
 		default:
 			genres = append(genres, f)
 		}

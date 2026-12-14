@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -201,7 +202,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		s.recordSearch(ctx, f.Query, l.Total)
 	}
 	cats, _ := s.publicCategories(ctx)
-	s.render(w, r, "search", "搜索 "+f.Query, map[string]any{"Listing": l, "Filter": f, "Categories": cats, "Providers": s.providers(ctx),
+	s.render(w, r, "search", cmp.Or(f.Query, "全部资源"), map[string]any{"Listing": l, "Filter": f, "Categories": cats, "Providers": s.providers(ctx),
 		"Online": online, "Hot": s.hotSearches(ctx, 12)})
 }
 

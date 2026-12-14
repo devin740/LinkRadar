@@ -30,6 +30,8 @@ type Settings struct {
 	CollectionPaused bool `json:"collection_paused"`
 	AutoPublish      bool `json:"auto_publish"`
 	HideAdult        bool `json:"hide_adult"`
+	// 数据共享：作为中心服务器接收其他实例推送的数据、向获授权的实例提供同步
+	HubEnabled bool `json:"hub_enabled"`
 	// 在线补充搜索
 	OnlineSearchEnabled   bool `json:"online_search_enabled"`
 	OnlineSearchPerMinute int  `json:"online_search_per_minute"`

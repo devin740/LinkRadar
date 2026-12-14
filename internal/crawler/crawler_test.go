@@ -88,3 +88,36 @@ func TestCleanLabel(t *testing.T) {
 		}
 	}
 }
+
+func TestSitemapParsing(t *testing.T) {
+	idx := `<?xml version="1.0" encoding="UTF-8"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+	<sitemap><loc>https://ex.com/sitemap-1.xml</loc></sitemap><sitemap><loc> https://ex.com/sitemap-2.xml </loc></sitemap></sitemapindex>`
+	if p, c := ParseSitemap([]byte(idx)); len(p) != 0 || len(c) != 2 || c[1] != "https://ex.com/sitemap-2.xml" {
+		t.Fatalf("index: %v %v", p, c)
+	}
+	set := `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://ex.com/a.html</loc><lastmod>2026-01-01</lastmod></url><url><loc>https://ex.com/b.html</loc></url></urlset>`
+	if p, _ := ParseSitemap([]byte(set)); len(p) != 2 || p[0] != "https://ex.com/a.html" {
+		t.Fatalf("urlset: %v", p)
+	}
+	if p, _ := ParseSitemap([]byte("https://ex.com/1\nhttps://ex.com/2\n")); len(p) != 2 {
+		t.Fatalf("text: %v", p)
+	}
+	rb := ParseRobots("Sitemap: https://ex.com/s.xml\nUser-agent: *\nDisallow: /admin\nSitemap: https://ex.com/s2.xml\n", "linkradar")
+	if len(rb.Sitemaps) != 2 || rb.Allowed("/admin/x") {
+		t.Fatalf("robots sitemaps: %+v", rb)
+	}
+	if rb := ParseRobots("Sitemap: https://ex.com/only.xml\n", "linkradar"); len(rb.Sitemaps) != 1 || !rb.Allowed("/x") {
+		t.Fatal("sitemap-only robots")
+	}
+}
+
+func TestFeedParsing(t *testing.T) {
+	rss := `<rss><channel><link>https://ex.com/</link><item><title>a</title><link><![CDATA[ https://ex.com/p/1 ]]></link></item><item><link>https://ex.com/p/2</link></item></channel></rss>`
+	if p := ParseFeed([]byte(rss)); len(p) != 2 || p[0] != "https://ex.com/p/1" {
+		t.Fatalf("rss: %v", p)
+	}
+	atom := `<feed><link href="https://ex.com/"/><entry><link rel="alternate" href="https://ex.com/e/1"/></entry></feed>`
+	if p := ParseFeed([]byte(atom)); len(p) != 1 || p[0] != "https://ex.com/e/1" {
+		t.Fatalf("atom: %v", p)
+	}
+}

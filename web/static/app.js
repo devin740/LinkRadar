@@ -4,6 +4,24 @@
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
+  // ---------- i18n: the page embeds translations of the strings below ----------
+  var L = {};
+  try { L = JSON.parse(($("#lr-i18n") || {}).textContent || "{}"); } catch (e) { L = {}; }
+  function T(s) { var a = arguments, i = 1; return (L[s] || s).replace(/%d/g, function () { return a[i++]; }); }
+
+  // ---------- dropdown menus: one open at a time; close on outside click or Escape ----------
+  document.addEventListener("click", function (e) {
+    $$("details.menu[open]").forEach(function (d) { if (!d.contains(e.target)) d.open = false; });
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") $$("details.menu[open]").forEach(function (d) { d.open = false; });
+  });
+  $$("details.menu").forEach(function (d) {
+    d.addEventListener("toggle", function () {
+      if (d.open) $$("details.menu[open]").forEach(function (o) { if (o !== d) o.open = false; });
+    });
+  });
+
   // ---------- toast ----------
   var toastTimer;
   function toast(msg) {
@@ -26,7 +44,7 @@
       var next = currentTheme() === "dark" ? "light" : "dark";
       document.documentElement.setAttribute("data-theme", next);
       try { localStorage.setItem("lr-theme", next); } catch (e) {}
-      toast(next === "dark" ? "已切换到深色主题" : "已切换到浅色主题");
+      toast(T(next === "dark" ? "已切换到深色主题" : "已切换到浅色主题"));
     });
   });
 
@@ -45,7 +63,7 @@
     var b = e.target.closest("[data-copy]");
     if (!b) return;
     var text = b.getAttribute("data-copy");
-    var done = function () { toast("已复制到剪贴板"); };
+    var done = function () { toast(T("已复制到剪贴板")); };
     if (navigator.clipboard && window.isSecureContext) {
       navigator.clipboard.writeText(text).then(done, function () { fallback(text); done(); });
     } else { fallback(text); done(); }
@@ -82,14 +100,14 @@
 
   // ---------- relative "updated x ago" ----------
   function agoText(sec) {
-    if (sec < 60) return "刚刚";
-    if (sec < 3600) return Math.floor(sec / 60) + " 分钟前";
-    return Math.floor(sec / 3600) + " 小时前";
+    if (sec < 60) return T("刚刚");
+    if (sec < 3600) return T("%d 分钟前", Math.floor(sec / 60));
+    return T("%d 小时前", Math.floor(sec / 3600));
   }
   setInterval(function () {
     $$("[data-live-age]").forEach(function (el) {
       var ts = parseInt(el.getAttribute("data-ts"), 10);
-      if (ts) el.textContent = "数据更新于 " + agoText(Math.max(0, Date.now() / 1000 - ts));
+      if (ts) el.textContent = T("数据更新于") + " " + agoText(Math.max(0, Date.now() / 1000 - ts));
     });
   }, 15000);
 
@@ -168,13 +186,13 @@
     var elapsed = (Date.now() - new Date(t.created_at).getTime()) / 1000;
     lsBar.style.width = (done ? 100 : Math.min(95, Math.max(6, elapsed / budget * 100))) + "%";
     live.classList.toggle("is-done", done);
-    if (!done) lsText.textContent = "正在联网搜索" + (engines.length ? " " + engines.length + " 个网盘搜索引擎（已返回 " + reports.length + " 个）" : "网盘搜索引擎") + "…";
-    else if (t.status === "failed") lsText.textContent = "联网搜索失败，已显示本地结果";
-    else lsText.textContent = "联网搜索完成";
+    if (!done) lsText.textContent = engines.length ? T("正在联网搜索 %d 个网盘搜索引擎（已返回 %d 个）…", engines.length, reports.length) : T("正在联网搜索外部网盘来源…");
+    else if (t.status === "failed") lsText.textContent = T("联网搜索失败，已显示本地结果");
+    else lsText.textContent = T("联网搜索完成");
     var parts = [];
-    if (t.found) parts.push("合并 " + t.found + " 个资源");
-    if (t.new_links) parts.push("新增链接 " + t.new_links + " 条");
-    if (!done) parts.push("已用 " + Math.round(elapsed) + " 秒");
+    if (t.found) parts.push(T("合并 %d 个资源", t.found));
+    if (t.new_links) parts.push(T("新增链接 %d 条", t.new_links));
+    if (!done) parts.push(T("已用 %d 秒", Math.round(elapsed)));
     lsMeta.textContent = parts.join(" · ");
     if (t.found !== lastFound) {
       var first = lastFound < 0;

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -84,9 +85,38 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 	if !strings.Contains(get("/c/video"), "繁花 电视剧 4K") || !strings.Contains(get("/c/tv"), "繁花 电视剧 4K") || strings.Contains(get("/c/movie"), "繁花 电视剧 4K") {
 		t.Fatal("category subtree filtering")
 	}
-	if !strings.Contains(get("/c/tv"), `class="facets panel"`) || !strings.Contains(get("/"), `class="cat-subs"`) {
+	if !strings.Contains(get("/c/tv"), `class="facets"`) || !strings.Contains(get("/"), `class="cat-tile-subs"`) {
 		t.Fatal("subcategory navigation missing")
 	}
+	// interface language: browser preference, then an explicit choice (cookie), then back to automatic
+	langGet := func(path, accept string) string {
+		t.Helper()
+		req, _ := http.NewRequest("GET", srv.URL+path, nil)
+		req.Header.Set("Accept-Language", accept)
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return string(b)
+	}
+	if b := langGet("/", "en-US,en;q=0.9"); !strings.Contains(b, `<html lang="en"`) || !strings.Contains(b, ">Home<") {
+		t.Fatal("Accept-Language en not applied")
+	}
+	if b := langGet("/lang?l=ja&next=/status", "en"); !strings.Contains(b, `<html lang="ja"`) || !strings.Contains(b, "稼働状況") {
+		t.Fatal("explicit language choice not applied")
+	}
+	if b := langGet("/c/video", "en"); !strings.Contains(b, `<html lang="ja"`) {
+		t.Fatal("language cookie not kept")
+	}
+	if b := langGet("/lang?l=auto&next=/", "ko"); !strings.Contains(b, `<html lang="ko"`) {
+		t.Fatal("follow-system did not clear the choice")
+	}
+	if b := langGet("/lang?l=de&next=//evil.example", "de"); !strings.Contains(b, `<html lang="de"`) {
+		t.Fatal("open redirect not refused")
+	}
+	langGet("/lang?l=auto&next=/", "zh-CN")
 	home := get("/")
 	if !strings.Contains(home, "data-live-status") || !strings.Contains(home, `class="chart"`) {
 		t.Fatal("home lacks live status strip or activity chart")
@@ -119,7 +149,7 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 		t.Fatalf("login: %v", err)
 	}
 	for _, path := range []string{"/admin", "/admin/sources", "/admin/sources/s1", "/admin/jobs", "/admin/events", "/admin/resources",
-		fmt.Sprintf("/admin/resources/%d", r.ResourceID), "/admin/categories", "/admin/integrations", "/admin/settings", "/admin/api/overview", "/admin/sites", "/admin/sites?status=pending&resource=1", "/admin/collect"} {
+		fmt.Sprintf("/admin/resources/%d", r.ResourceID), "/admin/categories", "/admin/integrations", "/admin/settings", "/admin/api/overview", "/admin/sites", "/admin/sites?status=pending&resource=1", "/admin/collect", "/admin/federation"} {
 		get(path)
 	}
 	dash := get("/admin")
@@ -198,6 +228,20 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 	pool.QueryRow(ctx, `SELECT max_concurrency, page_budget, config->>'seeds', config->>'no_render' FROM sources WHERE id='webcrawl'`).Scan(&conc, &budget, &seeds, &render)
 	if conc != 12 || budget != 800 || !strings.Contains(seeds, "https://example.org/") || render != "true" {
 		t.Fatalf("crawler settings: %d %d %s render-off=%s", conc, budget, seeds, render)
+	}
+	// data sharing: issue an instance token (hash stored only), enable sharing as a participant
+	post("/admin/federation", url.Values{"section": {"new_peer"}, "name": {"NAS"}, "can_push": {"on"}})
+	var hash, hint string
+	pool.QueryRow(ctx, `SELECT token_hash, token_hint FROM federation_peers WHERE name='NAS'`).Scan(&hash, &hint)
+	if len(hash) != 64 || len(hint) != 4 || count(t, pool, `SELECT count(*) FROM sources WHERE kind='peer'`) != 1 {
+		t.Fatal("instance token not created")
+	}
+	post("/admin/federation", url.Values{"section": {"participant"}, "hub_url": {"https://hub.example.com"}, "token": {"lrf_abc"}, "share": {"on"}, "interval": {"30"}})
+	var pushOn, pullOn bool
+	pool.QueryRow(ctx, `SELECT enabled FROM sources WHERE id='fed-push'`).Scan(&pushOn)
+	pool.QueryRow(ctx, `SELECT enabled FROM sources WHERE id='fed-pull'`).Scan(&pullOn)
+	if !pushOn || pullOn || !strings.Contains(get("/admin/federation"), "已保存（留空则不修改）") {
+		t.Fatal("participant settings not saved")
 	}
 	post("/admin/collect", url.Values{"section": {"sites"}})
 	var enabled bool

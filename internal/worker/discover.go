@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/devin740/LinkRadar/internal/federation"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -76,6 +77,12 @@ func (rt *Runtime) BuildAdapter(src sources.Source, runID int64) (sources.Adapte
 		var cfg harvestConfig
 		_ = json.Unmarshal(src.Config, &cfg)
 		return &harvestAdapter{rt: rt, manual: cfg.Topics, perRun: cfg.TopicsPerRun}, nil
+	case federation.KindPush:
+		return &pushAdapter{rt: rt}, nil
+	case federation.KindPull:
+		return &pullAdapter{}, nil
+	case federation.KindPeer:
+		return nil, errors.New("其他实例推送的数据由中心服务器接收，不单独调度")
 	case "search":
 		return nil, errors.New("搜索引擎按需调用（用户搜索与关键词采集），不单独调度")
 	case "webcrawl":

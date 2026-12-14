@@ -7,10 +7,13 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/devin740/LinkRadar/internal/crawler"
+	"github.com/devin740/LinkRadar/internal/i18n"
 	"html/template"
 	"io/fs"
 	"log/slog"
@@ -39,7 +42,7 @@ type Server struct {
 	Pipeline *ingest.Pipeline
 	Settings *settings.Store
 	Metrics  *metrics.Collector
-	pages    map[string]*template.Template
+	pages    map[string]map[string]*template.Template // language -> page -> template
 	mu       sync.Mutex
 }
 
@@ -96,14 +99,16 @@ var funcs = template.FuncMap{
 		return map[string]any{"Action": action, "Q": p.Query, "Categories": d["Categories"], "Providers": d["Providers"], "ShowQ": showQ, "ShowCat": showCat,
 			"Checks": []string{"unchecked", "valid", "invalid", "needs_code", "needs_login", "restricted", "unknown", "unsupported"}}
 	},
-	"dict_pager": func(l any, q url.Values) map[string]any { return map[string]any{"L": l, "Q": q} },
-	"json":       func(v any) string { b, _ := json.MarshalIndent(v, "", "  "); return string(b) },
-	"add":        func(a, b int) int { return a + b },
-	"hasPrefix":  strings.HasPrefix,
-	"dur":        humanDur,
-	"runLabel":   runLabel,
-	"catIcon":    catIcon,
-	"list":       func(v ...string) []string { return v },
+	"dict_pager":         func(l any, q url.Values) map[string]any { return map[string]any{"L": l, "Q": q} },
+	"json":               func(v any) string { b, _ := json.MarshalIndent(v, "", "  "); return string(b) },
+	"add":                func(a, b int) int { return a + b },
+	"hasPrefix":          strings.HasPrefix,
+	"dur":                humanDur,
+	"runLabel":           runLabel,
+	"asset":              asset,
+	"internationalSeeds": func() []string { return crawler.InternationalSeeds },
+	"catIcon":            catIcon,
+	"list":               func(v ...string) []string { return v },
 	"siteStatus": func(st string) string {
 		return map[string]string{"ok": "正常", "pending": "待抓取", "unreachable": "无法访问", "blocked": "禁止抓取/受限", "hidden": "已隐藏"}[st]
 	},
@@ -112,17 +117,12 @@ var funcs = template.FuncMap{
 		return map[string]any{"Root": root, "C": c, "Parent": parent}
 	},
 	"dict_sort":    func(q url.Values, showRel bool) map[string]any { return map[string]any{"Q": q, "ShowRel": showRel} },
-	"hourlyChart":  hourlyChart,
-	"hourlyTable":  hourlyTable,
 	"ring":         ring,
 	"usageRing":    usageRing,
 	"msToS":        func(ms int) float64 { return float64(ms) / 1000 },
 	"mul":          func(a, b int) int { return a * b },
 	"sparkline":    sparkline,
-	"hbars":        hbars,
-	"runBar":       runBar,
 	"statusBadge":  statusBadge,
-	"deltaText":    deltaText,
 	"since":        since,
 	"compact":      compact,
 	"slice_locks":  func() []string { return []string{"title", "description", "category", "tags", "status"} },
@@ -167,32 +167,99 @@ var funcs = template.FuncMap{
 	},
 }
 
+// loadTemplates parses every page once per interface language, with the translation
+// functions bound to that language (no per-request template work).
 func (s *Server) loadTemplates() error {
-	base := template.New("").Funcs(funcs)
-	base, err := base.ParseFS(webassets.FS, "templates/_*.html")
-	if err != nil {
-		return err
-	}
 	pages, err := fs.Glob(webassets.FS, "templates/*.html")
 	if err != nil {
 		return err
 	}
-	s.pages = map[string]*template.Template{}
-	for _, p := range pages {
-		name := strings.TrimSuffix(strings.TrimPrefix(p, "templates/"), ".html")
-		if strings.HasPrefix(name, "_") {
-			continue
-		}
-		t, err := base.Clone()
+	s.pages = map[string]map[string]*template.Template{}
+	for _, l := range i18n.Langs {
+		base, err := template.New("").Funcs(funcs).Funcs(langFuncs(l.Code)).ParseFS(webassets.FS, "templates/_*.html")
 		if err != nil {
 			return err
 		}
-		if _, err := t.ParseFS(webassets.FS, p); err != nil {
-			return fmt.Errorf("%s: %w", p, err)
+		set := map[string]*template.Template{}
+		for _, p := range pages {
+			name := strings.TrimSuffix(strings.TrimPrefix(p, "templates/"), ".html")
+			if strings.HasPrefix(name, "_") {
+				continue
+			}
+			t, err := base.Clone()
+			if err != nil {
+				return err
+			}
+			if _, err := t.ParseFS(webassets.FS, p); err != nil {
+				return fmt.Errorf("%s: %w", p, err)
+			}
+			set[name] = t
 		}
-		s.pages[name] = t
+		s.pages[l.Code] = set
 	}
 	return nil
+}
+
+// langFuncs are the template functions whose output is text in the interface language.
+func langFuncs(lang string) template.FuncMap {
+	tr := func(v string) string { return i18n.T(lang, v) }
+	return template.FuncMap{
+		"t":       tr,
+		"tf":      func(f string, a ...any) string { return i18n.Tf(lang, f, a...) },
+		"lang":    func() string { return lang },
+		"compact": func(n int) string { return compactIn(lang, n) },
+		"ago":     func(t any) string { return agoIn(lang, t) },
+		"since": func(t *time.Time) string {
+			if t == nil {
+				return "—"
+			}
+			return agoIn(lang, *t)
+		},
+		"size": func(v any) string {
+			if h := humanSize(v); h != "未知" {
+				return h
+			}
+			return tr("未知")
+		},
+		"provider": func(p string) string {
+			if n, ok := linkid.ProviderNames[p]; ok {
+				return tr(n)
+			}
+			return p
+		},
+		"checkLabel":  func(k string) string { return tr(checkLabel(k)) },
+		"statusBadge": func(level, text string) template.HTML { return statusBadge(level, tr(text)) },
+		"hourlyChart": func(p []metrics.HourPoint, upd bool) template.HTML { return hourlyChart(tr, p, upd) },
+		"hourlyTable": func(p []metrics.HourPoint) template.HTML { return hourlyTable(tr, p) },
+		"hbars": func(items []metrics.NamedCount, n int, prefix string) template.HTML {
+			return hbars(tr, items, n, prefix)
+		},
+		"runBar":    func(ok, partial, failed int) template.HTML { return runBar(tr, ok, partial, failed) },
+		"deltaText": func(cur, prev int) template.HTML { return deltaText(tr, cur, prev) },
+		"siteStatus": func(st string) string {
+			return tr(map[string]string{"ok": "正常", "pending": "待抓取", "unreachable": "无法访问", "blocked": "禁止抓取/受限", "hidden": "已隐藏"}[st])
+		},
+	}
+}
+
+// agoIn is a relative time in the interface language.
+func agoIn(lang string, t any) string {
+	tt, ok := toTime(t)
+	if !ok {
+		return i18n.T(lang, "未知")
+	}
+	d := time.Since(tt)
+	switch {
+	case d < time.Minute:
+		return i18n.T(lang, "刚刚")
+	case d < time.Hour:
+		return i18n.Tf(lang, "%d 分钟前", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return i18n.Tf(lang, "%d 小时前", int(d.Hours()))
+	case d < 30*24*time.Hour:
+		return i18n.Tf(lang, "%d 天前", int(d.Hours()/24))
+	}
+	return tt.In(cst).Format("2006-01-02")
 }
 
 // st returns runtime settings and keeps the import pipeline's publication options in sync.
@@ -228,26 +295,70 @@ func (s *Server) statusStrip(ctx context.Context) *StatusStrip {
 }
 
 type page struct {
-	Status *StatusStrip
-	Site   siteSettings
-	Title  string
-	Admin  *adminCtx
-	Demo   bool
-	Data   any
-	Flash  string
-	Query  url.Values
-	Path   string
-	Nav    string // top navigation section: home | <top category slug> | sites | status
-	Year   int
+	Status  *StatusStrip
+	Site    siteSettings
+	Title   string
+	Admin   *adminCtx
+	Demo    bool
+	Data    any
+	Flash   string
+	Query   url.Values
+	Path    string
+	Nav     string // top navigation section: home | <top category slug> | sites | status
+	Year    int
+	L       string // interface language
+	LangSet bool   // chosen explicitly (cookie) rather than from the browser
+	Langs   []i18n.Lang
+	JS      map[string]string // translations for strings that scripts display
+}
+
+// jsStrings are the texts app.js displays (translated per page into page.JS).
+var jsStrings = []string{"已切换到深色主题", "已切换到浅色主题", "已复制到剪贴板", "刚刚", "%d 分钟前", "%d 小时前", "数据更新于",
+	"正在联网搜索 %d 个网盘搜索引擎（已返回 %d 个）…", "正在联网搜索外部网盘来源…", "联网搜索失败，已显示本地结果", "联网搜索完成",
+	"合并 %d 个资源", "新增链接 %d 条", "已用 %d 秒"}
+
+// langOf picks the interface language: the visitor's choice (cookie), else the browser's
+// Accept-Language, else Chinese.
+func langOf(r *http.Request) (string, bool) {
+	if c, err := r.Cookie("lr-lang"); err == nil && i18n.Valid(c.Value) {
+		return c.Value, true
+	}
+	if l := i18n.Match(r.Header.Get("Accept-Language")); l != "" {
+		return l, false
+	}
+	return i18n.Source, false
+}
+
+// handleLang sets (or clears, l=auto) the language cookie and returns to the page.
+func (s *Server) handleLang(w http.ResponseWriter, r *http.Request) {
+	next := r.URL.Query().Get("next")
+	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.Contains(next, "\\") {
+		next = "/"
+	}
+	l := r.URL.Query().Get("l")
+	switch {
+	case l == "auto":
+		http.SetCookie(w, &http.Cookie{Name: "lr-lang", Value: "", Path: "/", MaxAge: -1, SameSite: http.SameSiteLaxMode})
+	case i18n.Valid(l):
+		http.SetCookie(w, &http.Cookie{Name: "lr-lang", Value: l, Path: "/", MaxAge: 365 * 86400, SameSite: http.SameSiteLaxMode})
+	}
+	http.Redirect(w, r, next, http.StatusSeeOther)
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, title string, data any) {
-	t, ok := s.pages[name]
+	lang, set := langOf(r)
+	t, ok := s.pages[lang][name]
 	if !ok {
 		http.Error(w, "template not found", 500)
 		return
 	}
-	p := page{Site: s.siteInfo(r.Context()), Title: title, Data: data, Query: r.URL.Query(), Path: r.URL.Path, Demo: s.Cfg.DemoMode, Year: time.Now().Year()}
+	p := page{Site: s.siteInfo(r.Context()), Title: i18n.T(lang, title), Data: data, Query: r.URL.Query(), Path: r.URL.Path, Demo: s.Cfg.DemoMode,
+		Year: time.Now().Year(), L: lang, LangSet: set, Langs: i18n.Langs, JS: map[string]string{}}
+	for _, k := range jsStrings {
+		p.JS[k] = i18n.T(lang, k)
+	}
+	w.Header().Set("Content-Language", lang)
+	w.Header().Add("Vary", "Accept-Language, Cookie")
 	if a, ok := r.Context().Value(adminKey{}).(*adminCtx); ok {
 		p.Admin = a
 	}
@@ -288,6 +399,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /readyz", s.handleReady)
 
 	mux.HandleFunc("GET /{$}", s.handleHome)
+	mux.HandleFunc("GET /lang", s.handleLang)
 	mux.HandleFunc("GET /c/{slug}", s.handleCategory)
 	mux.HandleFunc("GET /sites", s.handleSites)
 	mux.HandleFunc("GET /sites/{id}", s.handleSite)
@@ -298,6 +410,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/resources", s.apiResources)
 	mux.HandleFunc("GET /status", s.handleStatusPage)
 	mux.HandleFunc("GET /api/status", s.handleStatusAPI)
+	mux.HandleFunc("POST /api/federation/v1/push", s.fedPush)
+	mux.HandleFunc("GET /api/federation/v1/export", s.fedExport)
 	mux.HandleFunc("GET /feed.xml", s.handleFeed)
 	mux.HandleFunc("GET /sitemap.xml", s.handleSitemap)
 	mux.HandleFunc("GET /robots.txt", s.handleRobots)
@@ -314,10 +428,33 @@ func (s *Server) Handler() http.Handler {
 
 func cacheStatic(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "public, max-age=3600")
+		if r.URL.Query().Get("v") != "" {
+			// URLs carry a content hash (asset), so a new deploy always loads new files
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "public, max-age=300")
+		}
 		h.ServeHTTP(w, r)
 	})
 }
+
+// assetVersions are short content hashes of the static files.
+var assetVersions = func() map[string]string {
+	m := map[string]string{}
+	_ = fs.WalkDir(webassets.FS, "static", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, _ := webassets.FS.ReadFile(p)
+		sum := sha256.Sum256(b)
+		m[strings.TrimPrefix(p, "static/")] = hex.EncodeToString(sum[:])[:10]
+		return nil
+	})
+	return m
+}()
+
+// asset is the cache-busting URL of a static file.
+func asset(name string) string { return "/static/" + name + "?v=" + assetVersions[name] }
 
 func (s *Server) middleware(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

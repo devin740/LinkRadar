@@ -55,6 +55,7 @@ type Config struct {
 	RunMinutes           int      `json:"run_minutes"`            // length of one run (default 8)
 	IdleSeconds          int      `json:"idle_seconds"`           // a worker stops after this long without due pages (default 30)
 	NoRender             bool     `json:"no_render"`              // never use the headless browser
+	International        bool     `json:"international"`          // also start from InternationalSeeds
 }
 
 // Defaults fills unset values.
@@ -112,7 +113,7 @@ func (c *Crawler) Capabilities() []string {
 }
 
 type runStats struct {
-	pages, failed, skipped, resourcePages, links, newSites, newPages, requests, rendered atomic.Int64
+	pages, failed, skipped, resourcePages, links, newSites, newPages, requests, rendered, sitemapPages atomic.Int64
 }
 
 type item struct {
@@ -212,8 +213,8 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _
 	res.Stats = sources.Stats{ListPages: int(st.pages.Load()), DetailPages: int(st.resourcePages.Load()), DetailErrors: int(st.failed.Load()),
 		Links: int(st.links.Load()), NewItems: int(st.newSites.Load()), Requests: int(st.requests.Load()), Skipped: int(st.skipped.Load()),
 		ListItems: int(st.newPages.Load())}
-	res.Notes = append(res.Notes, fmt.Sprintf("读取 %d 页（浏览器渲染 %d、失败 %d、robots 跳过 %d），含资源链接的页面 %d，链接 %d 条，新发现网站 %d 个，新入队页面 %d",
-		st.pages.Load(), st.rendered.Load(), st.failed.Load(), st.skipped.Load(), st.resourcePages.Load(), st.links.Load(), st.newSites.Load(), st.newPages.Load()))
+	res.Notes = append(res.Notes, fmt.Sprintf("读取 %d 页（浏览器渲染 %d、失败 %d、robots 跳过 %d），含资源链接的页面 %d，链接 %d 条，新发现网站 %d 个，新入队页面 %d（其中来自 sitemap %d）",
+		st.pages.Load(), st.rendered.Load(), st.failed.Load(), st.skipped.Load(), st.resourcePages.Load(), st.links.Load(), st.newSites.Load(), st.newPages.Load(), st.sitemapPages.Load()))
 	if st.pages.Load() == 0 {
 		res.ZeroReason = sources.ZeroNoUpdates
 	}
@@ -235,7 +236,11 @@ func (c *Crawler) prepare(ctx context.Context) error {
 	if _, err := c.Pool.Exec(ctx, `UPDATE crawl_frontier SET state='queued', lease_until=NULL WHERE state='running' AND lease_until < now()`); err != nil {
 		return err
 	}
-	for _, s := range c.Cfg.Seeds {
+	seeds := c.Cfg.Seeds
+	if c.Cfg.International {
+		seeds = append(append([]string(nil), seeds...), InternationalSeeds...)
+	}
+	for _, s := range seeds {
 		u, err := url.Parse(Normalize(nil, s))
 		if err != nil || u.Host == "" || !c.crawlable(u) {
 			continue
@@ -459,8 +464,53 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 	}
 	nLinks := c.harvestLinks(bg, it, site, doc, page, st)
 	c.followLinks(bg, it, site, base, doc, st)
+	if it.IsHome && (site.ResourcePages > 0 || candidateCategories[site.Category]) {
+		var feeds []string
+		doc.Find(`link[rel="alternate"]`).Each(func(_ int, l *goquery.Selection) {
+			if t := strings.ToLower(l.AttrOr("type", "")); strings.Contains(t, "rss") || strings.Contains(t, "atom") {
+				if n := Normalize(base, l.AttrOr("href", "")); n != "" {
+					feeds = append(feeds, n)
+				}
+			}
+		})
+		c.queueSitemap(ctx, it, site, u, rb, feeds, iv, st)
+	}
 	c.finish(bg, it, "done", resp.Status, nLinks, "")
 	_, _ = c.Pool.Exec(bg, `UPDATE sites SET pages_crawled=pages_crawled+1, last_crawled_at=now() WHERE id=$1`, it.SiteID)
+}
+
+// queueSitemap adds the pages a resource site lists in its feeds and sitemaps to the frontier (within the
+// site's page budget). They are queued at the site's maximum depth: they are read for resource
+// links but do not start new link-following chains.
+func (c *Crawler) queueSitemap(ctx context.Context, it item, site siteInfo, home *url.URL, rb *Robots, feeds []string, interval time.Duration, st *runStats) {
+	pages, maxDepth, prio := site.tier(c.Cfg)
+	room := min(pages-site.PagesQueued, 3000)
+	if room <= 0 {
+		return
+	}
+	// feed posts are the newest: highest priority; then the sitemap catalogue
+	urls := c.feedPages(ctx, home, feeds, rb, interval, min(room, 200))
+	var pr []int32
+	for range urls {
+		pr = append(pr, int32(prio(1)+8))
+	}
+	for _, u := range c.sitemapPages(ctx, home, rb, interval, room-len(urls)) {
+		urls = append(urls, u)
+		pr = append(pr, int32(prio(1)+2))
+	}
+	if len(urls) == 0 {
+		return
+	}
+	var added int
+	err := c.Pool.QueryRow(context.Background(), `WITH ins AS (INSERT INTO crawl_frontier (url, host, site_id, depth, priority)
+		SELECT u, $2, $3, $4, p FROM unnest($1::text[], $5::int[]) AS t(u, p) ON CONFLICT (url) DO NOTHING RETURNING 1)
+		SELECT count(*) FROM ins`, urls, it.Host, site.ID, maxDepth, pr).Scan(&added)
+	if err == nil && added > 0 {
+		_, _ = c.Pool.Exec(context.Background(), `UPDATE sites SET pages_queued=pages_queued+$2 WHERE id=$1`, site.ID, added)
+		st.newPages.Add(int64(added))
+		st.sitemapPages.Add(int64(added))
+		c.queueSize.Add(int64(added))
+	}
 }
 
 func (c *Crawler) fail(ctx context.Context, it item, status int, errText, siteStatus string, st *runStats) {

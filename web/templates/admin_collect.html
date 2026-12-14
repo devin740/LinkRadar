@@ -16,6 +16,8 @@
       <label class="switch"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}} aria-label="启用全网爬虫"><span></span></label></div>
     <div class="switch-row"><div class="sw-text"><div class="sw-title">动态页面渲染</div><div class="hint">静态 HTML 是空壳（内容靠 JavaScript 生成）时，用无头浏览器打开后再读取。较耗内存。</div></div>
       <label class="switch"><input type="checkbox" name="render" {{if not $cc.NoRender}}checked{{end}} aria-label="动态页面渲染"><span></span></label></div>
+    <div class="switch-row"><div class="sw-text"><div class="sw-title">国际资源</div><div class="hint">额外从境外网址导航、开源软件与 Linux 发行版下载站、公有领域书籍影音和科研数据集等站点出发（{{len internationalSeeds}} 个），沿链接发现更多境外资源站。服务器需能访问境外网站（例如部署在香港）。</div></div>
+      <label class="switch"><input type="checkbox" name="international" {{if $cc.International}}checked{{end}} aria-label="国际资源"><span></span></label></div>
     <h3 class="sub-h">速度</h3>
     <div class="form-grid">
       <label>并发数 <input type="number" name="concurrency" value="{{.Concurrency}}" min="1" max="64"><span class="hint">同时抓取的页面数（不同网站之间）</span></label>

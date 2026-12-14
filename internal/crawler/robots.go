@@ -13,6 +13,7 @@ import (
 type Robots struct {
 	rules      []robotsRule
 	CrawlDelay time.Duration
+	Sitemaps   []string // "Sitemap:" lines (they apply to every agent)
 }
 
 type robotsRule struct {
@@ -36,6 +37,7 @@ func ParseRobots(body, agent string) *Robots {
 	}
 	var groups []*group
 	var cur *group
+	var sitemaps []string
 	lastWasAgent := false
 	sc := bufio.NewScanner(strings.NewReader(body))
 	sc.Buffer(make([]byte, 64<<10), 512<<10)
@@ -65,6 +67,11 @@ func ParseRobots(body, agent string) *Robots {
 					cur.rules = append(cur.rules, robotsRule{allow: k == "allow", pattern: v})
 				}
 			}
+		case "sitemap":
+			if (strings.HasPrefix(v, "http://") || strings.HasPrefix(v, "https://")) && len(sitemaps) < 20 {
+				sitemaps = append(sitemaps, v)
+			}
+			continue // not part of a group; does not end an agent list
 		case "crawl-delay":
 			if cur != nil {
 				if f, err := strconv.ParseFloat(v, 64); err == nil && f > 0 {
@@ -93,9 +100,12 @@ func ParseRobots(body, agent string) *Robots {
 		best = star
 	}
 	if best == nil {
+		if len(sitemaps) > 0 {
+			return &Robots{Sitemaps: sitemaps}
+		}
 		return AllowAll
 	}
-	return &Robots{rules: best.rules, CrawlDelay: best.delay}
+	return &Robots{rules: best.rules, CrawlDelay: best.delay, Sitemaps: sitemaps}
 }
 
 // Allowed reports whether path (with query) may be fetched.

@@ -1,14 +1,14 @@
 {{define "login.html"}}{{template "top" .}}
 <section class="login">
   <div class="panel">
-    <h1>管理员登录</h1>
-    {{if .Data.Error}}<p class="bad" role="alert">{{.Data.Error}}</p>{{end}}
-    {{if .Data.NoAdmin}}<div class="banner warn">尚未创建管理员。请在服务器上执行 <code>scripts/init.sh</code>，或运行 <code>docker compose run --rm migrate admin create --username admin</code>。</div>{{end}}
+    <h1>{{t "管理员登录"}}</h1>
+    {{if .Data.Error}}<p class="bad" role="alert">{{t .Data.Error}}</p>{{end}}
+    {{if .Data.NoAdmin}}<div class="banner warn">{{t "尚未创建管理员。请在服务器上执行"}} <code>scripts/init.sh</code> · <code>docker compose run --rm migrate admin create --username admin</code></div>{{end}}
     <form method="post" action="/admin/login">
       <input type="hidden" name="next" value="{{.Data.Next}}">
-      <label>用户名 <input name="username" autocomplete="username" required autofocus></label>
-      <label>密码 <input name="password" type="password" autocomplete="current-password" required></label>
-      <button type="submit" class="primary" style="justify-content:center;padding:9px">登录</button>
+      <label>{{t "用户名"}} <input name="username" autocomplete="username" required autofocus></label>
+      <label>{{t "密码"}} <input name="password" type="password" autocomplete="current-password" required></label>
+      <button type="submit" class="primary">{{t "登录"}}</button>
     </form>
   </div>
 </section>

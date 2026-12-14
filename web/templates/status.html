@@ -1,60 +1,60 @@
 {{define "status.html"}}{{template "top" .}}
 {{with .Data}}
 <div class="page-head row">
-  <div><h1>运行状态</h1><p class="sub">自动采集由后台独立运行，本页数据来自数据库中的真实运行记录。</p></div>
+  <div><h1>{{t "运行状态"}}</h1><p class="sub">{{t "自动采集由后台独立运行，本页数据来自数据库中的真实运行记录。"}}</p></div>
   <span class="spacer"></span>
-  <span class="live-dot"><span class="pulse {{.Level}}" aria-hidden="true"></span><span data-live-age data-ts="{{.GeneratedAt.Unix}}">数据更新于 {{datetime .GeneratedAt}}</span></span>
+  <span class="live-dot"><span class="pulse {{.Level}}" aria-hidden="true"></span><span data-live-age data-ts="{{.GeneratedAt.Unix}}">{{t "数据更新于"}} {{datetime .GeneratedAt}}</span></span>
 </div>
 
 <div class="overall lvl-{{.Level}}">
   {{statusBadge .Level .LevelText}}
   <div>
-    <div class="o-title">{{.LevelText}}</div>
-    <div class="o-sub">{{.SourcesOK}}/{{.SourcesTotal}} 个来源正常 · 上次采集 {{since .LastRun}} · Worker {{.WorkersAlive}} 个在线{{if .Paused}} · 管理员已暂停自动采集{{end}}</div>
+    <div class="o-title">{{t .LevelText}}</div>
+    <div class="o-sub">{{tf "%d/%d 个来源正常" .SourcesOK .SourcesTotal}} · {{t "上次采集"}} {{since .LastRun}} · {{tf "Worker %d 个在线" .WorkersAlive}}{{if .Paused}} · {{t "管理员已暂停自动采集"}}{{end}}</div>
   </div>
 </div>
 
 <div class="kpis section" style="margin-top:16px">
-  <div class="kpi"><div class="k-label">已收录资源</div><div class="k-value">{{compact .Resources}}</div><div class="k-foot"><span class="small">30 天每日新增</span>{{sparkline .Daily30 "近 30 天每日新增资源"}}</div></div>
-  <div class="kpi"><div class="k-label">24 小时新增</div><div class="k-value">{{.New24h}}</div><div class="k-foot">{{deltaText .New24h .NewPrev24h}}</div></div>
-  <div class="kpi"><div class="k-label">24 小时更新</div><div class="k-value">{{.Updated24h}}</div><div class="k-foot"><span class="small">已有资源出现新链接或元数据</span></div></div>
-  <div class="kpi"><div class="k-label">24 小时采集运行</div><div class="k-value">{{.Runs24h}}</div><div class="k-foot"><span class="small">其中失败 {{.RunsFailed24h}} 次</span></div></div>
+  <div class="kpi"><div class="k-label">{{t "已收录资源"}}</div><div class="k-value">{{compact .Resources}}</div><div class="k-foot"><span class="small">{{t "30 天每日新增"}}</span>{{sparkline .Daily30 (t "近 30 天每日新增资源")}}</div></div>
+  <div class="kpi"><div class="k-label">{{t "24 小时新增"}}</div><div class="k-value">{{.New24h}}</div><div class="k-foot">{{deltaText .New24h .NewPrev24h}}</div></div>
+  <div class="kpi"><div class="k-label">{{t "24 小时更新"}}</div><div class="k-value">{{.Updated24h}}</div><div class="k-foot"><span class="small">{{t "已有资源出现新链接或元数据"}}</span></div></div>
+  <div class="kpi"><div class="k-label">{{t "24 小时采集运行"}}</div><div class="k-value">{{.Runs24h}}</div><div class="k-foot"><span class="small">{{tf "其中失败 %d 次" .RunsFailed24h}}</span></div></div>
 </div>
 
 <section class="panel section">
-  <div class="panel-head"><h2>每小时新增与更新</h2><span class="sub">最近 48 小时 · 北京时间</span>
-    <div class="actions legend"><span><span class="sw s1"></span>新增</span><span><span class="sw s2"></span>更新</span></div></div>
+  <div class="panel-head"><h2>{{t "每小时新增与更新"}}</h2><span class="sub">{{t "最近 48 小时 · 北京时间"}}</span>
+    <div class="actions legend"><span><span class="sw s1"></span>{{t "新增"}}</span><span><span class="sw s2"></span>{{t "更新"}}</span></div></div>
   <div class="panel-body">{{hourlyChart .Hourly true}}
-    <details class="table-view"><summary>查看数据表</summary>{{hourlyTable .Hourly}}</details></div>
+    <details class="table-view"><summary>{{t "查看数据表"}}</summary>{{hourlyTable .Hourly}}</details></div>
 </section>
 
 <section class="panel section">
-  <div class="panel-head"><h2>数据来源</h2><span class="sub">采集器与网盘搜索引擎 · 最近 24 小时运行 · 近 7 天每日新增（全网爬虫覆盖的网站见下方）</span></div>
+  <div class="panel-head"><h2>{{t "数据来源"}}</h2><span class="sub">{{t "采集器与网盘搜索引擎 · 最近 24 小时运行 · 近 7 天每日新增（全网爬虫覆盖的网站见下方）"}}</span></div>
   <div class="table-wrap"><table>
-    <thead><tr><th>来源</th><th>状态</th><th>上次成功</th><th>24 小时运行</th><th class="num">24 小时新增</th><th>近 7 天</th></tr></thead>
+    <thead><tr><th>{{t "来源"}}</th><th>{{t "状态"}}</th><th>{{t "上次成功"}}</th><th>{{t "24 小时运行"}}</th><th class="num">{{t "24 小时新增"}}</th><th>{{t "近 7 天"}}</th></tr></thead>
     <tbody>
     {{range .Sources}}{{if .Enabled}}<tr>
-      <td><strong>{{.Name}}</strong></td>
-      <td>{{statusBadge .Level .LevelText}}{{if .Cooldown}}<div class="small faint">冷却至 {{datetime .Cooldown}}</div>{{end}}</td>
+      <td><strong>{{t .Name}}</strong></td>
+      <td>{{statusBadge .Level .LevelText}}{{if .Cooldown}}<div class="small faint">{{t "冷却至"}} {{datetime .Cooldown}}</div>{{end}}</td>
       <td>{{since .LastSuccess}}</td>
       <td>{{runBar .OK24h .Partial24h .Failed24h}}</td>
       <td class="num">{{.Created24h}}</td>
-      <td>{{sparkline .Daily7d (printf "%s 近 7 天每日新增" .Name)}}</td>
+      <td>{{sparkline .Daily7d (printf "%s · %s" (t .Name) (t "近 7 天"))}}</td>
     </tr>{{end}}{{end}}
     </tbody>
   </table></div>
 </section>
 
 <section class="panel section">
-  <div class="panel-head"><h2>资源来源网站</h2><span class="sub">全网爬虫已收录 {{.WebSites}} 个网站，其中 {{.ResourceSites}} 个提供了网盘/磁力资源 · 近 7 天按新增资源排序</span></div>
-  <div class="panel-body">{{if .SiteSources}}{{hbars .SiteSources 15 "/sites?q="}}{{else}}<p class="faint">爬虫还没有从网站发现资源。</p>{{end}}</div>
+  <div class="panel-head"><h2>{{t "资源来源网站"}}</h2><span class="sub">{{tf "全网爬虫已收录 %d 个网站，其中 %d 个提供了网盘/磁力资源" .WebSites .ResourceSites}} · {{t "近 7 天按新增资源排序"}}</span></div>
+  <div class="panel-body">{{if .SiteSources}}{{hbars .SiteSources 15 "/sites?q="}}{{else}}<p class="faint">{{t "爬虫还没有从网站发现资源。"}}</p>{{end}}</div>
 </section>
 
 <div class="grid-3 section">
-  <section class="panel"><div class="panel-head"><h2>内容分类</h2></div><div class="panel-body">{{hbars .Categories 8 "/c/"}}</div></section>
-  <section class="panel"><div class="panel-head"><h2>链接平台</h2></div><div class="panel-body">{{hbars .Providers 8 "/search?provider="}}</div></section>
-  <section class="panel"><div class="panel-head"><h2>网盘链接检查</h2><span class="sub">不含磁力</span></div><div class="panel-body">{{hbars .CheckStates 8 ""}}
-    <p class="small faint" style="margin-top:10px">近 7 天检查 {{.Checks7d}} 次，判定有效 {{.ChecksValid7d}} 次。403、限流和验证码不会被判为失效。</p></div></section>
+  <section class="panel"><div class="panel-head"><h2>{{t "内容分类"}}</h2></div><div class="panel-body">{{hbars .Categories 8 "/c/"}}</div></section>
+  <section class="panel"><div class="panel-head"><h2>{{t "链接平台"}}</h2></div><div class="panel-body">{{hbars .Providers 8 "/search?provider="}}</div></section>
+  <section class="panel"><div class="panel-head"><h2>{{t "网盘链接检查"}}</h2><span class="sub">{{t "不含磁力"}}</span></div><div class="panel-body">{{hbars .CheckStates 8 ""}}
+    <p class="small faint" style="margin-top:10px">{{tf "近 7 天检查 %d 次，判定有效 %d 次。" .Checks7d .ChecksValid7d}} {{t "403、限流和验证码不会被判为失效。"}}</p></div></section>
 </div>
 {{template "sysdetail" .Detail}}
 {{end}}

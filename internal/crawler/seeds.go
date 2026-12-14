@@ -16,3 +16,21 @@ var DefaultSeeds = []string{
 	"https://dyyjpro.com/", "https://www.gying.net/", "https://www.hdmoli.pro/", "https://www.kpkuang.fun/",
 	"https://www.libvio.mov/", "https://xzys.fun/", "http://www.mihdr.top/", "https://tv.yydsys.top/", "http://kkv.q-23.cn/",
 }
+
+// InternationalSeeds are starting points outside mainland China, used when 国际资源 is enabled
+// (for servers that can reach them, e.g. in Hong Kong): link directories and well-known places
+// that publish torrents/magnets or download links legitimately (open-source software, Linux
+// distributions, public-domain books and media, research datasets). The crawler follows their
+// links to further sites like any other seed.
+var InternationalSeeds = []string{
+	// link directories
+	"https://curlie.org/", "https://www.dmoz-odp.org/", "https://alternativeto.net/",
+	// open-source and Linux distributions (torrent/magnet downloads)
+	"https://distrowatch.com/", "https://linuxtracker.org/", "https://www.fosshub.com/", "https://sourceforge.net/",
+	"https://ubuntu.com/download/alternative-downloads", "https://www.debian.org/CD/torrent-cd/", "https://archlinux.org/download/",
+	// public-domain and openly licensed media, books and datasets
+	"https://archive.org/", "https://www.gutenberg.org/", "https://academictorrents.com/", "https://www.legittorrents.info/",
+	"https://webtorrent.io/free-torrents", "https://www.publicdomaintorrents.info/", "https://commons.wikimedia.org/",
+	// community indexes of file shares
+	"https://www.reddit.com/r/opendirectories/", "https://news.ycombinator.com/",
+}

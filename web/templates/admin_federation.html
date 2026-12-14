@@ -1,0 +1,68 @@
+{{define "admin_federation.html"}}{{template "top" .}}{{template "adminnav" .}}
+{{with .Data}}
+<div class="page-head"><h1>数据共享</h1>
+  <p class="sub">多台 LinkRadar 实例可以把各自搜刮到的资源汇总到一台中心服务器，由它去重、整理后再同步给其他实例。共享默认关闭，需要在这里主动开启。共享的内容只有资源标题、简介、分类、大小、分享链接/磁力链接、提取码和来源网页地址，不含任何账号、访问日志或搜索记录。</p></div>
+
+<nav class="tabs" aria-label="设置分区"><a href="#participant">共享与同步</a><a href="#hub">中心服务器模式</a></nav>
+
+<section class="panel section" id="participant">
+  <div class="panel-head"><h2>共享与同步</h2><span class="sub">本实例作为参与者：把自己搜刮的数据共享给中心服务器，或直接使用中心服务器的资源库</span></div>
+  <div class="panel-body">
+  <form method="post" action="/admin/federation" class="settings-form">{{template "csrf" $}}<input type="hidden" name="section" value="participant">
+    <div class="form-grid two">
+      <label>中心服务器地址 <input type="url" name="hub_url" value="{{.Push.HubURL}}" placeholder="https://hub.example.com" spellcheck="false"><span class="hint">中心服务器管理员提供的网址</span></label>
+      <label>实例令牌 <input type="password" name="token" value="" autocomplete="off" placeholder="{{if .Push.HasToken}}已保存（留空则不修改）{{else}}lrf_…{{end}}" spellcheck="false"><span class="hint">由中心服务器在「中心服务器模式」中创建，只保存在本实例数据库</span></label>
+    </div>
+    {{if .Push.HasToken}}<label class="check-inline"><input type="checkbox" name="clear_token"> 删除已保存的令牌</label>{{end}}
+    <div class="switch-row"><div class="sw-text"><div class="sw-title">共享我搜刮的数据</div><div class="hint">定期把本实例自己发现的新资源和更新推送到中心服务器。从中心服务器同步来的数据不会再推回去。</div></div>
+      <label class="switch"><input type="checkbox" name="share" {{if .Push.Enabled}}checked{{end}} aria-label="共享我搜刮的数据"><span></span></label></div>
+    <div class="switch-row"><div class="sw-text"><div class="sw-title">使用中心服务器的资源库</div><div class="hint">定期把中心服务器的资源同步到本实例，省去自己长时间搜刮。需要对方为令牌开启「允许同步」。</div></div>
+      <label class="switch"><input type="checkbox" name="pull" {{if .Pull.Enabled}}checked{{end}} aria-label="使用中心服务器的资源库"><span></span></label></div>
+    <div class="form-grid"><label>同步间隔（分钟） <input type="number" name="interval" value="{{.Push.Interval}}" min="5" max="1440"></label></div>
+    <button type="submit" class="primary">保存共享设置</button>
+  </form>
+  <div class="table-wrap" style="margin-top:16px"><table><thead><tr><th>方向</th><th>状态</th><th>上次运行</th><th>上次成功</th><th class="num">24 小时条目</th><th>最近错误</th></tr></thead><tbody>
+    {{range $k, $v := (list "push" "pull")}}{{$f := $.Data.Push}}{{if eq $v "pull"}}{{$f = $.Data.Pull}}{{end}}
+    <tr><td>{{if eq $v "push"}}共享到中心服务器{{else}}从中心服务器同步{{end}}</td>
+      <td>{{if not $f.Enabled}}<span class="faint">未开启</span>{{else if eq $f.Status "ok"}}<span class="ok">正常</span>{{else if eq $f.Status "idle"}}<span class="faint">等待首次运行</span>{{else}}<span class="warn">{{$f.Status}}</span>{{end}}</td>
+      <td>{{since $f.LastRun}}</td><td>{{since $f.LastOK}}</td><td class="num">{{$f.Staged24h}}</td><td class="small faint">{{$f.LastError}}</td></tr>{{end}}
+  </tbody></table></div>
+  <p class="small faint" style="margin-top:8px">运行记录也在 <a href="/admin/sources/fed-push">来源 · 共享到中心服务器</a> 和 <a href="/admin/sources/fed-pull">来源 · 从中心服务器同步</a>。</p>
+  </div>
+</section>
+
+<section class="panel section" id="hub">
+  <div class="panel-head"><h2>中心服务器模式</h2><span class="sub">本实例作为中心服务器：接收其他实例共享的数据，并向获授权的实例提供同步</span></div>
+  <div class="panel-body">
+  {{if .NewToken}}<div class="banner warn" role="status"><strong>新的实例令牌（只显示这一次）：</strong><code class="uri" style="display:block;margin-top:6px;user-select:all">{{.NewToken}}</code>
+    <button type="button" class="sm" data-copy="{{.NewToken}}" style="margin-top:6px">复制</button> 请把它和本站地址一起填到对方实例的「共享与同步」里。本站只保存它的哈希值，之后无法再查看。</div>{{end}}
+  <form method="post" action="/admin/federation" class="settings-form">{{template "csrf" $}}<input type="hidden" name="section" value="hub">
+    <div class="switch-row"><div class="sw-text"><div class="sw-title">作为中心服务器</div><div class="hint">开启后 <code>/api/federation/v1/push</code> 与 <code>/api/federation/v1/export</code> 接受持有令牌的实例访问；收到的数据进入暂存区，由采集进程按同样的规则去重、分类和入库。</div></div>
+      <label class="switch"><input type="checkbox" name="hub_enabled" {{if .Hub}}checked{{end}} aria-label="作为中心服务器"><span></span></label></div>
+    <button type="submit" class="primary">保存</button>
+  </form>
+
+  <h3 class="sub-h">已授权的实例</h3>
+  <div class="table-wrap"><table><thead><tr><th>名称</th><th>令牌</th><th>权限</th><th class="num">已接收</th><th class="num">已同步出</th><th>最近推送</th><th>最近同步</th><th></th></tr></thead><tbody>
+    {{range .Peers}}<tr{{if not .Enabled}} class="faint"{{end}}>
+      <td>{{.Name}}</td><td class="small"><code>lrf_…{{.Hint}}</code></td>
+      <td class="small">{{if .CanPush}}共享{{end}}{{if and .CanPush .CanPull}} · {{end}}{{if .CanPull}}同步{{end}}</td>
+      <td class="num">{{.Pushed}}</td><td class="num">{{.Pulled}}</td><td>{{since .LastPush}}</td><td>{{since .LastPull}}</td>
+      <td><form method="post" action="/admin/federation">{{template "csrf" $}}<input type="hidden" name="section" value="peer_toggle"><input type="hidden" name="id" value="{{.ID}}">
+        <button type="submit" class="sm">{{if .Enabled}}停用{{else}}启用{{end}}</button></form></td></tr>
+    {{else}}<tr><td colspan="8" class="faint">还没有授权任何实例。</td></tr>{{end}}
+  </tbody></table></div>
+
+  <h3 class="sub-h">新建实例令牌</h3>
+  <form method="post" action="/admin/federation" class="settings-form">{{template "csrf" $}}<input type="hidden" name="section" value="new_peer">
+    <div class="form-grid">
+      <label>实例名称 <input name="name" maxlength="60" required placeholder="例如：张三的 NAS"></label>
+    </div>
+    <label class="check-inline"><input type="checkbox" name="can_push" checked> 允许共享（向本站推送数据）</label>
+    <label class="check-inline"><input type="checkbox" name="can_pull"> 允许同步（读取本站资源库）</label>
+    <button type="submit" class="primary">创建令牌</button>
+  </form>
+  </div>
+</section>
+{{end}}
+{{template "bottom" .}}{{end}}

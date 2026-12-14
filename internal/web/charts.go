@@ -31,12 +31,30 @@ func niceMax(v int) int {
 	return v
 }
 
-func compact(n int) string {
-	switch {
-	case n >= 1_000_000:
-		return fmt.Sprintf("%.1fM", float64(n)/1e6)
-	case n >= 10_000:
-		return fmt.Sprintf("%.1f万", float64(n)/1e4)
+func compact(n int) string { return compactIn("zh-CN", n) }
+
+// compactIn shortens large counts the way readers of lang expect: 万/만 groups of 10⁴ in
+// Chinese, Japanese and Korean, K/M elsewhere.
+func compactIn(lang string, n int) string {
+	switch lang {
+	case "zh-CN", "zh-TW", "ja", "ko":
+		unit := map[string]string{"ko": "만"}[lang]
+		if unit == "" {
+			unit = "万"
+		}
+		switch {
+		case n >= 100_000_000:
+			return fmt.Sprintf("%.1f亿", float64(n)/1e8)
+		case n >= 10_000:
+			return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/1e4), ".0") + unit
+		}
+	default:
+		switch {
+		case n >= 1_000_000:
+			return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/1e6), ".0") + "M"
+		case n >= 10_000:
+			return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/1e3), ".0") + "K"
+		}
 	}
 	return fmt.Sprintf("%d", n)
 }
@@ -52,7 +70,7 @@ func roundTopBar(x, y, w, h float64, class string) string {
 }
 
 // hourlyChart: stacked bars (新增 series-1 at the baseline, 更新 series-2 on top) per hour.
-func hourlyChart(points []metrics.HourPoint, showUpdated bool) template.HTML {
+func hourlyChart(tr func(string) string, points []metrics.HourPoint, showUpdated bool) template.HTML {
 	const W, H, padL, padR, padT, padB = 720.0, 200.0, 36.0, 8.0, 12.0, 26.0
 	maxV := 0
 	for _, p := range points {
@@ -68,7 +86,7 @@ func hourlyChart(points []metrics.HourPoint, showUpdated bool) template.HTML {
 	slot := plotW / n
 	bw := math.Max(2, slot-2) // 2px surface gap between adjacent bars
 	var b strings.Builder
-	fmt.Fprintf(&b, `<svg class="chart" viewBox="0 0 %.0f %.0f" role="img" aria-label="每小时新增与更新资源数（最近 %d 小时）" preserveAspectRatio="none">`, W, H, len(points))
+	fmt.Fprintf(&b, `<svg class="chart" viewBox="0 0 %.0f %.0f" role="img" aria-label="%s" preserveAspectRatio="none">`, W, H, esc(fmt.Sprintf(tr("每小时新增与更新资源数（最近 %d 小时）"), len(points))))
 	for i := 0; i <= 2; i++ {
 		v := top * i / 2
 		y := padT + plotH - plotH*float64(v)/float64(top)
@@ -84,9 +102,9 @@ func hourlyChart(points []metrics.HourPoint, showUpdated bool) template.HTML {
 		}
 		base := padT + plotH
 		local := p.Start.In(cst)
-		tip := fmt.Sprintf("%s %02d:00–%02d:00 · 新增 %d", local.Format("01-02"), local.Hour(), (local.Hour()+1)%24, p.Created)
+		tip := fmt.Sprintf("%s %02d:00–%02d:00 · %s %d", local.Format("01-02"), local.Hour(), (local.Hour()+1)%24, tr("新增"), p.Created)
 		if showUpdated {
-			tip += fmt.Sprintf(" · 更新 %d", p.Updated)
+			tip += fmt.Sprintf(" · %s %d", tr("更新"), p.Updated)
 		}
 		fmt.Fprintf(&b, `<g class="bar-g"><title>%s</title><rect class="hit" x="%.1f" y="%.0f" width="%.1f" height="%.0f"/>`, esc(tip), padL+float64(i)*slot, padT, slot, plotH)
 		if hu > 0 && hc > 0 {
@@ -109,9 +127,9 @@ func hourlyChart(points []metrics.HourPoint, showUpdated bool) template.HTML {
 }
 
 // hourlyTable is the accessible table view of hourlyChart (non-zero hours only).
-func hourlyTable(points []metrics.HourPoint) template.HTML {
+func hourlyTable(tr func(string) string, points []metrics.HourPoint) template.HTML {
 	var b strings.Builder
-	b.WriteString(`<table class="data-table"><thead><tr><th>时段</th><th>新增</th><th>更新</th></tr></thead><tbody>`)
+	fmt.Fprintf(&b, `<table class="data-table"><thead><tr><th>%s</th><th>%s</th><th>%s</th></tr></thead><tbody>`, tr("时段"), tr("新增"), tr("更新"))
 	rows := 0
 	for i := len(points) - 1; i >= 0; i-- {
 		p := points[i]
@@ -122,7 +140,7 @@ func hourlyTable(points []metrics.HourPoint) template.HTML {
 		fmt.Fprintf(&b, `<tr><td>%s</td><td>%d</td><td>%d</td></tr>`, p.Start.In(cst).Format("01-02 15:00"), p.Created, p.Updated)
 	}
 	if rows == 0 {
-		b.WriteString(`<tr><td colspan="3">该时段内没有新增或更新</td></tr>`)
+		fmt.Fprintf(&b, `<tr><td colspan="3">%s</td></tr>`, tr("该时段内没有新增或更新"))
 	}
 	b.WriteString(`</tbody></table>`)
 	return template.HTML(b.String())
@@ -161,7 +179,7 @@ func joinInts(v []int) string {
 }
 
 // hbars: horizontal magnitude bars (one hue), value printed in text ink at the end.
-func hbars(items []metrics.NamedCount, limit int, linkPrefix string) template.HTML {
+func hbars(tr func(string) string, items []metrics.NamedCount, limit int, linkPrefix string) template.HTML {
 	if limit > 0 && len(items) > limit {
 		other := metrics.NamedCount{Key: "", Name: "其他", Count: 0}
 		for _, it := range items[limit-1:] {
@@ -177,25 +195,26 @@ func hbars(items []metrics.NamedCount, limit int, linkPrefix string) template.HT
 	b.WriteString(`<ul class="hbars">`)
 	for _, it := range items {
 		w := 100 * float64(it.Count) / float64(maxV)
-		name := esc(it.Name)
+		label := tr(it.Name)
+		name := esc(label)
 		if linkPrefix != "" && it.Key != "" {
 			name = fmt.Sprintf(`<a href="%s%s">%s</a>`, linkPrefix, esc(it.Key), name)
 		}
 		fmt.Fprintf(&b, `<li title="%s：%d"><span class="hb-label">%s</span><span class="hb-track"><span class="hb-fill" style="width:%.1f%%"></span></span><span class="hb-value">%s</span></li>`,
-			esc(it.Name), it.Count, name, math.Max(w, 0.8), compact(it.Count))
+			esc(label), it.Count, name, math.Max(w, 0.8), compact(it.Count))
 	}
 	if len(items) == 0 {
-		b.WriteString(`<li class="muted">暂无数据</li>`)
+		fmt.Fprintf(&b, `<li class="muted">%s</li>`, tr("暂无数据"))
 	}
 	b.WriteString(`</ul>`)
 	return template.HTML(b.String())
 }
 
 // runBar: thin segmented status bar for a source's 24h runs, counts as text beside it.
-func runBar(ok, partial, failed int) template.HTML {
+func runBar(tr func(string) string, ok, partial, failed int) template.HTML {
 	total := ok + partial + failed
 	if total == 0 {
-		return template.HTML(`<span class="muted small">24 小时内未运行</span>`)
+		return template.HTML(`<span class="muted small">` + esc(tr("24 小时内未运行")) + `</span>`)
 	}
 	seg := func(n int, cls string) string {
 		if n == 0 {
@@ -203,8 +222,9 @@ func runBar(ok, partial, failed int) template.HTML {
 		}
 		return fmt.Sprintf(`<span class="seg %s" style="flex:%d"></span>`, cls, n)
 	}
-	return template.HTML(fmt.Sprintf(`<span class="runbar" title="成功 %d · 部分 %d · 失败 %d"><span class="segbar">%s%s%s</span><span class="small">%d 成功 · %d 部分 · %d 失败</span></span>`,
-		ok, partial, failed, seg(ok, "st-good"), seg(partial, "st-warning"), seg(failed, "st-critical"), ok, partial, failed))
+	txt := esc(fmt.Sprintf(tr("%d 成功 · %d 部分 · %d 失败"), ok, partial, failed))
+	return template.HTML(fmt.Sprintf(`<span class="runbar" title="%s"><span class="segbar">%s%s%s</span><span class="small">%s</span></span>`,
+		txt, seg(ok, "st-good"), seg(partial, "st-warning"), seg(failed, "st-critical"), txt))
 }
 
 // statusBadge: status color always paired with an icon and a text label.
@@ -216,18 +236,18 @@ func statusBadge(level, text string) template.HTML {
 	return template.HTML(fmt.Sprintf(`<span class="status st-%s"><span class="status-ico" aria-hidden="true">%s</span>%s</span>`, esc(level), icon, esc(text)))
 }
 
-func deltaText(cur, prev int) template.HTML {
+func deltaText(tr func(string) string, cur, prev int) template.HTML {
 	if prev == 0 && cur == 0 {
-		return template.HTML(`<span class="delta">与前 24 小时持平</span>`)
+		return template.HTML(`<span class="delta">` + esc(tr("与前 24 小时持平")) + `</span>`)
 	}
 	d := cur - prev
 	cls, sign := "delta-up", "+"
 	if d < 0 {
 		cls, sign = "delta-down", ""
 	} else if d == 0 {
-		return template.HTML(`<span class="delta">与前 24 小时持平</span>`)
+		return template.HTML(`<span class="delta">` + esc(tr("与前 24 小时持平")) + `</span>`)
 	}
-	return template.HTML(fmt.Sprintf(`<span class="delta %s">%s%d 较前 24 小时</span>`, cls, sign, d))
+	return template.HTML(fmt.Sprintf(`<span class="delta %s">%s</span>`, cls, esc(fmt.Sprintf(tr("%s%d 较前 24 小时"), sign, d))))
 }
 
 func since(t *time.Time) string {
