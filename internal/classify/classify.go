@@ -92,7 +92,7 @@ func NewEngine(rules []Rule) *Engine { return NewEngineWithTree(rules, nil) }
 // NewEngineWithTree builds an engine aware of the category tree (child slug -> parent slug).
 func NewEngineWithTree(rules []Rule, parents map[string]string) *Engine {
 	h := sha256.New()
-	fmt.Fprintf(h, "engine|library=%.2f\n", LibraryWeight)
+	fmt.Fprintf(h, "engine|library=%.2f|tags-v2\n", LibraryWeight)
 	keys := make([]string, 0, len(parents))
 	for k := range parents {
 		keys = append(keys, k)
@@ -382,9 +382,30 @@ var (
 	}
 )
 
-// Tags extracts conservative descriptive tags (resolution, year, language, packaging).
+// Genres and Regions are the facet vocabularies (题材 / 地区) shown on category pages.
+var Genres = []string{"剧情", "喜剧", "动作", "爱情", "科幻", "悬疑", "惊悚", "恐怖", "犯罪", "战争", "历史", "古装", "武侠", "奇幻",
+	"冒险", "家庭", "传记", "音乐", "歌舞", "运动", "灾难", "动画", "青春", "都市", "校园", "谍战", "仙侠", "玄幻", "穿越", "甜宠", "职场", "西部", "纪录"}
+
+var Regions = []string{"大陆", "香港", "台湾", "美国", "英国", "日本", "韩国", "泰国", "印度", "法国", "德国", "西班牙", "意大利", "加拿大", "澳大利亚", "俄罗斯"}
+
+var (
+	reYearLine   = regexp.MustCompile(`◎\s*年\s*代\s*((?:19|20)[0-9]{2})`)
+	reGenreLine  = regexp.MustCompile(`(?:◎\s*类\s*别|(?:类型|类别|题材|分类)\s*[:：])\s*([^\n◎]{1,60})`)
+	reRegionLine = regexp.MustCompile(`(?:◎\s*(?:产\s*地|国\s*家|地\s*区)|(?:产地|地区|国家)\s*[:：])\s*([^\n◎]{1,40})`)
+	regionAlias  = map[string]string{"中国大陆": "大陆", "中国内地": "大陆", "内地": "大陆", "中国": "大陆", "国产": "大陆", "中国香港": "香港",
+		"中国台湾": "台湾", "美国": "美国", "美剧": "美国", "英剧": "英国", "韩剧": "韩国", "日剧": "日本", "港剧": "香港", "台剧": "台湾", "泰剧": "泰国"}
+	// title words that name a region by themselves
+	regionTitle = []string{"国产剧", "美剧", "韩剧", "日剧", "港剧", "台剧", "泰剧", "英剧"}
+)
+
+// Tags extracts conservative descriptive tags: resolution, year, packaging, and for works the
+// genres and production region a page states (e.g. "◎类别 剧情/爱情", "◎产地 中国大陆").
 func Tags(in Input) []string {
 	t := textsearch.Normalize(in.Title)
+	desc := textsearch.Normalize(in.Description)
+	if len(desc) > 4000 {
+		desc = desc[:4000]
+	}
 	seen := map[string]bool{}
 	out := []string{}
 	add := func(s string) {
@@ -398,14 +419,52 @@ func Tags(in Input) []string {
 	}
 	if m := reYear.FindStringSubmatch(t); m != nil {
 		add(m[1])
+	} else if m := reYearLine.FindStringSubmatch(desc); m != nil {
+		add(m[1])
 	}
 	for _, r := range tagRule {
 		if strings.Contains(t, r.needle) {
 			add(r.tag)
 		}
 	}
-	if len(out) > 8 {
-		out = out[:8]
+	// genres: the stated genre line, else genre words in the title
+	genreText := t
+	if m := reGenreLine.FindStringSubmatch(desc); m != nil {
+		genreText = m[1]
+	}
+	ng := 0
+	for _, g := range Genres {
+		if ng < 3 && strings.Contains(genreText, g) {
+			add(g)
+			ng++
+		}
+	}
+	// region: the stated origin line, else a region word in the title
+	region := ""
+	if m := reRegionLine.FindStringSubmatch(desc); m != nil {
+		first := strings.FieldsFunc(m[1], func(r rune) bool { return r == '/' || r == ' ' || r == ',' || r == '、' || r == '|' })
+		if len(first) > 0 {
+			region = first[0]
+		}
+	} else {
+		for _, w := range regionTitle {
+			if strings.Contains(t, w) {
+				region = w
+				break
+			}
+		}
+	}
+	if a, ok := regionAlias[region]; ok {
+		region = a
+	}
+	for _, r := range Regions {
+		if region == r {
+			add(r)
+			break
+		}
+	}
+	if len(out) > 12 {
+		out = out[:12]
 	}
 	return out
 }

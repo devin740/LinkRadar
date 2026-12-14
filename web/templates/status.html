@@ -56,5 +56,6 @@
   <section class="panel"><div class="panel-head"><h2>网盘链接检查</h2><span class="sub">不含磁力</span></div><div class="panel-body">{{hbars .CheckStates 8 ""}}
     <p class="small faint" style="margin-top:10px">近 7 天检查 {{.Checks7d}} 次，判定有效 {{.ChecksValid7d}} 次。403、限流和验证码不会被判为失效。</p></div></section>
 </div>
+{{template "sysdetail" .Detail}}
 {{end}}
 {{template "bottom" .}}{{end}}

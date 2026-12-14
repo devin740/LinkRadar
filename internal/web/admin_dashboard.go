@@ -26,7 +26,7 @@ func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request) {
 	var staged struct{ Pending, Failed int }
 	_ = s.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE state='pending'), count(*) FILTER (WHERE state='failed') FROM staged_items`).Scan(&staged.Pending, &staged.Failed)
 	s.render(w, r, "admin_dashboard", "仪表盘", map[string]any{
-		"O": o, "Windows": []WindowStats{s.windowStats(ctx, "最近 24 小时", 24*time.Hour), s.windowStats(ctx, "最近 7 天", 7*24*time.Hour)},
+		"O": o, "Detail": s.Metrics.Detail(ctx), "Windows": []WindowStats{s.windowStats(ctx, "最近 24 小时", 24*time.Hour), s.windowStats(ctx, "最近 7 天", 7*24*time.Hour)},
 		"Events": s.recentEvents(ctx, 12), "Staged": staged, "Settings": st,
 		"RunSuccess": pctInt(o.Runs24h-o.RunsFailed24h, o.Runs24h), "CheckValid": pctInt(o.ChecksValid7d, o.Checks7d),
 		"Coverage": pctInt(o.Resources-o.Uncategorized, o.Resources),

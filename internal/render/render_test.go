@@ -4,10 +4,10 @@ import "testing"
 
 func TestLooksLikeShell(t *testing.T) {
 	cases := map[string]bool{
-		`<html><body><div id="app"></div><script src="/app.js"></script></body></html>`:                     true,
-		`<html><body><script>render()</script><p>x</p></body></html>`:                                         true,
+		`<html><body><div id="app"></div><script src="/app.js"></script></body></html>`:                          true,
+		`<html><body><script>render()</script><p>x</p></body></html>`:                                            true,
 		`<html><body><h1>标题</h1><p>` + string(make([]byte, 0)) + `这是一篇很长的文章` + longText() + `</p></body></html>`: false,
-		`<html><body><p>没有脚本的页面</p></body></html>`:                                                           false,
+		`<html><body><p>没有脚本的页面</p></body></html>`:                                                               false,
 	}
 	for in, want := range cases {
 		if got := LooksLikeShell([]byte(in)); got != want {

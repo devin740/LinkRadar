@@ -236,3 +236,59 @@ func since(t *time.Time) string {
 	}
 	return ago(*t)
 }
+
+// usageRing is a donut for a usage percentage (high is bad); pct < 0 means unknown.
+func usageRing(pct int, label string) template.HTML {
+	level := "good"
+	switch {
+	case pct < 0:
+		level = "idle"
+	case pct >= 90:
+		level = "serious"
+	case pct >= 70:
+		level = "warning"
+	}
+	const r = 26.0
+	circ := 2 * 3.14159265 * r
+	p := float64(max(min(pct, 100), 0)) / 100
+	text := fmt.Sprintf("%d%%", pct)
+	if pct < 0 {
+		text = "—"
+	}
+	return template.HTML(fmt.Sprintf(`<svg class="ring ring-%s" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="%s：%s"><title>%s：%s</title>`+
+		`<circle cx="32" cy="32" r="%.0f" class="ring-bg"/><circle cx="32" cy="32" r="%.0f" class="ring-fg" stroke-dasharray="%.1f %.1f" transform="rotate(-90 32 32)"/>`+
+		`<text x="32" y="36" text-anchor="middle">%s</text></svg>`, level, esc(label), text, esc(label), text, r, r, circ*p, circ, text))
+}
+
+// ring is a small donut gauge: value of total (or a percentage when total is 100), with the
+// number in the middle. Color by level: good (>= goodAt %), warning, serious.
+func ring(value, total int, label string) template.HTML {
+	pct := 0.0
+	if total > 0 {
+		pct = float64(value) / float64(total)
+	}
+	if pct > 1 {
+		pct = 1
+	}
+	level := "good"
+	switch {
+	case total <= 0:
+		level = "idle"
+	case pct < 0.5:
+		level = "serious"
+	case pct < 0.8:
+		level = "warning"
+	}
+	const r = 26.0
+	circ := 2 * 3.14159265 * r
+	text := fmt.Sprintf("%d%%", int(pct*100+0.5))
+	if total != 100 && total > 0 {
+		text = fmt.Sprintf("%d/%d", value, total)
+	}
+	if total <= 0 {
+		text = "—"
+	}
+	return template.HTML(fmt.Sprintf(`<svg class="ring ring-%s" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="%s：%s"><title>%s：%s</title>`+
+		`<circle cx="32" cy="32" r="%.0f" class="ring-bg"/><circle cx="32" cy="32" r="%.0f" class="ring-fg" stroke-dasharray="%.1f %.1f" transform="rotate(-90 32 32)"/>`+
+		`<text x="32" y="36" text-anchor="middle">%s</text></svg>`, level, esc(label), text, esc(label), text, r, r, circ*pct, circ, text))
+}

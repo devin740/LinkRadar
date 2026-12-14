@@ -26,6 +26,7 @@ import (
 	"github.com/devin740/LinkRadar/internal/netsearch"
 	"github.com/devin740/LinkRadar/internal/render"
 	"github.com/devin740/LinkRadar/internal/settings"
+	"github.com/devin740/LinkRadar/internal/sysstat"
 )
 
 const Version = "1.0.0"
@@ -292,7 +293,8 @@ func (rt *Runtime) schedulerLoop(ctx context.Context) {
 
 func (rt *Runtime) heartbeat(ctx context.Context) {
 	info, _ := json.Marshal(map[string]any{"lanes": map[string]int{"background": rt.Cfg.WorkersBackground, "interactive": rt.Cfg.WorkersInteractive,
-		"check": rt.Cfg.WorkersCheck, "maintenance": rt.Cfg.WorkersMaintenance}, "llm": rt.LLM.Enabled()})
+		"check": rt.Cfg.WorkersCheck, "maintenance": rt.Cfg.WorkersMaintenance}, "llm": rt.LLM.Enabled(), "sys": sysstat.Read(),
+		"render": rt.Render != nil})
 	_, _ = rt.Pool.Exec(ctx, `INSERT INTO worker_heartbeats (worker_id, role, version, started_at, seen_at, info) VALUES ($1,'worker',$2,$3,now(),$4)
 		ON CONFLICT (worker_id) DO UPDATE SET seen_at=now(), info=$4`, rt.Owner, Version, rt.startedAt, info)
 }

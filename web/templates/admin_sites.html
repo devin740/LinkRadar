@@ -19,8 +19,8 @@
     <div class="panel-body">
       <form method="get" action="/admin/sites" class="inline-row">
         <label>搜索 <input type="search" name="q" value="{{.Filter.Query}}"></label>
-        <label>分类 <select name="cat"><option value="">全部</option>{{range .Categories}}<option value="{{.Slug}}" {{if eq .Slug $.Data.Filter.Category}}selected{{end}}>{{.Icon}} {{.Name}}（{{.Count}}）</option>{{end}}</select></label>
-        <label>状态 <select name="status"><option value="">全部</option>{{range $k := (slice "ok" "pending" "unreachable" "blocked" "hidden")}}<option value="{{$k}}" {{if eq ($.Query.Get "status") $k}}selected{{end}}>{{siteStatus $k}}</option>{{end}}</select></label>
+        <label>分类 <select name="cat"><option value="">全部</option>{{range .Categories}}<option value="{{.Slug}}" {{if eq .Slug $.Data.Filter.Category}}selected{{end}}>{{.Icon}} {{.Name}}（{{.Count}}）</option>{{range .Children}}<option value="{{.Slug}}" {{if eq .Slug $.Data.Filter.Category}}selected{{end}}>　· {{.Name}}（{{.Count}}）</option>{{end}}{{end}}</select></label>
+        <label>状态 <select name="status"><option value="">全部</option>{{range $k := (list "ok" "pending" "unreachable" "blocked" "hidden")}}<option value="{{$k}}" {{if eq ($.Query.Get "status") $k}}selected{{end}}>{{siteStatus $k}}</option>{{end}}</select></label>
         <label class="check"><input type="checkbox" name="resource" value="1" {{if .Filter.Resource}}checked{{end}}> 仅资源站点</label>
         <button type="submit">筛选</button>
       </form>
@@ -29,7 +29,7 @@
         <tbody>{{range .Listing.Cards}}<tr>
           <td><a href="/sites/{{.ID}}" target="_blank" rel="noopener">{{.Name}}</a><div class="faint small">{{.Host}}</div></td>
           <td><form method="post" action="/admin/sites" class="inline">{{template "csrf" $}}<input type="hidden" name="action" value="site"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="back" value="{{$.Path}}?{{$.Query.Encode}}">
-            <select name="category" aria-label="分类" data-autosubmit>{{$c := .Category}}{{range $.Data.Categories}}<option value="{{.Slug}}" {{if eq .Slug $c}}selected{{end}}>{{.Name}}</option>{{end}}</select>
+            <select name="category" aria-label="分类" data-autosubmit>{{$c := .Category}}{{range $.Data.Categories}}<option value="{{.Slug}}" {{if eq .Slug $c}}selected{{end}}>{{.Name}}</option>{{range .Children}}<option value="{{.Slug}}" {{if eq .Slug $c}}selected{{end}}>　· {{.Name}}</option>{{end}}{{end}}</select>
             <noscript><button>改</button></noscript></form></td>
           <td>{{siteStatus .Status}}</td>
           <td class="num">{{.Inbound}}</td><td class="num">{{.ResourceLinks}}</td><td class="nowrap">{{ago .FirstSeen}}</td>
@@ -47,7 +47,7 @@
     <section class="panel"><div class="panel-head"><h2>种子网址</h2></div>
       <div class="panel-body">
         <form method="post" action="/admin/sites">{{template "csrf" $}}<input type="hidden" name="action" value="seeds">
-          <label>爬虫的起点，每行一个（网址导航站、资源博客等链接多的页面效果最好）
+          <label>爬虫的起点，每行一个（网址大全类网站、资源博客等链接多的页面效果最好）
             <textarea name="seeds" rows="12" spellcheck="false">{{.Seeds}}</textarea></label>
           <label>排除的域名，每行一个（含其子域名）
             <textarea name="exclude" rows="4" spellcheck="false">{{.Exclude}}</textarea></label>

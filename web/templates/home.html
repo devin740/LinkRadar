@@ -10,13 +10,14 @@
   </form>
   {{if .Hot}}<div class="chips"><span class="label">热门搜索</span>{{range .Hot}}<a class="chip" href="/search?q={{.}}">{{.}}</a>{{end}}</div>{{end}}
   {{with .Overview}}
-  <div class="kpis">
+  <div class="kpis gauges">
     <div class="kpi"><div class="k-label">已收录资源</div><div class="k-value">{{compact .Resources}}</div>
-      <div class="k-foot"><span class="small">近 30 天每日新增</span>{{sparkline .Daily30 "近 30 天每日新增资源"}}</div></div>
-    <div class="kpi"><div class="k-label">24 小时新增</div><div class="k-value">{{.New24h}}</div><div class="k-foot">{{deltaText .New24h .NewPrev24h}}</div></div>
-    <div class="kpi"><div class="k-label">链接记录</div><div class="k-value">{{compact .Links}}</div><div class="k-foot"><span class="small">{{len .Providers}} 个平台</span></div></div>
-    <div class="kpi"><div class="k-label">采集状态</div><div class="k-value" style="font-size:1.1rem;margin-top:10px">{{statusBadge .Level .LevelText}}</div>
-      <div class="k-foot"><span class="small">来源 {{.SourcesOK}}/{{.SourcesTotal}} 正常 · 上次 {{since .LastRun}}</span></div></div>
+      <div class="k-foot"><span class="small">30 天每日新增</span>{{sparkline .Daily30 "近 30 天每日新增资源"}}</div></div>
+    <div class="kpi"><div class="k-label">24 小时新增</div><div class="k-value">{{compact .New24h}}</div><div class="k-foot">{{deltaText .New24h .NewPrev24h}}</div></div>
+    <div class="kpi"><div class="k-label">已收录网站</div><div class="k-value">{{compact .WebSites}}</div><div class="k-foot"><span class="small">{{.ResourceSites}} 个有资源</span></div></div>
+    <div class="kpi"><div class="k-label">爬虫速度</div><div class="k-value">{{compact .PagesHour}}<small class="unit"> 页/时</small></div><div class="k-foot"><span class="small">24 小时 {{compact .PagesDay}} 页 · 队列 {{compact .CrawlQueue}}</span></div></div>
+    <div class="kpi kpi-ring"><div>{{ring .SourcesOK .SourcesTotal "来源在线"}}</div><div><div class="k-label">来源在线</div><div class="k-foot">{{statusBadge .Level .LevelText}}</div></div></div>
+    <div class="kpi kpi-ring"><div>{{if ge .LinkValidPct 0}}{{ring .LinkValidPct 100 "链接有效率"}}{{else}}{{ring 0 0 "链接有效率"}}{{end}}</div><div><div class="k-label">链接有效率</div><div class="k-foot"><span class="small">已检查的网盘链接</span></div></div></div>
   </div>
   {{end}}
 </section>

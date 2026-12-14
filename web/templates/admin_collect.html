@@ -1,0 +1,103 @@
+{{define "admin_collect.html"}}{{template "top" .}}{{template "adminnav" .}}
+{{with .Data}}
+<div class="page-head"><h1>采集设置</h1>
+  <p class="sub">控制全网爬虫、关键词采集、网盘搜索引擎和站点来源。保存后在下一轮运行时生效，无需重启。全局开关（暂停全部采集、成人内容、联网搜索限流、链接检查）在 <a href="/admin/settings">系统设置</a>。</p></div>
+
+<nav class="tabs" aria-label="设置分区">
+  <a href="#crawler">全网爬虫</a><a href="#harvest">关键词采集</a><a href="#engines">网盘搜索引擎</a><a href="#sites">站点来源</a>
+</nav>
+
+{{with .Crawler}}{{$cc := $.Data.CC}}
+<section class="panel section" id="crawler">
+  <div class="panel-head"><h2>全网爬虫</h2><span class="sub">从种子网址沿链接发现网站，收录网址并提取资源链接</span></div>
+  <div class="panel-body">
+  <form method="post" action="/admin/collect" class="settings-form">{{template "csrf" $}}<input type="hidden" name="section" value="crawler">
+    <div class="switch-row"><div class="sw-text"><div class="sw-title">启用全网爬虫</div><div class="hint">关闭后不再抓取新页面；已收录的网址与资源保留。</div></div>
+      <label class="switch"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}} aria-label="启用全网爬虫"><span></span></label></div>
+    <div class="switch-row"><div class="sw-text"><div class="sw-title">动态页面渲染</div><div class="hint">静态 HTML 是空壳（内容靠 JavaScript 生成）时，用无头浏览器打开后再读取。较耗内存。</div></div>
+      <label class="switch"><input type="checkbox" name="render" {{if not $cc.NoRender}}checked{{end}} aria-label="动态页面渲染"><span></span></label></div>
+    <h3 class="sub-h">速度</h3>
+    <div class="form-grid">
+      <label>并发数 <input type="number" name="concurrency" value="{{.Concurrency}}" min="1" max="64"><span class="hint">同时抓取的页面数（不同网站之间）</span></label>
+      <label>每轮最多页数 <input type="number" name="pages_per_run" value="{{.PageBudget}}" min="50" max="50000"></label>
+      <label>每轮最长分钟 <input type="number" name="run_minutes" value="{{$cc.RunMinutes}}" min="1" max="55"></label>
+      <label>调度间隔（秒） <input type="number" name="run_interval" value="{{mul .IntervalMin 60}}" min="60" max="3600"></label>
+      <label>同一网站请求间隔（毫秒） <input type="number" name="host_interval_ms" value="{{.RequestMS}}" min="500" max="60000"><span class="hint">robots.txt 要求更长时以其为准</span></label>
+      <label>队列上限 <input type="number" name="queue_cap" value="{{$cc.QueueCap}}" min="1000"><span class="hint">超过后只收高价值链接</span></label>
+    </div>
+    <h3 class="sub-h">深度与预算</h3>
+    <div class="form-grid">
+      <label>普通网站抓取页数 <input type="number" name="site_pages" value="{{$cc.SitePages}}" min="1" max="500"><span class="hint">只用于描述与分类</span></label>
+      <label>普通网站深度 <input type="number" name="max_depth" value="{{$cc.MaxDepth}}" min="0" max="10"></label>
+      <label>疑似资源站页数 <input type="number" name="candidate_pages" value="{{$cc.CandidatePages}}" min="1"></label>
+      <label>疑似资源站深度 <input type="number" name="candidate_max_depth" value="{{$cc.CandidateMaxDepth}}" min="0" max="20"></label>
+      <label>资源站页数 <input type="number" name="resource_site_pages" value="{{$cc.ResourceSitePages}}" min="10"><span class="hint">发现过网盘/磁力链接的网站</span></label>
+      <label>资源站深度 <input type="number" name="resource_max_depth" value="{{$cc.ResourceMaxDepth}}" min="0" max="50"></label>
+      <label>每页最多新网站 <input type="number" name="new_hosts_per_page" value="{{$cc.NewHostsPerPage}}" min="0" max="500"></label>
+      <label>普通网站回访（小时） <input type="number" name="recrawl_hours" value="{{$cc.RecrawlHours}}" min="1"></label>
+      <label>资源站回访（小时） <input type="number" name="resource_recrawl_hours" value="{{$cc.ResourceRecrawlHours}}" min="1"></label>
+    </div>
+    <h3 class="sub-h">种子与排除</h3>
+    <div class="form-grid two">
+      <label>种子网址（每行一个） <textarea name="seeds" rows="10" spellcheck="false">{{$.Data.Seeds}}</textarea><span class="hint">链接很多的页面效果最好：网址大全、资源博客、论坛版块</span></label>
+      <label>排除的域名（每行一个，含子域名） <textarea name="exclude" rows="10" spellcheck="false">{{$.Data.Exclude}}</textarea></label>
+    </div>
+    <button type="submit" class="primary">保存全网爬虫设置</button>
+  </form>
+  </div>
+</section>
+{{end}}
+
+{{with .Harvest}}
+<section class="panel section" id="harvest">
+  <div class="panel-head"><h2>关键词采集</h2><span class="sub">定期用热门搜索、新作品名和主题词在全部搜索引擎上搜索并入库</span></div>
+  <div class="panel-body">
+  <form method="post" action="/admin/collect" class="settings-form">{{template "csrf" $}}<input type="hidden" name="section" value="harvest">
+    <div class="switch-row"><div class="sw-text"><div class="sw-title">启用关键词采集</div><div class="hint">关闭后只在访客搜索时联网搜索。</div></div>
+      <label class="switch"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}} aria-label="启用关键词采集"><span></span></label></div>
+    <div class="form-grid">
+      <label>间隔（分钟） <input type="number" name="interval_min" value="{{.IntervalMin}}" min="1" max="1440"></label>
+      <label>每轮关键词数 <input type="number" name="topics_per_run" value="{{index .Config "topics_per_run"}}" min="1" max="50"></label>
+    </div>
+    <label>人工关键词（每行一个，优先执行，每天一次） <textarea name="topics" rows="6">{{$.Data.Topics}}</textarea></label>
+    <button type="submit" class="primary">保存关键词采集设置</button>
+  </form>
+  </div>
+</section>
+{{end}}
+
+<section class="panel section" id="engines">
+  <div class="panel-head"><h2>网盘搜索引擎</h2><span class="sub">每个引擎对应一个外部网盘搜索网站；访客搜索与关键词采集都会使用启用的引擎</span></div>
+  <div class="panel-body">
+  <form method="post" action="/admin/collect">{{template "csrf" $}}<input type="hidden" name="section" value="engines">
+    <div class="table-wrap"><table><thead><tr><th>启用</th><th>引擎</th><th>网站</th><th>状态</th><th>最近错误</th></tr></thead><tbody>
+      {{range .Engines}}<tr>
+        <td><label class="switch"><input type="checkbox" name="engine_{{.ID}}" {{if .Enabled}}checked{{end}} aria-label="启用 {{.Name}}"><span></span></label></td>
+        <td><a href="/admin/sources/{{.ID}}">{{.Name}}</a></td><td class="small"><a href="{{.BaseURL}}" target="_blank" rel="noopener noreferrer">{{.BaseURL}}</a></td>
+        <td>{{if eq .Status "cooldown"}}<span class="warn">冷却中</span>{{else if eq .Status "degraded"}}<span class="warn">不稳定</span>{{else if eq .Status "ok"}}<span class="ok">正常</span>{{else}}<span class="faint">未运行</span>{{end}}</td>
+        <td class="small faint">{{.LastError}}</td></tr>{{end}}
+    </tbody></table></div>
+    <div class="row" style="margin-top:12px"><button type="submit" class="primary">保存引擎开关</button>
+      <button type="submit" name="reset_cooldown" value="1">保存并解除全部冷却</button></div>
+  </form>
+  </div>
+</section>
+
+<section class="panel section" id="sites">
+  <div class="panel-head"><h2>站点来源</h2><span class="sub">按网站定制的采集器（列表页、分页回补、详情页解析）；新增 RSS / sitemap 来源在 <a href="/admin/sources">来源</a> 页</span></div>
+  <div class="panel-body">
+  <form method="post" action="/admin/collect">{{template "csrf" $}}<input type="hidden" name="section" value="sites">
+    <div class="table-wrap"><table><thead><tr><th>启用</th><th>来源</th><th>类型</th><th>间隔（分钟）</th><th>历史回补</th><th>状态</th></tr></thead><tbody>
+      {{range .Sites}}<tr>
+        <td><label class="switch"><input type="checkbox" name="enabled_{{.ID}}" {{if .Enabled}}checked{{end}} aria-label="启用 {{.Name}}"><span></span></label></td>
+        <td><a href="/admin/sources/{{.ID}}">{{.Name}}</a></td><td class="small">{{.Kind}}</td>
+        <td><input type="number" name="interval_{{.ID}}" value="{{.IntervalMin}}" min="1" style="width:90px"></td>
+        <td><label class="switch"><input type="checkbox" name="backfill_{{.ID}}" {{if .Backfill}}checked{{end}} aria-label="{{.Name}} 历史回补"><span></span></label></td>
+        <td>{{if eq .Status "cooldown"}}<span class="warn">冷却中</span>{{else if eq .Status "ok"}}<span class="ok">正常</span>{{else}}<span class="faint">{{.Status}}</span>{{end}}</td></tr>{{end}}
+    </tbody></table></div>
+    <button type="submit" class="primary" style="margin-top:12px">保存站点来源设置</button>
+  </form>
+  </div>
+</section>
+{{end}}
+{{template "bottom" .}}{{end}}

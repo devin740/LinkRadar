@@ -76,7 +76,8 @@ func TestWholeWebCrawler(t *testing.T) {
 	host := strings.TrimPrefix(res.URL, "http://")
 	var title, cat, status string
 	var inbound, resPages int
-	if err := pool.QueryRow(ctx, `SELECT title, category, status, inbound, resource_pages FROM sites WHERE host=$1`, host).Scan(&title, &cat, &status, &inbound, &resPages); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT s.title, coalesce(c.parent, s.category), s.status, s.inbound, s.resource_pages FROM sites s
+		JOIN site_categories c ON c.slug=s.category WHERE s.host=$1`, host).Scan(&title, &cat, &status, &inbound, &resPages); err != nil {
 		t.Fatal(err)
 	}
 	if title != "小鱼资源分享网" || cat != "resource" || status != "ok" || inbound != 1 || resPages != 1 {

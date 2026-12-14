@@ -75,7 +75,8 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 		return body
 	}
 	public := []string{"/", "/search", "/search?q=" + url.QueryEscape("繁花"), "/c/video", "/c/tv", "/c/movie", fmt.Sprintf("/r/%d", r.ResourceID), "/status", "/admin/login",
-		"/feed.xml", "/sitemap.xml", "/robots.txt", "/api/status", "/sites", "/sites?q=x", "/sites?cat=video&sort=new", "/sites?resource=1"}
+		"/feed.xml", "/sitemap.xml", "/robots.txt", "/api/status", "/sites", "/sites?q=x", "/sites?cat=video&sort=new", "/sites?resource=1", "/sites?cat=res-netdisk", "/sites?tag=x",
+		"/c/files", "/c/course", "/c/video?genre=" + url.QueryEscape("剧情") + "&region=" + url.QueryEscape("大陆") + "&year=2024"}
 	for _, path := range public {
 		get(path)
 	}
@@ -83,7 +84,7 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 	if !strings.Contains(get("/c/video"), "繁花 电视剧 4K") || !strings.Contains(get("/c/tv"), "繁花 电视剧 4K") || strings.Contains(get("/c/movie"), "繁花 电视剧 4K") {
 		t.Fatal("category subtree filtering")
 	}
-	if !strings.Contains(get("/c/tv"), `class="subcats"`) || !strings.Contains(get("/"), `class="cat-subs"`) {
+	if !strings.Contains(get("/c/tv"), `class="facets panel"`) || !strings.Contains(get("/"), `class="cat-subs"`) {
 		t.Fatal("subcategory navigation missing")
 	}
 	home := get("/")
@@ -118,7 +119,7 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 		t.Fatalf("login: %v", err)
 	}
 	for _, path := range []string{"/admin", "/admin/sources", "/admin/sources/s1", "/admin/jobs", "/admin/events", "/admin/resources",
-		fmt.Sprintf("/admin/resources/%d", r.ResourceID), "/admin/categories", "/admin/integrations", "/admin/settings", "/admin/api/overview", "/admin/sites", "/admin/sites?status=pending&resource=1"} {
+		fmt.Sprintf("/admin/resources/%d", r.ResourceID), "/admin/categories", "/admin/integrations", "/admin/settings", "/admin/api/overview", "/admin/sites", "/admin/sites?status=pending&resource=1", "/admin/collect"} {
 		get(path)
 	}
 	dash := get("/admin")
@@ -186,6 +187,26 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 	pool.QueryRow(ctx, `SELECT kind, interval_seconds FROM sources WHERE id='my-feed'`).Scan(&kind, &interval)
 	if kind != "rss" || interval != 1800 {
 		t.Fatalf("source not created: %s %d", kind, interval)
+	}
+
+	// 采集设置: crawler parameters and seeds land on the crawler source
+	pool.Exec(ctx, `INSERT INTO sources (id, kind, name, enabled, config) VALUES ('webcrawl','webcrawl','全网爬虫',true,'{"seeds":[]}')`)
+	post("/admin/collect", url.Values{"section": {"crawler"}, "enabled": {"on"}, "concurrency": {"12"}, "pages_per_run": {"800"},
+		"host_interval_ms": {"2500"}, "run_interval": {"120"}, "site_pages": {"5"}, "seeds": {"example.org\nhttps://foo.example/"}})
+	var conc, budget int
+	var seeds, render string
+	pool.QueryRow(ctx, `SELECT max_concurrency, page_budget, config->>'seeds', config->>'no_render' FROM sources WHERE id='webcrawl'`).Scan(&conc, &budget, &seeds, &render)
+	if conc != 12 || budget != 800 || !strings.Contains(seeds, "https://example.org/") || render != "true" {
+		t.Fatalf("crawler settings: %d %d %s render-off=%s", conc, budget, seeds, render)
+	}
+	post("/admin/collect", url.Values{"section": {"sites"}})
+	var enabled bool
+	pool.QueryRow(ctx, `SELECT enabled FROM sources WHERE id='my-feed'`).Scan(&enabled)
+	if enabled {
+		t.Fatal("site source not disabled from 采集设置")
+	}
+	if !strings.Contains(get("/admin/collect"), "全网爬虫") {
+		t.Fatal("collect page")
 	}
 }
 

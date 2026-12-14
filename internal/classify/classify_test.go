@@ -103,3 +103,29 @@ func TestTreePicksSubcategory(t *testing.T) {
 		t.Fatal("tree must be part of the rules version")
 	}
 }
+
+func TestGenreRegionTags(t *testing.T) {
+	got := Tags(Input{Title: "狗剩快跑[全集]", Description: "◎译　　名　我不是王毛\n◎年　　代　2024\n◎产　　地　中国大陆\n◎类　　别　喜剧 / 历史 / 战争\n◎语　　言　汉语普通话"})
+	want := map[string]bool{"2024": true, "喜剧": true, "历史": true, "战争": true, "大陆": true}
+	for _, g := range got {
+		delete(want, g)
+	}
+	if len(want) != 0 {
+		t.Fatalf("tags %v, missing %v", got, want)
+	}
+	if got := Tags(Input{Title: "2024年剧情《某某》BD国语中字"}); !contains(got, "剧情") || !contains(got, "国语") {
+		t.Fatalf("title genre: %v", got)
+	}
+	if got := Tags(Input{Title: "[美剧] 某剧 第一季"}); !contains(got, "美国") {
+		t.Fatalf("title region: %v", got)
+	}
+}
+
+func contains(s []string, v string) bool {
+	for _, x := range s {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}

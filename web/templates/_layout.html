@@ -32,6 +32,7 @@
     <a class="side-link" href="/status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>运行状态（前台）</a>
     <div class="side-group">采集</div>
     <a class="side-link" href="/admin/sources" {{if hasPrefix .Path "/admin/sources"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/></svg>来源</a>
+    <a class="side-link" href="/admin/collect" {{if hasPrefix .Path "/admin/collect"}}aria-current="page"{{end}}>{{template "icon-gear"}}采集设置</a>
     <a class="side-link" href="/admin/jobs" {{if or (hasPrefix .Path "/admin/jobs") (hasPrefix .Path "/admin/runs")}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h10M4 18h7"/><circle cx="18" cy="17" r="3"/></svg>任务中心</a>
     <a class="side-link" href="/admin/events" {{if hasPrefix .Path "/admin/events"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 8v5l3 2"/><circle cx="12" cy="12" r="9"/></svg>事件日志</a>
     <div class="side-group">内容</div>
@@ -63,12 +64,10 @@
   <div class="wrap header-row">
     <a class="brand" href="/">{{if .Site.Logo}}<img src="{{.Site.Logo}}" alt="" class="logo">{{else}}{{template "brandmark"}}{{end}}<span>{{.Site.Name}}</span></a>
     <nav class="main-nav" id="main-nav" aria-label="主导航">
-      <a href="/" {{if eq .Path "/"}}aria-current="page"{{end}}>首页</a>
-      <a href="/search?sort=new" {{if eq .Path "/search"}}aria-current="page"{{end}}>全部资源</a>
-      {{range $c := navCats}}<a href="/c/{{index $c 0}}" {{if eq $.Path (printf "/c/%s" (index $c 0))}}aria-current="page"{{end}}{{if index $c 2}} class="nav-extra"{{end}}>{{index $c 1}}</a>
+      <a href="/" {{if eq .Nav "home"}}aria-current="page"{{end}}>首页</a>
+      {{range navSections}}<a href="/c/{{.Slug}}" {{if eq $.Nav .Slug}}aria-current="page"{{end}}{{if .Narrow}} class="nav-extra"{{end}}>{{.Name}}</a>
       {{end}}
-      <a href="/sites" {{if hasPrefix .Path "/sites"}}aria-current="page"{{end}}>网址导航</a>
-      {{if .Site.PublicStatus}}<a href="/status" {{if eq .Path "/status"}}aria-current="page"{{end}}>运行状态</a>{{end}}
+      <a href="/sites" {{if eq .Nav "sites"}}aria-current="page"{{end}}>网址</a>
       {{if .Admin}}<a href="/admin">管理后台</a>{{end}}
     </nav>
     <form class="header-search" action="/search" method="get" role="search">
@@ -76,7 +75,14 @@
       {{template "icon-search"}}
       <input id="hq" type="search" name="q" value="{{.Query.Get "q"}}" placeholder="搜索资源标题、关键词…" maxlength="60" autocomplete="off">
     </form>
-    <button class="icon-btn" type="button" data-theme-toggle aria-label="切换深色/浅色主题">{{template "icon-theme"}}</button>
+    {{if .Site.PublicStatus}}<a class="icon-btn status-icon" href="/status" title="运行状态" aria-label="运行状态"{{if eq .Nav "status"}} aria-current="page"{{end}}>{{template "icon-pulse"}}{{with .Status}}<span class="dot {{.Level}}" aria-hidden="true"></span>{{end}}</a>{{end}}
+    <details class="settings-menu">
+      <summary class="icon-btn" title="设置" aria-label="设置">{{template "icon-gear"}}</summary>
+      <div class="menu-pop">
+        <button type="button" data-theme-toggle>{{template "icon-theme"}}深色 / 浅色主题</button>
+        <a href="/admin">{{template "icon-gear"}}{{if .Admin}}管理后台{{else}}后台登录{{end}}</a>
+      </div>
+    </details>
     <button class="icon-btn nav-toggle" type="button" aria-controls="main-nav" aria-expanded="false" data-nav-toggle aria-label="菜单">{{template "icon-menu"}}</button>
   </div>
 </header>
@@ -113,7 +119,7 @@
       <p class="small">{{if .Site.Footer}}{{.Site.Footer}}{{else}}本站仅索引公开页面上出现的分享链接与磁力链接，不存储任何文件；可用性以检查结果为准，“待检查”或“未知”不代表可下载。{{end}}</p>
     </div>
     <nav aria-label="页脚">
-      <a href="/sites">网址导航</a>
+      <a href="/sites">网址</a>
       {{if .Site.PublicStatus}}<a href="/status">运行状态</a>{{end}}
       <a href="/feed.xml">RSS 订阅</a>
       <a href="/admin">管理</a>
@@ -185,6 +191,7 @@
       <option value="30" {{if eq ($.Q.Get "days") "30"}}selected{{end}}>30 天内</option></select></label>
     {{if .Q.Get "sort"}}<input type="hidden" name="sort" value="{{.Q.Get "sort"}}">{{end}}
     {{if .Q.Get "tag"}}<input type="hidden" name="tag" value="{{.Q.Get "tag"}}">{{end}}
+    {{range $k := (list "genre" "region" "year")}}{{if $.Q.Get $k}}<input type="hidden" name="{{$k}}" value="{{$.Q.Get $k}}">{{end}}{{end}}
     <button type="submit" class="primary">应用筛选</button>
   </form>
   </div>
@@ -209,6 +216,7 @@
       <a class="site-name" href="/sites/{{.ID}}">{{.Name}}</a>
       <div class="site-host">{{.Host}}</div>
       {{if .Description}}<p class="site-desc">{{.Description}}</p>{{end}}
+      {{if .Tags}}<div class="site-tags">{{range $i, $t := .Tags}}{{if lt $i 3}}<span>#{{$t}}</span>{{end}}{{end}}</div>{{end}}
       <div class="site-meta">
         <a class="badge cat" href="/sites?cat={{.Category}}">{{.CategoryIcon}} {{.CategoryName}}</a>
         {{if gt .ResourceLinks 0}}<span class="badge ok-badge">资源链接 {{.ResourceLinks}}</span>{{end}}
@@ -221,3 +229,60 @@
 </ul>
 {{else}}<div class="empty">暂无网站。爬虫在后台持续运行，新发现的网站会自动出现在这里。</div>{{end}}
 {{end}}
+
+{{define "icon-gear"}}<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>{{end}}
+{{define "icon-pulse"}}<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>{{end}}
+
+{{define "sysdetail"}}{{with .}}
+<section class="panel section">
+  <div class="panel-head"><h2>系统资源与存储</h2><span class="sub">服务器负载、内存、磁盘与数据库（每 30 秒更新）</span></div>
+  <div class="panel-body">
+    {{$w := .Web}}{{with .Worker}}{{$w = .}}{{end}}
+    <div class="kpis gauges">
+      <div class="kpi kpi-ring"><div>{{usageRing $w.LoadPct "CPU 负载"}}</div><div><div class="k-label">CPU 负载</div><div class="k-foot"><span class="small">{{$w.CPUs}} 核 · 1 分钟负载 {{printf "%.2f" (index $w.Load 0)}}</span></div></div></div>
+      <div class="kpi kpi-ring"><div>{{usageRing $w.MemUsedPct "内存"}}</div><div><div class="k-label">内存</div><div class="k-foot"><span class="small">{{size $w.MemUsed}} / {{size $w.MemTotal}}</span></div></div></div>
+      <div class="kpi kpi-ring"><div>{{usageRing $w.DiskUsedPct "磁盘"}}</div><div><div class="k-label">磁盘</div><div class="k-foot"><span class="small">{{size $w.DiskUsed}} / {{size $w.DiskTotal}}，可用 {{size $w.DiskFree}}</span></div></div></div>
+      <div class="kpi"><div class="k-label">数据库</div><div class="k-value">{{size .DBSize}}</div><div class="k-foot"><span class="small">{{.DBConns}} 个连接</span></div></div>
+      <div class="kpi"><div class="k-label">采集进程内存</div><div class="k-value">{{with .Worker}}{{size .ProcRSS}}{{else}}—{{end}}</div><div class="k-foot"><span class="small">{{with .Worker}}{{.Goroutines}} 个协程 · 运行 {{since .StartedAt}}起{{else}}未上报{{end}}</span></div></div>
+      <div class="kpi"><div class="k-label">网站进程内存</div><div class="k-value">{{size .Web.ProcRSS}}</div><div class="k-foot"><span class="small">{{.Web.Goroutines}} 个协程</span></div></div>
+    </div>
+    <h3 class="sub-h">数据表占用</h3>
+    <div class="table-wrap"><table><thead><tr><th>数据</th><th class="num">占用</th><th>占比</th></tr></thead><tbody>
+      {{$total := .DBSize}}{{range .Tables}}<tr><td>{{.Name}} <span class="faint small">{{.Key}}</span></td><td class="num">{{size .Count}}</td><td><span class="mini-bar"><span style="width:{{pct .Count $total}}"></span></span></td></tr>{{end}}
+    </tbody></table></div>
+  </div>
+</section>
+
+<section class="panel section">
+  <div class="panel-head"><h2>搜刮统计</h2><span class="sub">全网爬虫、网盘搜索引擎与链接检查</span></div>
+  <div class="panel-body">
+    <div class="kpis gauges">
+      <div class="kpi"><div class="k-label">近 1 小时抓取</div><div class="k-value">{{compact .Pages1h}}<small class="unit"> 页</small></div><div class="k-foot"><span class="small">24 小时 {{compact .Pages24h}} 页</span></div></div>
+      <div class="kpi"><div class="k-label">24 小时新网站</div><div class="k-value">{{compact .NewSites24h}}</div><div class="k-foot"><span class="small">累计抓取 {{compact .CrawlDone}} 页</span></div></div>
+      <div class="kpi"><div class="k-label">24 小时资源页</div><div class="k-value">{{compact .ResourcePages24h}}</div><div class="k-foot"><span class="small">含网盘 / 磁力链接的页面</span></div></div>
+      <div class="kpi"><div class="k-label">待抓取队列</div><div class="k-value">{{compact .CrawlQueue}}</div><div class="k-foot"><span class="small">按优先级逐步抓取</span></div></div>
+      <div class="kpi"><div class="k-label">24 小时搜索</div><div class="k-value">{{compact .Searches24h}}</div><div class="k-foot"><span class="small">联网搜索任务 {{.SearchTasks24h}} 个</span></div></div>
+      <div class="kpi"><div class="k-label">搜索引擎</div><div class="k-value">{{len .Engines}}</div><div class="k-foot"><span class="small">每个对应一个外部网站</span></div></div>
+    </div>
+    <div class="grid-2" style="margin-top:14px">
+      <div>
+        <h3 class="sub-h">近 14 天新增资源来源</h3>
+        <div class="table-wrap"><table><thead><tr><th>日期</th><th class="num">站点采集</th><th class="num">全网爬虫</th><th class="num">网盘搜索</th><th class="num">其他</th><th class="num">合计</th></tr></thead><tbody>
+          {{range .Origins}}<tr><td>{{date .Day}}</td><td class="num">{{.Site}}</td><td class="num">{{.Web}}</td><td class="num">{{.Search}}</td><td class="num">{{.Other}}</td><td class="num"><strong>{{.Total}}</strong></td></tr>{{else}}<tr><td colspan="6" class="faint">暂无</td></tr>{{end}}
+        </tbody></table></div>
+      </div>
+      <div>
+        <h3 class="sub-h">爬虫失败与跳过原因（24 小时）</h3>
+        {{if .Failures}}{{hbars .Failures 8 ""}}{{else}}<p class="faint">没有失败记录</p>{{end}}
+        <h3 class="sub-h">链接检查结果（7 天）</h3>
+        {{if .Checks7d}}{{hbars .Checks7d 8 ""}}{{else}}<p class="faint">暂无检查记录</p>{{end}}
+      </div>
+    </div>
+    <h3 class="sub-h">网盘搜索引擎（24 小时）</h3>
+    <div class="table-wrap"><table><thead><tr><th>引擎</th><th>状态</th><th class="num">调用</th><th class="num">成功率</th><th class="num">结果</th><th class="num">平均耗时</th></tr></thead><tbody>
+      {{range .Engines}}<tr><td>{{.Name}}</td><td>{{if not .Enabled}}<span class="faint">已停用</span>{{else if eq .Status "cooldown"}}<span class="warn">冷却中</span>{{else if eq .Status "degraded"}}<span class="warn">不稳定</span>{{else}}<span class="ok">正常</span>{{end}}</td>
+        <td class="num">{{.Calls}}</td><td class="num">{{pct .OK .Calls}}</td><td class="num">{{.Results}}</td><td class="num">{{if .AvgMS}}{{printf "%.1f" (msToS .AvgMS)}} 秒{{else}}—{{end}}</td></tr>{{end}}
+    </tbody></table></div>
+  </div>
+</section>
+{{end}}{{end}}

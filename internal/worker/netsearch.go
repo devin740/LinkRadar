@@ -100,7 +100,7 @@ func (rt *Runtime) recordEngineRun(e netsearch.Engine, kw string, started time.T
 		status, zero = "no_updates", sources.ZeroNoUpdates
 	}
 	stats, _ := json.Marshal(map[string]any{"requests": 1, "candidates": cands, "links": links, "created": agg["created"], "updated": agg["updated"],
-		"unchanged": agg["unchanged"], "new_links": newLinks, "notes": []string{fmt.Sprintf("关键词「%s」%d 条，%d ms", kw, rep.Hits, int64(rep.Took))}})
+		"unchanged": agg["unchanged"], "new_links": newLinks, "took_ms": int64(rep.Took), "notes": []string{fmt.Sprintf("关键词「%s」%d 条，%d ms", kw, rep.Hits, int64(rep.Took))}})
 	_, _ = rt.Pool.Exec(bg, `INSERT INTO crawl_runs (source_id, mode, status, zero_reason, stats, error, started_at, finished_at)
 		VALUES ($1,'search',$2,$3,$4,$5,$6,now())`, src, status, zero, stats, rep.Error, started)
 	if status == "failed" {

@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/devin740/LinkRadar/internal/classify"
 	"github.com/devin740/LinkRadar/internal/ingest"
 	"github.com/devin740/LinkRadar/internal/jobs"
 	"github.com/devin740/LinkRadar/internal/textsearch"
@@ -26,6 +27,9 @@ func filterFromQuery(q url.Values) Filter {
 		Query:    strings.TrimSpace(q.Get("q")),
 		Category: q.Get("cat"),
 		Tag:      q.Get("tag"),
+		Genre:    q.Get("genre"),
+		Region:   q.Get("region"),
+		Year:     q.Get("year"),
 		Provider: q.Get("provider"),
 		Check:    q.Get("check"),
 		Days:     atoiDefault(q.Get("days"), 0),
@@ -55,13 +59,65 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// section is a top-navigation entry: one link type made of one or more top-level categories.
+type section struct {
+	Slug, Name string
+	Cats       []string
+	Narrow     bool // hidden on narrow screens
+}
+
+// sections are the link types in the header. Finer categories (电影/电视剧…, genres, regions)
+// are chosen on each section's page.
+var sections = []section{
+	{"video", "影视", []string{"video"}, false},
+	{"game", "游戏", []string{"game"}, false},
+	{"software", "软件", []string{"software"}, false},
+	{"course", "课程", []string{"course"}, false},
+	{"book", "书籍", []string{"book"}, false},
+	{"document", "文档", []string{"document"}, true},
+	{"music", "音乐", []string{"music"}, true},
+	// everything that is not one of the above kinds: datasets, other files, not yet classified
+	{"files", "文件", []string{"dataset", "other", "uncategorized"}, true},
+}
+
+// sectionOf returns the section a top-level category belongs to.
+func sectionOf(top string) string {
+	for _, sec := range sections {
+		for _, c := range sec.Cats {
+			if c == top {
+				return sec.Slug
+			}
+		}
+	}
+	return ""
+}
+
 func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	slug := r.PathValue("slug")
+	cats, _ := s.publicCategories(ctx)
 	var name string
-	if err := s.Pool.QueryRow(ctx, `SELECT name FROM categories WHERE slug=$1`, slug).Scan(&name); err != nil {
-		s.notFound(w, r)
-		return
+	var top *CategoryCount
+	members := []string{slug}
+	// a multi-category section ("文件") is a virtual top level over its categories
+	for _, sec := range sections {
+		if sec.Slug == slug && (len(sec.Cats) > 1 || sec.Cats[0] != slug) {
+			v := CategoryCount{Slug: sec.Slug, Name: sec.Name}
+			for _, c := range sec.Cats {
+				if cc, _ := findCategory(cats, c); cc != nil {
+					v.Children = append(v.Children, CategoryCount{Slug: cc.Slug, Name: cc.Name, Count: cc.Count})
+					v.Count += cc.Count
+				}
+			}
+			name, top, members = sec.Name, &v, sec.Cats
+		}
+	}
+	if top == nil {
+		if err := s.Pool.QueryRow(ctx, `SELECT name FROM categories WHERE slug=$1`, slug).Scan(&name); err != nil {
+			s.notFound(w, r)
+			return
+		}
+		_, top = findCategory(cats, slug)
 	}
 	if s.st(ctx).HideAdult && (slug == "adult") {
 		s.notFound(w, r)
@@ -69,7 +125,7 @@ func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 	}
 	f := filterFromQuery(r.URL.Query())
 	f.PerPage = s.st(ctx).PageSize
-	f.Category = slug
+	f.Category = strings.Join(members, ",")
 	f.Public = true
 	f.Query = ""
 	if f.Sort == "" {
@@ -80,15 +136,15 @@ func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	cats, _ := s.publicCategories(ctx)
-	_, top := findCategory(cats, slug)
-	s.render(w, r, "list", name, map[string]any{"Heading": name, "Listing": l, "Categories": cats, "Top": top, "Providers": s.providers(ctx), "Slug": slug, "Tags": s.topTags(ctx, slug)})
+	genres, regions, years := s.facets(ctx, members)
+	s.render(w, r, "list", name, map[string]any{"Heading": name, "Listing": l, "Categories": cats, "Top": top, "Providers": s.providers(ctx), "Slug": slug,
+		"Tags": otherTags(s.topTags(ctx, members)), "Genres": genres, "Regions": regions, "Years": years})
 }
 
-func (s *Server) topTags(ctx context.Context, cat string) []string {
+func (s *Server) topTags(ctx context.Context, cats []string) []string {
 	rows, err := s.Pool.Query(ctx, `SELECT t FROM (SELECT unnest(tags) t FROM resources WHERE status='published'
-		AND ($1='' OR category IN (SELECT slug FROM categories WHERE slug=$1 OR parent=$1))
-		ORDER BY created_at DESC LIMIT 2000) x GROUP BY t ORDER BY count(*) DESC LIMIT 20`, cat)
+		AND category IN (SELECT slug FROM categories WHERE slug = ANY($1) OR parent = ANY($1))
+		ORDER BY created_at DESC LIMIT 2000) x GROUP BY t ORDER BY count(*) DESC LIMIT 20`, cats)
 	if err != nil {
 		return nil
 	}
@@ -525,4 +581,20 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	w.WriteHeader(500)
 	s.render(w, r, "error", "出错了", map[string]string{"Message": "服务暂时出现问题，请稍后再试。"})
 	logErr(r, err)
+}
+
+// otherTags drops tags that already have their own facet row (genres, regions, years).
+func otherTags(tags []string) []string {
+	facet := map[string]bool{}
+	for _, v := range append(append([]string{}, classify.Genres...), classify.Regions...) {
+		facet[v] = true
+	}
+	var out []string
+	for _, t := range tags {
+		if facet[t] || len(t) == 4 && t[0] >= '0' && t[0] <= '9' {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
 }

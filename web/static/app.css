@@ -489,3 +489,61 @@ dl.kv dt { color: var(--text-3); }
 dl.kv dd { margin: 0; overflow-wrap: anywhere; }
 .mini-sites { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: .9rem; }
 @media (max-width: 860px) { .site-head { flex-wrap: wrap; } .dir-search { max-width: none; } }
+
+/* ---------- category facets ---------- */
+.facets { padding: 6px 16px; margin-bottom: 18px; }
+.facet-row { display: flex; gap: 12px; align-items: flex-start; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+.facet-row:last-child { border-bottom: 0; }
+.facet-label { flex: none; width: 3em; color: var(--text-3); font-size: .86rem; padding-top: 4px; }
+.facet-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.facet-chips .chip { font-size: .84rem; }
+.facet-chips small { color: var(--text-3); }
+
+/* ---------- header settings menu ---------- */
+.settings-menu { position: relative; }
+.settings-menu > summary { list-style: none; cursor: pointer; }
+.settings-menu > summary::-webkit-details-marker { display: none; }
+.settings-menu .menu-pop { position: absolute; right: 0; top: calc(100% + 8px); min-width: 190px; padding: 6px; z-index: 50;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); display: grid; gap: 2px; }
+.settings-menu .menu-pop a, .settings-menu .menu-pop button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px;
+  border: 0; border-radius: 8px; background: none; color: var(--text); font-size: .9rem; text-align: left; }
+.settings-menu .menu-pop a:hover, .settings-menu .menu-pop button:hover { background: var(--surface-2); text-decoration: none; }
+.settings-menu .menu-pop svg { color: var(--text-3); flex: none; }
+.status-icon { position: relative; }
+.status-icon .dot { position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--good); border: 2px solid var(--surface); }
+.status-icon .dot.warning { background: var(--warning); } .status-icon .dot.serious { background: var(--serious); } .status-icon .dot.critical { background: var(--critical); }
+.status-icon[aria-current] { background: var(--surface-2); color: var(--text); }
+
+/* ---------- 网址 layout ---------- */
+.dir-layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 20px; align-items: start; }
+.dir-side { position: sticky; top: 76px; padding: 8px; display: grid; gap: 2px; max-height: calc(100vh - 100px); overflow: auto; }
+.dir-cat { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; color: var(--text-2); font-size: .9rem; }
+.dir-cat small { margin-left: auto; color: var(--text-3); }
+.dir-cat:hover { background: var(--surface-2); text-decoration: none; color: var(--text); }
+.dir-cat.active { background: var(--accent-weak); color: var(--accent); font-weight: 600; }
+.dir-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.dir-head h2 { margin: 0; font-size: 1.15rem; }
+.dir-head h2 small { color: var(--text-3); font-weight: 400; font-size: .85rem; margin-left: 6px; }
+.site-tags { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 6px; font-size: .78rem; color: var(--text-3); }
+@media (max-width: 860px) { .dir-layout { grid-template-columns: 1fr; } .dir-side { position: static; max-height: none; display: flex; flex-wrap: wrap; } }
+
+/* ---------- gauges ---------- */
+.kpis.gauges { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (min-width: 1200px) { .kpis.gauges { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .kpis.gauges { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.k-value .unit { font-size: .8rem; color: var(--text-3); font-weight: 500; }
+.kpi-ring { display: flex; align-items: center; gap: 12px; }
+.ring { flex: none; }
+.ring .ring-bg { fill: none; stroke: var(--surface-3); stroke-width: 7; }
+.ring .ring-fg { fill: none; stroke-width: 7; stroke-linecap: round; transition: stroke-dasharray .6s; }
+.ring-good .ring-fg { stroke: var(--good); } .ring-warning .ring-fg { stroke: var(--warning); }
+.ring-serious .ring-fg { stroke: var(--serious); } .ring-idle .ring-fg { stroke: var(--text-3); }
+.ring text { font-size: 12px; font-weight: 700; fill: var(--text); }
+.sub-h { font-size: .95rem; margin: 18px 0 8px; color: var(--text-2); }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+@media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
+.mini-bar { display: inline-block; width: 120px; height: 6px; background: var(--surface-3); border-radius: 99px; overflow: hidden; vertical-align: middle; }
+.mini-bar span { display: block; height: 100%; background: var(--accent); }
+.form-grid.two { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+.settings-form > label { display: flex; flex-direction: column; gap: 5px; font-size: .86rem; color: var(--text-2); margin: 14px 0; }
+.settings-form .primary { margin-top: 14px; }

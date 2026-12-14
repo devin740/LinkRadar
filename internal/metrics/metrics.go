@@ -92,12 +92,17 @@ type Overview struct {
 	Sources       []SourceHealth `json:"sources"`
 	// websites the whole-web crawler reached, and those that supplied resources (7 days)
 	WebSites      int          `json:"web_sites"`
+	PagesHour     int          `json:"pages_hour"` // pages the crawler read in the last hour
+	PagesDay      int          `json:"pages_day"`
+	CrawlQueue    int          `json:"crawl_queue"`
+	LinkValidPct  int          `json:"link_valid_pct"` // valid share of checked netdisk links (-1: none checked)
+	Detail        *Detail      `json:"-"`              // set by pages that show the extended status
 	ResourceSites int          `json:"resource_sites"`
 	SiteSources   []NamedCount `json:"site_sources"`
-	Workers       []Worker       `json:"workers"`
-	ChecksValid7d int            `json:"checks_valid_7d"`
-	Checks7d      int            `json:"checks_7d"`
-	Searches24h   int            `json:"searches_24h"`
+	Workers       []Worker     `json:"workers"`
+	ChecksValid7d int          `json:"checks_valid_7d"`
+	Checks7d      int          `json:"checks_7d"`
+	Searches24h   int          `json:"searches_24h"`
 }
 
 var checkNames = map[string]string{"unchecked": "未检查", "valid": "有效", "invalid": "已失效", "needs_code": "需要提取码",
@@ -249,6 +254,24 @@ func (c *Collector) compute(ctx context.Context, paused bool) (*Overview, error)
 		rows.Close()
 	}
 	_ = p.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status='ok'), count(*) FILTER (WHERE status='ok' AND resource_pages > 0) FROM sites`).Scan(&o.WebSites, &o.ResourceSites)
+	_ = p.QueryRow(ctx, `SELECT count(*) FILTER (WHERE fetched_at > now() - interval '1 hour'), count(*) FILTER (WHERE fetched_at > now() - interval '24 hours'),
+		count(*) FILTER (WHERE state='queued') FROM crawl_frontier`).Scan(&o.PagesHour, &o.PagesDay, &o.CrawlQueue)
+	o.LinkValidPct = -1
+	{
+		valid, checked := 0, 0
+		for _, c := range o.CheckStates {
+			switch c.Key {
+			case "valid":
+				valid += c.Count
+				checked += c.Count
+			case "invalid", "needs_code":
+				checked += c.Count
+			}
+		}
+		if checked > 0 {
+			o.LinkValidPct = valid * 100 / checked
+		}
+	}
 	if rows, err := p.Query(ctx, `SELECT substr(origin_source, 5), count(*) FROM resources
 		WHERE origin_source LIKE 'web:%' AND created_at > now() - interval '7 days' AND status='published'
 		GROUP BY 1 ORDER BY 2 DESC LIMIT 15`); err == nil {

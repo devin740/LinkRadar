@@ -1,8 +1,11 @@
 package web
 
 import (
+	"sort"
+
 	"context"
 	"fmt"
+	"github.com/devin740/LinkRadar/internal/classify"
 	"strings"
 	"time"
 
@@ -29,6 +32,9 @@ type Filter struct {
 	Query        string
 	Category     string
 	Tag          string
+	Genre        string // facet tags (题材 / 地区 / 年份)
+	Region       string
+	Year         string
 	Provider     string
 	Check        string
 	Days         int
@@ -111,8 +117,9 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		rank = "ts_rank(r.search_tsv, " + p + "::tsquery)"
 	}
 	if f.Category != "" {
-		// a top-level category includes its subcategories
-		where = append(where, "r.category IN (SELECT slug FROM categories WHERE slug="+arg(f.Category)+" OR parent=$"+fmt.Sprint(len(args))+")")
+		// a top-level category includes its subcategories; a section lists several
+		cats := strings.Split(f.Category, ",")
+		where = append(where, "r.category IN (SELECT slug FROM categories WHERE slug = ANY("+arg(cats)+") OR parent = ANY($"+fmt.Sprint(len(args))+"))")
 	}
 	if f.OriginSource != "" {
 		where = append(where, "r.origin_source = "+arg(f.OriginSource))
@@ -120,8 +127,10 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	if f.Public && s.st(ctx).HideAdult {
 		where = append(where, "r.category <> 'adult'")
 	}
-	if f.Tag != "" {
-		where = append(where, "r.tags @> ARRAY["+arg(f.Tag)+"]::text[]")
+	for _, t := range []string{f.Tag, f.Genre, f.Region, f.Year} {
+		if t != "" {
+			where = append(where, "r.tags @> ARRAY["+arg(t)+"]::text[]")
+		}
 	}
 	if f.Provider != "" {
 		where = append(where, "EXISTS (SELECT 1 FROM resource_links l WHERE l.resource_id=r.id AND l.status='active' AND l.provider="+arg(f.Provider)+")")
@@ -222,6 +231,47 @@ func (s *Server) publicCategories(ctx context.Context) ([]CategoryCount, error) 
 		}
 	}
 	return out, nil
+}
+
+// Facet is one value of a facet with its count in the current category.
+type Facet struct {
+	Value string
+	Count int
+}
+
+// facets returns genre, region and year facet values of published resources in a category
+// (with its subcategories), most frequent first (years newest first).
+func (s *Server) facets(ctx context.Context, slugs []string) (genres, regions, years []Facet) {
+	rows, err := s.Pool.Query(ctx, `SELECT t, count(*) FROM (SELECT unnest(tags) t FROM resources
+		WHERE status='published' AND category IN (SELECT slug FROM categories WHERE slug = ANY($1) OR parent = ANY($1))) x
+		WHERE t = ANY($2) OR t ~ '^(19|20)[0-9]{2}$' GROUP BY t ORDER BY 2 DESC`, slugs, append(append([]string{}, classify.Genres...), classify.Regions...))
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	isRegion := map[string]bool{}
+	for _, r := range classify.Regions {
+		isRegion[r] = true
+	}
+	for rows.Next() {
+		var f Facet
+		if rows.Scan(&f.Value, &f.Count) != nil {
+			continue
+		}
+		switch {
+		case isRegion[f.Value]:
+			regions = append(regions, f)
+		case len(f.Value) == 4 && f.Value[0] >= '0' && f.Value[0] <= '9':
+			years = append(years, f)
+		default:
+			genres = append(genres, f)
+		}
+	}
+	sort.Slice(years, func(i, j int) bool { return years[i].Value > years[j].Value })
+	if len(years) > 16 {
+		years = years[:16]
+	}
+	return
 }
 
 // findCategory returns the category and its top-level parent from a categoryCounts result.

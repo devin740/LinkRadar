@@ -4,6 +4,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"embed"
@@ -102,16 +103,21 @@ var funcs = template.FuncMap{
 	"dur":        humanDur,
 	"runLabel":   runLabel,
 	"catIcon":    catIcon,
+	"list":       func(v ...string) []string { return v },
 	"siteStatus": func(st string) string {
 		return map[string]string{"ok": "正常", "pending": "待抓取", "unreachable": "无法访问", "blocked": "禁止抓取/受限", "hidden": "已隐藏"}[st]
 	},
-	"navCats": func() [][]any { return navCats },
+	"navSections": func() []section { return sections },
 	"dict_cat": func(root any, c CategoryCount, parent string) map[string]any {
 		return map[string]any{"Root": root, "C": c, "Parent": parent}
 	},
 	"dict_sort":    func(q url.Values, showRel bool) map[string]any { return map[string]any{"Q": q, "ShowRel": showRel} },
 	"hourlyChart":  hourlyChart,
 	"hourlyTable":  hourlyTable,
+	"ring":         ring,
+	"usageRing":    usageRing,
+	"msToS":        func(ms int) float64 { return float64(ms) / 1000 },
+	"mul":          func(a, b int) int { return a * b },
 	"sparkline":    sparkline,
 	"hbars":        hbars,
 	"runBar":       runBar,
@@ -231,6 +237,7 @@ type page struct {
 	Flash  string
 	Query  url.Values
 	Path   string
+	Nav    string // top navigation section: home | <top category slug> | sites | status
 	Year   int
 }
 
@@ -244,14 +251,33 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, tit
 	if a, ok := r.Context().Value(adminKey{}).(*adminCtx); ok {
 		p.Admin = a
 	}
+	switch path := r.URL.Path; {
+	case path == "/":
+		p.Nav = "home"
+	case strings.HasPrefix(path, "/c/"):
+		p.Nav = strings.TrimPrefix(path, "/c/")
+		_ = s.Pool.QueryRow(r.Context(), `SELECT coalesce(parent, slug) FROM categories WHERE slug=$1`, p.Nav).Scan(&p.Nav)
+		if sec := sectionOf(p.Nav); sec != "" {
+			p.Nav = sec
+		}
+	case strings.HasPrefix(path, "/sites"):
+		p.Nav = "sites"
+	case path == "/status":
+		p.Nav = "status"
+	}
 	if p.Admin == nil || !strings.HasPrefix(r.URL.Path, "/admin") {
 		p.Status = s.statusStrip(r.Context())
 	}
 	p.Flash = r.URL.Query().Get("flash")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := t.ExecuteTemplate(w, name+".html", p); err != nil {
+	// render fully before writing, so a template error is a clean 500 instead of half a page
+	var buf bytes.Buffer
+	if err := t.ExecuteTemplate(&buf, name+".html", p); err != nil {
 		slog.Error("render", "page", name, "err", err)
+		http.Error(w, "页面渲染失败", http.StatusInternalServerError)
+		return
 	}
+	_, _ = buf.WriteTo(w)
 }
 
 func (s *Server) Handler() http.Handler {
@@ -371,6 +397,8 @@ func humanSize(v any) string {
 		n = float64(x)
 	case int:
 		n = float64(x)
+	case uint64:
+		n = float64(x)
 	case float64:
 		n = x
 	}
@@ -435,12 +463,6 @@ func zeroLabel(s string) string {
 		return v
 	}
 	return s
-}
-
-// navCats are the header shortcuts: slug, label, and whether the link hides on narrow screens.
-var navCats = [][]any{
-	{"movie", "电影", false}, {"tv", "电视剧", false}, {"anime", "动漫", false}, {"variety", "综艺", true},
-	{"shortdrama", "短剧", true}, {"software", "软件", false}, {"game", "游戏", true},
 }
 
 func catIcon(slug string) string {

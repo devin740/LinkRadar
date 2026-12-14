@@ -1,0 +1,5 @@
+//go:build !linux
+
+package sysstat
+
+func disk(string) (uint64, uint64) { return 0, 0 }

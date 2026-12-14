@@ -15,7 +15,7 @@ import (
 	"github.com/devin740/LinkRadar/internal/textsearch"
 )
 
-// ---------------- website directory (网址导航) ----------------
+// ---------------- website directory (网址) ----------------
 // Websites the crawler reached, separate from the resource library.
 
 type SiteCard struct {
@@ -32,6 +32,7 @@ type SiteCard struct {
 	FirstSeen     time.Time
 	LastCrawled   *time.Time
 	Status        string
+	Tags          []string
 }
 
 // Initial and Hue give a text avatar (no third-party icons are loaded).
@@ -60,6 +61,7 @@ func (c SiteCard) Name() string {
 type SiteFilter struct {
 	Query    string
 	Category string
+	Tag      string
 	Sort     string // popular | new | resource
 	Resource bool
 	Page     int
@@ -76,7 +78,7 @@ type SiteListing struct {
 	Filter      SiteFilter
 }
 
-const siteCols = `s.id, s.host, s.url, s.title, s.description, s.category, c.name, c.icon, s.inbound, s.resource_links, s.resource_pages, s.first_seen_at, s.last_crawled_at, s.status`
+const siteCols = `s.id, s.host, s.url, s.title, s.description, s.category, c.name, c.icon, s.inbound, s.resource_links, s.resource_pages, s.first_seen_at, s.last_crawled_at, s.status, s.tags`
 
 func scanSites(rows pgx.Rows) ([]SiteCard, error) {
 	defer rows.Close()
@@ -84,7 +86,7 @@ func scanSites(rows pgx.Rows) ([]SiteCard, error) {
 	for rows.Next() {
 		var c SiteCard
 		if err := rows.Scan(&c.ID, &c.Host, &c.URL, &c.Title, &c.Description, &c.Category, &c.CategoryName, &c.CategoryIcon, &c.Inbound,
-			&c.ResourceLinks, &c.ResourcePages, &c.FirstSeen, &c.LastCrawled, &c.Status); err != nil {
+			&c.ResourceLinks, &c.ResourcePages, &c.FirstSeen, &c.LastCrawled, &c.Status, &c.Tags); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -114,8 +116,11 @@ func (s *Server) siteList(ctx context.Context, f SiteFilter) (*SiteListing, erro
 		where = append(where, "(s.search_tsv @@ "+p+"::tsquery OR s.host ILIKE "+arg("%"+strings.ToLower(q)+"%")+")")
 		rank = "ts_rank(s.search_tsv, " + p + "::tsquery) DESC, "
 	}
-	if f.Category != "" {
-		where = append(where, "s.category = "+arg(f.Category))
+	if f.Category != "" { // a top-level category includes its subcategories
+		where = append(where, "s.category IN (SELECT slug FROM site_categories WHERE slug="+arg(f.Category)+" OR parent=$"+fmt.Sprint(len(args))+")")
+	}
+	if f.Tag != "" {
+		where = append(where, "s.tags @> ARRAY["+arg(f.Tag)+"]::text[]")
 	}
 	if f.Resource {
 		where = append(where, "s.resource_pages > 0")
@@ -150,23 +155,58 @@ func (s *Server) siteList(ctx context.Context, f SiteFilter) (*SiteListing, erro
 }
 
 type SiteCategoryCount struct {
-	Slug, Name, Icon string
-	Count            int
+	Slug, Name, Icon, Parent string
+	Count                    int // including subcategories
+	Children                 []SiteCategoryCount
 }
 
+// siteCategories returns top-level website categories with their subcategories nested.
 func (s *Server) siteCategories(ctx context.Context, public bool) []SiteCategoryCount {
-	rows, err := s.Pool.Query(ctx, `SELECT c.slug, c.name, c.icon, count(s.id) FROM site_categories c
+	rows, err := s.Pool.Query(ctx, `SELECT c.slug, c.name, c.icon, coalesce(c.parent,''), count(s.id) FROM site_categories c
 		LEFT JOIN sites s ON s.category=c.slug AND s.status='ok' WHERE NOT ($1 AND c.slug='adult')
-		GROUP BY c.slug, c.name, c.icon, c.sort ORDER BY c.sort`, public && s.st(ctx).HideAdult)
+		GROUP BY c.slug, c.name, c.icon, c.parent, c.sort ORDER BY c.sort`, public && s.st(ctx).HideAdult)
 	if err != nil {
 		return nil
 	}
 	defer rows.Close()
-	var out []SiteCategoryCount
+	var flat []SiteCategoryCount
 	for rows.Next() {
 		var c SiteCategoryCount
-		if rows.Scan(&c.Slug, &c.Name, &c.Icon, &c.Count) == nil {
+		if rows.Scan(&c.Slug, &c.Name, &c.Icon, &c.Parent, &c.Count) == nil {
+			flat = append(flat, c)
+		}
+	}
+	idx := map[string]int{}
+	var out []SiteCategoryCount
+	for _, c := range flat {
+		if c.Parent == "" {
+			idx[c.Slug] = len(out)
 			out = append(out, c)
+		}
+	}
+	for _, c := range flat {
+		if i, ok := idx[c.Parent]; ok && c.Parent != "" {
+			out[i].Children = append(out[i].Children, c)
+			out[i].Count += c.Count
+		}
+	}
+	return out
+}
+
+// siteTagCounts returns the most used website tags (optionally within a category).
+func (s *Server) siteTagCounts(ctx context.Context, cat string, n int) []Facet {
+	rows, err := s.Pool.Query(ctx, `SELECT t, count(*) FROM (SELECT unnest(tags) t FROM sites WHERE status='ok'
+		AND ($1='' OR category IN (SELECT slug FROM site_categories WHERE slug=$1 OR parent=$1))) x
+		GROUP BY t HAVING count(*) > 1 ORDER BY 2 DESC LIMIT $2`, cat, n)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []Facet
+	for rows.Next() {
+		var f Facet
+		if rows.Scan(&f.Value, &f.Count) == nil {
+			out = append(out, f)
 		}
 	}
 	return out
@@ -188,7 +228,7 @@ func (s *Server) directoryStats(ctx context.Context) DirectoryStats {
 func (s *Server) handleSites(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := r.URL.Query()
-	f := SiteFilter{Query: strings.TrimSpace(q.Get("q")), Category: q.Get("cat"), Sort: q.Get("sort"), Resource: q.Get("resource") == "1",
+	f := SiteFilter{Query: strings.TrimSpace(q.Get("q")), Category: q.Get("cat"), Tag: q.Get("tag"), Sort: q.Get("sort"), Resource: q.Get("resource") == "1",
 		Page: atoiDefault(q.Get("page"), 1), Public: true}
 	if utf8.RuneCountInString(f.Query) > 60 {
 		f.Query = string([]rune(f.Query)[:60])
@@ -197,7 +237,7 @@ func (s *Server) handleSites(w http.ResponseWriter, r *http.Request) {
 		f.Category = ""
 	}
 	data := map[string]any{"Filter": f, "Categories": s.siteCategories(ctx, true), "Stats": s.directoryStats(ctx)}
-	browsing := f.Query != "" || f.Category != "" || f.Resource || f.Sort != "" || f.Page > 1
+	browsing := f.Query != "" || f.Category != "" || f.Tag != "" || f.Resource || f.Sort != "" || f.Page > 1
 	if browsing {
 		if !s.allow(ctx, "local:"+s.clientIP(r), s.st(ctx).LocalSearchPerMinute, time.Minute) {
 			w.WriteHeader(http.StatusTooManyRequests)
@@ -214,16 +254,23 @@ func (s *Server) handleSites(w http.ResponseWriter, r *http.Request) {
 		data["Listing"] = l
 		for _, c := range data["Categories"].([]SiteCategoryCount) {
 			if c.Slug == f.Category {
-				data["CatName"], data["CatIcon"] = c.Name, c.Icon
+				data["CatName"], data["CatIcon"], data["Top"] = c.Name, c.Icon, c
+			}
+			for _, ch := range c.Children {
+				if ch.Slug == f.Category {
+					data["CatName"], data["CatIcon"], data["Top"] = ch.Name, c.Icon, c
+				}
 			}
 		}
+		data["Tags"] = s.siteTagCounts(ctx, f.Category, 24)
 	} else {
 		pop, _ := s.siteList(ctx, SiteFilter{PerPage: 24, Public: true})
 		res, _ := s.siteList(ctx, SiteFilter{Resource: true, Sort: "resource", PerPage: 12, Public: true})
 		recent, _ := s.siteList(ctx, SiteFilter{Sort: "new", PerPage: 12, Public: true})
 		data["Popular"], data["ResourceSites"], data["Recent"] = pop, res, recent
+		data["Tags"] = s.siteTagCounts(ctx, "", 30)
 	}
-	title := "网址导航"
+	title := "网址"
 	if f.Query != "" {
 		title = "搜索网站 " + f.Query
 	}

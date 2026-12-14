@@ -54,9 +54,11 @@ type Config struct {
 	QueueCap             int      `json:"queue_cap"`              // queued pages above which only high-value links are added (default 400000)
 	RunMinutes           int      `json:"run_minutes"`            // length of one run (default 8)
 	IdleSeconds          int      `json:"idle_seconds"`           // a worker stops after this long without due pages (default 30)
+	NoRender             bool     `json:"no_render"`              // never use the headless browser
 }
 
-func (c *Config) defaults() {
+// Defaults fills unset values.
+func (c *Config) Defaults() {
 	def := func(p *int, v int) {
 		if *p <= 0 {
 			*p = v
@@ -149,7 +151,7 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _
 		res.Done, res.ZeroReason = true, sources.ZeroNoUpdates
 		return res, nil
 	}
-	c.Cfg.defaults()
+	c.Cfg.Defaults()
 	c.robots = map[string]*Robots{}
 	c.boiler = map[string]map[string]int{}
 	for _, h := range c.Cfg.ExcludeHosts {
@@ -272,8 +274,14 @@ func (c *Crawler) prepare(ctx context.Context) error {
 // reclassifyPending gives uncategorized websites another pass with the current rules and
 // facts (resource links found since their home page was read), a few hundred per run.
 func (c *Crawler) reclassifyPending(ctx context.Context) {
-	rows, err := c.Pool.Query(ctx, `SELECT id, host FROM sites WHERE category='uncategorized' AND title <> '' AND status='ok'
-		AND NOT ('category' = ANY(manual_locks)) ORDER BY resource_pages DESC, updated_at LIMIT 300`)
+	if c.Classify == nil {
+		return
+	}
+	// uncategorized websites, and websites classified with an older rule set (new rules or
+	// subcategories apply to the whole directory within a few runs)
+	rows, err := c.Pool.Query(ctx, `SELECT id, host FROM sites WHERE title <> '' AND status='ok' AND NOT ('category' = ANY(manual_locks))
+		AND (category='uncategorized' OR coalesce(category_evidence->>'version','') <> $1)
+		ORDER BY (category='uncategorized') DESC, resource_pages DESC, updated_at LIMIT 3000`, c.Classify.Version())
 	if err != nil {
 		return
 	}
@@ -417,7 +425,7 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 		return
 	}
 	body, final := resp.Body, resp.FinalURL
-	if c.Render != nil && render.LooksLikeShell(body) {
+	if c.Render != nil && !c.Cfg.NoRender && render.LooksLikeShell(body) {
 		if html, fin, rerr := c.Render.Render(ctx, it.URL, 25*time.Second); rerr == nil && len(html) > len(body)/2 {
 			body, final = []byte(html), fin
 			st.rendered.Add(1)

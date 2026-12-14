@@ -1,6 +1,6 @@
 {{define "site.html"}}{{template "top" .}}
 {{with .Data}}{{$s := .S}}
-<nav class="crumbs" aria-label="位置"><a href="/sites">网址导航</a> / <a href="/sites?cat={{$s.Category}}">{{$s.CategoryName}}</a></nav>
+<nav class="crumbs" aria-label="位置"><a href="/sites">网址</a> / <a href="/sites?cat={{$s.Category}}">{{$s.CategoryName}}</a></nav>
 <section class="site-head panel">
   <span class="site-ava big" style="--h:{{$s.Hue}}" aria-hidden="true">{{$s.Initial}}</span>
   <div class="site-body">
@@ -12,6 +12,7 @@
       {{if ne $s.Status "ok"}}<span class="badge warn">{{if eq $s.Status "blocked"}}禁止抓取或访问受限{{else}}暂时无法访问{{end}}</span>{{end}}
       {{if gt $s.ResourceLinks 0}}<span class="badge ok-badge">发现资源链接 {{$s.ResourceLinks}} 条</span>{{end}}
     </div>
+    {{if $s.Tags}}<div class="facet-chips" style="margin-top:10px">{{range $s.Tags}}<a class="chip" href="/sites?tag={{.}}">#{{.}}</a>{{end}}</div>{{end}}
   </div>
   <a class="btn btn-primary" href="{{$s.URL}}" target="_blank" rel="nofollow noopener noreferrer">访问网站 ↗</a>
 </section>

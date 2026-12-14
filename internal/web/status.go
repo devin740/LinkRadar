@@ -35,7 +35,9 @@ func (s *Server) handleStatusPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.render(w, r, "status", "运行状态", o)
+	oc := *o
+	oc.Detail = s.Metrics.Detail(ctx)
+	s.render(w, r, "status", "运行状态", &oc)
 }
 
 // handleStatusAPI is the public JSON status (no error texts, no internals).
@@ -119,6 +121,11 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	base := s.baseURL(r)
 	cat := r.URL.Query().Get("cat")
+	for _, sec := range sections {
+		if sec.Slug == cat {
+			cat = strings.Join(sec.Cats, ",")
+		}
+	}
 	l, err := s.list(ctx, Filter{Sort: "new", PerPage: 50, Category: cat, Public: true})
 	if err != nil {
 		http.Error(w, "unavailable", 503)
