@@ -33,9 +33,14 @@ type Card struct {
 
 var reSummaryNoise = regexp.MustCompile(`[◎●★☆■□◆◇▲△▼▽○【】\[\]「」『』]+|(?i)https?://\S+|(提取码|访问码|密码)\s*[:：]?\s*\w{4,8}`)
 
+var reSummaryAd = regexp.MustCompile(`(?i)(进群|加群|加\s*vx|加微信|vx[:：]|微信号|公众号|关注我们|扫码|qq群)`)
+
 // cardSummary is a one-paragraph description for cards: noise removed, at most ~120 runes,
 // empty when it would only repeat the title.
 func cardSummary(desc, title string) string {
+	if strings.Count(strings.ToLower(desc), "file:") >= 2 || reSummaryAd.MatchString(desc) {
+		return "" // a file listing or an advert, not a description
+	}
 	d := reSummaryNoise.ReplaceAllString(desc, " ")
 	d = strings.Join(strings.Fields(d), " ")
 	if d == "" || strings.EqualFold(strings.TrimSpace(d), strings.TrimSpace(title)) || len([]rune(d)) < 6 {
