@@ -35,7 +35,6 @@
     <a class="brand" href="/admin">{{template "brandmark"}}<span>{{.Site.Name}}</span></a>
     <div class="side-group">{{t "概览"}}</div>
     <a class="side-link" href="/admin" {{if eq .Path "/admin"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z"/></svg>{{t "仪表盘"}}</a>
-    <a class="side-link" href="/status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>{{t "运行状态（前台）"}}</a>
     <div class="side-group">{{t "采集"}}</div>
     <a class="side-link" href="/admin/sources" {{if hasPrefix .Path "/admin/sources"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/></svg>{{t "来源"}}</a>
     <a class="side-link" href="/admin/collect" {{if hasPrefix .Path "/admin/collect"}}aria-current="page"{{end}}>{{template "icon-gear"}}{{t "采集设置"}}</a>
@@ -107,7 +106,7 @@
       </details>
       {{if .Site.PublicStatus}}<a class="icon-btn status-icon" href="/status" title="{{t "运行状态"}}" aria-label="{{t "运行状态"}}"{{if eq .Nav "status"}} aria-current="page"{{end}}>{{template "icon-pulse"}}{{with .Status}}<span class="dot {{.Level}}" aria-hidden="true"></span>{{end}}</a>{{end}}
       <a class="icon-btn" href="{{.Repo}}" target="_blank" rel="noopener" title="{{t "开源项目 · GitHub"}}" aria-label="GitHub">{{template "icon-github"}}</a>
-      <a class="icon-btn" href="/settings" title="{{t "设置"}}" aria-label="{{t "设置"}}"{{if eq .Nav "settings"}} aria-current="page"{{end}}>{{template "icon-gear"}}</a>
+      <a class="icon-btn" href="/admin/settings" title="{{t "设置"}}" aria-label="{{t "设置"}}">{{template "icon-gear"}}</a>
       <button class="icon-btn nav-toggle" type="button" aria-controls="main-nav" aria-expanded="false" data-nav-toggle aria-label="{{t "菜单"}}">{{template "icon-menu"}}</button>
     </div>
   </div>
@@ -118,7 +117,7 @@
     <span class="item"><span class="pulse {{.Level}}" data-live="pulse" aria-hidden="true"></span><strong data-live="level_text">{{t .Text}}</strong></span>
     <span class="item">{{t "上次采集"}} <strong data-live="last_run_ago">{{since .LastRun}}</strong></span>
     <span class="item">{{t "24 小时新增"}} <strong data-live="new_24h">{{.New24h}}</strong></span>
-    <span class="item hide-sm">{{t "来源在线"}} <strong data-live="sources">{{.SourcesOK}}/{{.Sources}}</strong></span>
+    <a class="item hide-sm" href="/status#collect">{{t "收录来源"}} <strong>{{.Collect}}</strong></a>
   </div>
 </div>
 {{end}}
@@ -154,7 +153,7 @@
       <nav class="footer-col" aria-label="{{t "开发者"}}"><h4>{{t "开发者"}}</h4>
         <a href="/ai">{{t "AI 接入"}}</a><a href="/ai#api">JSON API</a><a href="/admin/federation">{{t "数据共享"}}</a><a href="{{.Repo}}" target="_blank" rel="noopener">GitHub</a></nav>
       <nav class="footer-col" aria-label="{{t "帮助"}}"><h4>{{t "帮助"}}</h4>
-        {{if .Site.PublicStatus}}<a href="/status">{{t "运行状态"}}</a>{{end}}<a href="/settings">{{t "设置"}}</a><a href="/admin">{{t "管理后台"}}</a></nav>
+        {{if .Site.PublicStatus}}<a href="/status">{{t "运行状态"}}</a>{{end}}<a href="/admin/settings">{{t "设置"}}</a><a href="/admin">{{t "管理后台"}}</a></nav>
     </div>
     <div class="footer-bottom">
       <span>© {{.Year}} {{.Site.Name}} · v{{.Version}}</span>

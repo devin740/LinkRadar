@@ -45,7 +45,8 @@ func (s *Server) handleStatusPage(w http.ResponseWriter, r *http.Request) {
 		*metrics.Overview
 		Activity  Activity
 		SeedCount int
-	}{&oc, s.activity(ctx).Localized(lang), s.seedCount(ctx)})
+		Collect   CollectStats
+	}{&oc, s.activity(ctx).Localized(lang), s.seedCount(ctx), s.collectStats(ctx)})
 }
 
 // handleStatusAPI is the public JSON status (no error texts, no internals).

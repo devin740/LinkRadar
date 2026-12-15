@@ -59,7 +59,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "home", "", map[string]any{
 		"Categories": cats, "Recent": recent.Cards, "Updated": updated.Cards, "Stats": s.libraryStats(ctx), "Providers": s.providers(ctx),
 		"Overview": o, "Hot": s.hotSearches(ctx, 12), "PublicStatus": st.PublicStatus,
-		"Activity": s.activity(ctx).Localized(lang), "OnlineSearch": st.OnlineSearchEnabled, "Engines": s.engineCount(ctx),
+		"Activity": s.activity(ctx).Localized(lang), "OnlineSearch": st.OnlineSearchEnabled, "Engines": s.engineCount(ctx), "Collect": s.collectStats(ctx),
 	})
 }
 

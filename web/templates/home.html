@@ -20,7 +20,7 @@
   <div class="stat"><span class="stat-label">{{t "24 小时新增"}}</span><span class="stat-value">{{compact .New24h}}</span>{{deltaText .New24h .NewPrev24h}}</div>
   <div class="stat"><span class="stat-label">{{t "已收录网站"}}</span><span class="stat-value">{{compact .WebSites}}</span><span class="faint small">{{tf "%d 个有资源" .ResourceSites}}</span></div>
   <div class="stat"><span class="stat-label">{{t "爬虫速度"}}</span><span class="stat-value">{{compact .PagesHour}}<small> {{t "页/时"}}</small></span><span class="faint small">{{t "队列"}} {{compact .CrawlQueue}}</span></div>
-  <div class="stat stat-ring">{{ring .SourcesOK .SourcesTotal (t "来源在线")}}<div><span class="stat-label">{{t "来源在线"}}</span>{{statusBadge .Level .LevelText}}</div></div>
+  <a class="stat stat-link" href="/status#collect"><span class="stat-label">{{t "收录来源"}}</span><span class="stat-value">{{compact $.Data.Collect.Total}}</span><span class="faint small">{{tf "资源站 %d · 种子站 %d · 采集器 %d" $.Data.Collect.ResourceSites $.Data.Collect.SeedSites $.Data.Collect.Sources}}</span></a>
   <div class="stat stat-ring">{{if ge .LinkValidPct 0}}{{ring .LinkValidPct 100 (t "链接有效率")}}{{else}}{{ring 0 0 (t "链接有效率")}}{{end}}
 
 <div><span class="stat-label">{{t "链接有效率"}}</span><span class="faint small">{{t "已检查的网盘链接"}}</span></div></div>

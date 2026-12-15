@@ -461,3 +461,15 @@ tr.pinned td { background: color-mix(in srgb, var(--accent-weak) 45%, transparen
 
 .home-hero h1 { margin-bottom: 10px; }
 .hero-sub { margin: 0 0 22px; max-width: 720px; color: var(--text-2); font-size: 1rem; line-height: 1.6; }
+
+/* admin: the top bar spans the width, content is centred on wide screens */
+.admin-top { padding-left: max(28px, calc((100% - 1480px) / 2 + 28px)); padding-right: max(28px, calc((100% - 1480px) / 2 + 28px)); }
+
+.collect-table { max-height: 620px; overflow: auto; }
+.collect-table thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.stat-link { color: inherit; }
+.stat-link:hover { text-decoration: none; background: var(--surface-2); }
+.pulsebar a.item { color: inherit; }
+
+/* one content width for header, pages and footer */
+.site .wrap { max-width: 1480px; }

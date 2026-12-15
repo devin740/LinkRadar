@@ -312,6 +312,7 @@ type StatusStrip struct {
 	Resources int
 	SourcesOK int
 	Sources   int
+	Collect   int // configured sources + collection websites
 }
 
 func (s *Server) statusStrip(ctx context.Context) *StatusStrip {
@@ -319,7 +320,8 @@ func (s *Server) statusStrip(ctx context.Context) *StatusStrip {
 	if err != nil || o == nil {
 		return nil
 	}
-	return &StatusStrip{Level: o.Level, Text: o.LevelText, LastRun: o.LastRun, New24h: o.New24h, Resources: o.Resources, SourcesOK: o.SourcesOK, Sources: o.SourcesTotal}
+	return &StatusStrip{Level: o.Level, Text: o.LevelText, LastRun: o.LastRun, New24h: o.New24h, Resources: o.Resources, SourcesOK: o.SourcesOK, Sources: o.SourcesTotal,
+		Collect: s.collectStats(ctx).Total}
 }
 
 type page struct {
@@ -465,7 +467,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/resources/{id}", s.apiResourceV1)
 	mux.HandleFunc("GET /api/v1/categories", s.apiCategoriesV1)
 	mux.HandleFunc("GET /ai", s.handleAIPage)
-	mux.HandleFunc("GET /settings", func(w http.ResponseWriter, r *http.Request) { s.render(w, r, "settings", "设置", nil) })
+	mux.HandleFunc("GET /settings", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/admin/settings", http.StatusSeeOther) // settings are an administrator's
+	})
 	mux.HandleFunc("POST /api/federation/v1/push", s.fedPush)
 	mux.HandleFunc("GET /api/federation/v1/export", s.fedExport)
 	mux.HandleFunc("GET /feed.xml", s.handleFeed)
