@@ -24,6 +24,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -553,15 +554,16 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 	}
 	site.PagesQueued += c.followLinks(bg, it, site, base, doc, st)
 	if it.IsHome && (site.ResourcePages > 0 || candidateCategories[site.Category]) {
-		var feeds []string
-		doc.Find(`link[rel="alternate"]`).Each(func(_ int, l *goquery.Selection) {
-			if t := strings.ToLower(l.AttrOr("type", "")); strings.Contains(t, "rss") || strings.Contains(t, "atom") {
-				if n := feedURL(base, l.AttrOr("href", "")); n != "" {
-					feeds = append(feeds, n)
-				}
+		// Canonical-host redirects can change the rules for feeds and sitemaps.
+		if HostKey(base) == it.Host && base.User == nil && (base.Scheme == "https" || base.Scheme == "http") {
+			if base.Host != u.Host || base.Scheme != u.Scheme {
+				rb, err = c.robotsFor(ctx, base, iv, st)
 			}
-		})
-		c.queueSitemap(ctx, it, site, u, rb, feeds, iv, st)
+			if err == nil && rb.Allowed(base.RequestURI()) {
+				iv = max(iv, min(rb.CrawlDelay, time.Minute))
+				c.queueSitemap(ctx, it, site, base, rb, announcedFeeds(base, doc, rb), iv, st)
+			}
+		}
 	}
 	c.finish(bg, it, "done", resp.Status, nLinks, "")
 	_, _ = c.Pool.Exec(bg, `UPDATE sites SET pages_crawled=pages_crawled+1, last_crawled_at=now() WHERE id=$1`, it.SiteID)
@@ -571,16 +573,16 @@ var reSourceID = regexp.MustCompile(`[^a-z0-9]+`)
 
 // registerFeed makes a resource site's RSS/Atom feed a collection source of its own, so its
 // new posts are read every hour like a configured source (and the site shows in 数据来源).
-func (c *Crawler) registerFeed(ctx context.Context, host string, site siteInfo, feed string) {
+func (c *Crawler) registerFeed(ctx context.Context, host string, home *url.URL, site siteInfo, feed string) {
 	id := "feed-" + strings.Trim(reSourceID.ReplaceAllString(strings.ToLower(host), "-"), "-")
 	if len(id) > 48 {
 		id = id[:48]
 	}
-	cfg, _ := json.Marshal(map[string]any{"feed_url": feed, "hosts": []string{host}, "category_hint": resourceHint[site.Category]})
+	cfg, _ := json.Marshal(map[string]any{"feed_url": feed, "hosts": []string{home.Hostname()}, "category_hint": resourceHint[site.Category]})
 	_, _ = c.Pool.Exec(ctx, `INSERT INTO sources (id, kind, name, base_url, capabilities, config, enabled, interval_seconds,
 			request_interval_ms, page_budget, item_budget, timeout_seconds, cooldown_seconds)
 		VALUES ($1, 'rss', $2, $3, '{rss,latest}', $4, true, 3600, 3000, 5, 20, 30, 1800) ON CONFLICT (id) DO NOTHING`,
-		id, "订阅源 · "+host, "https://"+host, cfg)
+		id, "订阅源 · "+host, home.Scheme+"://"+home.Host, cfg)
 }
 
 // hostLatency is the smoothed response time of a host (Scrapy's AutoThrottle idea: wait
@@ -607,14 +609,18 @@ func (c *Crawler) observeLatency(host string, d time.Duration) {
 func (c *Crawler) queueSitemap(ctx context.Context, it item, site siteInfo, home *url.URL, rb *Robots, feeds []string, interval time.Duration, st *runStats) {
 	pages, maxDepth, prio := site.tier(c.Cfg)
 	room := min(pages-site.PagesQueued, 3000, int(int64(c.Cfg.QueueCap)-c.queueSize.Load()))
-	if site.ResourcePages > 0 && len(feeds) > 0 {
-		c.registerFeed(ctx, it.Host, site, feeds[0])
+	// A full HTML frontier must not prevent a resource site from becoming
+	// a subscription. Check the feed without adding pages beyond the cap.
+	if room <= 0 && (site.ResourcePages == 0 || len(feeds) == 0) {
+		return
+	}
+	urls, verified := c.feedPages(ctx, home, feeds, rb, interval, max(1, min(room, 200)))
+	if site.ResourcePages > 0 && verified != "" {
+		c.registerFeed(ctx, it.Host, home, site, verified)
 	}
 	if room <= 0 {
 		return
 	}
-	// feed posts are the newest: highest priority; then the sitemap catalogue
-	urls := c.feedPages(ctx, home, feeds, rb, interval, min(room, 200))
 	var pr []int32
 	for range urls {
 		pr = append(pr, int32(prio(1)+8))
@@ -643,8 +649,11 @@ func (c *Crawler) fail(ctx context.Context, it item, status int, errText, siteSt
 	state := "failed"
 	if it.Attempts < 2 && status != 404 && status != 410 && (siteStatus == "unreachable" || siteStatus == "ingest_error") {
 		// one retry later for transient errors
-		_, _ = c.Pool.Exec(ctx, `UPDATE crawl_frontier SET state='queued', lease_until=NULL, next_at=now() + interval '3 hours', error=$2, http_status=$3 WHERE url=$1`,
+		tag, err := c.Pool.Exec(ctx, `UPDATE crawl_frontier SET state='queued', lease_until=NULL, next_at=now() + interval '3 hours', error=$2, http_status=$3 WHERE url=$1 AND state='running'`,
 			it.URL, cut(errText, 300), status)
+		if err == nil {
+			c.queueSize.Add(tag.RowsAffected())
+		}
 	} else {
 		c.finish(ctx, it, state, status, 0, errText)
 	}
@@ -792,7 +801,31 @@ var reTitleNoise = regexp.MustCompile(`[（(][^）)]*(广告|点赞|关注|收�
 // reListIndex: a list position before a title ("209.《画界心动》").
 var reListIndex = regexp.MustCompile(`^\s*\d{1,4}\s*[.、．]\s*([《\p{Han}])`)
 
+// Some cards contain multiple responsive copies of the same heading.
+// Collapse only three or more exact repeats of a meaningful unit, retaining
+// repeated short words in real titles and every distinct link identity.
+func collapseHeading(s string) string {
+	r := []rune(s)
+	if len(r) < 9 || len(r) > 512 {
+		return s
+	}
+	for k := 3; k <= len(r)/3; k++ {
+		if len(r)%k != 0 || r[0] != r[k] {
+			continue
+		}
+		i := k
+		for i < len(r) && r[i] == r[i%k] {
+			i++
+		}
+		if i == len(r) && strings.Trim(string(r[:k]), " 0123456789.-_") != "" {
+			return strings.TrimSpace(string(r[:k]))
+		}
+	}
+	return s
+}
+
 func cleanTitle(s string) string {
+	s = collapseHeading(s)
 	s = reListIndex.ReplaceAllString(s, "$1")
 	if c := strings.TrimSpace(reTitleNoise.ReplaceAllString(s, "")); len([]rune(c)) >= 2 {
 		return c
@@ -804,12 +837,17 @@ func workTitle(m pageMeta) string {
 	return cleanTitle(workTitle0(m))
 }
 
+var episodeTitle = regexp.MustCompile(`(?i)_(?:S\d{1,2}E\d{1,3}|1080p|720p|2160p|WEB-DL)(?:\b|_)`)
+
 func workTitle0(m pageMeta) string {
 	if n := len([]rune(m.H1)); n >= 2 && n <= 120 {
 		return m.H1
 	}
 	t := m.Title
 	for _, sep := range []string{" - ", " | ", "_", " — ", "｜", " – "} {
+		if sep == "_" && (episodeTitle.MatchString(t) || linkid.DirectExts[strings.TrimPrefix(strings.ToLower(path.Ext(t)), ".")]) {
+			continue
+		}
 		if i := strings.Index(t, sep); i > 0 {
 			t = t[:i]
 			break
@@ -818,7 +856,9 @@ func workTitle0(m pageMeta) string {
 	return cut(strings.TrimSpace(t), 120)
 }
 
-var genericLabel = map[string]bool{"下载": true, "下载地址": true, "点击下载": true, "网盘": true, "网盘下载": true, "链接": true, "点击": true,
+var genericLabel = map[string]bool{
+	"download now": true, "download": true, "free download": true, "click here": true, "click to download": true, "get file": true, "download file": true, "direct download": true, "立即获取": true,
+	"下载": true, "下载地址": true, "点击下载": true, "网盘": true, "网盘下载": true, "链接": true, "点击": true,
 	"百度网盘": true, "夸克网盘": true, "阿里云盘": true, "迅雷网盘": true, "uc网盘": true, "磁力链接": true, "立即下载": true, "本地下载": true}
 
 // harvestLinks extracts netdisk/magnet links from the page into the resource library.
@@ -826,15 +866,7 @@ func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, base
 	if reJunkPage.MatchString(m.Title) {
 		return 0
 	}
-	// Handle relative and absolute downloads in the same path, including
-	// its chrome filters and per-page cap.
-	var found []linkid.Found
-	for _, f := range linkid.ExtractHTML(doc.Find("body")) {
-		if f.Link.Provider != linkid.Direct || f.Evidence != "anchor_href" {
-			found = append(found, f)
-		}
-	}
-	found = append(found, directLinks(base, doc, found)...)
+	found := pageLinks(base, doc)
 	if len(found) == 0 {
 		return 0
 	}
@@ -888,51 +920,25 @@ func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, base
 	return count
 }
 
-// directLinks finds ordinary download links (relative hrefs included) that ExtractHTML, which
-// only sees absolute URLs, missed. A page listing very many files (a mirror's directory
-// index) contributes only its first files.
-func directLinks(base *url.URL, doc *goquery.Document, have []linkid.Found) []linkid.Found {
-	seen := map[string]bool{}
-	for _, f := range have {
-		seen[f.Link.Provider+"|"+f.Link.Identity] = true
+// Keep direct downloads in their original table rows and retain the limit
+// for large mirror directories. An action button is not a resource title.
+func pageLinks(base *url.URL, doc *goquery.Document) []linkid.Found {
+	found := linkid.ExtractPage(doc.Find("body"), base)
+	out := found[:0]
+	direct := 0
+	for _, f := range found {
+		if f.Link.Provider == linkid.Direct {
+			if direct >= 60 {
+				continue
+			}
+			direct++
+			label := f.Label
+			if n := len([]rune(label)); n < 4 || genericLabel[strings.ToLower(label)] || strings.Contains(label, "下载") && n < 8 || reFormatLabel.MatchString(label) || reVersionOnly.MatchString(label) {
+				f.Label = linkid.FileTitle(f.Link)
+			}
+		}
+		out = append(out, f)
 	}
-	var out []linkid.Found
-	doc.Find("body a[href]").EachWithBreak(func(_ int, a *goquery.Selection) bool {
-		if len(out) >= 60 {
-			return false
-		}
-		href := strings.TrimSpace(a.AttrOr("href", ""))
-		if href == "" || strings.HasPrefix(href, "#") || strings.HasPrefix(strings.ToLower(href), "javascript:") {
-			return true
-		}
-		ref, err := url.Parse(href)
-		if err != nil {
-			return true
-		}
-		abs := href
-		if base != nil && !strings.HasPrefix(strings.ToLower(href), "thunder:") {
-			abs = base.ResolveReference(ref).String()
-		}
-		l, ok := linkid.ParseDirect(abs)
-		if !ok || seen[l.Provider+"|"+l.Identity] {
-			return true
-		}
-		if parsed, err := linkid.Parse(abs); err == nil && parsed.Provider != linkid.Direct {
-			return true
-		}
-		seen[l.Provider+"|"+l.Identity] = true
-		// site chrome (menus, headers, footers, sidebars) carries installers and app links
-		// repeated on every page, not resources
-		if a.Closest("nav, header, footer, aside, [role=navigation], .footer, .header, .navbar, .menu, .sidebar").Length() > 0 {
-			return true
-		}
-		label := strings.Join(strings.Fields(a.Text()), " ")
-		if n := len([]rune(label)); n < 4 || genericLabel[strings.ToLower(label)] || strings.Contains(label, "下载") && n < 8 || reFormatLabel.MatchString(label) || reVersionOnly.MatchString(label) {
-			label = linkid.FileTitle(l)
-		}
-		out = append(out, linkid.Found{Link: l, Evidence: "anchor_href", Label: label})
-		return true
-	})
 	return out
 }
 
@@ -999,15 +1005,25 @@ func (c *Crawler) followLinks(ctx context.Context, it item, site siteInfo, base 
 	room := min(pages-site.PagesQueued, int(int64(c.Cfg.QueueCap)-c.queueSize.Load()))
 	var targets []pageTarget
 	var repos []string
-	inSeen := map[string]bool{}
-	type ext struct{ host, home string }
+	inSeen := map[string]int{}
+	type ext struct {
+		host, home string
+		score      int
+	}
 	var exts []ext
-	extSeen := map[string]bool{}
-	doc.Find("a[href]").EachWithBreak(func(i int, a *goquery.Selection) bool {
+	extSeen := map[string]int{}
+	repoSeen := map[string]bool{}
+	// Include pagination described only in the document head and semantic
+	// JS links. Never run handlers or treat arbitrary data attributes as URLs.
+	doc.Find(`a[href],head link[rel~="next"][href],a[data-href],[role="link"][data-href]`).EachWithBreak(func(i int, a *goquery.Selection) bool {
 		if i >= 2000 {
 			return false
 		}
-		n := Normalize(base, a.AttrOr("href", ""))
+		href := strings.TrimSpace(a.AttrOr("href", ""))
+		if href == "" || href == "#" {
+			href = a.AttrOr("data-href", "")
+		}
+		n := Normalize(base, href)
 		if n == "" {
 			return true
 		}
@@ -1016,11 +1032,12 @@ func (c *Crawler) followLinks(ctx context.Context, it item, site siteInfo, base 
 			return true
 		}
 		h := HostKey(u)
-		if c.excluded(h) || strings.Contains(strings.ToLower(a.AttrOr("rel", "")), "nofollow") {
+		if c.excluded(h) || (a.Is("link") && h != it.Host) || strings.Contains(strings.ToLower(a.AttrOr("rel", "")), "nofollow") {
 			return true
 		}
 		if name := repoName(u); name != "" {
-			if len(repos) < 60 {
+			if len(repos) < 60 && !repoSeen[name] {
+				repoSeen[name] = true
 				repos = append(repos, name)
 			}
 			return true
@@ -1029,22 +1046,33 @@ func (c *Crawler) followLinks(ctx context.Context, it item, site siteInfo, base 
 			return true
 		}
 		if h == it.Host {
-			if room <= 0 || inSeen[n] || n == it.URL {
+			if room <= 0 || n == it.URL {
 				return true
 			}
 			t := scorePage(it, u, a, prio)
 			if t.depth > maxDepth || t.priority < 1 {
 				return true
 			}
-			inSeen[n] = true
+			if i, ok := inSeen[n]; ok {
+				if t.priority > targets[i].priority {
+					targets[i] = t
+				}
+				return true
+			}
+			inSeen[n] = len(targets)
 			targets = append(targets, t)
 			return true
 		}
-		if extSeen[h] || len(exts) >= c.Cfg.NewHostsPerPage || c.excluded(h) {
+		// Prioritize editorial resource links over a site's boilerplate.
+		score := linkRelevance(u, a)
+		if j, ok := extSeen[h]; ok {
+			if score > exts[j].score {
+				exts[j] = ext{h, HomeURL(u), score}
+			}
 			return true
 		}
-		extSeen[h] = true
-		exts = append(exts, ext{h, HomeURL(u)})
+		extSeen[h] = len(exts)
+		exts = append(exts, ext{h, HomeURL(u), score})
 		return true
 	})
 	if len(repos) > 0 {
@@ -1054,14 +1082,19 @@ func (c *Crawler) followLinks(ctx context.Context, it item, site siteInfo, base 
 	if len(exts) == 0 {
 		return added
 	}
+	sort.SliceStable(exts, func(i, j int) bool { return exts[i].score > exts[j].score })
 	hosts := make([]string, len(exts))
 	homes := make([]string, len(exts))
 	for i, e := range exts {
 		hosts[i], homes[i] = e.host, e.home
 	}
-	// new websites
-	rows, err := c.Pool.Query(ctx, `INSERT INTO sites (host, url, discovered_from) SELECT h, u, $3 FROM unnest($1::text[], $2::text[]) AS t(h, u)
-		ON CONFLICT (host) DO NOTHING RETURNING id, url`, hosts, homes, it.Host)
+	// Existing domains still contribute graph edges, without spending the
+	// page's new-site allowance. Repeat visits can advance down a directory.
+	rows, err := c.Pool.Query(ctx, `INSERT INTO sites (host, url, discovered_from)
+		SELECT h, u, $3 FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS t(h, u, ord)
+		WHERE NOT EXISTS (SELECT 1 FROM sites known WHERE known.host=t.h)
+		ORDER BY ord LIMIT $4
+		ON CONFLICT (host) DO NOTHING RETURNING id, url`, hosts, homes, it.Host, c.Cfg.NewHostsPerPage)
 	if err != nil {
 		return added
 	}
@@ -1102,6 +1135,6 @@ func (c *Crawler) followLinks(ctx context.Context, it item, site siteInfo, base 
 	_, _ = c.Pool.Exec(ctx, `WITH t AS (SELECT id FROM sites WHERE host = ANY($2::text[]) AND id <> $1),
 		ins AS (INSERT INTO site_links (from_site, to_site) SELECT $1, id FROM t ON CONFLICT DO NOTHING RETURNING to_site),
 		upd AS (UPDATE sites s SET inbound = inbound + 1 FROM ins WHERE s.id = ins.to_site RETURNING s.id)
-		UPDATE crawl_frontier f SET priority = least(f.priority + 2, 95) FROM upd WHERE f.site_id = upd.id AND f.is_home AND f.state='queued'`, site.ID, hosts)
+		UPDATE crawl_frontier f SET priority = least(f.priority + 2, 95) FROM upd WHERE f.site_id = upd.id AND f.is_home AND f.state='queued' AND f.priority < 95`, site.ID, hosts)
 	return added
 }

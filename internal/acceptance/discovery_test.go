@@ -80,4 +80,24 @@ func TestExistingFileHintsAndLockedCategory(t *testing.T) {
  AND meta->>'size'='1024' AND meta->'files'->0->>'path'='corpus.parquet' AND NOT (meta ? 'files_status')`) != 2 {
 		t.Fatal("incorrect file hints, metadata loss or manual override")
 	}
+	// Duplicate passes do not write new evidence or rebuild an unchanged index.
+	var version string
+	if err := pool.QueryRow(ctx, `SELECT xmin::text FROM resources WHERE origin_source='fixture' AND origin_key='1'`).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE resources SET manual_locks='{}' WHERE origin_source='fixture' AND origin_key='2'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := jobs.Enqueue(ctx, pool, jobs.Spec{Kind: "reclassify", Lane: jobs.LaneMaintenance, Payload: map[string]int64{"after_id": 0}}); err != nil {
+		t.Fatal(err)
+	}
+	runPending(t, rt, jobs.LaneMaintenance)
+	var after string
+	if err := pool.QueryRow(ctx, `SELECT xmin::text FROM resources WHERE origin_source='fixture' AND origin_key='1'`).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if version != after || count(t, pool, `SELECT count(*) FROM resources WHERE category='dataset'`) != 2 || count(t, pool, `SELECT count(*) FROM classifications WHERE method='rules'`) != 3 {
+		t.Fatal("unchanged rows should stay untouched, and an unlocked category should be reconsidered")
+	}
+
 }

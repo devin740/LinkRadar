@@ -38,7 +38,7 @@
     <th width="33%">🔍 Rechercher</th>
   </tr>
   <tr valign="top">
-    <td>Explore le web ouvert en continu à partir de 503 URL de départ, découvre seul de nouveaux sites, lit sitemaps et flux, rend les pages JavaScript et récolte GitHub.</td>
+    <td>Explore le web ouvert en continu à partir de 655 URL de départ, découvre seul de nouveaux sites, lit sitemaps et flux, rend les pages JavaScript et récolte GitHub.</td>
     <td>Extrait les liens de plus de 25 stockages cloud, magnet, ed2k et téléchargements directs, les dédoublonne par identifiant de partage, les classe en plus de 40 catégories (214 pour le code) et vérifie qu’ils fonctionnent encore.</td>
     <td>Répond en quelques millisecondes depuis votre index tandis qu’une recherche web en direct tourne en parallèle. Interface en 12 langues, serveur MCP pour agents IA et API JSON.</td>
   </tr>
@@ -46,7 +46,7 @@
 
 <div align="center">
 
-**503** URL de départ · **35+** fournisseurs de liens · **40+** catégories · **214** catégories de code · **12** langues · **10–40 ms** par page · **1** commande pour installer
+**655** URL de départ · **35+** fournisseurs de liens · **40+** catégories · **214** catégories de code · **12** langues · **1** commande pour installer
 
 </div>
 
@@ -54,7 +54,7 @@
 
 ### 🕷️ Un crawler qui ne dort jamais
 
-- **Un crawler infatigable**, lié à aucun site en particulier. À partir de 503 graines intégrées, il découvre seul de nouveaux sites, respecte robots.txt et l’intervalle d’accès de chaque site, lit les sitemaps et les flux RSS/Atom, et explore plus souvent et plus profondément les sites productifs.
+- **Un crawler infatigable**, lié à aucun site en particulier. À partir de 655 graines intégrées, il découvre seul de nouveaux sites, respecte robots.txt et l’intervalle d’accès de chaque site, lit les sitemaps et les flux RSS/Atom, et explore plus souvent et plus profondément les sites productifs.
 - **Tous les types de liens** : plus de 25 stockages cloud (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox, etc.), magnet (BTIH v1 et v2), ed2k et téléchargements directs ordinaires (archives, installateurs, ISO, APK, livres numériques, audio et vidéo, `thunder://`).
 - **Radar du code open source** : collecte en continu les dépôts publics GitHub (par tranches d’étoiles et de dates pour dépasser la limite de 1 000 résultats), les range dans une taxonomie à 3 niveaux et 214 catégories, et suit les étoiles chaque jour pour révéler les tendances de la semaine.
 - **Supervision en temps réel** : console d’exploration en direct, activité sur 48 heures, état de chaque source, utilisation CPU, mémoire, disque, réseau et base de données, sur une page d’état publique désactivable.
@@ -70,7 +70,7 @@
 ### 🧩 Une plateforme taillée pour durer
 
 - **Pensé pour l’IA** : un serveur MCP pour Claude, Cursor et d’autres agents, plus une API JSON en lecture seule.
-- **Prêt pour la production** : un seul binaire Go, PostgreSQL comme unique stockage, cache de pages SWR (réponses en 10 à 40 ms), gzip, ressources statiques hachées, proxy sortant HTTP/SOCKS5, sauvegardes en un clic et planifiées, fédération multi-instances.
+- **Prêt pour la production** : un seul binaire Go, PostgreSQL comme unique stockage, cache de pages SWR, gzip, ressources statiques hachées, proxy sortant HTTP/SOCKS5, sauvegardes en un clic et planifiées, fédération multi-instances.
 - **12 langues** avec détection automatique de la langue du navigateur, thèmes sombre et clair, et mise en page adaptée à tous les écrans.
 
 ## 📸 Captures d’écran
@@ -139,7 +139,7 @@ Les sauvegardes peuvent aussi être créées, téléchargées et planifiées dep
 ```mermaid
 flowchart LR
     subgraph Discover
-      A[Web crawler<br/>503 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      A[Web crawler<br/>655 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
       B[Live web search] --> S
       C[GitHub harvester] --> R[(Repos & stars)]
     end

@@ -38,7 +38,7 @@
     <th width="33%">🔍 Search</th>
   </tr>
   <tr valign="top">
-    <td>Crawls the open web around the clock from 503 seed URLs, discovers new sites on its own, reads sitemaps and feeds, renders JavaScript pages and harvests GitHub.</td>
+    <td>Crawls the open web around the clock from 655 seed URLs, discovers new sites on its own, reads sitemaps and feeds, renders JavaScript pages and harvests GitHub.</td>
     <td>Extracts links for 35+ cloud drives, magnet, ed2k and direct downloads, deduplicates them by share ID, sorts them into 40+ categories (214 for code) and checks that they still work.</td>
     <td>Answers from your own index in milliseconds while a live web search runs alongside. Comes with a web UI in 12 languages, an MCP server for AI agents and a JSON API.</td>
   </tr>
@@ -46,7 +46,7 @@
 
 <div align="center">
 
-**503** seed URLs · **35+** link providers · **40+** categories · **214** code categories · **12** languages · **10–40 ms** page loads · **1** command to install
+**655** seed URLs · **35+** link providers · **40+** categories · **214** code categories · **12** languages · **1** command to install
 
 </div>
 
@@ -56,7 +56,7 @@
 
 See the [collection report](docs/DISCOVERY.md) for tested public listings and feeds, source limitations and the optional `LR_BITMAGNET_URL` integration.
 
-- **Not tied to any site.** Starting from 503 built-in seeds (directories, resource blogs, software, film, book, game, course and music sites), it discovers new websites by itself and keeps expanding its map of the web.
+- **Not tied to any site.** Starting from 655 built-in seeds (directories, resource blogs, software, film, book, game, course and music sites), it discovers new websites by itself and keeps expanding its map of the web.
 - **Crawls like a professional.** It follows robots.txt, adapts its speed to each site (AutoThrottle), skips unchanged pages (ETag and Last-Modified), avoids trap URLs, and reads sitemaps and RSS/Atom feeds to find every detail page and new post.
 - **Gets smarter as it runs.** Sites that yield resources are crawled deeper and more often, and their feeds are subscribed automatically. Headless Chrome renders JavaScript-only pages.
 - **Collects every kind of link**: 35+ cloud drives (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox and more), magnet (BTIH v1, BTMH v2 and hybrid), ed2k, and direct downloads (archives, installers, ISOs, APKs, e-books, audio, video, `thunder://`).
@@ -76,7 +76,7 @@ See the [collection report](docs/DISCOVERY.md) for tested public listings and fe
 ### 🧩 A platform built to run for years
 
 - **AI-native**: an MCP server for Claude, Cursor and other agents, plus a read-only JSON API.
-- **Fast and lean**: one Go binary, PostgreSQL as the only store, SWR page cache (pages in 10–40 ms), gzip, and hashed static assets.
+- **Fast and lean**: one Go binary, PostgreSQL as the only store, SWR page cache, gzip, and hashed static assets.
 - **Operable**: settings apply without a restart, HTTP/SOCKS5 egress proxy, one-click and scheduled backups, federation between instances, and admin sign-in with a forced first-login password change.
 - **For everyone**: 12 languages with automatic detection, dark and light themes, and a responsive layout for every screen size.
 
@@ -148,7 +148,7 @@ Backups can also be made, downloaded and scheduled from **Admin → Backups**.
 ```mermaid
 flowchart LR
     subgraph Discover
-      A[Web crawler<br/>503 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      A[Web crawler<br/>655 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
       B[Live web search] --> S
       C[GitHub harvester] --> R[(Repos & stars)]
     end

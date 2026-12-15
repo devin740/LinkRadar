@@ -44,10 +44,28 @@ var BuiltinParents = map[string]string{
 }
 
 // FeaturesVersion changes whenever features change, so stored classifications are redone.
-const FeaturesVersion = "features-v5"
+const FeaturesVersion = "features-v6"
+
+// A title can describe the packaged work directly. These signals should not
+// fire on a footer or a recommendation list copied into the description.
+var titleFeatures = []feature{
+	f("software", 1.2, "发行版镜像", `\b(xfce|kde|gnome|lxqt|cinnamon|mate|netinst|livecd|freebsd|freenas)\b.*\.iso\b`),
+	f("macos", 1.8, "Mac App Store 版本", `\b\d+(\.\d+){1,3}\s+mas\b`),
+	f("video", 0.95, "影视合集", `影视(剧)?大?(合集|合辑|全集)|电影大?(合集|合辑)|[0-9]+\s*部.{0,8}(蓝光|影片|高清|电影).{0,5}(合集|套装|合辑)|\bfilm collection\b`).unless(`原声|配乐|主题曲|教程|下载器|剪辑|源码|推荐|学英语|\.(apk|pdf|epub)\b`),
+	// A numbered sequel with only a release year is evidence for video, not
+	// enough to distinguish a film from a returning series.
+	f("video", 0.72, "带编号片名和年份", `^[^\d.（(]{1,28}[0-9]{1,2}[^.（(]{0,16}[（(]\s*(19[3-9]\d|20[0-4]\d)\s*[)）]\s*$`).unless(`课程|教程|版|专辑|软件|考试|试卷|电子书|合同|小说|\bv\d`),
+	f("book", 1.0, "图书集", `课外读物|百科全书|畅销书|绘本合集|图书合集|名著精读|读书笔记.*全[集套]|\b(e-?books?|book collection|encyclopedia)\b`).unless(`模板|推荐|排行榜|书单|课程|教程|阅读器|有声|听书|\.apk\b`),
+	f("k12", 1.25, "学科课", `(语文|数学|物理|化学|生物|地理|科学)(综合|同步|趣味|启蒙)?(动画课|启蒙课|同步课|提高班|辅导班|基础班)|幼小衔接|学前启蒙`).unless(`电子书|绘本`),
+	f("course", 0.85, "家庭教育", `亲子教育|家庭教育指导|幼儿启蒙|幼儿早教`).unless(`书|儿歌|绘本|动画片|读物`),
+	f("exam", 0.95, "招考与资格考试", `(初级|中级|高级)会计(职称|实务|考试|备考|$)|事业单位.{0,8}(考试|联考|系统班|笔试|面试)|三支一扶|军队文职.{0,5}(备考|笔试|面试|考试)|考试(资料|讲义|题库)`).unless(`知乎|模板|心得|经验分享`),
+	f("skill", 0.85, "职场技能", `职业竞争力|职场(沟通|技能|生存|晋升)|求职面试技巧|高效办公|时间管理课|职业能力提升`).unless(`电子书|书籍|一本|\.pdf|\.epub|模板`),
+	f("template", 1.2, "演示模板", `(pptx?|keynote|幻灯片|演示文稿).{0,12}模板|模板.{0,8}(pptx?|keynote)`).unless(`教程|课程|教学|讲解`),
+	f("software", 0.85, "应用名称与版本", `(识别|客户端|加速|去水印|插件|工具|浏览器|助手|桌宠|编辑器|下载器|转换器|输入法)\s*v?\d{1,3}\.\d+|\bv?\d+\.\d+\.\d+.*\b(portable|installer)\b`).unless(`教程|课程|开发实战|\.pdf`),
+}
 
 var features = []feature{
-	f("software", 1.5, "系统镜像", `\b(ubuntu|debian|fedora|archlinux|linuxmint|opensuse|kali[- ]linux|rocky[- ]linux|almalinux|centos|linux)\b.*(\.iso\b|\b(amd64|arm64|x86_64|livecd)\b)|\b(ubuntu|debian|fedora|linux)\b.*系统镜像`).unless(`教程|课程|入门|视频|\.pdf\b`),
+	f("software", 1.5, "系统镜像", `\b(ubuntu|debian|fedora|archlinux|linuxmint|opensuse|kali[- ]linux|rocky[- ]linux|almalinux|centos|linux)\b.*(\.iso\b|\b(amd64|arm64|x86[ _]64|livecd)\b)|\b(ubuntu|debian|fedora|linux)\b.*系统镜像`).unless(`教程|课程|入门|视频|\.pdf\b`),
 	f("dataset", 1.25, "数据集", `\bdatasets?\b|数据集|语料库|\.parquet\b|训练数据|openstreetmap.*\.pbf\b`).unless(`教程|课程|入门`),
 	f("anime", 0.95, "字幕组发布", `(字幕组|字幕組|字幕社|汉化组|漢化組|\[(subsplease|erai-raws|ani|lilith-raws|桜都字幕组)\]).*(web-?dl|b-?global|[0-9]{3,4}p|hevc|avc|\.mkv)`),
 	f("comic", 1, "漫画格式", `\.(cbz|cbr|cb7)\b`),
@@ -73,12 +91,12 @@ var features = []feature{
 	f("software", 0.5, "工具类", `下载器|播放器|浏览器|编辑器|管理器|助手|工具箱?|神器|阅读器|输入法|清理|压缩|转换器|录屏|截图|网盘客户端|tv\s*盒子|影视仓|tvbox`),
 	f("sourcecode", 0.95, "源码", `源码|源代码|系统源码|开源程序|(wordpress|typecho|zblog|discuz|emlog)\s*(主题|插件|模板)|主题\s*v?\d|插件\s*v?\d|小程序源码|php\s*(程序|系统)|html\s*(源码|模板)|引导页`),
 	f("android", 0.7, "安卓", `\.apk\b|安卓|android|手机版|\btv版|盒子版|xposed|magisk`),
-	f("windows", 0.6, "Windows", `windows|\bwin(7|8|10|11|xp)\b|\bwinpe\b|\.exe\b|\.msi\b|\bx64\b`),
+	f("windows", 0.6, "Windows", `windows|\bwin(7|8|10|11|xp)\b|\bwinpe\b|\.exe\b|\.msi\b|\bx64\b`).unless(`\b(xfce|kde|gnome|lxqt|cinnamon|mate|ubuntu|debian|linux|freenas|freebsd)\b`),
 	f("windows", 0.6, "电脑软件", `绿色(免费|精简)?版|免安装|单机版|电脑(端|版)|\bpc\s*端|\bvst3?\b|效果器插件|音频插件|全家桶|\boffice\b|adobe|autodesk|\bcad\b`).unless(`安卓|android|手机|\bapp\b|mac|苹果|教程|课程|技巧|入门`),
 	f("android", 0.45, "手机应用", `\bapp\b|手机|免root|会员版|解锁版|去广告版`).unless(`电脑|windows|\bwin\d|\bpc\b|mac|iphone|ios`),
-	f("software", 0.7, "操作系统", `ubuntu|debian|fedora|centos|rocky\s*linux|almalinux|arch\s*linux|manjaro|linux\s*mint|opensuse|kali|deepin|统信|麒麟系统|kylin|alpine\s*linux|gentoo|slackware|freebsd|openbsd|netbsd|\bkaos\b|endeavouros|pop!?_?os|zorin|tails\s*os|qubes|proxmox|truenas|openwrt|ikuai|爱快|黑群晖|chromeos|fydeos|\blinux\b|发行版|netinst|[a-z]+os\s+(pup|\d)|系统镜像|纯净版系统|\bpe\s*系统|winpe`).unless(`课程|教程|视频|书|\.pdf|epub|入门|实战`),
+	f("software", 0.7, "操作系统", `ubuntu|debian|fedora|centos|rocky\s*linux|almalinux|arch\s*linux|manjaro|linux\s*mint|opensuse|kali|deepin|统信|麒麟系统|kylin|alpine\s*linux|gentoo|slackware|freebsd|openbsd|netbsd|\bkaos\b|endeavouros|pop!?[ _]?os|zorin|tails\s*os|qubes|proxmox|truenas|openwrt|ikuai|爱快|黑群晖|chromeos|fydeos|\blinux\b|发行版|netinst|[a-z]+os\s+(pup|\d)|系统镜像|纯净版系统|\bpe\s*系统|winpe`).unless(`课程|教程|视频|书|\.pdf|epub|入门|实战`),
 	f("macos", 0.7, "Mac", `\bmac(os)?\b|\.dmg\b|苹果电脑|apple\s*silicon|m[1-4]\s*芯片`),
-	f("ios", 0.7, "iOS", `\bios\b|iphone|ipad|\.ipa\b|巨魔|trollstore`),
+	f("ios", 0.7, "iOS", `\bios\b|iphone|ipad|\.ipa\b|巨魔(安装|签名|商店|版)|trollstore`),
 	// ---- games ----
 	f("game", 0.8, "游戏发行", `\bbuild\.?\d{6,}\b|免安装中文版|官方中文版|学习版|豪华版|游戏专区|\bdlc\b|\bsteam\b|switch|\bnsp\b|\bxci\b|模拟器|\bfitgirl\b|\bdodi\b|\bgog\b`),
 	f("pcgame", 0.8, "《》中文版", `《[^》]{1,30}》\s*(简体)?(中文版|汉化版|中文硬盘版|豪华版|完整版)`).unless(`小说|电子书|书籍|\.pdf|epub|漫画|字幕|剧|电影|动画`),
@@ -98,7 +116,7 @@ var features = []feature{
 	f("course", 0.7, "速成", `\d+\s*(天|小时|分钟|节课|讲|堂课)\s*(精通|学会|入门|搞定|掌握|陪你|见证|速成|突破)|精通|速成|从零开始|零基础`).unless(`小说|电影|剧|游戏`),
 	// ---- books ----
 	f("book", 0.8, "电子书", `\.(epub|azw3|mobi|pdf|txt|djvu)\b|电子书|全本|完本|精校|kindle`),
-	f("novel", 0.6, "小说", `小说|网文|玄幻|仙侠|都市|言情|穿越|重生|txt全集|完结小说`),
+	f("novel", 0.6, "小说", `小说|网文|玄幻|仙侠|都市|言情|穿越|重生|txt全集|完结小说`).unless(`\d{1,2}\s*[(（](19|20)\d\d[)）]\s*$|蓝光|1080p|2160p`),
 	f("audiobook", 0.95, "有声", `有声剧|有声书|有声小说|多人有声|广播剧|评书|听书`),
 	f("comic", 0.8, "漫画", `漫画|连载|话\s*全|\bcomic\b|manga`).unless(`短剧|\d+\s*集|漫画软件|漫画app|日剧|韩剧|美剧|电视剧|剧集|电影|动画|番剧|全集`),
 	// ---- music ----
@@ -130,12 +148,21 @@ var features = []feature{
 // featureScores adds the structural features of in to scores (raw title, full weight;
 // description, half weight) and returns the evidence.
 func featureScores(in Input, scores map[string]float64) []Evidence {
-	title := strings.TrimSpace(in.Title)
+	// File and release names often use underscores in place of spaces.
+	// Treat them as word boundaries for features only. Keep the original
+	// text for admin-configured rules, storage and exact search.
+	title := strings.ReplaceAll(strings.TrimSpace(in.Title), "_", " ")
 	desc := in.Description
 	if len([]rune(desc)) > 1500 {
 		desc = string([]rune(desc)[:1500])
 	}
 	var ev []Evidence
+	for _, ft := range titleFeatures {
+		if ft.re.MatchString(title) && (ft.not == nil || !ft.not.MatchString(title)) {
+			scores[ft.cat] += ft.weight
+			ev = append(ev, Evidence{Category: ft.cat, Kind: "feature", Pattern: ft.name, Score: ft.weight})
+		}
+	}
 	for _, ft := range features {
 		w := 0.0
 		if ft.not != nil && ft.not.MatchString(title) {

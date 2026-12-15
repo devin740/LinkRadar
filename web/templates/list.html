@@ -3,19 +3,19 @@
 <header class="page-title">
   <nav class="crumbs" aria-label="{{t "位置"}}"><a href="/">{{t "首页"}}</a>{{with .Top}}<span>/</span><a href="/c/{{.Slug}}">{{t .Name}}</a>{{end}}{{if and .Top (ne .Top.Slug .Slug)}}<span>/</span>{{t .Heading}}{{end}}</nav>
   <div class="title-row">
-    <h1><span class="title-ico" aria-hidden="true">{{catIcon .Slug}}</span>{{t .Heading}}</h1>
+    <h1><span class="title-ico" aria-hidden="true">{{template "glyph" $.Nav}}</span>{{t .Heading}}</h1>
     <a class="btn ghost sm" href="/feed.xml?cat={{.Slug}}">RSS</a>
   </div>
 </header>
 
-<section class="facets" aria-label="{{t "筛选"}}">
-  {{with .Top}}{{if .Children}}<div class="facet-row"><span class="facet-label">{{t "类型"}}</span><div class="facet-chips">
-    <a href="/c/{{.Slug}}" class="chip{{if eq .Slug $.Data.Slug}} active{{end}}">{{t "全部"}} <small>{{compact .Count}}</small></a>
-    {{range .Children}}{{if or .Count (eq .Slug $.Data.Slug)}}<a href="/c/{{.Slug}}{{with $.Query.Encode}}?{{.}}{{end}}" class="chip{{if eq .Slug $.Data.Slug}} active{{end}}">{{t .Name}} <small>{{compact .Count}}</small></a>{{end}}{{end}}
+<section class="facets category-facets" data-more="{{t "更多"}}" data-less="{{t "收起"}}" aria-label="{{t "筛选"}}">
+  {{with .Top}}{{if .Children}}<div class="facet-row"><span class="facet-label">{{t "分类"}}</span><div class="facet-chips">
+    <a href="/c/{{.Slug}}{{qs $.Query "page" ""}}" class="chip{{if eq .Slug $.Data.Slug}} active{{end}}">{{t "全部"}} <small>{{compact .Count}}</small></a>
+    {{range .Children}}{{if or .Count (eq .Slug $.Data.Slug)}}<a href="/c/{{.Slug}}{{qs $.Query "page" ""}}" class="chip{{if eq .Slug $.Data.Slug}} active{{end}}">{{t .Name}} <small>{{compact .Count}}</small></a>{{end}}{{end}}
   </div></div>{{end}}{{end}}
   {{range .Facets}}{{$k := .Key}}<div class="facet-row"><span class="facet-label">{{t .Label}}</span><div class="facet-chips">
     <a href="{{qs $.Query $k "" "page" ""}}" class="chip{{if not ($.Query.Get $k)}} active{{end}}">{{t "全部"}}</a>
-    {{range .Values}}<a href="{{qs $.Query $k .Value "page" ""}}" class="chip{{if eq ($.Query.Get $k) .Value}} active{{end}}">{{t .Value}}{{if ne $k "year"}} <small>{{compact .Count}}</small>{{end}}</a>{{end}}
+    {{range .Values}}<a href="{{qs $.Query $k .Value "page" ""}}" class="chip{{if eq ($.Query.Get $k) .Value}} active{{end}}">{{t .Value}}{{if and .Count (ne $k "year")}} <small>{{compact .Count}}</small>{{end}}</a>{{end}}
   </div></div>{{end}}
   {{if .Tags}}<div class="facet-row"><span class="facet-label">{{t "标签"}}</span><div class="facet-chips">
     <a href="{{qs $.Query "tag" "" "page" ""}}" class="chip{{if not ($.Query.Get "tag")}} active{{end}}">{{t "全部"}}</a>
@@ -27,10 +27,9 @@
   </details>
 </section>
 
-{{template "catdir" (dict "D" .Dir "Open" .DirOpen)}}
-
 <div class="result-head">
-  <span class="count">{{tf "共 %s 个资源" (printf "%s%s" (compact .Listing.Total) (or (and .Listing.Capped "+") ""))}}</span>
+  <span class="count">{{tf "共 %s 个资源" (number .Listing.Total)}}</span>
+  {{if .Filtered}}<a class="clear-facets" href="/c/{{if .Top}}{{.Top.Slug}}{{else}}{{.Slug}}{{end}}{{qs $.Query "genre" "" "region" "" "year" "" "fmt" "" "tag" "" "provider" "" "check" "" "days" "" "page" ""}}">{{t "清除筛选"}}</a>{{end}}
   {{template "pagesize" (dict "Q" $.Query "Size" .Listing.Filter.PerPage)}}{{template "viewtoggle" (list "list" $.ViewList)}}{{template "sorttabs" (dict_sort $.Query false)}}
 </div>
 <div class="res-wrap{{if eq $.ViewList "list"}} is-list{{end}}" data-view-target="list">{{template "cards" .Listing.Cards}}</div>

@@ -86,7 +86,7 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 	if !strings.Contains(get("/c/video"), "繁花 电视剧 4K") || !strings.Contains(get("/c/tv"), "繁花 电视剧 4K") || strings.Contains(get("/c/movie"), "繁花 电视剧 4K") {
 		t.Fatal("category subtree filtering")
 	}
-	if !strings.Contains(get("/c/tv"), `class="facets"`) || !strings.Contains(get("/"), `class="cat-tile-subs"`) {
+	if !strings.Contains(get("/c/tv"), `class="facets category-facets"`) || !strings.Contains(get("/"), `class="cat-tile-subs"`) {
 		t.Fatal("subcategory navigation missing")
 	}
 	// interface language: browser preference, then an explicit choice (cookie), then back to automatic

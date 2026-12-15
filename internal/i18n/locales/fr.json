@@ -1,5 +1,4 @@
 {
- "%d 个分类，一页看全": "%d catégories sur une seule page",
  "%d 个协程": "%d goroutines",
  "%d 个有资源": "%d avec ressources",
  "%d 个网站链接到这里": "%d sites pointent ici",
@@ -144,7 +143,6 @@
  "分类与搜索页": "Pages de catégorie et de recherche",
  "分类与规则": "Catégories et règles",
  "分类浏览": "Parcourir par catégorie",
- "分类目录": "Répertoire des catégories",
  "分类记录": "Enregistrements de catégorie",
  "分页": "Pagination",
  "切换深色/浅色主题": "Basculer thème sombre/clair",
@@ -372,6 +370,7 @@
  "暂无网站。爬虫在后台持续运行，新发现的网站会自动出现在这里。": "Aucun site pour l'instant. Le robot tourne en continu ; les nouveaux sites apparaîtront ici automatiquement.",
  "暂时无法访问": "Temporairement inaccessible",
  "暂时未知": "Inconnu pour l'instant",
+ "收起": "Moins",
  "更多": "Plus",
  "更多筛选": "Plus de filtres",
  "更新": "Mis à jour",

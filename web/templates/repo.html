@@ -5,6 +5,7 @@
   <header>{{template "avatar" .}}<div><h1>{{.FullName}}</h1>{{if .Archived}}<span class="pill warn">{{t "已归档"}}</span>{{end}}{{if .Description}}<p>{{.Description}}</p>{{end}}</div></header>
   <div class="project-tags">{{range .Platforms}}<a href="/code?platform={{.}}">{{.}}</a>{{end}}{{range .Topics}}<a href="/code?topic={{.}}">#{{.}}</a>{{end}}</div>
   <div class="repo-actions"><a class="btn primary" href="https://github.com/{{.FullName}}" target="_blank" rel="noopener noreferrer">{{template "icon-github"}} GitHub {{template "glyph" "external"}}</a>
+    <a class="btn" href="https://github.com/{{.FullName}}/releases" target="_blank" rel="noopener noreferrer">{{template "glyph" "box"}} GitHub Releases {{template "glyph" "external"}}</a>
     {{if .Homepage}}<a class="btn" href="{{.Homepage}}" target="_blank" rel="nofollow noopener noreferrer">{{t "访问网站"}} {{template "glyph" "external"}}</a>{{end}}
     {{if .Category}}<a class="btn" href="/code/rank?cat={{.Category}}">{{t "排行榜"}} {{template "glyph" "trend"}}</a>{{end}}
   </div>
@@ -26,10 +27,10 @@
     {{if .License}}<div><dt>{{t "许可证"}}</dt><dd>{{.License}}</dd></div>{{end}}
     {{if .Created}}<div><dt>{{t "创建时间"}}</dt><dd>{{date .Created}}</dd></div>{{end}}
     {{if .Pushed}}<div><dt>{{t "最近更新"}}</dt><dd>{{datetime .Pushed}}</dd></div>{{end}}
-    <div><dt>{{t "首次收录"}}</dt><dd>{{date .FirstSeen}}</dd></div>
+    <div><dt>{{t "首次收录"}}</dt><dd>{{datetime .FirstSeen}}</dd></div>
     <div><dt>{{t "上次采集"}}</dt><dd>{{datetime .Synced}}</dd></div>
   </dl>
 </div>
 {{end}}
-{{with .Data.Related}}<section class="section"><div class="section-head"><h2>{{t "同类项目"}}</h2></div>{{template "repo-grid" (dict "Cards" . "Locale" $.L "View" "")}}</section>{{end}}
+{{with .Data.Related}}<section class="section"><div class="section-head"><h2>{{t "同类项目"}}</h2></div>{{template "repo-grid" (dict "Cards" . "Locale" $.L "View" "" "Sort" "")}}</section>{{end}}
 {{template "bottom" .}}{{end}}

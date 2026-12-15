@@ -8,10 +8,11 @@ import (
 
 // Ignore sidecars and padding. A lone sample, subtitle or poster says little
 // about a collection. Unknown payloads (including zip) still dilute the vote.
-var sidecar = regexp.MustCompile("(?i)(^|/)(?:_+padding_file|\\.pad/|sample[. _-]|thumbs\\.db|(?:cover|folder|poster)\\.(?:jpe?g|png)|(?:readme|说明|必读)\\.)|\\.(?:srt|ass|ssa|vtt|nfo|md5|sfv|url|lnk|cue)$")
+var sidecar = regexp.MustCompile("(?i)(^|/)(?:_+padding_file|\\.pad/|samples?/|sample[. _-]|thumbs\\.db|(?:cover|folder|poster|封面)\\.(?:jpe?g|png)|(?:readme|说明|必读)\\.)|\\.(?:srt|ass|ssa|vtt|nfo|md5|sfv|url|lnk|cue)$")
 var episodeFile = regexp.MustCompile("(?i)(?:^|[^a-z0-9])s[0-9]{1,2}e[0-9]{1,3}\\b|第[0-9]{1,3}集")
 var releaseFile = regexp.MustCompile("(?i)\\b(720p|1080p|2160p|web-?dl|bluray|remux|bdrip)\\b")
-var lessonFile = regexp.MustCompile("(?i)第\\s*[0-9]+\\s*[课讲]|\\b(lesson|lecture|chapter)[- ._]*[0-9]+")
+var lessonFile = regexp.MustCompile(`(?i)第\s*[0-9零一二三四五六七八九十百]{1,5}\s*[课讲]|\b(lesson|lecture|chapter)[- ._]*[0-9]+`)
+var seasonEpisode = regexp.MustCompile(`(?i)(^|/)season[- .]*[0-9]{1,2}/(episode|ep|e)[- .]*[0-9]{1,3}\b`)
 
 type fileSummary struct {
 	shares         map[string]float64
@@ -52,14 +53,19 @@ func analyzeFiles(files []File) fileSummary {
 		r.shares[e] += w
 		switch e {
 		case "mp4", "mkv", "avi", "m4v", "webm", "ts":
-			n := path.Base(f.Path)
-			if episodeFile.MatchString(n) {
+			n := strings.ReplaceAll(f.Path, "_", " ")
+			// A .ts source tree can use the same folder naming conventions.
+			// Demand a media marker before interpreting it as a transport stream.
+			if e == "ts" && !releaseFile.MatchString(n) {
+				continue
+			}
+			if episodeFile.MatchString(path.Base(n)) || seasonEpisode.MatchString(n) {
 				episodes += w
 			}
 			if lessonFile.MatchString(n) {
 				lessons += w
 			}
-			if releaseFile.MatchString(n) {
+			if releaseFile.MatchString(path.Base(n)) {
 				releases += w
 			}
 		}

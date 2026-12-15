@@ -78,7 +78,6 @@ func New(pool *pgxpool.Pool, cfg *config.Config) (*Server, error) {
 var funcs = template.FuncMap{
 	"number": number, "shortNum": shortNum,
 	"perOptions":    perOptions,
-	"categoryIcon":  categoryIcon,
 	"languageColor": languageColor,
 	"size":          humanSize,
 	"ago":           ago,
@@ -140,7 +139,7 @@ var funcs = template.FuncMap{
 	},
 	"days":               func(sec float64) int { return int(sec / 86400) },
 	"internationalSeeds": func() []string { return crawler.InternationalSeeds },
-	"catIcon":            catIcon,
+	"resourceIcon":       resourceIcon,
 	"list":               func(v ...string) []string { return v },
 	"siteStatus": func(st string) string {
 		return map[string]string{"ok": "正常", "pending": "待抓取", "unreachable": "无法访问", "blocked": "禁止抓取/受限", "hidden": "已隐藏"}[st]
@@ -428,11 +427,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, tit
 	switch path := r.URL.Path; {
 	case path == "/":
 		p.Nav = "home"
-	case path == "/search":
-		p.Nav = "search"
-	case path == "/code/rank":
-		p.Nav = "rank"
-	case strings.HasPrefix(path, "/code"):
+	case path == "/code" || strings.HasPrefix(path, "/code/"):
 		p.Nav = "code"
 	case path == "/settings":
 		p.Nav = "settings"
@@ -687,17 +682,17 @@ func zeroLabel(s string) string {
 	return s
 }
 
-func catIcon(slug string) string {
-	if v, ok := map[string]string{"video": "🎬", "software": "💾", "course": "🎓", "book": "📚", "document": "📄", "music": "🎵",
-		"game": "🎮", "comic": "📖", "dataset": "🗂️", "other": "📦", "uncategorized": "❔",
-		"movie": "🎞️", "tv": "📺", "anime": "🧸", "variety": "🎤", "documentary": "🌍", "shortdrama": "📱",
-		"windows": "🪟", "macos": "🍎", "android": "🤖", "ios": "📲", "exam": "📝", "programming": "💻", "language": "🗣️",
-		"novel": "📖", "audiobook": "🎧", "lossless": "💿", "sourcecode": "🧩", "k12": "✏️", "skill": "🛠️",
-		"material": "🎨", "files": "🗂️", "sites": "🌐", "code": "🧑‍💻", "wallpaper": "🖼️", "template": "🧰", "font": "🔤",
-		"ppt": "📊", "paper": "📑", "office-doc": "🗂️", "literature": "📜", "techbook": "🧠", "ost": "🎼", "instrumental": "🎹", "kids-song": "🧸", "game-tools": "🔧", "pcgame": "🖥️", "consolegame": "🕹️", "mobilegame": "📱"}[slug]; ok {
-		return v
+func resourceIcon(slug string) string {
+	switch slug {
+	case "dataset":
+		return "data"
+	case "other", "uncategorized", "files":
+		return "files"
 	}
-	return "📁"
+	if sectionFor(slug) == "material" {
+		return "image"
+	}
+	return sectionFor(slug)
 }
 
 func humanDur(v any) string {

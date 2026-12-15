@@ -575,8 +575,9 @@ func ApplyClassification(ctx context.Context, tx pgx.Tx, eng *classify.Engine, r
 			return false, err
 		}
 		if in.LibraryCategory == "" {
-			// the same work collected from a crawled site (whose pages state the type)
-			err := tx.QueryRow(ctx, `SELECT category FROM (SELECT category, count(*) n, sum(count(*)) OVER () total FROM resources WHERE name_key=$1 AND id<>$2 AND status='published'
+			// Keep the partial index predicate explicit: a generic PostgreSQL
+			// plan cannot infer a nonempty name_key from a bound parameter.
+			err := tx.QueryRow(ctx, `SELECT category FROM (SELECT category, count(*) n, sum(count(*)) OVER () total FROM resources WHERE name_key=$1 AND name_key<>'' AND id<>$2 AND status='published'
 				AND category NOT IN ('uncategorized','adult','other') AND origin_source NOT LIKE 'search-%' AND origin_source<>'dht'
                 GROUP BY category) votes WHERE 2*n > total`, key, resourceID).Scan(&in.LibraryCategory)
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -584,17 +585,20 @@ func ApplyClassification(ctx context.Context, tx pgx.Tx, eng *classify.Engine, r
 			}
 		}
 	}
-	r := eng.Classify(in)
+	// Avoid rescoring repeats, including overlapping maintenance passes.
+	// An earlier locked result must be reconsidered once the lock is lifted.
 	if !force {
 		var lastHash, lastVer string
-		err := tx.QueryRow(ctx, `SELECT input_hash, version FROM classifications WHERE resource_id=$1 AND method='rules' ORDER BY id DESC LIMIT 1`, resourceID).Scan(&lastHash, &lastVer)
-		if err == nil && lastHash == r.InputHash && lastVer == r.Version {
+		var applied bool
+		err := tx.QueryRow(ctx, `SELECT input_hash, version, applied FROM classifications WHERE resource_id=$1 AND method='rules' ORDER BY id DESC LIMIT 1`, resourceID).Scan(&lastHash, &lastVer, &applied)
+		if err == nil && (applied || categoryLocked) && lastVer == eng.Version() && lastHash == classify.HashInput(in) {
 			return false, nil
 		}
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return false, err
 		}
 	}
+	r := eng.Classify(in)
 	ev, _ := json.Marshal(map[string]any{"scores": r.Scores, "matches": r.Evidence, "best_guess": r.BestGuess, "input": in})
 	applied := !categoryLocked
 	if _, err := tx.Exec(ctx, `INSERT INTO classifications (resource_id, category, tags, confidence, method, version, input_hash, evidence, applied)
@@ -604,14 +608,14 @@ func ApplyClassification(ctx context.Context, tx pgx.Tx, eng *classify.Engine, r
 	if applied {
 		// Do not downgrade a model-assigned category to 未分类 when rules remain unsure.
 		if _, err := tx.Exec(ctx, `UPDATE resources SET category=$2, category_confidence=$3
-			WHERE id=$1 AND NOT ($2 = 'uncategorized' AND EXISTS (
+			WHERE id=$1 AND (category<>$2 OR category_confidence<>$3) AND NOT ($2 = 'uncategorized' AND EXISTS (
 				SELECT 1 FROM classifications c WHERE c.resource_id=$1 AND c.method='model' AND c.applied AND c.category = resources.category))`,
 			resourceID, r.Category, r.Confidence); err != nil {
 			return false, err
 		}
 	}
 	if !tagsLocked && len(r.Tags) > 0 {
-		if _, err := tx.Exec(ctx, `UPDATE resources SET tags = (SELECT coalesce(array_agg(DISTINCT t ORDER BY t), '{}') FROM unnest(tags || $2::text[]) t) WHERE id=$1`, resourceID, r.Tags); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE resources SET tags = (SELECT coalesce(array_agg(DISTINCT t ORDER BY t), '{}') FROM unnest(tags || $2::text[]) t) WHERE id=$1 AND NOT tags @> $2::text[]`, resourceID, r.Tags); err != nil {
 			return false, err
 		}
 	}
@@ -647,7 +651,9 @@ func UpdateSearchVector(ctx context.Context, tx pgx.Tx, resourceID int64) error 
 	if dt == nil {
 		dt = []string{}
 	}
-	_, err := tx.Exec(ctx, `UPDATE resources SET search_tsv = setweight(array_to_tsvector(coalesce($2::text[], '{}')), 'A') || setweight(array_to_tsvector(coalesce($3::text[], '{}')), 'B') WHERE id=$1`,
+	_, err := tx.Exec(ctx, `WITH v AS (SELECT setweight(array_to_tsvector($2::text[]), 'A') ||
+		setweight(array_to_tsvector($3::text[]), 'B') AS tokens)
+		UPDATE resources SET search_tsv=v.tokens FROM v WHERE id=$1 AND search_tsv IS DISTINCT FROM v.tokens`,
 		resourceID, tt, dt)
 	return err
 }

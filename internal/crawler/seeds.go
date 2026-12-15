@@ -7,7 +7,7 @@ package crawler
 // list is a starting point, not a limit. Sites that disappear are marked unreachable and
 // skipped automatically.
 var DefaultSeeds = concat(navSeeds, resourceNavSeeds, softwareSeeds, videoSeeds, bookSeeds, gameSeeds,
-	courseSeeds, musicSeeds, forumSeeds, searchSeeds, blogSeeds, designSeeds, discoverySeeds)
+	courseSeeds, musicSeeds, forumSeeds, searchSeeds, blogSeeds, designSeeds, discoverySeeds, resourceDirectories)
 
 // web directories (网址导航)
 var navSeeds = []string{
@@ -204,4 +204,74 @@ var discoverySeeds = []string{
 	"https://www.chosic.com/free-music/all/", "https://freemidi.org/", "https://www.mutopiaproject.org/",
 	"https://www.blender.org/download/demo-files/", "https://www.blender.org/about/projects/", "https://studio.blender.org/films/",
 	"https://media.xiph.org/",
+}
+
+// Cross-category starting points for finding resource hosts and detail pages.
+// Dedicated adapters already follow XCili listings and Anime Tosho feeds.
+var resourceDirectories = []string{
+	// Cloud sharing and resource directories
+	"https://www.pansousuo.com/c", "https://www.cclme.cn/dirs", "https://wangpanjishi.com/",
+	"https://wangpansou.net/", "https://lepanso.com/", "https://www.gjnav.cn/wsc/wpss/",
+	"https://www.kuafuzy.org/", "https://www.kuakeq.com/", "https://www.mzxj.cn/",
+	"https://www.ecyabc.com/ranking/", "https://www.xuebapan.com/", "https://www.ypojie.com/",
+	// Torrent catalogues and open distribution mirrors
+	"https://tools.miku.ac/t/bt-search", "https://www.jtorrent.net/torrenting/official-linux-distro-torrents", "https://nyaa.si/",
+	"https://torrent.ubuntu.com/releases/", "https://fedoraproject.org/misc/", "https://download.opensuse.org/distribution/",
+	"https://www.mageia.org/en/downloads/", "https://manjaro.org/products/download/x86", "https://xubuntu.org/download/",
+	"https://ubuntustudio.org/download/", "https://ubuntu-mate.org/download/", "https://distrosea.com/",
+	"https://distrowatch.com/dwres.php?resource=bittorrent", "https://www.debian.org/mirror/list", "https://voidlinux.org/download/",
+	"https://www.linuxliteos.com/download.php", "https://www.linuxmint.com/mirrors.php", "https://www.fosshub.com/Operating-Systems.html",
+	"https://mirrors.hust.edu.cn/", "https://mirrors.sustech.edu.cn/", "https://mirrors.zju.edu.cn/",
+	"https://lug.org.cn/doku.php?id=china-edu-open-source-mirrors",
+	// Public data, archives and research repositories
+	"https://www.re3data.org/", "https://opendoar.ac.uk/", "https://www.vizzie.org/portals/",
+	"https://www.shujujishi.com/nav", "https://udu.org.cn/category/open-data-portal", "https://www.data.gov.au/",
+	"https://data.gov.sg/", "https://data.gov.hk/en/", "https://open.canada.ca/en/open-data",
+	"https://www.data.gouv.fr/", "https://ourworldindata.org/", "https://download.bbbike.org/osm/bbbike/",
+	"https://www.naturalearthdata.com/downloads/", "https://data.usgs.gov/", "https://www.ncei.noaa.gov/",
+	"https://www.data.go.kr/", "https://www.nature.com/sdata/policies/repositories", "https://datadryad.org/",
+	"https://www.icpsr.umich.edu/", "https://commons.wikimedia.org/wiki/Commons:Database_download", "https://dumps.wikimedia.org/",
+	"https://www.openstreetmap.org/export", "https://www.data.ac.cn/", "https://www.scidb.cn/",
+	"https://data.beijing.gov.cn/",
+	// Open software, public code and application catalogues
+	"https://osradar.cn/", "https://git.sd.cn/", "https://selfhosthub.dev/",
+	"https://enlisted.directory/", "https://awesome.ecosyste.ms/", "https://open-awesome.com/",
+	"https://www.libreoffice.org/download/download-libreoffice/", "https://archlinux.org/packages/", "https://www.osgeo.org/projects/",
+	"https://www.fosslinux.com/", "https://pypi.org/", "https://pkg.go.dev/",
+	"https://www.ruby-toolbox.com/", "https://formulae.brew.sh/", "https://winlibs.com/",
+	"https://sourcehut.org/", "https://awesome-go.com/", "https://www.trackawesomelist.com/",
+	// Open books, educational materials and documents
+	"https://open.bccampus.ca/", "https://opentextbc.ca/", "https://www.merlot.org/merlot/",
+	"https://libretexts.org/", "https://open.umn.edu/opentextbooks/subjects", "https://www.openculture.com/free_ebooks",
+	"https://www.gutenberg.org/ebooks/offline_catalogs.html", "https://standardebooks.org/feeds", "https://en.wikisource.org/",
+	"https://zh.wikisource.org/", "https://www.fadedpage.com/", "https://books.google.com/",
+	"https://www.digitalbook.io/", "https://www.shuge.org/", "https://www.nlc.cn/",
+	"https://www.ancientbooks.cn/",
+	// Courses and teaching materials
+	"https://oyc.yale.edu/", "https://www.opencourselibrary.org/", "https://learn.microsoft.com/en-us/training/",
+	"https://developers.google.com/learn", "https://www.openintro.org/", "https://www.skillscommons.org/",
+	"https://teachingcommons.us/", "https://www.oeglobal.org/", "https://openlearning.mit.edu/",
+	"https://nptel.ac.in/courses/", "https://www.coursera.org/courses?query=free", "https://www.opentextbookstore.com/",
+	"https://www.learncpp.com/",
+	// Audio, music and sound effects
+	"https://clr.fm/music/", "https://www.soundjay.com/", "https://freesound.org/",
+	"https://mixkit.co/free-sound-effects/", "https://www.zapsplat.com/", "https://sampleswap.org/",
+	"https://philharmonia.co.uk/resources/sound-samples/", "https://www.pianobook.co.uk/", "https://www.openmusicarchive.org/",
+	"https://www.mfiles.co.uk/", "https://imslp.org/wiki/Main_Page", "https://www.musicscreen.org/",
+	"https://www.bbc.co.uk/sounds/podcasts",
+	// Video archives and film libraries
+	"https://www.nasa.gov/multimedia/", "https://www.wildscreen.org/", "https://www.documentaryheaven.com/",
+	"https://guides.libraries.psu.edu/filmarchives",
+	// Game downloads and development assets
+	"https://libregamewiki.org/", "https://www.openttd.org/downloads/openttd-releases/latest", "https://www.wesnoth.org/",
+	"https://www.freeciv.org/", "https://play0ad.com/download/", "https://freegamer.blogspot.com/",
+	"https://freedroid.org/", "https://craftpix.net/freebies/", "https://quaternius.com/",
+	"https://www.gamedevmarket.net/", "https://www.openra.net/download/", "https://godotengine.org/asset-library/asset",
+	// Fonts, illustration, photography and 3D
+	"https://www.nextgenrungames.com/free-assets", "https://www.blendswap.com/", "https://www.cgbookcase.com/",
+	"https://www.textures.com/", "https://3dtextures.me/", "https://www.svgrepo.com/",
+	"https://openclipart.org/", "https://undraw.co/illustrations", "https://www.opendoodles.com/",
+	"https://www.openpeeps.com/", "https://www.rijksmuseum.nl/en/collection", "https://www.100font.com/",
+	"https://www.maoken.com/", "https://www.fonts.net.cn/commercial-free-32767/fonts-zh-1.html", "https://lucide.dev/icons/",
+	"https://tabler.io/icons", "https://iconoir.com/",
 }

@@ -402,12 +402,63 @@ func (a *rssAdapter) Capabilities() []string { return []string{CapRSS, CapLatest
 // feedItem holds the children of <item>/<entry> by local name (namespaces flattened).
 type feedItem map[string]string
 
+// FeedPostLinks uses the same article selection as scheduled subscriptions.
+// The crawler resolves relative links against the final feed URL.
+func FeedPostLinks(body []byte) ([]string, bool) {
+	items, _ := decodeFeed(body, 500)
+	var links []string
+	seen := make(map[string]bool)
+	for _, it := range items {
+		if link := it["link"]; link != "" && !seen[link] {
+			seen[link] = true
+			links = append(links, link)
+		}
+	}
+	return links, len(items) > 0
+}
+
 func parseFeed(body []byte) ([]feedItem, error) {
+	return decodeFeed(body, 0)
+}
+
+// Atom entries often have several links in arbitrary order. A self link
+// identifies the XML entry itself. Only an alternate is an article.
+func readFeedLink(cur feedItem, attrs []xml.Attr) {
+	var href, rel, typ, length string
+	for _, at := range attrs {
+		switch at.Name.Local {
+		case "href":
+			href = strings.TrimSpace(at.Value)
+		case "rel":
+			rel = strings.ToLower(strings.TrimSpace(at.Value))
+		case "type":
+			typ, _, _ = strings.Cut(strings.ToLower(at.Value), ";")
+		case "length":
+			length = at.Value
+		}
+	}
+	if href == "" {
+		return
+	}
+	switch rel {
+	case "alternate", "":
+		if cur["link"] == "" && (typ == "" || typ == "text/html" || typ == "application/xhtml+xml") {
+			cur["link"] = href
+		}
+	case "enclosure":
+		if cur["enclosure"] == "" {
+			cur["enclosure"], cur["length"] = href, length
+		}
+	}
+}
+
+func decodeFeed(body []byte, limit int) ([]feedItem, error) {
 	dec := xml.NewDecoder(bytes.NewReader(body))
 	dec.CharsetReader = func(_ string, r io.Reader) (io.Reader, error) { return r, nil }
 	dec.Strict = false
 	var items []feedItem
 	var cur feedItem
+	var permalink bool
 	var field string
 	var buf strings.Builder
 	depth := 0
@@ -427,6 +478,7 @@ func parseFeed(body []byte) ([]feedItem, error) {
 			name := t.Name.Local
 			if cur == nil && (name == "item" || name == "entry") {
 				cur = feedItem{}
+				permalink = name == "item"
 				depth = 0
 				continue
 			}
@@ -436,9 +488,12 @@ func parseFeed(body []byte) ([]feedItem, error) {
 					field = name
 					buf.Reset()
 					if name == "link" {
+						readFeedLink(cur, t.Attr)
+					}
+					if name == "guid" {
 						for _, at := range t.Attr {
-							if at.Name.Local == "href" {
-								cur["link"] = at.Value
+							if strings.EqualFold(at.Name.Local, "isPermaLink") && strings.EqualFold(at.Value, "false") {
+								permalink = false
 							}
 						}
 					}
@@ -477,7 +532,15 @@ func parseFeed(body []byte) ([]feedItem, error) {
 				continue
 			}
 			if depth == 0 && (t.Name.Local == "item" || t.Name.Local == "entry") {
+				if permalink && cur["link"] == "" && cur["guid"] != "" {
+					if u, err := url.Parse(cur["guid"]); err == nil && u.Host != "" && u.User == nil && (u.Scheme == "http" || u.Scheme == "https") {
+						cur["link"] = cur["guid"]
+					}
+				}
 				items = append(items, cur)
+				if limit > 0 && len(items) >= limit {
+					return items, nil
+				}
 				cur = nil
 				continue
 			}
@@ -553,8 +616,16 @@ func (a *rssAdapter) Discover(ctx context.Context, env *Env, mode string, raw js
 		seen[g] = true
 	}
 	var newGUIDs []string
+	base, _ := url.Parse(firstNonEmpty(resp.FinalURL, a.cfg.FeedURL))
 	for _, it := range items {
-		guid := firstNonEmpty(it["guid"], it["id"], it["link"])
+		for _, k := range []string{"link", "enclosure"} {
+			if v := it[k]; base != nil && v != "" {
+				if u, err := base.Parse(v); err == nil && u.User == nil && (u.Scheme == "http" || u.Scheme == "https") {
+					it[k] = u.String()
+				}
+			}
+		}
+		guid := firstNonEmpty(it["guid"], it["id"], it["link"], it["enclosure"])
 		if guid == "" {
 			continue
 		}
@@ -568,9 +639,9 @@ func (a *rssAdapter) Discover(ctx context.Context, env *Env, mode string, raw js
 		}
 		seen[guid] = true
 		res.Stats.NewItems++
-		c := ingest.Candidate{SourceID: a.id, ItemKey: guid, PageURL: firstNonEmpty(it["link"], it["guid"]), Title: it["title"],
+		c := ingest.Candidate{SourceID: a.id, ItemKey: guid, PageURL: it["link"], Title: it["title"],
 			SourceCategory: joinHints(firstNonEmpty(it["category"]), a.cfg.CategoryHint)}
-		if u, err := url.Parse(c.PageURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		if u, err := url.Parse(c.PageURL); err != nil || u.User != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 			c.PageURL = a.cfg.FeedURL + "#" + guid
 		}
 		if t := parseFeedTime(firstNonEmpty(it["pubDate"], it["published"], it["updated"])); t != nil {

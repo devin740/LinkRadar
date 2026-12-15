@@ -147,12 +147,10 @@ func (rt *Runtime) handleReclassify(ctx context.Context, j *jobs.Job) (Outcome, 
 		if err != nil {
 			return Outcome{}, &HandlerError{Err: err, Retryable: true}
 		}
-		for rows.Next() {
-			var id int64
-			_ = rows.Scan(&id)
-			ids = append(ids, id)
+		ids, err = pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return Outcome{}, &HandlerError{Err: err, Retryable: true}
 		}
-		rows.Close()
 	}
 	changed := 0
 	for _, id := range ids {
@@ -168,17 +166,14 @@ func (rt *Runtime) handleReclassify(ctx context.Context, j *jobs.Job) (Outcome, 
 			if err := ingest.FillFileHints(ctx, tx, id, &meta); err != nil {
 				return err
 			}
-			var hints []string
 			rows, err := tx.Query(ctx, `SELECT DISTINCT o.source_category FROM link_occurrences o JOIN resource_links l ON l.id=o.link_id WHERE l.resource_id=$1 AND o.source_category<>'' ORDER BY 1 LIMIT 10`, id)
 			if err != nil {
 				return err
 			}
-			for rows.Next() {
-				var h string
-				_ = rows.Scan(&h)
-				hints = append(hints, h)
+			hints, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			if err != nil {
+				return err
 			}
-			rows.Close()
 			lockCat, lockTags := contains(locks, "category"), contains(locks, "tags")
 			_, err = ingest.ApplyClassification(ctx, tx, eng, id, classify.Input{Title: title, Description: desc, SourceHints: hints, UpstreamType: meta.UpstreamType, Files: meta.Files}, lockCat, lockTags, false)
 			if err != nil {
@@ -192,7 +187,14 @@ func (rt *Runtime) handleReclassify(ctx context.Context, j *jobs.Job) (Outcome, 
 		}
 	}
 	if len(p.IDs) == 0 && len(ids) == 500 {
-		_, _, _ = jobs.Enqueue(ctx, rt.Pool, jobs.Spec{Kind: "reclassify", Lane: jobs.LaneMaintenance, Payload: map[string]int64{"after_id": ids[len(ids)-1]}})
+		after := ids[len(ids)-1]
+		_, _, err := jobs.Enqueue(ctx, rt.Pool, jobs.Spec{
+			Kind: "reclassify", Lane: jobs.LaneMaintenance, Payload: map[string]int64{"after_id": after},
+			DedupeKey: fmt.Sprintf("reclassify:%s:%d", eng.Version(), after),
+		})
+		if err != nil {
+			return Outcome{}, &HandlerError{Err: err, Retryable: true}
+		}
 	}
 	return Outcome{State: "succeeded", Result: map[string]int{"processed": changed}}, nil
 }
@@ -227,7 +229,7 @@ func (rt *Runtime) backfillNameKeys(ctx context.Context) error {
 			return err
 		}
 		if len(ids) > 0 {
-			if _, err := rt.Pool.Exec(ctx, `UPDATE resources r SET name_key=v.k FROM unnest($1::bigint[], $2::text[]) v(id, k) WHERE r.id=v.id`, ids, keys); err != nil {
+			if _, err := rt.Pool.Exec(ctx, `UPDATE resources r SET name_key=v.k FROM unnest($1::bigint[], $2::text[]) v(id, k) WHERE r.id=v.id AND r.name_key=''`, ids, keys); err != nil {
 				return err
 			}
 		}

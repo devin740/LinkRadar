@@ -29,12 +29,56 @@
     narrow.addEventListener("change", sizeFilters);
   }
 
+  // Category pages keep one set of links. Without script every choice is visible.
+  var category = $(".category-facets");
+  if (category && window.ResizeObserver) {
+    $$(".facet-row", category).forEach(function (row, i) {
+      var box = $(".facet-chips", row), choices = $$(".chip", box);
+      if (!choices.length) return;
+      var selected = $(".active", box);
+      if (selected) selected.setAttribute("aria-current", "true");
+      var button = document.createElement("button"), expanded = false, width = 0;
+      box.id = "choices-" + i;
+      button.type = "button";
+      button.className = "facet-toggle";
+      button.setAttribute("aria-controls", box.id);
+      row.appendChild(button);
+      function layout() {
+        if (!row.clientWidth) return; // inside closed More filters
+        width = row.clientWidth;
+        choices.forEach(function (a) { a.hidden = false; });
+        button.hidden = true;
+        box.classList.remove("pin-selected");
+        var first = choices[0].offsetTop;
+        if (choices[choices.length - 1].offsetTop === first) return;
+        button.hidden = false;
+        button.textContent = expanded ? category.dataset.less : category.dataset.more;
+        button.setAttribute("aria-expanded", String(expanded));
+        button.setAttribute("aria-label", $(".facet-label", row).textContent + " · " + button.textContent);
+        if (!expanded) {
+          if (selected && selected.offsetTop !== choices[0].offsetTop) box.classList.add("pin-selected");
+          var end = choices.findIndex(function (a) { return a.offsetTop > choices[0].offsetTop && a !== selected; });
+          if (end >= 0) choices.slice(end).forEach(function (a) { a.hidden = a !== selected; });
+        }
+      }
+      button.addEventListener("click", function (e) {
+        var firstHidden = $(".chip[hidden]", box);
+        expanded = !expanded;
+        layout();
+        if (expanded && e.detail === 0 && firstHidden) firstHidden.focus();
+        else button.focus({preventScroll:true});
+      });
+      new ResizeObserver(function () { if (width !== row.clientWidth) layout(); }).observe(row);
+      layout();
+    });
+  }
+
   // ---------- dropdown menus: one open at a time; close on outside click or Escape ----------
   document.addEventListener("click", function (e) {
     $$("details.menu[open]").forEach(function (d) { if (!d.contains(e.target)) d.open = false; });
   });
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") $$("details.menu[open]").forEach(function (d) { d.open = false; });
+    if (e.key === "Escape") $$("details.menu[open]").forEach(function (d) { d.open = false; $("summary", d).focus(); });
   });
   $$("details.menu").forEach(function (d) {
     d.addEventListener("toggle", function () {
@@ -163,50 +207,6 @@
     t.classList.add("show");
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.classList.remove("show"); }, 1600);
-  }
-
-  // ---------- theme ----------
-  function currentTheme() {
-    var attr = document.documentElement.getAttribute("data-theme");
-    if (attr) return attr;
-    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  }
-  $$("[data-theme-toggle]").forEach(function (b) {
-    b.addEventListener("click", function () {
-      var next = currentTheme() === "dark" ? "light" : "dark";
-      document.documentElement.setAttribute("data-theme", next);
-      try { localStorage.setItem("lr-theme", next); } catch (e) {}
-      toast(T(next === "dark" ? "已切换到深色主题" : "已切换到浅色主题"));
-    });
-  });
-
-  // ---------- theme choice on the settings page: follow system / light / dark ----------
-  var themeBox = $("[data-theme-choice]");
-  if (themeBox) {
-    var markTheme = function () {
-      var saved = null;
-      try { saved = localStorage.getItem("lr-theme"); } catch (e) {}
-      var cur = saved === "light" || saved === "dark" ? saved : "auto";
-      $$("[data-theme-set]", themeBox).forEach(function (b) {
-        b.classList.toggle("on", b.getAttribute("data-theme-set") === cur);
-      });
-    };
-    $$("[data-theme-set]", themeBox).forEach(function (b) {
-      b.addEventListener("click", function () {
-        var v = b.getAttribute("data-theme-set");
-        var root = document.documentElement;
-        try {
-          if (v === "auto") localStorage.setItem("lr-theme", "auto"); else localStorage.setItem("lr-theme", v);
-        } catch (e) {}
-        var def = root.getAttribute("data-default-theme");
-        if (v === "auto") {
-          if (def === "light" || def === "dark") root.setAttribute("data-theme", def);
-          else root.setAttribute("data-theme", window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-        } else root.setAttribute("data-theme", v);
-        markTheme();
-      });
-    });
-    markTheme();
   }
 
   // ---------- footer language selector ----------

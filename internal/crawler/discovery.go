@@ -21,8 +21,9 @@ var listNoise = regexp.MustCompile("(?i)^/(?:bookmark|wp-content|author|users?|p
 var resourceText = regexp.MustCompile("(?i)下载|磁[力链]|网盘|云盘|资源|合集|[0-9]{3,4}p|download|torrent|release|dataset|ebook|epub|软件|开源|分享")
 
 func pageNumber(u *url.URL) int {
-	for _, k := range []string{"page", "p", "paged"} {
-		if n, err := strconv.Atoi(u.Query().Get(k)); err == nil && n > 0 {
+	q := u.Query()
+	for _, k := range []string{"page", "p", "paged", "pg", "pageNo"} {
+		if n, err := strconv.Atoi(q.Get(k)); err == nil && n > 0 {
 			return n
 		}
 	}
@@ -50,24 +51,29 @@ func scorePage(it item, u *url.URL, a *goquery.Selection, prio func(int) int) pa
 			return t
 		}
 	}
-	t.priority = prio(t.depth)
+	t.priority = prio(t.depth) + linkRelevance(u, a)
+	return t
+}
+
+func linkRelevance(u *url.URL, a *goquery.Selection) int {
+	score := 0
 	low := strings.ToLower(u.Path)
 	for _, word := range resourceURLHints {
 		if strings.Contains(low, word) {
-			t.priority += 5
+			score += 5
 			break
 		}
 	}
-	if resourceText.MatchString(label) {
-		t.priority += 9
+	if resourceText.MatchString(a.Text()) || resourceText.MatchString(a.AttrOr("title", "")) {
+		score += 9
 	}
 	if a.Closest("article,main,h2,h3,.entry-title,.post-title").Length() > 0 {
-		t.priority += 4
+		score += 4
 	}
 	if a.Closest("nav,header,footer,aside").Length() > 0 {
-		t.priority -= 6
+		score -= 6
 	}
-	return t
+	return score
 }
 
 func (c *Crawler) queueTargets(ctx context.Context, it item, targets []pageTarget, room int, st *runStats) int {

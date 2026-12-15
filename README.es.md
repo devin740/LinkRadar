@@ -38,7 +38,7 @@
     <th width="33%">🔍 Buscar</th>
   </tr>
   <tr valign="top">
-    <td>Rastrea la web abierta sin pausa desde 503 URL semilla, descubre sitios nuevos por sí mismo, lee sitemaps y feeds, renderiza páginas JavaScript y recopila GitHub.</td>
+    <td>Rastrea la web abierta sin pausa desde 655 URL semilla, descubre sitios nuevos por sí mismo, lee sitemaps y feeds, renderiza páginas JavaScript y recopila GitHub.</td>
     <td>Extrae enlaces de más de 25 nubes, magnet, ed2k y descargas directas, los deduplica por ID de compartición, los ordena en más de 40 categorías (214 para código) y comprueba que sigan funcionando.</td>
     <td>Responde en milisegundos desde tu propio índice mientras una búsqueda web en vivo corre en paralelo. Incluye interfaz web en 12 idiomas, servidor MCP para agentes de IA y API JSON.</td>
   </tr>
@@ -46,7 +46,7 @@
 
 <div align="center">
 
-**503** URL semilla · **35+** proveedores de enlaces · **40+** categorías · **214** categorías de código · **12** idiomas · **10–40 ms** por página · **1** comando para instalar
+**655** URL semilla · **35+** proveedores de enlaces · **40+** categorías · **214** categorías de código · **12** idiomas · **1** comando para instalar
 
 </div>
 
@@ -54,7 +54,7 @@
 
 ### 🕷️ Un rastreador que nunca duerme
 
-- **Un rastreador web incansable** que no depende de ningún sitio concreto. Partiendo de 503 semillas integradas, descubre sitios nuevos por sí mismo, respeta robots.txt y el intervalo de acceso de cada sitio, lee sitemaps y feeds RSS/Atom, y rastrea con más profundidad y frecuencia los sitios productivos.
+- **Un rastreador web incansable** que no depende de ningún sitio concreto. Partiendo de 655 semillas integradas, descubre sitios nuevos por sí mismo, respeta robots.txt y el intervalo de acceso de cada sitio, lee sitemaps y feeds RSS/Atom, y rastrea con más profundidad y frecuencia los sitios productivos.
 - **Todos los tipos de enlace**: más de 25 nubes (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox y más), magnet (BTIH v1 y v2), ed2k y descargas directas comunes (archivos comprimidos, instaladores, ISO, APK, libros electrónicos, audio y vídeo, `thunder://`).
 - **Radar de código abierto**: recopila de forma continua repositorios públicos de GitHub (en ventanas de estrellas y fechas para superar el límite de 1.000 resultados), los organiza en una taxonomía de 3 niveles con 214 categorías y registra las estrellas a diario para mostrar las tendencias de la semana.
 - **Operación en tiempo real**: consola de rastreo en vivo, actividad de 48 horas, estado de cada fuente y uso de CPU, memoria, disco, red y base de datos, en una página de estado pública que se puede desactivar.
@@ -70,7 +70,7 @@
 ### 🧩 Una plataforma hecha para durar
 
 - **Nativo para IA**: un servidor MCP para Claude, Cursor y otros agentes, además de una API JSON de solo lectura.
-- **Listo para producción**: un único binario Go, PostgreSQL como único almacenamiento, caché de páginas SWR (respuestas en 10–40 ms), gzip, recursos estáticos con hash, proxy de salida HTTP/SOCKS5, copias de seguridad con un clic y programadas, federación entre instancias.
+- **Listo para producción**: un único binario Go, PostgreSQL como único almacenamiento, caché de páginas SWR, gzip, recursos estáticos con hash, proxy de salida HTTP/SOCKS5, copias de seguridad con un clic y programadas, federación entre instancias.
 - **12 idiomas** con detección automática del idioma del navegador, temas oscuro y claro y diseño adaptable a cualquier pantalla.
 
 ## 📸 Capturas
@@ -139,7 +139,7 @@ También puedes crear, descargar y programar copias de seguridad desde **Admin �
 ```mermaid
 flowchart LR
     subgraph Discover
-      A[Web crawler<br/>503 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      A[Web crawler<br/>655 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
       B[Live web search] --> S
       C[GitHub harvester] --> R[(Repos & stars)]
     end

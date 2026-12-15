@@ -38,7 +38,7 @@
     <th width="33%">🔍 Suchen</th>
   </tr>
   <tr valign="top">
-    <td>Crawlt das offene Web rund um die Uhr ab 503 Start-URLs, entdeckt selbst neue Websites, liest Sitemaps und Feeds, rendert JavaScript-Seiten und sammelt GitHub.</td>
+    <td>Crawlt das offene Web rund um die Uhr ab 655 Start-URLs, entdeckt selbst neue Websites, liest Sitemaps und Feeds, rendert JavaScript-Seiten und sammelt GitHub.</td>
     <td>Extrahiert Links für über 25 Cloud-Speicher, Magnet, ed2k und Direktdownloads, dedupliziert sie per Freigabe-ID, ordnet sie in über 40 Kategorien (214 für Code) und prüft, ob sie noch funktionieren.</td>
     <td>Antwortet in Millisekunden aus dem eigenen Index, während parallel live im Web gesucht wird. Mit Web-Oberfläche in 12 Sprachen, MCP-Server für KI-Agenten und JSON-API.</td>
   </tr>
@@ -46,7 +46,7 @@
 
 <div align="center">
 
-**503** Start-URLs · **35+** Link-Anbieter · **40+** Kategorien · **214** Code-Kategorien · **12** Sprachen · **10–40 ms** Ladezeit · **1** Befehl zur Installation
+**655** Start-URLs · **35+** Link-Anbieter · **40+** Kategorien · **214** Code-Kategorien · **12** Sprachen · **1** Befehl zur Installation
 
 </div>
 
@@ -54,7 +54,7 @@
 
 ### 🕷️ Ein Crawler, der nie schläft
 
-- **Ein Web-Crawler, der nie ruht** und an keine bestimmte Website gebunden ist. Ausgehend von 503 eingebauten Seeds entdeckt er selbstständig neue Websites, beachtet robots.txt und Zugriffsintervalle pro Site, liest Sitemaps und RSS/Atom-Feeds und crawlt ergiebige Sites tiefer und häufiger.
+- **Ein Web-Crawler, der nie ruht** und an keine bestimmte Website gebunden ist. Ausgehend von 655 eingebauten Seeds entdeckt er selbstständig neue Websites, beachtet robots.txt und Zugriffsintervalle pro Site, liest Sitemaps und RSS/Atom-Feeds und crawlt ergiebige Sites tiefer und häufiger.
 - **Jeder Link-Typ**: über 25 Cloud-Speicher (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox und mehr), Magnet (BTIH v1 und v2), ed2k sowie gewöhnliche Direktdownloads (Archive, Installer, ISOs, APKs, E-Books, Audio und Video, `thunder://`).
 - **Open-Source-Code-Radar**: sammelt fortlaufend öffentliche GitHub-Repositories (in Stern- und Datumsfenstern, um die 1.000-Treffer-Grenze zu umgehen), ordnet sie in eine dreistufige Taxonomie mit 214 Kategorien ein und erfasst täglich die Sterne, um die Trends der Woche zu zeigen.
 - **Live-Betriebsansicht**: Echtzeit-Crawl-Konsole, 48-Stunden-Verlauf, Zustand je Quelle, CPU-, Speicher-, Festplatten-, Netzwerk- und Datenbanknutzung, auf einer öffentlichen Statusseite, die sich abschalten lässt.
@@ -70,7 +70,7 @@
 ### 🧩 Eine Plattform für den Dauerbetrieb
 
 - **KI-nativ**: ein MCP-Server für Claude, Cursor und andere Agenten sowie eine schreibgeschützte JSON-API.
-- **Für den Produktivbetrieb gebaut**: ein Go-Binary, PostgreSQL als einziger Speicher, SWR-Seitencache (Antworten in 10–40 ms), gzip, gehashte statische Assets, HTTP/SOCKS5-Ausgangsproxy, Backups per Klick und nach Zeitplan, Datenaustausch zwischen Instanzen.
+- **Für den Produktivbetrieb gebaut**: ein Go-Binary, PostgreSQL als einziger Speicher, SWR-Seitencache, gzip, gehashte statische Assets, HTTP/SOCKS5-Ausgangsproxy, Backups per Klick und nach Zeitplan, Datenaustausch zwischen Instanzen.
 - **12 Sprachen** mit automatischer Erkennung der Browsersprache, dunklem und hellem Design und responsivem Layout für jede Bildschirmgröße.
 
 ## 📸 Screenshots
@@ -139,7 +139,7 @@ Backups lassen sich auch unter **Admin → Datensicherung** erstellen, herunterl
 ```mermaid
 flowchart LR
     subgraph Discover
-      A[Web crawler<br/>503 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      A[Web crawler<br/>655 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
       B[Live web search] --> S
       C[GitHub harvester] --> R[(Repos & stars)]
     end

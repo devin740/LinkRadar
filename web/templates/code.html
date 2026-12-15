@@ -1,93 +1,99 @@
 {{define "code.html"}}{{template "top" .}}
 {{with .Data}}
 <header class="catalog-head">
-  <div><h1>{{if .Rank}}{{t "开源排行榜"}}{{else}}{{t "开源项目"}}{{end}}</h1>
-    <p>{{if .Rank}}{{t "按星标、增长和 Fork 数发现热门 GitHub 项目。"}}{{else}}{{tf "自动采集 GitHub 公开仓库，按用途分成三级分类，并记录星标变化。已收录 %d 个项目。" .All}}{{end}}</p>
+  <div>
+    <div class="code-title">
+      <h1>{{template "icon-github"}}{{if .Rank}}{{t "开源排行榜"}}{{else}}{{t "开源项目"}}{{end}}</h1>
+      {{if .Rank}}<a class="code-switch" href="/code{{qs $.Query "sort" "" "page" ""}}">{{template "glyph" "grid"}}{{t "开源项目"}}</a>
+      {{else}}<a class="code-switch" href="/code/rank{{qs $.Query "sort" "" "page" ""}}">{{template "glyph" "chart"}}{{t "排行榜"}} →</a>{{end}}
+    </div>
+    {{if .Rank}}<p>{{t "按星标、增长和 Fork 数发现热门 GitHub 项目。"}}</p>
+    {{else}}<p class="code-activity">{{tf "共 %s 个项目" (number .All)}}
+      {{with .Activity}}<a href="/code?sort=discovered" title="{{t "最新收录"}}">{{t "24 小时新增"}} <strong>{{number .Total}}</strong>{{sparkline .Hourly (t "24 小时新增")}}</a>{{end}}
+    </p>{{end}}
   </div>
-  <form class="catalog-search" method="get" role="search">
+  <form class="search-box catalog-search" method="get" role="search">
     <label class="sr" for="cq">{{t "搜索项目"}}</label>{{template "icon-search"}}
-    <input id="cq" type="search" name="q" value="{{.Q}}" placeholder="{{t "搜索项目"}} · GitHub URL" maxlength="80">
+    <input id="cq" type="search" name="q" value="{{.Q}}" placeholder="{{t "项目名、用途、话题，例如 terminal、mcp、下载器"}}" maxlength="80">
     {{range $k := (list "cat" "platform" "lang" "topic" "sort" "per_page")}}{{if $.Query.Get $k}}<input type="hidden" name="{{$k}}" value="{{$.Query.Get $k}}">{{end}}{{end}}
     <button type="submit" class="primary">{{t "搜索"}}</button>
   </form>
 </header>
 
-<div class="catalog">
-  <aside class="catalog-filters panel" aria-label="{{t "筛选"}}">
-    <details open data-filters>
-      <summary>{{template "glyph" "filter"}}{{t "筛选"}} · {{t "领域"}} / {{t "平台"}} / {{t "编程语言"}}</summary>
-      <div class="filter-section"><h2>{{t "领域"}}</h2>
-        <a href="{{qs $.Query "cat" "" "page" ""}}" {{if not .Cat}}aria-current="true"{{end}}>{{template "glyph" "layers"}}{{t "全部领域"}}<small>{{number .All}}</small></a>
-        {{$area := ""}}{{if .Path}}{{$area = (index .Path 0).Slug}}{{end}}
-        {{range .Areas}}<a href="{{qs $.Query "cat" .Slug "page" ""}}" {{if eq $area .Slug}}aria-current="true"{{end}}>{{template "glyph" (categoryIcon .Slug)}}{{.Name}}<small>{{number .Count}}</small></a>{{end}}
-      </div>
-      <div class="filter-section"><h2>{{t "平台"}}</h2><div class="platforms">
-        <a href="{{qs $.Query "platform" "" "page" ""}}" {{if not .Platform}}aria-current="true"{{end}}>{{t "全部"}}</a>
-        {{range .Platforms}}<a href="{{qs $.Query "platform" .Key "page" ""}}" {{if eq $.Data.Platform .Key}}aria-current="true"{{end}}>{{if eq .Key "Extensions"}}{{t "浏览器扩展"}}{{else}}{{.Key}}{{end}}</a>{{end}}
-      </div></div>
-      {{if .Languages}}<div class="filter-section"><h2>{{t "编程语言"}}</h2>
-        <a href="{{qs $.Query "lang" "" "page" ""}}" {{if not .Lang}}aria-current="true"{{end}}>{{t "全部"}}</a>
-        {{range .Languages}}<a href="{{qs $.Query "lang" .Value "page" ""}}" {{if eq $.Data.Lang .Value}}aria-current="true"{{end}}>{{template "repo-lang" .Value}}<small>{{number .Count}}</small></a>{{end}}
-      </div>{{end}}
-    </details>
-  </aside>
-
-  <div class="catalog-body">
-    {{if or .Cat .Q .Lang .Platform .Topic}}
-    <section class="panel active-filters">
-      <div class="facet-chips">
-        <b>{{tf "共 %s 个项目" (number .Total)}}</b>
-        {{range .Path}}<a class="chip active" href="{{qs $.Query "cat" .Slug "page" ""}}">{{.Name}}</a>{{end}}
-        {{if .Q}}<a class="chip active" href="{{qs $.Query "q" "" "page" ""}}">{{.Q}} ×</a>{{end}}
-        {{if .Lang}}<a class="chip active" href="{{qs $.Query "lang" "" "page" ""}}">{{.Lang}} ×</a>{{end}}
-        {{if .Platform}}<a class="chip active" href="{{qs $.Query "platform" "" "page" ""}}">{{.Platform}} ×</a>{{end}}
-        {{if .Topic}}<a class="chip active" href="{{qs $.Query "topic" "" "page" ""}}">#{{.Topic}} ×</a>{{end}}
-        <a class="reset" href="{{qs $.Query "cat" "" "q" "" "lang" "" "platform" "" "topic" "" "page" ""}}">{{t "清除筛选"}}</a>
-      </div>
-      {{range $i,$nodes := .Levels}}{{if $nodes}}<div class="facet-chips">
-        {{range $nodes}}<a href="{{qs $.Query "cat" .Slug "page" ""}}" class="chip{{if eq $.Data.Cat .Slug}} active{{end}}">{{.Name}} <small>{{compact .Count}}</small></a>{{end}}
-      </div>{{end}}{{end}}
-    </section>{{end}}
-
-    <section class="panel board{{if not .Rank}} discovery{{end}}">
-      <div class="board-bar">
-        <nav class="board-tabs" aria-label="{{t "排序"}}">
-          <a href="{{qs $.Query "sort" "" "page" ""}}" {{if not .Sort}}aria-current="true"{{end}}>{{template "glyph" "star"}}{{if .Rank}}{{t "星标总榜"}}{{else}}{{t "星标最多"}}{{end}}</a>
-          <a href="{{qs $.Query "sort" "growth" "page" ""}}" {{if eq .Sort "growth"}}aria-current="true"{{end}}>{{template "glyph" "trend"}}{{t "近 7 天涨星"}}</a>
-          {{if .Rank}}
-          <a href="{{qs $.Query "sort" "forks" "page" ""}}" {{if eq .Sort "forks"}}aria-current="true"{{end}}>{{template "glyph" "fork"}}{{t "Fork 榜"}}</a>
-          <a href="{{qs $.Query "sort" "rising" "page" ""}}" {{if eq .Sort "rising"}}aria-current="true"{{end}}>{{template "glyph" "sprout"}}{{t "新秀榜"}}</a>
-          {{else}}
-          <a href="{{qs $.Query "sort" "pushed" "page" ""}}" {{if eq .Sort "pushed"}}aria-current="true"{{end}}>{{template "glyph" "clock"}}{{t "最近更新"}}</a>
-          <a href="{{qs $.Query "sort" "new" "page" ""}}" {{if eq .Sort "new"}}aria-current="true"{{end}}>{{template "glyph" "sprout"}}{{t "新项目"}}</a>
-          {{end}}
-        </nav>
-        {{if not .Rank}}{{template "viewtoggle" (list "list" $.ViewList)}}{{end}}
-        {{template "pagesize" (dict "Q" $.Query "Size" .PerPage)}}
-      </div>
-      {{if eq .Sort "growth"}}<p class="board-info">{{t "按近 7 天内首次与末次记录的星标差值排序，仅包含有增长的项目。"}} </p>
-      {{else if eq .Sort "rising"}}<p class="board-info">{{t "近 90 天创建且未归档的项目，按星标数排序。"}}</p>{{end}}
-      {{if .Cards}}
-        {{if .Rank}}
-        <div class="board-row board-label" aria-hidden="true"><span>#</span><span>{{t "项目"}}</span><span>{{t "编程语言"}}</span><span>Stars</span><span>Forks</span><span>{{t "星标增长"}} · {{t "7 天内"}}</span></div>
-        <ol class="rank-list" start="{{(index .Cards 0).Rank}}">
-        {{range .Cards}}
-          <li class="board-row">
-            <span class="place place-{{.Rank}}">{{.Rank}}</span>
-            <div class="board-project">{{template "avatar" .}}<div>{{template "repo-name" .}}<p>{{if .Archived}}<small>{{t "已归档"}}</small> {{end}}{{.Description}}</p></div></div>
-            {{template "repo-lang" .Language}}
-            <span class="stars" title="{{number .Stars}} Stars">{{template "glyph" "star"}}{{shortNum .Stars}}</span>
-            <span class="forks" title="{{number .Forks}} Forks">{{template "glyph" "fork"}}{{shortNum .Forks}}</span>
-            {{template "growth" .}}
-          </li>
-        {{end}}
-        </ol>
-        {{else}}{{template "repo-grid" (dict "Cards" .Cards "View" $.ViewList "Locale" $.L)}}{{end}}
-      {{else}}<div class="empty">{{if .All}}{{t "没有符合条件的项目"}}{{else}}{{t "还没有收录项目。采集进程会自动从 GitHub 采集，稍后再来看看。"}}{{end}}</div>{{end}}
-      {{template "pagenav" (dict "Q" $.Query "Page" .Page "Pages" .Pages)}}
-    </section>
-    {{if not .Rank}}{{template "catdir" (dict "D" .Dir "Open" false)}}{{end}}
-  </div>
+<div class="facets catalog-filters">
+  <details open data-filters>
+    <summary>{{template "glyph" "filter"}}{{t "筛选"}} · {{t "领域"}} / {{t "编程语言"}} / {{t "平台"}}</summary>
+    {{$area := ""}}{{if .Path}}{{$area = (index .Path 0).Slug}}{{end}}
+    <div class="facet-row"><span class="facet-label">{{t "领域"}}</span><div class="facet-chips">
+      <a href="{{qs $.Query "cat" "" "page" ""}}" class="chip{{if not .Cat}} active{{end}}">{{t "全部"}} <small>{{compact .All}}</small></a>
+      {{range .Areas}}<a href="{{qs $.Query "cat" .Slug "page" ""}}" class="chip{{if eq $area .Slug}} active{{end}}">{{.Name}} <small>{{compact .Count}}</small></a>{{end}}
+    </div></div>
+    {{range $i,$nodes := .Levels}}{{if $nodes}}
+    {{$parent := (index $.Data.Path $i).Slug}}
+    <div class="facet-row"><span class="facet-label">{{if eq $i 0}}{{t "方向"}}{{else}}{{t "细分"}}{{end}}</span><div class="facet-chips">
+      <a href="{{qs $.Query "cat" $parent "page" ""}}" class="chip{{if eq $.Data.Cat $parent}} active{{end}}">{{t "全部"}}</a>
+      {{range $nodes}}{{$node := .}}<a href="{{qs $.Query "cat" .Slug "page" ""}}" class="chip{{range $.Data.Path}}{{if eq .Slug $node.Slug}} active{{end}}{{end}}">{{.Name}} <small>{{compact .Count}}</small></a>{{end}}
+    </div></div>
+    {{end}}{{end}}
+    {{if .Languages}}<div class="facet-row"><span class="facet-label">{{t "语言"}}</span><div class="facet-chips">
+      <a href="{{qs $.Query "lang" "" "page" ""}}" class="chip{{if not .Lang}} active{{end}}">{{t "全部"}}</a>
+      {{range .Languages}}<a href="{{qs $.Query "lang" .Value "page" ""}}" class="chip{{if eq $.Data.Lang .Value}} active{{end}}">{{template "repo-lang" .Value}} <small>{{compact .Count}}</small></a>{{end}}
+    </div></div>{{end}}
+    <div class="facet-row"><span class="facet-label">{{t "平台"}}</span><div class="facet-chips platforms">
+      <a href="{{qs $.Query "platform" "" "page" ""}}" class="chip{{if not .Platform}} active{{end}}">{{t "全部"}}</a>
+      {{range .Platforms}}<a href="{{qs $.Query "platform" .Key "page" ""}}" class="chip{{if eq $.Data.Platform .Key}} active{{end}}" {{if eq $.Data.Platform .Key}}aria-current="true"{{end}}>{{if eq .Key "Extensions"}}{{t "浏览器扩展"}}{{else}}{{.Key}}{{end}}</a>{{end}}
+    </div></div>
+  </details>
 </div>
+
+{{if or .Cat .Q .Lang .Platform .Topic}}
+  <div class="facet-chips active-filters">
+    <b>{{tf "共 %s 个项目" (number .Total)}}</b>
+    {{if .Cat}}<a class="chip active" href="{{qs $.Query "cat" "" "page" ""}}">{{(index .Path (sub (len .Path) 1)).Name}} ×</a>{{end}}
+    {{if .Q}}<a class="chip active" href="{{qs $.Query "q" "" "page" ""}}">{{.Q}} ×</a>{{end}}
+    {{if .Lang}}<a class="chip active" href="{{qs $.Query "lang" "" "page" ""}}">{{.Lang}} ×</a>{{end}}
+    {{if .Platform}}<a class="chip active" href="{{qs $.Query "platform" "" "page" ""}}">{{.Platform}} ×</a>{{end}}
+    {{if .Topic}}<a class="chip active" href="{{qs $.Query "topic" "" "page" ""}}">#{{.Topic}} ×</a>{{end}}
+    <a class="reset" href="{{qs $.Query "cat" "" "q" "" "lang" "" "platform" "" "topic" "" "page" ""}}">{{t "清除筛选"}}</a>
+  </div>
+{{end}}
+<section class="board {{if .Rank}}panel{{else}}discovery{{end}}">
+  <div class="board-bar">
+    <nav class="board-tabs" aria-label="{{t "排序"}}">
+      <a href="{{qs $.Query "sort" "" "page" ""}}" {{if not .Sort}}aria-current="true"{{end}}>{{template "glyph" "star"}}{{if .Rank}}{{t "星标总榜"}}{{else}}{{t "星标最多"}}{{end}}</a>
+      {{if .Rank}}
+      <a href="{{qs $.Query "sort" "growth" "page" ""}}" {{if eq .Sort "growth"}}aria-current="true"{{end}}>{{template "glyph" "trend"}}{{t "近 7 天涨星"}}</a>
+      <a href="{{qs $.Query "sort" "forks" "page" ""}}" {{if eq .Sort "forks"}}aria-current="true"{{end}}>{{template "glyph" "fork"}}{{t "Fork 榜"}}</a>
+      <a href="{{qs $.Query "sort" "rising" "page" ""}}" {{if eq .Sort "rising"}}aria-current="true"{{end}}>{{template "glyph" "sprout"}}{{t "新秀榜"}}</a>
+      {{else}}
+      <a href="{{qs $.Query "sort" "discovered" "page" ""}}" {{if eq .Sort "discovered"}}aria-current="true"{{end}}>{{template "glyph" "radar"}}{{t "最新收录"}}</a>
+      <a href="{{qs $.Query "sort" "pushed" "page" ""}}" {{if eq .Sort "pushed"}}aria-current="true"{{end}}>{{template "glyph" "clock"}}{{t "最近更新"}}</a>
+      <a href="{{qs $.Query "sort" "new" "page" ""}}" {{if eq .Sort "new"}}aria-current="true"{{end}}>{{template "glyph" "sprout"}}{{t "创建时间"}}</a>
+      {{end}}
+    </nav>
+    {{if not .Rank}}{{template "viewtoggle" (list "list" $.ViewList)}}{{end}}
+    {{template "pagesize" (dict "Q" $.Query "Size" .PerPage)}}
+  </div>
+  {{if eq .Sort "growth"}}<p class="board-info">{{t "按近 7 天内首次与末次记录的星标差值排序，仅包含有增长的项目。"}} </p>
+  {{else if eq .Sort "rising"}}<p class="board-info">{{t "近 90 天创建且未归档的项目，按星标数排序。"}}</p>{{end}}
+  {{if .Cards}}
+    {{if .Rank}}
+    <div class="board-row board-label" aria-hidden="true"><span>#</span><span>{{t "项目"}}</span><span>{{t "编程语言"}}</span><span>Stars</span><span>Forks</span><span>{{t "星标增长"}} · {{t "7 天内"}}</span></div>
+    <ol class="rank-list" start="{{(index .Cards 0).Rank}}">
+    {{range .Cards}}
+      <li class="board-row">
+        <span class="place place-{{.Rank}}">{{.Rank}}</span>
+        <div class="board-project">{{template "avatar" .}}<div>{{template "repo-name" .}}<p>{{if .Archived}}<small>{{t "已归档"}}</small> {{end}}{{.Description}}</p></div></div>
+        {{template "repo-lang" .Language}}
+        <span class="stars" title="{{number .Stars}} Stars">{{template "glyph" "star"}}{{shortNum .Stars}}</span>
+        <span class="forks" title="{{number .Forks}} Forks">{{template "glyph" "fork"}}{{shortNum .Forks}}</span>
+        {{template "growth" .}}
+      </li>
+    {{end}}
+    </ol>
+    {{else}}{{template "repo-grid" (dict "Cards" .Cards "View" $.ViewList "Locale" $.L "Sort" .Sort)}}{{end}}
+  {{else}}<div class="empty">{{if .All}}{{t "没有符合条件的项目"}}{{else}}{{t "还没有收录项目。采集进程会自动从 GitHub 采集，稍后再来看看。"}}{{end}}</div>{{end}}
+  {{template "pagenav" (dict "Q" $.Query "Page" .Page "Pages" .Pages)}}
+</section>
 {{end}}
 {{template "bottom" .}}{{end}}

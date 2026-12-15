@@ -7,11 +7,13 @@ import (
 	"encoding/xml"
 	"io"
 	"net/url"
-	"regexp"
+	"path"
 	"strings"
 	"time"
 
+	"github.com/PuerkitoBio/goquery"
 	"github.com/devin740/LinkRadar/internal/fetch"
+	"github.com/devin740/LinkRadar/internal/sources"
 )
 
 // Sitemaps (sitemaps.org protocol) list a site's pages, usually every detail page. Reading
@@ -34,6 +36,7 @@ type sitemapLoc struct {
 func ParseSitemap(body []byte) (pages, children []string) {
 	if len(body) > 2 && body[0] == 0x1f && body[1] == 0x8b {
 		if zr, err := gzip.NewReader(bytes.NewReader(body)); err == nil {
+			defer zr.Close()
 			if b, err := io.ReadAll(io.LimitReader(zr, 50<<20)); err == nil {
 				body = b
 			}
@@ -82,8 +85,13 @@ func (c *Crawler) sitemapPages(ctx context.Context, home *url.URL, rb *Robots, i
 	for len(queue) > 0 && files < 6 && len(out) < limit && ctx.Err() == nil {
 		sm := queue[0]
 		queue = queue[1:]
-		su, err := url.Parse(sm)
-		if err != nil || seen[sm] || !strings.EqualFold(su.Host, home.Host) || !rb.Allowed(su.RequestURI()) {
+		su, err := home.Parse(sm)
+		if err != nil || su.User != nil || su.Scheme != home.Scheme || !strings.EqualFold(su.Host, home.Host) || !rb.Allowed(su.RequestURI()) {
+			continue
+		}
+		su.Fragment = ""
+		sm = su.String()
+		if seen[sm] {
 			continue
 		}
 		seen[sm] = true
@@ -92,12 +100,18 @@ func (c *Crawler) sitemapPages(ctx context.Context, home *url.URL, rb *Robots, i
 		if err != nil || resp.Status != 200 {
 			continue
 		}
+		final, err := su.Parse(resp.FinalURL)
+		if err != nil || !strings.EqualFold(final.Host, home.Host) || final.Scheme != home.Scheme || !rb.Allowed(final.RequestURI()) {
+			continue
+		}
 		pages, children := ParseSitemap(resp.Body)
 		for i := len(children) - 1; i >= 0; i-- {
-			queue = append(queue, children[i])
+			if child, err := final.Parse(children[i]); err == nil {
+				queue = append(queue, child.String())
+			}
 		}
 		for i := len(pages) - 1; i >= 0 && len(out) < limit; i-- { // newest entries are usually last
-			n := Normalize(nil, pages[i])
+			n := Normalize(final, pages[i])
 			pu, err := url.Parse(n)
 			if n == "" || err != nil || seen[n] || HostKey(pu) != hostKey || !c.crawlable(pu) || !rb.Allowed(pu.RequestURI()) {
 				continue
@@ -109,27 +123,60 @@ func (c *Crawler) sitemapPages(ctx context.Context, home *url.URL, rb *Robots, i
 	return out
 }
 
-var (
-	reRSSLink  = regexp.MustCompile(`(?is)<item\b.*?<link>\s*(?:<!\[CDATA\[)?\s*(https?://[^<\s\]]+)`)
-	reAtomLink = regexp.MustCompile(`(?is)<entry\b.*?<link\b[^>]*href=["'](https?://[^"']+)["']`)
-)
-
-// ParseFeed returns the post URLs of an RSS or Atom feed, in feed order (newest first).
+// ParseFeed returns article URLs in feed order. Links may be relative.
 func ParseFeed(body []byte) []string {
-	var out []string
-	for _, m := range reRSSLink.FindAllSubmatch(body, 500) {
-		out = append(out, string(m[1]))
-	}
-	if len(out) == 0 {
-		for _, m := range reAtomLink.FindAllSubmatch(body, 500) {
-			out = append(out, string(m[1]))
-		}
-	}
-	return out
+	links, _ := sources.FeedPostLinks(body)
+	return links
 }
 
-// feedPages reads a site's announced feeds and returns their same-site post URLs.
-func (c *Crawler) feedPages(ctx context.Context, home *url.URL, feeds []string, rb *Robots, interval time.Duration, limit int) []string {
+func advertisesFeed(el *goquery.Selection, u *url.URL) bool {
+	label := strings.ToLower(el.AttrOr("title", "") + " " + el.Text())
+	p := strings.ToLower(u.Path)
+	if strings.Contains(p, "/comments/") || strings.Contains(label, "comments") || strings.Contains(label, "评论") {
+		return false
+	}
+	typ, _, _ := strings.Cut(strings.ToLower(el.AttrOr("type", "")), ";")
+	switch strings.TrimSpace(typ) {
+	case "application/rss+xml", "application/atom+xml", "application/rdf+xml":
+		return true
+	}
+	switch path.Base(p) {
+	case "rss", "rss.xml", "atom", "atom.xml", "feed", "feed.xml", "index.xml":
+		return el.Is("a") && (strings.Contains(label, "rss") || strings.Contains(label, "atom") || strings.Contains(label, "订阅"))
+	}
+	return false
+}
+
+// Prefer explicit feed metadata over footer links. Limit requests to two
+// distinct endpoints on the same origin, subject to the site's robots rules.
+func announcedFeeds(base *url.URL, doc *goquery.Document, rb *Robots) []string {
+	var feeds []string
+	for _, selector := range []string{"link[rel][href]", "a[href]"} {
+		doc.Find(selector).EachWithBreak(func(_ int, el *goquery.Selection) bool {
+			rel := strings.ToLower(el.AttrOr("rel", ""))
+			if strings.Contains(rel, "nofollow") || el.Is("link") && !strings.Contains(rel, "alternate") {
+				return true
+			}
+			raw := feedURL(base, el.AttrOr("href", ""))
+			if raw == "" || len(feeds) > 0 && raw == feeds[0] {
+				return true
+			}
+			u, err := url.Parse(raw)
+			if err == nil && u.Scheme == base.Scheme && advertisesFeed(el, u) && rb.Allowed(u.RequestURI()) {
+				feeds = append(feeds, raw)
+			}
+			return len(feeds) < 2
+		})
+		if len(feeds) == 2 {
+			break
+		}
+	}
+	return feeds
+}
+
+// feedPages returns same-site articles and the first feed that actually contained entries.
+func (c *Crawler) feedPages(ctx context.Context, home *url.URL, feeds []string, rb *Robots, interval time.Duration, limit int) ([]string, string) {
+	var verified string
 	hostKey := HostKey(home)
 	seen := map[string]bool{}
 	var out []string
@@ -138,15 +185,23 @@ func (c *Crawler) feedPages(ctx context.Context, home *url.URL, feeds []string, 
 			break
 		}
 		u, err := url.Parse(f)
-		if err != nil || u.Host != home.Host || !rb.Allowed(u.RequestURI()) {
+		if err != nil || u.Host != home.Host || u.Scheme != home.Scheme || u.User != nil || !rb.Allowed(u.RequestURI()) {
 			continue
 		}
 		resp, err := c.Fetch.Do(ctx, f, fetch.Options{AllowedHosts: []string{home.Hostname()}, Timeout: 15 * time.Second, RequestInterval: interval, MaxWait: 10 * time.Second, MaxBytes: 5 << 20})
 		if err != nil || resp.Status != 200 {
 			continue
 		}
-		for _, p := range ParseFeed(resp.Body) {
-			n := Normalize(nil, p)
+		final, err := u.Parse(resp.FinalURL)
+		if err != nil || final.Host != home.Host || final.Scheme != home.Scheme || !rb.Allowed(final.RequestURI()) {
+			continue
+		}
+		posts, valid := sources.FeedPostLinks(resp.Body)
+		if valid && verified == "" {
+			verified = f
+		}
+		for _, p := range posts {
+			n := Normalize(final, p)
 			pu, err := url.Parse(n)
 			if n == "" || err != nil || seen[n] || HostKey(pu) != hostKey || !c.crawlable(pu) || !rb.Allowed(pu.RequestURI()) {
 				continue
@@ -158,7 +213,7 @@ func (c *Crawler) feedPages(ctx context.Context, home *url.URL, feeds []string, 
 			}
 		}
 	}
-	return out
+	return out, verified
 }
 
 // Feed endpoints intentionally end in .xml or /feed/ and cannot go through

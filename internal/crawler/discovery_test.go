@@ -3,6 +3,9 @@ package crawler
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -67,7 +70,7 @@ func TestDiscoverFeedsAndPaging(t *testing.T) {
 	if p.depth != 3 || p.priority <= 40 {
 		t.Fatalf("%+v", p)
 	}
-	if f := directLinks(u, doc, linkid.ExtractHTML(doc.Find("body"))); len(f) != 0 {
+	if f := pageLinks(u, doc); len(f) != 1 || f[0].Link.Provider != "mediafire" {
 		t.Fatalf("duplicate direct: %+v", f)
 	}
 }
@@ -91,6 +94,13 @@ func TestFairClaimAndRecovery(t *testing.T) {
 		it, ok, err := c.claim(ctx, []int64{1, 3, 2, 4}[i])
 		if err != nil || ok != (host != "") || it.Host != host {
 			t.Fatalf("%s: %+v %v %v", host, it, ok, err)
+		}
+		if it.Host == "top.org" {
+			before := c.queueSize.Load()
+			c.fail(ctx, it, 503, "temporarily unavailable", "unreachable", &runStats{})
+			if c.queueSize.Load() != before+1 {
+				t.Error("retry not included in queue size")
+			}
 		}
 	}
 }
@@ -136,5 +146,194 @@ func TestRobotsCachePreservesNetworkFailure(t *testing.T) {
 	var fe *fetch.Error
 	if !errors.As(err, &fe) || sources.ZeroReasonFor(err) != sources.ZeroNetwork || fe.RetryAfter > 15*time.Minute || fe.RetryAfter < 14*time.Minute {
 		t.Fatalf("unexpected cached robots failure: %#v", err)
+	}
+}
+
+func TestDirectoryDiscoversNewDomainsBeforeBudget(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	c := Crawler{Pool: pool}
+	c.Cfg.Defaults()
+	c.Cfg.NewHostsPerPage = 1
+	c.Cfg.MaxDepth = 2
+	u, _ := url.Parse("https://index.example.org/catalog?page=4")
+	id, _, err := c.ensureSite(ctx, u, "seed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = pool.Exec(ctx, `INSERT INTO sites(host,url) VALUES('known.test','https://known.test/');
+		INSERT INTO crawl_frontier(url, host, site_id, depth, priority, is_home)
+		SELECT url,host,id,0,100,true FROM sites WHERE host='known.test'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, _ := goquery.NewDocumentFromReader(strings.NewReader(`<head>
+	<link rel="next" href="?page=5"><link rel="next" href="https://outside.test/page/5"></head>
+	<nav><a href="https://about.test/">About</a><a href="/entry">About</a></nav>
+	<article><a href="https://known.test/download">Downloads</a>
+	<a href="https://library.test/">书籍资源</a><a href="https://data.test/">Catalog</a>
+	<a href="https://ignored.test/" rel="nofollow">Downloads</a>
+	<span role="link" data-href="/entry">资源下载</span></article>`))
+	it := item{URL: u.String(), Host: HostKey(u), SiteID: id, Depth: 1}
+	for i, want := range []string{"library.test", "data.test"} {
+		got := c.followLinks(ctx, it, siteInfo{ID: id}, u, doc, &runStats{})
+		if got != []int{2, 0}[i] {
+			t.Fatalf("new pages: %d", got)
+		}
+		var n, banned, pages int
+		err = pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM sites WHERE host=$1),
+			(SELECT count(*) FROM sites WHERE host IN ('about.test','outside.test','ignored.test')),
+			(SELECT count(*) FROM crawl_frontier WHERE (url='https://index.example.org/catalog?page=5' AND depth=1)
+			 OR (url='https://index.example.org/entry' AND priority>20))`, want).Scan(&n, &banned, &pages)
+		if err != nil || n != 1 || banned != 0 || pages != 2 {
+			t.Fatalf("%s: new=%d banned=%d pages=%d err=%v", want, n, banned, pages, err)
+		}
+	}
+	var pinned, linked, inbound int
+	err = pool.QueryRow(ctx, `SELECT
+		(SELECT priority FROM crawl_frontier WHERE url='https://known.test/'),
+		(SELECT priority FROM crawl_frontier WHERE url='https://library.test/'),
+		(SELECT inbound FROM sites WHERE host='library.test')`).Scan(&pinned, &linked, &inbound)
+	if err != nil || pinned != 100 || linked != 57 || inbound != 1 {
+		t.Fatalf("pinned=%d linked=%d inbound=%d err=%v", pinned, linked, inbound, err)
+	}
+}
+
+func TestDirectoryPreservesHeadingsAcrossLinkTypes(t *testing.T) {
+	u, _ := url.Parse("https://index.example.org/files/")
+	doc, _ := goquery.NewDocumentFromReader(strings.NewReader(`<header><a href="a.epub">Installer</a></header>
+	<ul><li><h3>历史百科历史百科历史百科</h3><a href="a.epub">Download Now</a>
+	<a href="//pan.quark.cn/s/abc789">网盘</a></li>
+	<li><h3>第二套</h3> https://gofile.io/d/second </li>
+	<li><h3>第三套</h3> 密码 ABCD <button data-copy="网盘 https://pan.quark.cn/s/third789 提取码 X2YZ">复制</button></li>
+	<li><a href="./field-guide.epub">Download Now</a></li></ul>`))
+	links := pageLinks(u, doc)
+	c := pageCandidates(item{URL: u.String(), Host: HostKey(u), IsHome: true}, siteInfo{}, links, pageMeta{Title: "Index"})
+	if len(c) != 4 {
+		t.Fatalf("candidates: %+v", c)
+	}
+	want := map[string]int{"历史百科": 2, "第二套": 1, "第三套": 1, "field guide": 1}
+	for _, item := range c {
+		if want[item.Title] != len(item.Links) {
+			t.Errorf("bad grouping: %+v", item)
+		}
+		delete(want, item.Title)
+		if item.Title == "第二套" && item.Links[0].Code != "" || item.Title == "第三套" && item.Links[0].Code != "X2YZ" {
+			t.Errorf("cross-row code: %+v", item)
+		}
+	}
+	if len(want) > 0 {
+		t.Errorf("missing %v", want)
+	}
+	if workTitle(pageMeta{Title: "Coast_S02E03_WEB-DL_1080p.mkv"}) != "Coast_S02E03_WEB-DL_1080p.mkv" {
+		t.Fatal("lost file metadata")
+	}
+	if cleanTitle("123123123") != "123123123" || cleanTitle("LovelyLovely") != "LovelyLovely" {
+		t.Fatal("short or numeric title truncated")
+	}
+}
+
+func TestResourceDirectories(t *testing.T) {
+	seen := map[string]bool{}
+	for _, raw := range resourceDirectories {
+		n := Normalize(nil, raw)
+		u, err := url.Parse(n)
+		if n == "" || err != nil || !Crawlable(u) || seen[n] {
+			t.Errorf("invalid or duplicate directory %q normalized to %q", raw, n)
+		}
+		seen[n] = true
+	}
+	if len((Config{NoBuiltinSeeds: true}).AllSeeds()) != 0 {
+		t.Fatal("disabling built-in seeds should exclude directories too")
+	}
+	t.Logf("default %d, expanded %d", len((Config{}).AllSeeds()), len((Config{International: true}).AllSeeds()))
+}
+
+func TestAnnouncedFeeds(t *testing.T) {
+	base, _ := url.Parse("https://example.org/news/")
+	rb := ParseRobots("User-agent: *\nDisallow: /hidden/", "linkradar")
+	doc, _ := goquery.NewDocumentFromReader(strings.NewReader(`
+		<link rel="alternate" type="application/rss+xml" href="/comments/feed/">
+		<link rel="alternate" type="application/rss+xml" href="/hidden/rss">
+		<link rel="alternate" type="application/atom+xml" href="https://elsewhere.org/atom">
+		<link rel="alternate" type="application/rss+xml" href="/login-feed" title="Comments feed">
+		<link rel="ALTERNATE" type="application/rss+xml; charset=UTF-8" href="/posts.xml">
+		<link rel="alternate" type="application/rss+xml" href="/posts.xml#ignored">
+		<a href="/profile">RSS</a><a href="/bad/feed" rel="nofollow">RSS</a>
+		<a href="atom.xml">Atom</a><a href="/feed/">RSS</a>`))
+	got := announcedFeeds(base, doc, rb)
+	if strings.Join(got, " ") != "https://example.org/posts.xml https://example.org/news/atom.xml" {
+		t.Fatalf("unexpected feeds: %v", got)
+	}
+}
+
+func TestPostURLs(t *testing.T) {
+	body := `<feed>
+		<entry><link rel="self" href="/entry.xml"/><link rel="enclosure" href="/large.zip"/>
+		<link rel="alternate" type="text/html" href="../post?a=1&amp;b=2"/><link rel="replies" href="/comments"/></entry>
+		<entry><link href="/articles/2"/><link rel="self" href="/entry2.xml"/></entry>
+		<entry><link href="/articles/2"/></entry>
+		<entry><link rel="enclosure" href="/asset.mp3"/></entry></feed>`
+	if got := strings.Join(ParseFeed([]byte(body)), " "); got != "../post?a=1&b=2 /articles/2" {
+		t.Fatalf("Atom links: %s", got)
+	}
+	rss := `<rss><channel><item><guid>https://example.org/story</guid></item>
+		<item><guid isPermaLink="false">https://example.org/wrong</guid></item>
+		<item><guid>not-a-url</guid></item><item><link><![CDATA[/release/3]]></link></item></channel></rss>`
+	if got := strings.Join(ParseFeed([]byte(rss)), " "); got != "https://example.org/story /release/3" {
+		t.Fatalf("RSS links: %s", got)
+	}
+}
+
+func TestFeedAndSitemapDiscovery(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/bad.xml":
+			fmt.Fprint(w, "<html>Login</html>")
+		case "/feed":
+			http.Redirect(w, r, "/index/atom.xml", http.StatusFound)
+		case "/index/atom.xml":
+			fmt.Fprint(w, `<feed><entry><link href="p/1"/></entry><entry><link href="/hidden/post"/></entry>
+			<entry><link href="https://another.org/p/7"/></entry></feed>`)
+		case "/sitemap.xml":
+			fmt.Fprint(w, `<sitemapindex><sitemap><loc>lists/part.xml</loc></sitemap><sitemap><loc>/hidden/private.xml</loc></sitemap></sitemapindex>`)
+		case "/lists/part.xml":
+			fmt.Fprint(w, `<urlset><url><loc>story</loc></url><url><loc>/hidden/article</loc></url></urlset>`)
+		default:
+			t.Errorf("unexpected request: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	home, _ := url.Parse(srv.URL + "/")
+	c := Crawler{Fetch: fetch.New(nil, 1<<20, "LinkRadar", true), AllowLocal: true}
+	rb := ParseRobots("User-agent: *\nDisallow: /hidden/", "linkradar")
+	pages, verified := c.feedPages(context.Background(), home, []string{srv.URL + "/bad.xml", srv.URL + "/feed"}, rb, 0, 5)
+	if verified != srv.URL+"/feed" || strings.Join(pages, " ") != srv.URL+"/index/p/1" {
+		t.Fatalf("feed: %v %s", pages, verified)
+	}
+	if got := c.sitemapPages(context.Background(), home, rb, 0, 5); strings.Join(got, " ") != srv.URL+"/lists/story" {
+		t.Fatalf("sitemap: %v", got)
+	}
+}
+
+func TestFullFrontierStillVerifiesSubscriptions(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/news.xml" {
+			t.Errorf("unexpected request: %s", r.URL.Path)
+		}
+		fmt.Fprint(w, `<rss><channel><item><link>/post</link></item></channel></rss>`)
+	}))
+	defer srv.Close()
+	home, _ := url.Parse(srv.URL + "/")
+	c := Crawler{Pool: pool, Fetch: fetch.New(nil, 1<<20, "LinkRadar", true), AllowLocal: true}
+	c.Cfg.Defaults()
+	c.queueSize.Store(int64(c.Cfg.QueueCap))
+	c.queueSitemap(ctx, item{Host: HostKey(home)}, siteInfo{ResourcePages: 1}, home, AllowAll, []string{srv.URL + "/news.xml"}, time.Millisecond, &runStats{})
+	var registered, queued bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sources WHERE kind='rss' AND config->>'feed_url'=$1),EXISTS(SELECT 1 FROM crawl_frontier WHERE url=$2)`, srv.URL+"/news.xml", srv.URL+"/post").Scan(&registered, &queued); err != nil || !registered || queued {
+		t.Fatalf("registered=%v queued=%v err=%v", registered, queued, err)
 	}
 }

@@ -60,6 +60,8 @@ func cardSummary(desc, title string) string {
 }
 
 type Filter struct {
+	BrowseCategory bool // category pages can browse all matching resources
+
 	Query        string
 	Category     string
 	Tag          string
@@ -150,17 +152,17 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	if f.Page < 1 {
 		f.Page = 1
 	}
-	if f.Page > 200 {
+	if !f.BrowseCategory && f.Page > 200 {
 		f.Page = 200
 	}
 	var where []string
 	var args []any
 	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
-	statuses := f.Statuses
-	if len(statuses) == 0 {
-		statuses = []string{"published"}
+	if len(f.Statuses) == 0 {
+		where = append(where, "r.status='published'")
+	} else {
+		where = append(where, "r.status = ANY("+arg(f.Statuses)+")")
 	}
-	where = append(where, "r.status = ANY("+arg(statuses)+")")
 	rank := "0"
 	res := &Listing{Filter: f, Page: f.Page}
 	if l, ok := linkQuery(f.Query); ok {
@@ -197,11 +199,16 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 			where = append(where, "r.tags @> ARRAY["+arg(t)+"]::text[]")
 		}
 	}
-	if f.Provider != "" {
-		where = append(where, "EXISTS (SELECT 1 FROM resource_links l WHERE l.resource_id=r.id AND l.status='active' AND l.provider="+arg(f.Provider)+")")
-	}
-	if f.Check != "" {
-		where = append(where, "EXISTS (SELECT 1 FROM resource_links l WHERE l.resource_id=r.id AND l.status='active' AND l.check_state="+arg(f.Check)+")")
+	// A resource may have several mirrors. Both filters must match one link.
+	if f.Provider != "" || f.Check != "" {
+		link := "EXISTS (SELECT 1 FROM resource_links l WHERE l.resource_id=r.id AND l.status='active'"
+		if f.Provider != "" {
+			link += " AND l.provider=" + arg(f.Provider)
+		}
+		if f.Check != "" {
+			link += " AND l.check_state=" + arg(f.Check)
+		}
+		where = append(where, link+")")
 	}
 	if f.Days > 0 {
 		where = append(where, "r.content_updated_at > now() - "+arg(f.Days)+" * interval '1 day'")
@@ -216,12 +223,16 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 			order = rank + " DESC, r.content_updated_at DESC, r.id DESC"
 		}
 	}
-	// Counting is capped so that broad queries stay fast.
+	// Cap broad searches, but keep every page reachable when browsing a category.
 	const capN = 2000
-	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM resources r WHERE `+w+` LIMIT `+fmt.Sprint(capN+1)+`) x`, args...).Scan(&res.Total); err != nil {
+	countSQL := `SELECT count(*) FROM resources r WHERE ` + w
+	if !f.BrowseCategory {
+		countSQL = `SELECT count(*) FROM (SELECT 1 FROM resources r WHERE ` + w + ` LIMIT ` + fmt.Sprint(capN+1) + `) x`
+	}
+	if err := s.Pool.QueryRow(ctx, countSQL, args...).Scan(&res.Total); err != nil {
 		return nil, err
 	}
-	if res.Total > capN {
+	if !f.BrowseCategory && res.Total > capN {
 		res.Total, res.Capped = capN, true
 	}
 	res.Pages = (res.Total + f.PerPage - 1) / f.PerPage
@@ -230,8 +241,15 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		q := arg(strings.TrimSpace(f.Query))
 		order = "CASE WHEN lower(r.title)=lower(" + q + ") THEN 2 WHEN strpos(lower(r.title),lower(" + q + "))>0 THEN 1 ELSE 0 END DESC, " + order
 	}
-	rows, err := s.Pool.Query(ctx, `SELECT `+cardCols+` FROM resources r JOIN categories c ON c.slug=r.category WHERE `+w+
-		` ORDER BY `+order+fmt.Sprintf(" LIMIT %d OFFSET %d", f.PerPage, (res.Page-1)*f.PerPage), args...)
+	window := ` ORDER BY ` + order + fmt.Sprintf(" LIMIT %d OFFSET %d", f.PerPage, (res.Page-1)*f.PerPage)
+	cardsSQL := `SELECT ` + cardCols + ` FROM resources r JOIN categories c ON c.slug=r.category `
+	if f.BrowseCategory {
+		// Fetch link summaries for just the current page, even for deep offsets.
+		cardsSQL += `JOIN (SELECT r.id FROM resources r WHERE ` + w + window + `) p ON p.id=r.id ORDER BY ` + order
+	} else {
+		cardsSQL += `WHERE ` + w + window
+	}
+	rows, err := s.Pool.Query(ctx, cardsSQL, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -294,7 +312,8 @@ func (s *Server) publicCategories(ctx context.Context) ([]CategoryCount, error) 
 	if err != nil || !s.st(ctx).HideAdult {
 		return cats, err
 	}
-	out := cats[:0]
+	// Keep the shared cache immutable when filtering a visitor response.
+	out := make([]CategoryCount, 0, len(cats))
 	for _, c := range cats {
 		if c.Slug != "adult" {
 			out = append(out, c)
@@ -331,7 +350,7 @@ func sectionFor(slug string) string {
 func (s *Server) facetGroupsDB(ctx context.Context, section string, slugs []string) []FacetGroup {
 	rows, err := s.Pool.Query(ctx, `SELECT t, count(*) FROM (SELECT unnest(tags) t FROM resources
 		WHERE status='published' AND category IN (SELECT slug FROM categories WHERE slug = ANY($1) OR parent = ANY($1))) x
-		GROUP BY t ORDER BY 2 DESC LIMIT 400`, slugs)
+		GROUP BY t ORDER BY 2 DESC, t LIMIT 400`, slugs)
 	if err != nil {
 		return nil
 	}
@@ -360,11 +379,6 @@ func (s *Server) facetGroupsDB(ctx context.Context, section string, slugs []stri
 		}
 		if d.Key == "year" {
 			sort.Slice(vals, func(i, j int) bool { return vals[i].Value > vals[j].Value })
-			if len(vals) > 24 {
-				vals = vals[:24]
-			}
-		} else if len(vals) > 40 {
-			vals = vals[:40]
 		}
 		out = append(out, FacetGroup{Key: d.Key, Label: d.Label, Values: vals})
 	}

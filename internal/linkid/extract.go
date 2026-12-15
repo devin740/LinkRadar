@@ -1,6 +1,7 @@
 package linkid
 
 import (
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -112,6 +113,17 @@ func cutRunes(s string, n int) string {
 // ExtractHTML extracts links from anchors under sel and from its visible text.
 // Anchor hrefs take precedence; text matches fill in links shown as plain text.
 func ExtractHTML(sel *goquery.Selection) []Found {
+	return ExtractPage(sel, nil)
+}
+
+var listRow = goquery.Single("tr,li,article,.search-item,.result-item,.list-group-item,.resource-item,.download-item,[itemtype$='/ListItem']")
+var controls = goquery.Single(linkControl)
+
+const linkControl = "a[href],[data-url],[data-source-url],[data-href],[data-clipboard-text],[data-magnet],[data-link],[data-copy],input[value]"
+
+// ExtractPage also resolves relative file anchors when a trusted page base
+// is provided by the crawler. Row identities are shared across all methods.
+func ExtractPage(sel *goquery.Selection, base *url.URL) []Found {
 	var out []Found
 	seen := map[string]int{}
 	add := func(f Found) {
@@ -125,33 +137,49 @@ func ExtractHTML(sel *goquery.Selection) []Found {
 		seen[key] = len(out)
 		out = append(out, f)
 	}
-	rows := make(map[*html.Node]int)
-	rowInfo := func(a *goquery.Selection) (int, string) {
-		row := a.Closest("tr,li,article,.search-item,.result-item,.list-group-item,.resource-item")
-		if row.Length() == 0 {
-			return 0, ""
+	type rowMeta struct {
+		id    int
+		title string
+	}
+	rows := make(map[*html.Node]rowMeta)
+	rowInfo := func(n *html.Node) (int, string) {
+		for ; n != nil; n = n.Parent {
+			if info, ok := rows[n]; ok {
+				return info.id, info.title
+			}
+			if n.Type == html.ElementNode && listRow.Match(n) {
+				info := rowMeta{len(rows) + 1, rowTitle(goquery.NewDocumentFromNode(n).Selection)}
+				rows[n] = info
+				return info.id, info.title
+			}
 		}
-		n := row.Get(0)
-		if rows[n] == 0 {
-			rows[n] = len(rows) + 1
-		}
-		return rows[n], rowTitle(row)
+		return 0, ""
 	}
 	sel.Find("a[href]").Each(func(_ int, a *goquery.Selection) {
 		href := strings.TrimSpace(a.AttrOr("href", ""))
 		if strings.HasPrefix(href, "//") {
 			href = "https:" + href
 		}
+		if base != nil && href != "" && !strings.HasPrefix(href, "#") {
+			if ref, err := url.Parse(href); err == nil && !ref.IsAbs() {
+				href = base.ResolveReference(ref).String()
+			}
+		}
 		l, err := Parse(href)
 		if err != nil {
 			return
 		}
+		// A header installer repeated across the site must not suppress a
+		// real row lower on the same page with the same file URL.
+		if base != nil && l.Provider == Direct && a.Closest("nav,header,footer,aside,[role=navigation],.footer,.header,.navbar,.menu,.sidebar").Length() > 0 {
+			return
+		}
 		f := Found{Link: l, Evidence: "anchor_href", Label: clean(a.Text())}
-		f.Row, f.RowTitle = rowInfo(a)
+		f.Row, f.RowTitle = rowInfo(a.Get(0))
 		switch {
 		case l.URLCode != "":
 			f.Code, f.CodeEvidence = l.URLCode, "url_param"
-		case l.Provider == Magnet:
+		case l.Provider == Magnet || l.Provider == Direct || l.Provider == ED2K:
 		default:
 			if m := nearbyCode.FindStringSubmatch(a.AttrOr("title", "")); m != nil {
 				f.Code, f.CodeEvidence = m[1], "title_attr"
@@ -162,7 +190,7 @@ func ExtractHTML(sel *goquery.Selection) []Found {
 				var after strings.Builder
 				for n := a.Get(0).NextSibling; n != nil && after.Len() < 120; n = n.NextSibling {
 					part := goquery.NewDocumentFromNode(n).Selection
-					if part.Is("a[href], [data-url], [data-source-url], [data-href], [data-clipboard-text]") || part.Find("a[href], [data-url], [data-source-url], [data-href], [data-clipboard-text]").Length() > 0 || allLinks.MatchString(part.Text()) {
+					if part.Is(linkControl) || part.Find(linkControl).Length() > 0 || allLinks.MatchString(part.Text()) {
 						break
 					}
 					after.WriteString(part.Text())
@@ -184,12 +212,24 @@ func ExtractHTML(sel *goquery.Selection) []Found {
 			if v == "" {
 				continue
 			}
+			// Copy buttons may carry a whole sharing message, not just a URL.
+			if (attr == "data-clipboard-text" || attr == "data-copy") && strings.ContainsAny(v, " \n\t　") {
+				parts := ExtractText(v)
+				for _, part := range parts {
+					part.Row, part.RowTitle = rowInfo(s.Get(0))
+					part.Evidence, part.Label = "data_attr", clean(s.Text())
+					add(part)
+				}
+				if len(parts) > 0 {
+					continue
+				}
+			}
 			l, err := Parse(v)
 			if err != nil {
 				continue
 			}
 			f := Found{Link: l, Evidence: "data_attr", Label: clean(s.Text())}
-			f.Row, f.RowTitle = rowInfo(s)
+			f.Row, f.RowTitle = rowInfo(s.Get(0))
 			if l.URLCode != "" {
 				f.Code, f.CodeEvidence = l.URLCode, "url_param"
 			} else {
@@ -203,27 +243,44 @@ func ExtractHTML(sel *goquery.Selection) []Found {
 			add(f)
 		}
 	})
-	// Preserve text-node boundaries so adjacent blocks cannot concatenate
-	// two ids. Scripts, styles and comments are not visible content.
+	// A plain-text URL on a list page needs its own row's heading. Flush at
+	// row and control boundaries so a following item cannot lend it a code.
 	var visible strings.Builder
-	var visit func(*html.Node)
-	visit = func(n *html.Node) {
-		if n.Type == html.ElementNode && (n.Data == "script" || n.Data == "style" || n.Data == "noscript") {
+	var owner *html.Node
+	flush := func() {
+		if visible.Len() == 0 {
 			return
 		}
+		for _, f := range ExtractText(visible.String()) {
+			f.Row, f.RowTitle = rowInfo(owner)
+			add(f)
+		}
+		visible.Reset()
+	}
+	var visit func(*html.Node)
+	visit = func(n *html.Node) {
+		if n.Type == html.ElementNode && (n.Data == "script" || n.Data == "style" || n.Data == "noscript" || n.Data == "template") {
+			return
+		}
+		boundary := n.Type == html.ElementNode && (listRow.Match(n) || controls.Match(n))
+		if boundary {
+			flush()
+		}
 		if n.Type == html.TextNode {
+			owner = n.Parent
 			visible.WriteString(n.Data)
 			visible.WriteByte(' ')
 		}
 		for child := n.FirstChild; child != nil; child = child.NextSibling {
 			visit(child)
 		}
+		if boundary {
+			flush()
+		}
 	}
 	for _, n := range sel.Nodes {
 		visit(n)
-	}
-	for _, f := range ExtractText(visible.String()) {
-		add(f)
+		flush()
 	}
 	return out
 }

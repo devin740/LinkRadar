@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -68,8 +69,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	per := pageSize(r, 20)
-	recent, err := s.list(ctx, Filter{Sort: "new", PerPage: min(100, per*2), Public: true})
+	recent, err := s.list(ctx, Filter{Sort: "new", PerPage: 40, Public: true})
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -79,7 +79,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	lang, _ := langOf(r)
 	o, _ := s.overview(ctx, st.CollectionPaused)
 	s.render(w, r, "home", "", map[string]any{
-		"Categories": cats, "PerPage": per, "Recent": distinctCards(recent.Cards, per), "Updated": distinctCards(updated.Cards, 8), "Stats": s.libraryStats(ctx), "Providers": s.providers(ctx),
+		"Categories": cats, "Recent": distinctCards(recent.Cards, 18), "Updated": distinctCards(updated.Cards, 8), "Stats": s.libraryStats(ctx), "Providers": s.providers(ctx),
 		"Overview": o, "Hot": s.hotSearches(ctx, 12), "PublicStatus": st.PublicStatus,
 		"Activity": s.activity(ctx).Localized(lang), "OnlineSearch": st.OnlineSearchEnabled, "Engines": s.engineCount(ctx), "Collect": s.collectStats(ctx),
 	})
@@ -125,25 +125,33 @@ func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 	var name string
 	var top *CategoryCount
 	members := []string{slug}
-	// a multi-category section ("文件") is a virtual top level over its categories
-	for _, sec := range sections {
-		if sec.Slug == slug && (len(sec.Cats) > 1 || sec.Cats[0] != slug) {
-			v := CategoryCount{Slug: sec.Slug, Name: sec.Name}
-			for _, c := range sec.Cats {
-				if cc, _ := findCategory(cats, c); cc != nil {
-					v.Children = append(v.Children, CategoryCount{Slug: cc.Slug, Name: cc.Name, Count: cc.Count})
-					v.Count += cc.Count
-				}
-			}
-			name, top, members = sec.Name, &v, sec.Cats
-		}
+	// Keep the virtual Files section available when browsing one of its members.
+	cur, top := findCategory(cats, slug)
+	if cur != nil {
+		name = cur.Name
 	}
-	if top == nil {
+	for _, sec := range sections {
+		if len(sec.Cats) <= 1 || sec.Slug != slug && !slices.Contains(sec.Cats, slug) {
+			continue
+		}
+		top = &CategoryCount{Slug: sec.Slug, Name: sec.Name}
+		for _, key := range sec.Cats {
+			if child, _ := findCategory(cats, key); child != nil {
+				top.Children = append(top.Children, *child)
+				top.Count += child.Count
+			}
+		}
+		if sec.Slug == slug {
+			name, members = sec.Name, sec.Cats
+		}
+		break
+	}
+	// A newly created category may not be in the counts cache yet.
+	if name == "" {
 		if err := s.Pool.QueryRow(ctx, `SELECT name FROM categories WHERE slug=$1`, slug).Scan(&name); err != nil {
 			s.notFound(w, r)
 			return
 		}
-		_, top = findCategory(cats, slug)
 	}
 	if s.st(ctx).HideAdult && (slug == "adult") {
 		s.notFound(w, r)
@@ -152,6 +160,7 @@ func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 	f := filterFromQuery(r.URL.Query())
 	f.PerPage = pageSize(r, s.st(ctx).PageSize)
 	f.Category = strings.Join(members, ",")
+	f.BrowseCategory = true
 	f.Public = true
 	f.Query = ""
 	if f.Sort == "" {
@@ -166,12 +175,36 @@ func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 	if top != nil {
 		section = sectionFor(top.Slug)
 	}
-	var dir Directory
-	if top != nil && top.Slug == slug && len(top.Children) > 0 {
-		dir = s.sectionDirectory(ctx, section, top.Children)
+	groups, tags := categoryOptions(s.facetGroups(ctx, section, members), otherTags(section, s.topTags(ctx, members)), section, r.URL.Query())
+	filtered := f.Tag != "" || f.Genre != "" || f.Region != "" || f.Year != "" || f.Format != "" ||
+		f.Provider != "" || f.Check != "" || f.Days > 0 || (top != nil && top.Slug != slug)
+	s.render(w, r, "list", name, map[string]any{"Heading": name, "Listing": l, "Top": top, "Providers": s.providers(ctx), "Slug": slug,
+		"Tags": tags, "Facets": groups, "Filtered": filtered})
+}
+
+// Keep bookmarked filters visible even when a value falls out of the popular
+// choices or a narrower category has no matches. Never mutate cached slices.
+func categoryOptions(groups []FacetGroup, tags []string, section string, q url.Values) ([]FacetGroup, []string) {
+	if tag := q.Get("tag"); tag != "" && !slices.Contains(tags, tag) {
+		tags = append([]string{tag}, tags...)
 	}
-	s.render(w, r, "list", name, map[string]any{"Heading": name, "Listing": l, "Categories": cats, "Top": top, "Providers": s.providers(ctx), "Slug": slug,
-		"Tags": otherTags(section, s.topTags(ctx, members)), "Facets": s.facetGroups(ctx, section, members), "Dir": dir, "DirOpen": len(r.URL.Query()) == 0})
+	var out []FacetGroup
+	for _, d := range classify.Sections[section] {
+		g := FacetGroup{Key: d.Key, Label: d.Label}
+		for _, group := range groups {
+			if group.Key == d.Key {
+				g = group
+				break
+			}
+		}
+		if selected := q.Get(d.Key); selected != "" && !slices.ContainsFunc(g.Values, func(v Facet) bool { return v.Value == selected }) {
+			g.Values = append([]Facet{{Value: selected}}, g.Values...)
+		}
+		if len(g.Values) > 0 {
+			out = append(out, g)
+		}
+	}
+	return out, tags
 }
 
 func (s *Server) topTagsDB(ctx context.Context, cats []string) []string {
@@ -616,6 +649,9 @@ func (s *Server) notFound(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(r.Context().Err(), context.Canceled) {
+		return // The visitor left while the page was loading.
+	}
 	w.WriteHeader(500)
 	s.render(w, r, "error", "出错了", map[string]string{"Message": "服务暂时出现问题，请稍后再试。"})
 	logErr(r, err)

@@ -50,27 +50,60 @@ type CodeCat struct {
 	Children   []CodeCat
 }
 
-// codeCounts counts repositories per taxonomy node (cached).
-func (s *Server) codeCounts(ctx context.Context) map[string]int {
-	return cached(s, "codecounts", 2*time.Minute, func(ctx context.Context) (map[string]int, error) {
-		out := map[string]int{}
-		rows, err := s.Pool.Query(ctx, `SELECT p, count(*) FROM repos, unnest(cat_path) p WHERE NOT is_fork GROUP BY p`)
+// codeLevel returns the nonempty choices directly below the selected node.
+func (s *Server) codeLevel(ctx context.Context, lang, parent string) []CodeCat {
+	counts := s.codeCounts(ctx)
+	var out []CodeCat
+	for _, c := range codecat.Children(parent) {
+		if n := counts[c.Slug]; n > 0 {
+			out = append(out, CodeCat{Slug: c.Slug, Name: catName(c, lang), Count: n})
+		}
+	}
+	return out
+}
+
+// Use one database snapshot for the directory counts, the rolling total
+// and the 24 bins, oldest first. A busy first import must not show more
+// new projects than the total number of projects in the catalogue.
+type repoSnapshot struct {
+	Counts map[string]int
+	Total  int
+	Hourly []int
+}
+
+func (s *Server) repoStats() repoSnapshot {
+	return cached(s, "codecounts", 2*time.Minute, func(ctx context.Context) (repoSnapshot, error) {
+		var stats repoSnapshot
+		rows, err := s.Pool.Query(ctx, `
+			SELECT p, -1, count(*) FROM repos, unnest(cat_path) p WHERE NOT is_fork GROUP BY p
+			UNION ALL
+			SELECT '', CASE WHEN first_seen_at > now()-interval '24 hours' AND first_seen_at <= now()
+				THEN 23-floor(extract(epoch FROM (now()-first_seen_at))/3600)::int ELSE -1 END,
+				count(*) FROM repos WHERE NOT is_fork GROUP BY 2`)
 		if err != nil {
-			return out, err
+			return stats, err
 		}
 		defer rows.Close()
+		stats.Counts = make(map[string]int)
+		stats.Hourly = make([]int, 24)
 		for rows.Next() {
-			var k string
-			var n int
-			if rows.Scan(&k, &n) == nil {
-				out[k] = n
+			var slug string
+			var hour, n int
+			if err := rows.Scan(&slug, &hour, &n); err != nil {
+				return stats, err
+			}
+			stats.Counts[slug] += n
+			if hour >= 0 && hour < len(stats.Hourly) {
+				stats.Hourly[hour] = n
+				stats.Total += n
 			}
 		}
-		var total int
-		_ = s.Pool.QueryRow(ctx, `SELECT count(*) FROM repos WHERE NOT is_fork`).Scan(&total)
-		out[""] = total
-		return out, nil
+		return stats, rows.Err()
 	})
+}
+
+func (s *Server) codeCounts(ctx context.Context) map[string]int {
+	return s.repoStats().Counts
 }
 
 // codeTree is the taxonomy below parent with counts (two levels).
@@ -198,39 +231,6 @@ func languageColor(language string) string {
 		return "#79b86c"
 	}
 	return "#8492a7"
-}
-func categoryIcon(k string) string {
-	switch k {
-	case "ai-context":
-		return "cpu"
-	case "web-mobile":
-		return "phone"
-	case "development-operations":
-		return "tools"
-	case "languages-compilers":
-		return "code"
-	case "databases":
-		return "data"
-	case "networking-services":
-		return "globe"
-	case "security-identity":
-		return "lock"
-	case "data-science":
-		return "chart"
-	case "productivity-knowledge":
-		return "book"
-	case "terminal-remote":
-		return "terminal"
-	case "files-storage":
-		return "folder"
-	case "apps-interface":
-		return "grid"
-	case "media-creation":
-		return "image"
-	case "systems-embedded":
-		return "box"
-	}
-	return "layers"
 }
 
 const repoCols = `r.id,r.full_name,r.description,r.language,r.topics,r.license,r.stars,r.forks,r.archived,
@@ -451,20 +451,23 @@ func (s *Server) handleCode(w http.ResponseWriter, r *http.Request) {
 		} else {
 			order = "r.gh_created_at DESC NULLS LAST,r.id"
 		}
-	case "pushed":
-		if !rank {
-			order = "r.pushed_at DESC NULLS LAST,r.id"
-		} else {
+	case "discovered", "pushed":
+		if rank {
 			sortBy = ""
+		} else if sortBy == "discovered" {
+			order = "r.first_seen_at DESC,r.id"
+		} else {
+			order = "r.pushed_at DESC NULLS LAST,r.id"
 		}
 	default:
 		sortBy = ""
 	}
 	where := strings.Join(filters, " AND ")
 	source := " FROM " + from + " WHERE " + where
+	stats := s.repoStats()
 	total := 0
 	if language == "" && q == "" && platform == "" && topic == "" && sortBy != "rising" && sortBy != "growth" {
-		total = s.codeCounts(ctx)[cat]
+		total = stats.Counts[cat]
 	} else if err := s.Pool.QueryRow(ctx, "SELECT count(*)"+source, args...).Scan(&total); err != nil {
 		s.fail(w, r, err)
 		return
@@ -504,8 +507,8 @@ func (s *Server) handleCode(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, "code", title, map[string]any{
 		"Cards": cards, "Total": total, "Page": page, "Pages": pages, "PerPage": per, "Cat": cat, "Path": path, "Lang": language, "Q": q, "Sort": sortBy,
-		"Platform": platform, "Platforms": platforms, "Rank": rank, "Topic": topic, "All": s.codeCounts(ctx)[""], "Languages": s.codeLanguages(ctx, cat),
-		"Areas": s.codeLevel(ctx, lang, ""), "Levels": [][]CodeCat{groups, leaves}, "Dir": s.codeDirectory(ctx, lang),
+		"Platform": platform, "Platforms": platforms, "Rank": rank, "Topic": topic, "All": stats.Counts[""], "Languages": s.codeLanguages(ctx, cat),
+		"Activity": stats, "Areas": s.codeLevel(ctx, lang, ""), "Levels": [][]CodeCat{groups, leaves},
 	})
 }
 

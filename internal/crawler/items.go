@@ -24,7 +24,7 @@ func itemLabel(f linkid.Found) string {
 			continue
 		}
 		switch low {
-		case "magnet", "magnet link", "download", "torrent", "磁力", "磁链", "复制", "复制链接", "详情", "网盘链接", "夸克", "百度", "立即获取", "保存到网盘":
+		case "magnet", "magnet link", "torrent", "磁力", "磁链", "复制", "复制链接", "详情", "网盘链接", "夸克", "百度", "保存到网盘":
 			continue
 		}
 		return s
@@ -34,7 +34,7 @@ func itemLabel(f linkid.Found) string {
 
 func pageCandidates(it item, site siteInfo, links []linkid.Found, m pageMeta) []ingest.Candidate {
 	title := workTitle(m)
-	if title == "" {
+	if title == "" || genericLabel[strings.ToLower(title)] {
 		title = it.Host
 	}
 	hint := resourceHint[site.Category]
@@ -50,7 +50,7 @@ func pageCandidates(it item, site siteInfo, links []linkid.Found, m pageMeta) []
 			magnets++
 		}
 	}
-	listing := it.IsHome || reListingPath.MatchString(it.URL) || reNavTitle.MatchString(title) || len(rows) > 1 || magnets > 1 && m.H1 == "" || len(links) > 6
+	listing := title == it.Host || it.IsHome || reListingPath.MatchString(it.URL) || reNavTitle.MatchString(title) || len(rows) > 1 || magnets > 1 && m.H1 == "" || len(links) > 6
 	var out []ingest.Candidate
 	byLabel := map[string]int{}
 	byKey := map[string]int{}

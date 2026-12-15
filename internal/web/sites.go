@@ -265,7 +265,7 @@ func (s *Server) handleSites(w http.ResponseWriter, r *http.Request) {
 		}
 		data["Tags"] = s.siteTagCounts(ctx, f.Category, 24)
 	} else {
-		pop, _ := s.siteList(ctx, SiteFilter{PerPage: f.PerPage, Public: true})
+		pop, _ := s.siteList(ctx, SiteFilter{PerPage: 24, Public: true})
 		res, _ := s.siteList(ctx, SiteFilter{Resource: true, Sort: "resource", PerPage: 12, Public: true})
 		recent, _ := s.siteList(ctx, SiteFilter{Sort: "new", PerPage: 12, Public: true})
 		data["Popular"], data["ResourceSites"], data["Recent"] = pop, res, recent

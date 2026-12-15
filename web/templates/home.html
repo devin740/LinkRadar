@@ -27,13 +27,13 @@
 </section>
 {{end}}
 
-
+{{template "console-mini" $.Data.Activity}}
 
 <section class="section" aria-labelledby="cat-h">
   <div class="section-head"><h2 id="cat-h">{{t "分类浏览"}}</h2></div>
   <ul class="cat-tiles">
     {{range $.Menu}}<li class="cat-tile">
-      <a class="cat-tile-head" href="{{.Href}}"><span class="cat-tile-ico" aria-hidden="true">{{template "glyph" .Key}}</span><span class="cat-tile-name">{{if eq .Key "code"}}{{t "开源项目"}}{{else}}{{t .Name}}{{end}}</span><span class="cat-tile-count">{{compact .Count}}</span></a>
+      <a class="cat-tile-head" href="{{.Href}}"><span class="cat-tile-ico" aria-hidden="true">{{template "glyph" .Key}}</span><span class="cat-tile-name">{{t .Name}}</span><span class="cat-tile-count">{{compact .Count}}</span></a>
       {{if .Children}}<div class="cat-tile-subs">{{range $i, $c := .Children}}{{if lt $i 6}}<a href="{{$c.Href}}">{{template "mname" (list $.L $c.Name $c.NameEN)}}</a>{{end}}{{end}}</div>{{end}}
     </li>{{end}}
   </ul>
@@ -41,7 +41,7 @@
 
 <div class="home-grid section">
   <section aria-labelledby="new-h">
-    <div class="section-head"><h2 id="new-h">{{t "最近新增"}}</h2>{{template "pagesize" (dict "Q" $.Query "Size" .PerPage)}}{{template "viewtoggle" (list "home" $.ViewHome)}}<a class="more" href="/search?sort=new">{{t "查看全部"}} →</a></div>
+    <div class="section-head"><h2 id="new-h">{{t "最近新增"}}</h2>{{template "viewtoggle" (list "home" $.ViewHome)}}<a class="more" href="/search?sort=new">{{t "查看全部"}} →</a></div>
     {{if .Recent}}<div class="res-wrap{{if eq $.ViewHome "list"}} is-list{{end}}" data-view-target="home">{{template "cards" .Recent}}</div>{{else}}
     <div class="empty">{{t "资源库还是空的。后台采集会自动运行并产生条目，无需有人访问本页。"}}{{if .PublicStatus}} <a href="/status">{{t "运行状态"}}</a>{{end}}</div>{{end}}
   </section>
@@ -66,6 +66,5 @@
     {{end}}
   </aside>
 </div>
-{{template "console-mini" $.Data.Activity}}
 {{end}}
 {{template "bottom" .}}{{end}}

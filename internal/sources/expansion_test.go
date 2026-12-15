@@ -192,3 +192,27 @@ func xciliDetailFromFixture(t *testing.T) Detail {
 	}
 	return XCiliDetail(doc, "")
 }
+
+func TestAtomEntryAndEnclosure(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<feed><entry><id>stable-id</id><title>Example archive</title>
+			<link href="../story/1?a=1&amp;b=2" type="text/html" rel="alternate"/>
+			<link href="/files/example.zip" rel="enclosure" length="16384"/>
+			<link href="/self.xml" rel="self"/></entry></feed>`)
+	}))
+	defer srv.Close()
+	env := fixtureEnv(srv.URL)
+	env.Source.Config, _ = json.Marshal(RSSConfig{FeedURL: srv.URL + "/news/atom.xml"})
+	a, err := NewRSSAdapter(env.Source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.Discover(context.Background(), env, "incremental", nil)
+	if err != nil || len(res.Candidates) != 1 {
+		t.Fatalf("discover: %+v %v", res, err)
+	}
+	c := res.Candidates[0]
+	if c.ItemKey != "stable-id" || c.PageURL != srv.URL+"/story/1?a=1&b=2" || len(c.Links) != 1 || c.Links[0].URI != srv.URL+"/files/example.zip" || c.Meta.Size != 16384 {
+		t.Fatalf("unexpected candidate: %+v", c)
+	}
+}
