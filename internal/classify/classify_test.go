@@ -207,29 +207,39 @@ func TestFinerSubcategories(t *testing.T) {
 func TestFeaturesV3(t *testing.T) {
 	e := testEngine()
 	for title, want := range map[string]string{
-		"污泥 (2012)":                          "movie",
-		"三个老枪手（2017）":                        "movie",
-		"行动目标希特勒 蓝光原盘REMUX 国英双音 内封字幕":         "movie",
-		"[汉尼拔][全1-3季][英语中字][1080P蓝光原盘REMUX]": "tv",
-		"【国番】虹猫蓝兔七侠传":                        "anime",
-		"机动战士高达SEED FREEDOM (2024)":          "anime",
-		"《公路救赎》中文版":                          "pcgame",
-		"刀剑封魔录＋外传【合集】 简体中文完美版.torrent":       "pcgame",
-		"闯关格斗游戏 忍者冒险传奇":                      "game",
-		"最终幻想6":                              "game",
-		"21天健身轻食计划 每天8分钟见证改变":                "skill",
-		"《7小时精通剪映》,零基础入门到上手实操全攻略":            "skill",
-		"2000-2023国考行测PDF":                   "exam",
+		"污泥 (2012)":   "movie",
+		"三个老枪手（2017）": "movie",
+		"行动目标希特勒 蓝光原盘REMUX 国英双音 内封字幕":              "movie",
+		"[汉尼拔][全1-3季][英语中字][1080P蓝光原盘REMUX]":       "tv",
+		"【国番】虹猫蓝兔七侠传":                              "anime",
+		"机动战士高达SEED FREEDOM (2024)":                "anime",
+		"《公路救赎》中文版":                                "pcgame",
+		"刀剑封魔录＋外传【合集】 简体中文完美版.torrent":             "pcgame",
+		"闯关格斗游戏 忍者冒险传奇":                            "game",
+		"最终幻想6":                                    "game",
+		"21天健身轻食计划 每天8分钟见证改变":                      "skill",
+		"《7小时精通剪映》,零基础入门到上手实操全攻略":                  "skill",
+		"2000-2023国考行测PDF":                         "exam",
 		"Ron Gelinas Chill Beats It Is What It Is": "instrumental",
-		"KaOS":                               "software",
-		"CapivaraOS Pup 2.0.1 x86 64":        "software",
-		"中望CAD建筑版2024简体中文版下载":                "windows",
+		"KaOS":                        "software",
+		"CapivaraOS Pup 2.0.1 x86 64": "software",
+		"中望CAD建筑版2024简体中文版下载":                    "windows",
 		"VMware Workstation Lite v16.2.5 精简免安装版": "windows",
-		"蘑菇识别v2.9.17高级版 手机识别神器":              "android",
+		"蘑菇识别v2.9.17高级版 手机识别神器":                  "android",
 	} {
 		r := e.Classify(Input{Title: title})
 		if r.Category != want {
 			t.Errorf("%s: got %q want %s (%v)", title, r.Category, want, r.Scores)
+		}
+	}
+}
+
+func TestRoyaltyFreeMusicBeatsLibraryMatch(t *testing.T) {
+	e := testEngine()
+	for _, desc := range []string{"Royalty Free Late Night Chill Beats", "FSM Team Royalty-Free Music Playlist"} {
+		r := e.Classify(Input{Title: "sapajou and watch the birds fly", Description: desc, LibraryCategory: "anime"})
+		if r.Category != "music" && r.Category != "instrumental" {
+			t.Errorf("%s: got %q (%v)", desc, r.Category, r.Scores)
 		}
 	}
 }

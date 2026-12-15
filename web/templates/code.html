@@ -14,18 +14,28 @@
 </form>
 
 <section class="facets" aria-label="{{t "筛选"}}">
-  <div class="facet-row"><span class="facet-label">{{t "分类"}}</span><div class="facet-chips">
-    <a href="/code{{if .FacetParent}}?cat={{.FacetParent}}{{end}}" class="chip{{if eq .Cat .FacetParent}} active{{end}}">{{t "全部"}}</a>
-    {{range .Facet}}{{if .Count}}<a href="/code?cat={{.Slug}}" class="chip{{if eq $.Data.Cat .Slug}} active{{end}}">{{.Name}} <small>{{compact .Count}}</small></a>{{end}}{{end}}
+  <div class="facet-row"><span class="facet-label">{{t "领域"}}</span><div class="facet-chips">
+    <a href="/code" class="chip{{if not .P0}} active{{end}}">{{t "全部"}} <small>{{compact .All}}</small></a>
+    {{range .L1}}<a href="/code?cat={{.Slug}}" class="chip{{if eq $.Data.P0 .Slug}} active{{end}}">{{.Name}} <small>{{compact .Count}}</small></a>{{end}}
   </div></div>
+  {{if .L2}}<div class="facet-row"><span class="facet-label">{{t "方向"}}</span><div class="facet-chips">
+    {{if .P0}}<a href="/code?cat={{.P0}}" class="chip{{if not .P1}} active{{end}}">{{t "全部"}}</a>{{end}}
+    {{range .L2}}<a href="/code?cat={{.Slug}}" class="chip{{if eq $.Data.P1 .Slug}} active{{end}}">{{.Name}} <small>{{compact .Count}}</small></a>{{end}}
+  </div></div>{{end}}
+  {{if .L3}}<div class="facet-row"><span class="facet-label">{{t "细分"}}</span><div class="facet-chips">
+    {{if .P1}}<a href="/code?cat={{.P1}}" class="chip{{if not .P2}} active{{end}}">{{t "全部"}}</a>{{end}}
+    {{range .L3}}<a href="/code?cat={{.Slug}}" class="chip{{if eq $.Data.P2 .Slug}} active{{end}}">{{.Name}} <small>{{compact .Count}}</small></a>{{end}}
+  </div></div>{{end}}
   {{if .Languages}}<div class="facet-row"><span class="facet-label">{{t "语言"}}</span><div class="facet-chips">
     <a href="{{qs $.Query "lang" "" "page" ""}}" class="chip{{if not .Lang}} active{{end}}">{{t "全部"}}</a>
     {{range .Languages}}<a href="{{qs $.Query "lang" .Value "page" ""}}" class="chip{{if eq $.Data.Lang .Value}} active{{end}}">{{.Value}} <small>{{compact .Count}}</small></a>{{end}}
   </div></div>{{end}}
 </section>
 
+{{template "catdir" (dict "D" .Dir "Open" .DirOpen)}}
+
 <div class="result-head">
-  <span class="count">{{tf "共 %s 个资源" (compact .Total)}}</span>
+  <span class="count">{{if .More}}{{tf "共 %s 个项目" "5000+"}}{{else}}{{tf "共 %s 个项目" (compact .Total)}}{{end}}</span>
   {{template "viewtoggle" (list "list" $.ViewList)}}
   <nav class="sort-tabs" aria-label="{{t "排序"}}">
     <a href="{{qs $.Query "sort" "" "page" ""}}" {{if not .Sort}}aria-current="true"{{end}}>{{t "星标最多"}}</a>

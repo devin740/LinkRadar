@@ -175,10 +175,42 @@ func (s *Server) handleCode(w http.ResponseWriter, r *http.Request) {
 			facetParent = c.Parent
 		}
 	}
+	// three filter rows: 领域 (areas), 方向 (groups) and 细分 (leaves), narrowed by the selection
+	var p0, p1, p2 string
+	for i, c := range codecat.Path(cat) {
+		switch i {
+		case 0:
+			p0 = c.Slug
+		case 1:
+			p1 = c.Slug
+		case 2:
+			p2 = c.Slug
+		}
+	}
+	l1 := s.codeLevel(ctx, lang, "")
+	var l2, l3 []CodeCat
+	switch {
+	case p0 != "":
+		l2 = s.codeLevel(ctx, lang, p0)
+	default:
+		l2 = s.codeLevel(ctx, lang, slugsOf(codecat.Children(""))...)
+	}
+	switch {
+	case p1 != "":
+		l3 = s.codeLevel(ctx, lang, p1)
+	case p0 != "":
+		l3 = s.codeLevel(ctx, lang, slugsOf(codecat.Children(p0))...)
+	}
+	shown := total
+	if language == "" && q == "" {
+		shown = s.codeCounts(ctx)[cat] // exact, from the cached per-category counts
+	}
 	pages := (min(total, 5000) + per - 1) / per
 	s.render(w, r, "code", "代码", map[string]any{
-		"Cards": cards, "Total": total, "Page": page, "Pages": pages, "Cat": cat, "Path": path, "Lang": language, "Q": q, "Sort": sortBy,
+		"Cards": cards, "Total": shown, "More": (language != "" || q != "") && total > 5000, "Page": page, "Pages": pages, "Cat": cat, "Path": path, "Lang": language, "Q": q, "Sort": sortBy,
 		"Tree": s.codeTree(ctx, "", lang), "Facet": s.codeTree(ctx, facetParent, lang), "FacetParent": facetParent,
 		"Languages": s.codeLanguages(ctx, cat), "All": s.codeCounts(ctx)[""],
+		"L1": l1, "L2": l2, "L3": l3, "P0": p0, "P1": p1, "P2": p2,
+		"Dir": s.codeDirectory(ctx, lang), "DirOpen": cat == "" && q == "" && page == 1,
 	})
 }

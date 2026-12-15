@@ -27,6 +27,8 @@
   </details>
 </section>
 
+{{template "catdir" (dict "D" .Dir "Open" .DirOpen)}}
+
 <div class="result-head">
   <span class="count">{{tf "共 %s 个资源" (printf "%s%s" (compact .Listing.Total) (or (and .Listing.Capped "+") ""))}}</span>
   {{template "viewtoggle" (list "list" $.ViewList)}}{{template "sorttabs" (dict_sort $.Query false)}}

@@ -835,8 +835,12 @@ func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, base
 					continue
 				}
 				byLabel[key] = len(cands)
+				h := hint
+				if h == "" {
+					h = directHint([]linkid.Found{f}) // this work's own files, when the page mixes kinds
+				}
 				cands = append(cands, ingest.Candidate{SourceID: srcID, ItemKey: fmt.Sprintf("%s#%d", it.URL, i), PageURL: it.URL, Title: lbl,
-					Description: title, SourceCategory: hint, Links: []ingest.CandidateLink{link(f)}})
+					Description: title, SourceCategory: h, Links: []ingest.CandidateLink{link(f)}})
 			} else {
 				rest = append(rest, link(f))
 			}

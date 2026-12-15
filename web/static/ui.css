@@ -529,3 +529,23 @@ a.pg:hover, button.pg:hover { border-color: var(--accent); color: var(--accent);
   .hc-kpis { grid-template-columns: 1fr 1fr; }
   .hc-body { grid-template-rows: 150px 26px; grid-template-columns: 38px 1fr; }
 }
+
+/* ---------- category directory: the whole taxonomy on one page ---------- */
+.catdir { margin: 4px 0 18px; }
+.catdir > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 10px; }
+.catdir > summary::-webkit-details-marker { display: none; }
+.catdir .cd-toggle { margin-left: auto; width: 9px; height: 9px; border-right: 2px solid var(--text-3); border-bottom: 2px solid var(--text-3); transform: rotate(45deg); transition: transform .15s; align-self: center; }
+.catdir[open] .cd-toggle { transform: rotate(225deg); }
+.catdir-grid { columns: 5 240px; column-gap: 14px; padding: 14px 16px 4px; }
+.cd-node { break-inside: avoid; margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--surface-2, var(--surface)) 60%, transparent); }
+.cd-head { display: flex; align-items: baseline; gap: 6px; color: var(--text); font-size: .95rem; margin-bottom: 6px; }
+.cd-head b { font-weight: 700; }
+.cd-head small, .cd-gname small, .cd-items small { color: var(--text-3); font-size: .72rem; font-variant-numeric: tabular-nums; margin-left: 3px; }
+.cd-head small { margin-left: auto; }
+.cd-head:hover, .cd-gname:hover, .cd-items a:hover { color: var(--accent); text-decoration: none; }
+.cd-group { padding: 6px 0 2px; border-top: 1px dashed var(--border); }
+.cd-group:first-of-type { border-top: 0; }
+.cd-gname { display: block; font-size: .84rem; font-weight: 600; color: var(--text); margin-bottom: 3px; }
+span.cd-gname { color: var(--text-2); font-weight: 500; font-size: .76rem; }
+.cd-items { display: flex; flex-wrap: wrap; gap: 2px 10px; padding-bottom: 4px; }
+.cd-items a { font-size: .8rem; color: var(--text-2); white-space: nowrap; }

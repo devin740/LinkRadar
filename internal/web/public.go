@@ -165,8 +165,12 @@ func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 	if top != nil {
 		section = sectionFor(top.Slug)
 	}
+	var dir Directory
+	if top != nil && top.Slug == slug && len(top.Children) > 0 {
+		dir = s.sectionDirectory(ctx, section, top.Children)
+	}
 	s.render(w, r, "list", name, map[string]any{"Heading": name, "Listing": l, "Categories": cats, "Top": top, "Providers": s.providers(ctx), "Slug": slug,
-		"Tags": otherTags(section, s.topTags(ctx, members)), "Facets": s.facetGroups(ctx, section, members)})
+		"Tags": otherTags(section, s.topTags(ctx, members)), "Facets": s.facetGroups(ctx, section, members), "Dir": dir, "DirOpen": len(r.URL.Query()) == 0})
 }
 
 func (s *Server) topTagsDB(ctx context.Context, cats []string) []string {

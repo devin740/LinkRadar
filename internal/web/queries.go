@@ -323,11 +323,11 @@ func (s *Server) facetGroupsDB(ctx context.Context, section string, slugs []stri
 		}
 		if d.Key == "year" {
 			sort.Slice(vals, func(i, j int) bool { return vals[i].Value > vals[j].Value })
-			if len(vals) > 16 {
-				vals = vals[:16]
+			if len(vals) > 24 {
+				vals = vals[:24]
 			}
-		} else if len(vals) > 24 {
-			vals = vals[:24]
+		} else if len(vals) > 40 {
+			vals = vals[:40]
 		}
 		out = append(out, FacetGroup{Key: d.Key, Label: d.Label, Values: vals})
 	}

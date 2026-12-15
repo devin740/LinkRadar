@@ -44,7 +44,7 @@ var BuiltinParents = map[string]string{
 }
 
 // FeaturesVersion changes whenever features change, so stored classifications are redone.
-const FeaturesVersion = "features-v3"
+const FeaturesVersion = "features-v4"
 
 var features = []feature{
 	// ---- video ----
@@ -109,6 +109,7 @@ var features = []feature{
 	// ---- music, finer ----
 	f("ost", 1.0, "原声", `原声|\bost\b|soundtrack|主题曲|片头曲|片尾曲|插曲`),
 	f("instrumental", 0.85, "纯音乐", `纯音乐|轻音乐|钢琴曲|古筝|instrumental|白噪音|助眠音乐|冥想音乐|bgm`),
+	f("music", 2.0, "免版税音乐", `royalty[- ]free\s*(music|beats|chill|lo-?fi|jazz|piano|ambient|soul|romantic|late night|office|background)|music playlist|\bbeats for\b|\bchill (beats|vibes)\b`).unless(`课程|教程|游戏|电影|剧`),
 	f("instrumental", 0.6, "配乐风格", `\b(lo-?fi|chill\s*(out|hop|beats)?|ambient|cinematic|royalty[- ]free|background music|loop|beats)\b`).unless(`课程|教程|游戏|电影|剧`),
 	f("kids-song", 0.9, "儿歌", `儿歌|童谣|早教|胎教|宝宝|贝乐虎|小猪佩奇.*(歌|曲)`),
 	// ---- game tools ----

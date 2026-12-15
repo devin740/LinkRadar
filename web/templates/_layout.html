@@ -203,6 +203,20 @@
   <button type="button" class="vt-btn{{if ne $v "list"}} on{{end}}" data-view="grid" title="{{t "网格"}}" aria-label="{{t "网格"}}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></svg></button>
 </div>{{end}}
 
+{{define "catdir"}}{{$d := .D}}{{$open := .Open}}{{if $d.Nodes}}
+<details class="panel catdir"{{if $open}} open{{end}}>
+  <summary class="panel-head"><h2>{{t "分类目录"}}</h2><span class="sub">{{tf "%d 个分类，一页看全" $d.Entries}}</span><span class="cd-toggle" aria-hidden="true"></span></summary>
+  <div class="catdir-grid">{{range $d.Nodes}}
+    <div class="cd-node">
+      <a class="cd-head" href="{{.Href}}">{{with .Icon}}<span aria-hidden="true">{{.}}</span>{{end}}<b>{{t .Name}}</b><small>{{compact .Count}}</small></a>
+      {{range .Groups}}<div class="cd-group">
+        {{if .Href}}<a class="cd-gname" href="{{.Href}}">{{t .Name}} <small>{{compact .Count}}</small></a>{{else}}<span class="cd-gname">{{t .Name}}</span>{{end}}
+        {{if .Items}}<div class="cd-items">{{range .Items}}<a href="{{.Href}}">{{t .Name}}<small>{{compact .Count}}</small></a>{{end}}</div>{{end}}
+      </div>{{end}}
+    </div>{{end}}
+  </div>
+</details>{{end}}{{end}}
+
 {{define "pager"}}{{template "pagenav" (dict "Q" .Q "Page" .L.Page "Pages" .L.Pages)}}{{end}}
 
 {{define "pagenav"}}{{$q := .Q}}{{$cur := .Page}}{{$n := .Pages}}
