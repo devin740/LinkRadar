@@ -1,14 +1,17 @@
 # LinkRadar: one image for web, worker and migrate roles.
-FROM golang:1.25.5-bookworm@sha256:d9132cce84391efab786495288756d60e1da215b1f94e87860aeefc3d4c45b6d AS build
+# Prebuilt multi-arch images: ghcr.io/devin740/linkradar (see .github/workflows/docker.yml).
+FROM --platform=$BUILDPLATFORM golang:1.25.5-bookworm@sha256:d9132cce84391efab786495288756d60e1da215b1f94e87860aeefc3d4c45b6d AS build
 WORKDIR /src
 # Override with e.g. --build-arg GOPROXY=https://goproxy.cn,direct where proxy.golang.org is unreachable.
 ARG GOPROXY=https://proxy.golang.org,direct
 ENV CGO_ENABLED=0 GOFLAGS=-trimpath GOPROXY=${GOPROXY}
+# cross-compiled on the build machine for every target platform (amd64, arm64)
+ARG TARGETOS=linux TARGETARCH=amd64
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 ARG VERSION=dev
-RUN go build -ldflags="-s -w" -o /out/linkradar ./cmd/linkradar
+RUN GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags="-s -w" -o /out/linkradar ./cmd/linkradar
 
 # pg_dump/pg_restore 16 for backups from the admin page (Debian's own client is 15, which
 # cannot dump a 16 server); taken from the same PostgreSQL image the stack already uses.
@@ -26,7 +29,7 @@ COPY --from=pgtools /out/ /usr/local/pgtools/
 RUN mkdir -p /app/backups && chown linkradar /app/backups
 # Offline fixtures are only used by `linkradar demo-load` when LR_DEMO_MODE=true.
 COPY testdata/fixtures /app/testdata/fixtures
-COPY NOTICE.md /app/
+COPY NOTICE.md LICENSE /app/
 USER linkradar
 EXPOSE 8080
 ENTRYPOINT ["linkradar"]

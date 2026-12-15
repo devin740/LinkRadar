@@ -1,0 +1,188 @@
+<div align="center">
+
+<a href="https://linkradar.net"><img src="docs/images/banner.svg" alt="LinkRadar" width="100%"></a>
+
+<h3>Um mecanismo de busca auto-hospedado que nunca para de rastrear.<br>Compartilhamentos em nuvem, magnet, downloads diretos, código aberto e sites: descobertos, deduplicados, classificados e verificados no seu próprio servidor.</h3>
+
+[English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · **Português**
+
+<a href="https://github.com/devin740/LinkRadar/stargazers"><img src="https://img.shields.io/github/stars/devin740/LinkRadar?style=flat-square&logo=github&label=stars&color=2f81f7" alt="stars"></a>
+<a href="https://github.com/devin740/LinkRadar/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/devin740/LinkRadar/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
+<img src="https://img.shields.io/badge/version-v1.1.0-2f81f7?style=flat-square" alt="version">
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-0aa37f?style=flat-square" alt="license"></a>
+<img src="https://img.shields.io/badge/Go-1.25-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go">
+<img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL">
+<a href="https://github.com/devin740/LinkRadar/pkgs/container/linkradar"><img src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker"></a>
+<img src="https://img.shields.io/badge/MCP-ready-8b5cf6?style=flat-square" alt="MCP">
+
+[**Site oficial**](https://linkradar.net) · [**Início rápido**](#-início-rápido) · [**Recursos**](#-recursos) · [**IA e API**](#-ia-mcp-e-api) · [**Docs**](docs/ARCHITECTURE.md)
+
+<img src="docs/images/home-en.png" alt="LinkRadar" width="100%">
+
+</div>
+
+> [!TIP]
+> Um comando, cerca de um minuto, e o seu próprio radar de recursos está no ar:
+> ```bash
+> curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | bash
+> ```
+
+## ✨ Recursos
+
+- **Um rastreador web incansável**, sem depender de nenhum site específico. A partir de 425 sementes embutidas, descobre novos sites sozinho, respeita o robots.txt e o intervalo de acesso de cada site, lê sitemaps e feeds RSS/Atom, e rastreia com mais profundidade e frequência os sites produtivos.
+- **Busca ao vivo em cada consulta**: os resultados indexados aparecem na hora enquanto uma busca ao vivo percorre a web; novos resultados chegam à página e à biblioteca conforme surgem.
+- **Todos os tipos de link**: mais de 25 nuvens (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox e outras), magnet (BTIH v1 e v2), ed2k e downloads diretos comuns (arquivos compactados, instaladores, ISOs, APKs, e-books, áudio e vídeo, `thunder://`).
+- **Deduplicação precisa**: links identificados por plataforma e ID de compartilhamento, hashes magnet (hex e Base32) normalizados, e a mesma obra vinda de sites diferentes é mesclada.
+- **Classificação inteligente**: regras no banco de dados, características estruturais dos títulos (ano, especificações do release, temporadas, versões, séries escolares, formatos) e indícios do site de origem organizam tudo em 10 seções e mais de 40 subcategorias, com filtros por gênero, região e ano. Mudanças nas regras reclassificam automaticamente.
+- **Radar de código aberto**: coleta continuamente repositórios públicos do GitHub (em janelas de estrelas e datas para superar o limite de 1.000 resultados), organiza-os em uma taxonomia de 3 níveis com 214 categorias e acompanha as estrelas diariamente para mostrar as tendências da semana.
+- **Diretório de sites**: cada site alcançado pelo rastreador é descrito e classificado (mais de 20 categorias); um diretório web curado, de brinde.
+- **Saúde dos links**: verificações embutidas para as principais nuvens e requisições Range de um byte para downloads diretos. Nenhum link é apagado só porque uma verificação falhou.
+- **Operação em tempo real**: console de rastreamento ao vivo, atividade de 48 horas, saúde de cada fonte e uso de CPU, memória, disco, rede e banco de dados, em uma página de status pública que pode ser desativada.
+- **Nativo para IA**: um servidor MCP para Claude, Cursor e outros agentes, além de uma API JSON somente leitura.
+- **Pronto para produção**: um único binário Go, PostgreSQL como único armazenamento, cache de páginas SWR (respostas em 10–40 ms), gzip, arquivos estáticos com hash, proxy de saída HTTP/SOCKS5, backups com um clique e agendados, federação entre instâncias.
+- **12 idiomas** com detecção automática do idioma do navegador, temas escuro e claro e layout responsivo para qualquer tela.
+
+## 📸 Capturas de tela
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/code-en.png" alt="Radar de código aberto"></td>
+    <td width="50%"><img src="docs/images/status-en.png" alt="Status ao vivo"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Radar de código aberto</b>: 214 categorias, estrelas da semana</td>
+    <td align="center"><b>Status ao vivo</b>: o que o rastreador está fazendo agora</td>
+  </tr>
+</table>
+
+## 🚀 Início rápido
+
+**Requisitos:** Linux ou macOS com Docker 24+ e Docker Compose v2. Recomendam-se 2 núcleos de CPU e 4 GB de RAM.
+
+### Instalação em uma linha (recomendada)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | bash
+```
+
+O instalador baixa o LinkRadar em `~/linkradar`, gera segredos aleatórios, obtém a imagem multiarquitetura pré-compilada (amd64 e arm64) e inicia tudo. Se a imagem não estiver disponível, compila a partir do código-fonte. Execute-o novamente a qualquer momento para atualizar; seu `.env` e seus dados são mantidos.
+
+| Opção | Padrão | Significado |
+| --- | --- | --- |
+| `LINKRADAR_DIR` | `~/linkradar` | Diretório de instalação |
+| `LR_HTTP_PORT` | `8080` | Porta web |
+| `LINKRADAR_REF` | `main` | Branch ou tag a instalar |
+| `LINKRADAR_BUILD` | `0` | `1` = compilar a partir do código-fonte |
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | LR_HTTP_PORT=80 bash
+```
+
+### Docker Compose (manual)
+
+```bash
+git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
+./scripts/init.sh        # cria o .env com segredos aleatórios
+docker compose up -d     # adicione --build para compilar a partir do código-fonte
+```
+
+Abra `http://<server>:8080`. O painel administrativo fica em `/admin`. O primeiro login é **admin / linkradar**, e você precisa definir uma nova senha logo em seguida.
+
+<details>
+<summary><b>Atualizar, fazer backup, desinstalar</b></summary>
+
+```bash
+cd ~/linkradar
+docker compose pull && docker compose up -d                      # atualizar
+scripts/backup.sh                                                # backup em backups/*.dump
+scripts/restore.sh backups/linkradar-<time>.dump                 # restaurar em qualquer máquina
+docker compose down                                              # parar (os volumes de dados são mantidos)
+docker compose down -v                                           # remover tudo, inclusive os dados
+```
+
+Backups também podem ser criados, baixados e agendados em **Admin → Backups**.
+</details>
+
+## 🧭 Como funciona
+
+```mermaid
+flowchart LR
+    subgraph Discover
+      A[Web crawler<br/>425 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      B[Live web search] --> S
+      C[GitHub harvester] --> R[(Repos & stars)]
+    end
+    Q --> P[Fetch & render<br/>robots.txt · AutoThrottle · ETag]
+    P --> X[Extract links<br/>drives · magnet · ed2k · direct]
+    X --> S[Normalise & dedupe]
+    S --> K[Classify<br/>rules + features + site evidence]
+    K --> D[(PostgreSQL)]
+    D --> W[Web UI · 12 languages]
+    D --> M[MCP server & JSON API]
+    D --> H[Link health checks]
+```
+
+Os processos **web** e **worker** compartilham uma imagem e um banco PostgreSQL. A coleta roda no worker com agenda própria, haja ou não visitas ao site. Veja [Arquitetura](docs/ARCHITECTURE.md) e [Operação](docs/OPERATIONS.md).
+
+## 🤖 IA: MCP e API
+
+Conecte o LinkRadar a qualquer cliente MCP (Claude Desktop, Claude Code, Cursor e outros) via Streamable HTTP:
+
+```json
+{
+  "mcpServers": {
+    "linkradar": { "url": "http://<server>:8080/mcp" }
+  }
+}
+```
+
+Ferramentas: `search_resources`, `get_resource`, `list_categories`, `search_sites`. Os mesmos dados estão disponíveis em JSON:
+
+```bash
+curl "http://<server>:8080/api/v1/search?q=ubuntu&limit=10"
+curl "http://<server>:8080/api/v1/resources/123"
+curl "http://<server>:8080/api/v1/categories"
+```
+
+O acesso é somente leitura e limitado por cliente; um token de acesso pode ser exigido no painel. Referência completa: `/ai` na sua instância.
+
+## ⚙️ Configuração
+
+A maioria das configurações fica em **Admin → Configurações** e **Admin → Coleta** e vale em até 10 segundos, sem reiniciar: velocidade e profundidade do rastreamento, sementes e exclusões, busca ao vivo, verificação de links, proxy, exibição de conteúdo adulto, nome do site, logotipo, tema e mais. As opções de implantação ficam no `.env`:
+
+| Variável | Finalidade |
+| --- | --- |
+| `LR_HTTP_PORT` / `LR_HTTP_BIND` | Porta web publicada e endereço de escuta |
+| `LR_PUBLIC_URL` | URL base pública (`https://` ativa cookies seguros) |
+| `LR_TRUST_PROXY` | Confiar em `X-Forwarded-For` atrás do seu próprio proxy reverso |
+| `LR_FETCH_PROXY` | Proxy de saída do rastreador quando o servidor não alcança as fontes diretamente |
+| `LR_BROWSER_URL` | Chrome headless para páginas renderizadas por JavaScript (vazio = desligado) |
+| `LR_IMAGE` | Imagem a executar (padrão `ghcr.io/devin740/linkradar:latest`) |
+| `DATABASE_URL` | Usar um PostgreSQL 16 externo no lugar do incluído |
+
+## 🛠️ Desenvolvimento
+
+```bash
+go test ./...                                              # testes unitários
+TEST_DATABASE_URL=postgres://user:pass@localhost:5432/postgres?sslmode=disable go test ./...
+                                                           # mais testes de integração com PostgreSQL e de ponta a ponta
+DATABASE_URL=... go run ./cmd/linkradar migrate            # depois: web | worker
+```
+
+Um binário, vários papéis: `linkradar web | worker | migrate | admin | check | observe | version`.
+
+## 🤝 Contribuindo
+
+Issues e pull requests são bem-vindos, especialmente novos provedores de links, sementes, regras de classificação, traduções e melhorias de interface. Rode `go vet ./...` e `go test ./...` antes de abrir um pull request.
+
+Se o LinkRadar for útil para você, uma ⭐ ajuda mais pessoas a encontrá-lo.
+
+<a href="https://star-history.com/#devin740/LinkRadar&Date"><img src="https://api.star-history.com/svg?repos=devin740/LinkRadar&type=Date" alt="Star history" width="600"></a>
+
+## ⚖️ Aviso legal
+
+O LinkRadar é uma ferramenta de indexação. Ele registra apenas links que aparecem em páginas públicas e **não hospeda, armazena nem distribui nenhum arquivo**. Se um link funciona depende do serviço de terceiros que o hospeda. Os operadores são responsáveis por cumprir as leis de sua jurisdição e os termos dos sites rastreados, e por atender pedidos de remoção. O rastreador respeita o robots.txt por padrão.
+
+## 📄 Licença
+
+[GNU Affero General Public License v3.0](LICENSE). Se você oferecer uma versão modificada do LinkRadar como serviço de rede, deve disponibilizar o código-fonte aos usuários. Componentes de terceiros estão listados em [NOTICE.md](NOTICE.md).

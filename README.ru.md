@@ -1,0 +1,188 @@
+<div align="center">
+
+<a href="https://linkradar.net"><img src="docs/images/banner.svg" alt="LinkRadar" width="100%"></a>
+
+<h3>Самостоятельно размещаемый поисковик, который никогда не прекращает обход.<br>Облачные ссылки, magnet, прямые загрузки, открытый код и сайты: находит, устраняет дубли, классифицирует и проверяет на вашем собственном сервере.</h3>
+
+[English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · **Русский** · [Português](README.pt-BR.md)
+
+<a href="https://github.com/devin740/LinkRadar/stargazers"><img src="https://img.shields.io/github/stars/devin740/LinkRadar?style=flat-square&logo=github&label=stars&color=2f81f7" alt="stars"></a>
+<a href="https://github.com/devin740/LinkRadar/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/devin740/LinkRadar/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
+<img src="https://img.shields.io/badge/version-v1.1.0-2f81f7?style=flat-square" alt="version">
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-0aa37f?style=flat-square" alt="license"></a>
+<img src="https://img.shields.io/badge/Go-1.25-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go">
+<img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL">
+<a href="https://github.com/devin740/LinkRadar/pkgs/container/linkradar"><img src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker"></a>
+<img src="https://img.shields.io/badge/MCP-ready-8b5cf6?style=flat-square" alt="MCP">
+
+[**Сайт**](https://linkradar.net) · [**Быстрый старт**](#-быстрый-старт) · [**Возможности**](#-возможности) · [**ИИ и API**](#-ии-mcp-и-api) · [**Документация**](docs/ARCHITECTURE.md)
+
+<img src="docs/images/home-en.png" alt="LinkRadar" width="100%">
+
+</div>
+
+> [!TIP]
+> Одна команда, около минуты, и ваш собственный радар ресурсов уже работает:
+> ```bash
+> curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | bash
+> ```
+
+## ✨ Возможности
+
+- **Неутомимый веб-краулер**, не привязанный к конкретным сайтам. Начиная с 425 встроенных стартовых адресов, он сам находит новые сайты, соблюдает robots.txt и интервалы доступа к каждому сайту, читает sitemap и ленты RSS/Atom и глубже и чаще обходит продуктивные сайты.
+- **Живой поиск при каждом запросе**: проиндексированные результаты появляются мгновенно, пока параллельно идёт поиск по всему вебу; новые находки поступают на страницу и в библиотеку по мере появления.
+- **Любые типы ссылок**: более 25 облачных хранилищ (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox и другие), magnet (BTIH v1 и v2), ed2k и обычные прямые загрузки (архивы, установщики, ISO, APK, электронные книги, аудио и видео, `thunder://`).
+- **Точное устранение дублей**: ссылки определяются по платформе и ID раздачи, хеши magnet (hex и Base32) нормализуются, а одно и то же произведение с разных сайтов объединяется.
+- **Умная классификация**: правила в базе данных, структурные признаки названий (год, параметры релиза, сезоны, версии, классы, форматы) и подсказки исходного сайта распределяют всё по 10 разделам и более чем 40 подкатегориям с фильтрами по жанру, региону и году. При изменении правил классификация обновляется автоматически.
+- **Радар открытого кода**: непрерывно собирает публичные репозитории GitHub (окнами по звёздам и датам, обходя лимит в 1000 результатов), раскладывает их по трёхуровневой таксономии из 214 категорий и ежедневно отслеживает звёзды, показывая тренды недели.
+- **Каталог сайтов**: каждый сайт, до которого добрался краулер, описывается и классифицируется (более 20 категорий); тематический веб-каталог в подарок.
+- **Проверка ссылок**: встроенные проверки для основных облачных хранилищ и однобайтовые Range-запросы для прямых загрузок. Ссылка никогда не удаляется только из-за неудачной проверки.
+- **Мониторинг в реальном времени**: живая консоль обхода, активность за 48 часов, состояние каждого источника, загрузка CPU, памяти, диска, сети и базы данных на публичной странице статуса, которую можно отключить.
+- **Создан для ИИ**: MCP-сервер для Claude, Cursor и других агентов, а также JSON API только для чтения.
+- **Готов к продакшену**: один бинарный файл на Go, PostgreSQL как единственное хранилище, SWR-кеш страниц (ответ за 10–40 мс), gzip, хешированные статические файлы, исходящий прокси HTTP/SOCKS5, резервные копии в один клик и по расписанию, федерация между экземплярами.
+- **12 языков** с автоматическим определением языка браузера, тёмной и светлой темами и адаптивной вёрсткой для любых экранов.
+
+## 📸 Скриншоты
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/code-en.png" alt="Радар открытого кода"></td>
+    <td width="50%"><img src="docs/images/status-en.png" alt="Живой статус"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Радар открытого кода</b>: 214 категорий, рост звёзд за неделю</td>
+    <td align="center"><b>Живой статус</b>: чем краулер занят прямо сейчас</td>
+  </tr>
+</table>
+
+## 🚀 Быстрый старт
+
+**Требования:** Linux или macOS с Docker 24+ и Docker Compose v2. Рекомендуется 2 ядра CPU и 4 ГБ ОЗУ.
+
+### Установка одной командой (рекомендуется)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | bash
+```
+
+Установщик загружает LinkRadar в `~/linkradar`, генерирует случайные секреты, скачивает готовый мультиархитектурный образ (amd64 и arm64) и запускает всё. Если образ недоступен, сборка выполняется из исходников. Запустите его снова в любой момент для обновления; `.env` и данные сохраняются.
+
+| Параметр | По умолчанию | Назначение |
+| --- | --- | --- |
+| `LINKRADAR_DIR` | `~/linkradar` | Каталог установки |
+| `LR_HTTP_PORT` | `8080` | Веб-порт |
+| `LINKRADAR_REF` | `main` | Ветка или тег для установки |
+| `LINKRADAR_BUILD` | `0` | `1` = собрать из исходников |
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | LR_HTTP_PORT=80 bash
+```
+
+### Docker Compose (вручную)
+
+```bash
+git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
+./scripts/init.sh        # создаёт .env со случайными секретами
+docker compose up -d     # добавьте --build для сборки из исходников
+```
+
+Откройте `http://<server>:8080`. Панель администратора находится по адресу `/admin`. Первый вход: **admin / linkradar**, после чего нужно сразу задать новый пароль.
+
+<details>
+<summary><b>Обновление, резервное копирование, удаление</b></summary>
+
+```bash
+cd ~/linkradar
+docker compose pull && docker compose up -d                      # обновить
+scripts/backup.sh                                                # резервная копия в backups/*.dump
+scripts/restore.sh backups/linkradar-<time>.dump                 # восстановить на любой машине
+docker compose down                                              # остановить (тома с данными сохраняются)
+docker compose down -v                                           # удалить всё, включая данные
+```
+
+Резервные копии также можно создавать, скачивать и планировать в разделе **Админ → Резервные копии**.
+</details>
+
+## 🧭 Как это работает
+
+```mermaid
+flowchart LR
+    subgraph Discover
+      A[Web crawler<br/>425 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      B[Live web search] --> S
+      C[GitHub harvester] --> R[(Repos & stars)]
+    end
+    Q --> P[Fetch & render<br/>robots.txt · AutoThrottle · ETag]
+    P --> X[Extract links<br/>drives · magnet · ed2k · direct]
+    X --> S[Normalise & dedupe]
+    S --> K[Classify<br/>rules + features + site evidence]
+    K --> D[(PostgreSQL)]
+    D --> W[Web UI · 12 languages]
+    D --> M[MCP server & JSON API]
+    D --> H[Link health checks]
+```
+
+Процессы **web** и **worker** используют один образ и одну базу данных PostgreSQL. Сбор выполняется в worker по собственному расписанию, независимо от того, посещает ли кто-то сайт. Подробнее: [Архитектура](docs/ARCHITECTURE.md) и [Эксплуатация](docs/OPERATIONS.md).
+
+## 🤖 ИИ: MCP и API
+
+Подключите LinkRadar к любому MCP-клиенту (Claude Desktop, Claude Code, Cursor и другие) через Streamable HTTP:
+
+```json
+{
+  "mcpServers": {
+    "linkradar": { "url": "http://<server>:8080/mcp" }
+  }
+}
+```
+
+Инструменты: `search_resources`, `get_resource`, `list_categories`, `search_sites`. Те же данные доступны в JSON:
+
+```bash
+curl "http://<server>:8080/api/v1/search?q=ubuntu&limit=10"
+curl "http://<server>:8080/api/v1/resources/123"
+curl "http://<server>:8080/api/v1/categories"
+```
+
+Доступ только для чтения с ограничением частоты для каждого клиента; в панели администратора можно потребовать токен доступа. Полное описание: страница `/ai` вашего экземпляра.
+
+## ⚙️ Настройка
+
+Большинство настроек находятся в **Админ → Настройки** и **Админ → Сбор** и применяются в течение 10 секунд без перезапуска: скорость и глубина обхода, стартовые адреса и исключения, живой поиск, проверка ссылок, прокси, показ контента для взрослых, название сайта, логотип, тема и другое. Параметры развёртывания задаются в `.env`:
+
+| Переменная | Назначение |
+| --- | --- |
+| `LR_HTTP_PORT` / `LR_HTTP_BIND` | Публикуемый веб-порт и адрес привязки |
+| `LR_PUBLIC_URL` | Публичный базовый URL (`https://` включает защищённые cookie) |
+| `LR_TRUST_PROXY` | Доверять `X-Forwarded-For` за вашим собственным обратным прокси |
+| `LR_FETCH_PROXY` | Исходящий прокси краулера, если сервер не может напрямую обращаться к источникам |
+| `LR_BROWSER_URL` | Headless Chrome для страниц, отрисовываемых JavaScript (пусто = выключено) |
+| `LR_IMAGE` | Запускаемый образ (по умолчанию `ghcr.io/devin740/linkradar:latest`) |
+| `DATABASE_URL` | Использовать внешний PostgreSQL 16 вместо встроенного |
+
+## 🛠️ Разработка
+
+```bash
+go test ./...                                              # модульные тесты
+TEST_DATABASE_URL=postgres://user:pass@localhost:5432/postgres?sslmode=disable go test ./...
+                                                           # плюс интеграционные тесты PostgreSQL и сквозные тесты
+DATABASE_URL=... go run ./cmd/linkradar migrate            # затем: web | worker
+```
+
+Один бинарный файл, несколько ролей: `linkradar web | worker | migrate | admin | check | observe | version`.
+
+## 🤝 Участие
+
+Issues и pull requests приветствуются, особенно новые поставщики ссылок, стартовые адреса, правила классификации, переводы и улучшения интерфейса. Перед pull request запустите `go vet ./...` и `go test ./...`.
+
+Если LinkRadar оказался полезен, ⭐ поможет другим найти его.
+
+<a href="https://star-history.com/#devin740/LinkRadar&Date"><img src="https://api.star-history.com/svg?repos=devin740/LinkRadar&type=Date" alt="Star history" width="600"></a>
+
+## ⚖️ Отказ от ответственности
+
+LinkRadar — инструмент индексации. Он лишь записывает ссылки, опубликованные на общедоступных страницах, и **не размещает, не хранит и не распространяет никаких файлов**. Работоспособность ссылки зависит от стороннего сервиса, где она размещена. Операторы несут ответственность за соблюдение законов своей юрисдикции и условий обходимых сайтов, а также за обработку запросов на удаление. По умолчанию краулер соблюдает robots.txt.
+
+## 📄 Лицензия
+
+[GNU Affero General Public License v3.0](LICENSE). Если вы предоставляете изменённый LinkRadar как сетевой сервис, вы обязаны сделать его исходный код доступным пользователям. Сторонние компоненты перечислены в [NOTICE.md](NOTICE.md).

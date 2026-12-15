@@ -10,7 +10,7 @@ if [ -f .env ]; then
   echo "To create another admin: docker compose run --rm migrate admin create --username NAME"
   exit 0
 fi
-rand() { openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c "$1"; }
+rand() { head -c 2048 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | head -c "$1"; }
 
 cp .env.example .env
 sed -i.bak \
@@ -27,7 +27,7 @@ Created .env with random secrets (mode 600).
   Admin password: linkradar   (you are asked to change it at the first login)
 
 Next:
-  docker compose up -d --build
+  docker compose up -d            # prebuilt image (or add --build to build from source)
   docker compose ps
   open http://<server>:8080/  (admin: /admin)
 EOF

@@ -1,6 +1,9 @@
 # LinkRadar deployment: web, worker (crawlers, aggregate search, link checks) and PostgreSQL.
-# Start with:
-#   ./scripts/init.sh && docker compose up -d --build
+# One-line install (Docker required):
+#   curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | bash
+# Or by hand:
+#   ./scripts/init.sh && docker compose up -d        # prebuilt image from ghcr.io
+#   ./scripts/init.sh && docker compose up -d --build  # build from source
 # Only the web port is published; PostgreSQL stays on the internal network.
 name: linkradar
 
@@ -9,7 +12,7 @@ x-lr: &lr
     context: .
     args:
       GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
-  image: linkradar:1.0.0
+  image: ${LR_IMAGE:-ghcr.io/devin740/linkradar:latest}
   env_file: .env
   environment:
     DATABASE_URL: postgres://linkradar:${POSTGRES_PASSWORD}@postgres:5432/linkradar?sslmode=disable

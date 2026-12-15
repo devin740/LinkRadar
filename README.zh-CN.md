@@ -1,0 +1,188 @@
+<div align="center">
+
+<a href="https://linkradar.net"><img src="docs/images/banner.svg" alt="LinkRadar" width="100%"></a>
+
+<h3>永不停歇的自部署资源搜索引擎。<br>网盘分享、磁力、直链下载、开源代码与网址，在你自己的服务器上自动发现、去重、分类、校验。</h3>
+
+[English](README.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt-BR.md)
+
+<a href="https://github.com/devin740/LinkRadar/stargazers"><img src="https://img.shields.io/github/stars/devin740/LinkRadar?style=flat-square&logo=github&label=stars&color=2f81f7" alt="stars"></a>
+<a href="https://github.com/devin740/LinkRadar/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/devin740/LinkRadar/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
+<img src="https://img.shields.io/badge/version-v1.1.0-2f81f7?style=flat-square" alt="version">
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-0aa37f?style=flat-square" alt="license"></a>
+<img src="https://img.shields.io/badge/Go-1.25-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go">
+<img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL">
+<a href="https://github.com/devin740/LinkRadar/pkgs/container/linkradar"><img src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker"></a>
+<img src="https://img.shields.io/badge/MCP-ready-8b5cf6?style=flat-square" alt="MCP">
+
+[**官网**](https://linkradar.net) · [**快速开始**](#-快速开始) · [**功能**](#-功能亮点) · [**AI 与 API**](#-ai-接入mcp-与-api) · [**文档**](docs/ARCHITECTURE.md)
+
+<img src="docs/images/home.png" alt="LinkRadar 首页" width="100%">
+
+</div>
+
+> [!TIP]
+> 一条命令，大约一分钟，你自己的资源雷达就上线了：
+> ```bash
+> curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | bash
+> ```
+
+## ✨ 功能亮点
+
+- **全天候全网爬虫**：不绑定任何特定网站。从 425 个内置种子出发自动发现新网站，遵守 robots.txt 与每站访问间隔，读取 sitemap 与 RSS/Atom 订阅，越有资源的网站抓得越深、越勤。
+- **每次搜索都实时联网**：本地结果立即呈现，同时在全网实时检索；新结果边搜边出现，并自动收录进资源库。
+- **覆盖全部链接类型**：25+ 网盘（百度、夸克、阿里、115、123、PikPak、OneDrive、Google Drive、MEGA、Dropbox 等）、磁力（BTIH v1/v2）、ed2k，以及普通直链下载（压缩包、安装包、镜像、APK、电子书、音视频、`thunder://`）。
+- **精准去重**：按「平台 + 分享 ID」识别链接，磁力十六进制/Base32 统一归一，不同网站的同一作品自动合并。
+- **智能分类**：数据库规则 + 标题结构特征（年份、片源规格、季集、版本号、年级、格式等）+ 来源网站佐证，分入 10 大板块、40+ 子类，并提供题材、地区、年份等筛选；规则变化后自动重新分类。
+- **开源代码雷达**：持续采集 GitHub 公开仓库（按星标与日期区间分片，突破 1000 条搜索上限），归入 214 个三级分类，每日记录星标，展示本周涨星最快的项目。
+- **网址目录**：爬虫到达的每个网站都会被读取简介并自动分到 20+ 类，顺手得到一份精选网址导航。
+- **链接有效性检查**：内置主流网盘有效性检查，直链用单字节范围请求校验；从不因检查失败删除链接。
+- **实时运维面板**：实时抓取控制台、48 小时趋势、各来源健康度、CPU/内存/磁盘/网络/数据库占用，前台「运行状态」页可随时关闭。
+- **AI 原生**：内置 MCP 服务器，可直接接入 Claude、Cursor 等智能体，另有只读 JSON API。
+- **生产级架构**：单个 Go 二进制，PostgreSQL 为唯一存储；页面缓存后台刷新（常用页面 10–40 ms 响应）、gzip、静态资源指纹缓存、HTTP/SOCKS5 出口代理、一键与定时备份、多实例数据共享。
+- **12 种界面语言**：自动匹配浏览器语言，深色/浅色主题，适配从手机到大屏的各种尺寸。
+
+## 📸 界面预览
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/code.png" alt="开源代码"></td>
+    <td width="50%"><img src="docs/images/status.png" alt="运行状态"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>开源代码雷达</b>：214 个分类，本周涨星</td>
+    <td align="center"><b>运行状态</b>：爬虫此刻正在做什么</td>
+  </tr>
+</table>
+
+## 🚀 快速开始
+
+**环境要求**：Linux 或 macOS，Docker 24+ 与 Docker Compose v2；推荐 2 核 CPU、4 GB 内存。
+
+### 一键安装（推荐）
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | bash
+```
+
+安装脚本会把 LinkRadar 下载到 `~/linkradar`，生成随机密钥，拉取预构建的多架构镜像（amd64 / arm64）并启动全部服务；镜像拉取失败时自动改为从源码构建（国内网络会自动切换 Go 模块代理）。再次运行即可升级，`.env` 与数据都会保留。
+
+| 选项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `LINKRADAR_DIR` | `~/linkradar` | 安装目录 |
+| `LR_HTTP_PORT` | `8080` | 网页端口 |
+| `LINKRADAR_REF` | `main` | 安装的分支或标签 |
+| `LINKRADAR_BUILD` | `0` | `1` = 从源码构建 |
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | LR_HTTP_PORT=80 bash
+```
+
+### Docker Compose 手动部署
+
+```bash
+git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
+./scripts/init.sh        # 生成带随机密钥的 .env
+docker compose up -d     # 加 --build 则从源码构建
+```
+
+打开 `http://<服务器>:8080`，管理后台在 `/admin`。首次登录账号 **admin / linkradar**，登录后会要求立即修改密码。
+
+<details>
+<summary><b>升级、备份与卸载</b></summary>
+
+```bash
+cd ~/linkradar
+docker compose pull && docker compose up -d                      # 升级
+scripts/backup.sh                                                # 备份到 backups/*.dump
+scripts/restore.sh backups/linkradar-<时间>.dump                  # 在任意机器上恢复
+docker compose down                                              # 停止（数据卷保留）
+docker compose down -v                                           # 彻底删除，包括数据
+```
+
+也可以在 **后台 → 数据备份** 中一键备份、下载并设置定时自动备份。
+</details>
+
+## 🧭 工作原理
+
+```mermaid
+flowchart LR
+    subgraph 发现
+      A[全网爬虫<br/>425 种子 · sitemap · 订阅源] --> Q[(抓取队列)]
+      B[实时联网搜索] --> S
+      C[GitHub 采集] --> R[(仓库与星标)]
+    end
+    Q --> P[抓取与渲染<br/>robots.txt · 自适应限速 · ETag]
+    P --> X[提取链接<br/>网盘 · 磁力 · ed2k · 直链]
+    X --> S[规范化与去重]
+    S --> K[分类<br/>规则 + 特征 + 来源佐证]
+    K --> D[(PostgreSQL)]
+    D --> W[网页界面 · 12 种语言]
+    D --> M[MCP 服务器与 JSON API]
+    D --> H[链接有效性检查]
+```
+
+**web** 与 **worker** 两个进程共用一个镜像和一个 PostgreSQL 数据库。采集由 worker 按计划独立运行，不依赖有人访问网站。详见 [架构](docs/ARCHITECTURE.md) 与 [运维](docs/OPERATIONS.md)。
+
+## 🤖 AI 接入：MCP 与 API
+
+通过 Streamable HTTP 把 LinkRadar 接入任意 MCP 客户端（Claude Desktop、Claude Code、Cursor 等）：
+
+```json
+{
+  "mcpServers": {
+    "linkradar": { "url": "http://<服务器>:8080/mcp" }
+  }
+}
+```
+
+提供工具：`search_resources`、`get_resource`、`list_categories`、`search_sites`。同样的数据也可以通过 JSON 获取：
+
+```bash
+curl "http://<服务器>:8080/api/v1/search?q=ubuntu&limit=10"
+curl "http://<服务器>:8080/api/v1/resources/123"
+curl "http://<服务器>:8080/api/v1/categories"
+```
+
+接口只读，按客户端限流，可在后台要求访问令牌。完整说明见你的实例上的 `/ai` 页面。
+
+## ⚙️ 配置
+
+大多数设置都在 **后台 → 系统设置** 与 **后台 → 采集设置** 中，无需重启，10 秒内生效：爬取速度与深度、种子与排除、实时搜索、链接检查、网络代理、成人内容显示、站点名称、Logo、主题等。部署相关选项在 `.env` 中：
+
+| 变量 | 作用 |
+| --- | --- |
+| `LR_HTTP_PORT` / `LR_HTTP_BIND` | 对外端口与绑定地址 |
+| `LR_PUBLIC_URL` | 公开访问地址（`https://` 开头时启用 Secure Cookie） |
+| `LR_TRUST_PROXY` | 部署在你自己的反向代理之后时，信任 `X-Forwarded-For` |
+| `LR_FETCH_PROXY` | 服务器无法直连来源站点时，爬虫使用的出口代理 |
+| `LR_BROWSER_URL` | 用于 JavaScript 渲染页面的无头 Chrome（留空 = 关闭） |
+| `LR_IMAGE` | 运行的镜像（默认 `ghcr.io/devin740/linkradar:latest`） |
+| `DATABASE_URL` | 使用外部 PostgreSQL 16 代替内置数据库 |
+
+## 🛠️ 开发
+
+```bash
+go test ./...                                              # 单元测试
+TEST_DATABASE_URL=postgres://user:pass@localhost:5432/postgres?sslmode=disable go test ./...
+                                                           # 加上 PostgreSQL 集成与端到端测试
+DATABASE_URL=... go run ./cmd/linkradar migrate            # 然后：web | worker
+```
+
+一个二进制，多种角色：`linkradar web | worker | migrate | admin | check | observe | version`。
+
+## 🤝 参与贡献
+
+欢迎提交 Issue 与 Pull Request，尤其是新的网盘支持、种子网站、分类规则、翻译与界面改进。提交前请运行 `go vet ./...` 与 `go test ./...`。
+
+如果 LinkRadar 对你有帮助，点一个 ⭐ 能让更多人发现它。
+
+<a href="https://star-history.com/#devin740/LinkRadar&Date"><img src="https://api.star-history.com/svg?repos=devin740/LinkRadar&type=Date" alt="Star history" width="600"></a>
+
+## ⚖️ 免责声明
+
+LinkRadar 是一个索引工具，只记录公开页面上出现的链接，**不托管、不存储、不分发任何文件**；链接能否使用取决于保存它的第三方服务。部署者应自行遵守所在地法律及被抓取网站的条款，并负责处理删除请求。爬虫默认遵守 robots.txt。
+
+## 📄 许可证
+
+[GNU Affero General Public License v3.0](LICENSE)。如果你把修改后的 LinkRadar 作为网络服务运行，需要向其用户提供源代码。第三方组件见 [NOTICE.md](NOTICE.md)。

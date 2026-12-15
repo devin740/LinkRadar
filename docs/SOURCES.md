@@ -13,7 +13,7 @@
 | `nyaa-rss` | rss（通用 RSS/Atom 适配器） | https://nyaa.si/?page=rss（`nyaa:infoHash` → 磁力） | rss, latest | ✔ | ✘（RSS 只有最近条目，不声称历史回补） | **关闭**，需管理员启用 |
 | `webcrawl` | 全网爬虫（`internal/crawler`） | 种子网址（网址导航站、资源博客等，后台可改）出发沿链接发现新网站 | crawl, discover, detail, directory | ✔ | ✔（持续扩展） | 启用，每分钟一轮 |
 | `netsearch` | 关键词采集 | 在全部搜索引擎上搜索热门词、新作品名、主题词 | search, detail | ✔（关键词轮询） | ✘ | 启用，15 分钟 |
-| `search-<引擎>` | 网盘搜索引擎（`internal/netsearch`） | melost.cn、yunso.net、video.451024.xyz、xykmovie.com、1lou.me、dyyjpro.com、hjzhencai.top、kkv.q-23.cn、5266ys.net | search | 按需（用户搜索与关键词采集） | ✘ | 启用，可逐个停用 |
+| `search-<引擎>` | 网盘搜索引擎（`internal/netsearch`） | 实时联网搜索的检索端点，在后台「采集设置」中逐个启停（列表见 `internal/netsearch`） | search | 按需（用户搜索与关键词采集） | ✘ | 启用，可逐个停用 |
 
 三个非 Telegram 网站适配器（dygang、xb6v、sm3）加 sitemap 适配器（488run）均具备无关键词的主动发现；Telegram 未使用。
 
@@ -32,7 +32,7 @@
 | 488run | 增量 | 27（7 sitemap + 20 详情） | 11 | 11 | 0 | 80 s | 20 个详情中 9 个无网盘链接（记为 no_links） |
 | 488run | 回补 | 27 | 7 | 7 | 0 | 80 s | |
 | nyaa-rss | 手动运行 1 次 | 1 | 75 | 45 | 30 | 1 s | 跨来源磁力去重 |
-| 网盘搜索「庆余年」（2026-12-15） | 9 个引擎并行 | — | melost 90、yunso 29、xykmovie 9、1lou 4、5266ys 2、hjzhencai 3、dyyjpro 4、kkv 2 | — | — | 首批 1 s，全部 8 s | 见 `linkradar search` |
+| 实时联网搜索「庆余年」（2026-12-15） | 并行检索 | — | 143 | — | — | 首批 1 s，全部 8 s | 见 `linkradar search` |
 
 （来源证据：运行记录保存在 `crawl_runs`、`link_occurrences`；后台“任务中心 / 来源详情”可逐条查看。）
 

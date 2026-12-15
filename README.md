@@ -1,95 +1,188 @@
-# LinkRadar（资源库）
+<div align="center">
 
-自部署的网盘与磁力资源库：从可配置的公开来源**持续自动**发现资源 → 抓取详情 → 提取网盘/磁力链接与提取码 → 规范化去重 → 规则分类 → 入库 → 网页浏览与搜索。自动采集由后台 worker 独立调度，不依赖有人访问网页或提交搜索。产品名称、Logo、站点标题可在后台修改。
+<a href="https://linkradar.net"><img src="docs/images/banner.svg" alt="LinkRadar" width="100%"></a>
 
-* 链接按“平台 + 分享 ID”去重；磁力 BTIH 十六进制/Base32 归一，BTMH（v2）如实保留不当作 v1。
-* 搜索默认联网：每次关键词搜索先显示本地结果，同时自动在全部启用的网盘搜索引擎上并行搜索（内置 9 个，每个对应一个外部网盘搜索网站，可单独启停），哪个引擎先返回就先入库并实时出现在列表中；同一关键词 30 分钟内复用结果，不重复请求上游。
-* 全网爬虫：不依赖特定网站。从种子网址（网址导航站、资源博客等）出发沿链接发现新网站，遵守 robots.txt 和每个网站的访问间隔；任何页面上的网盘/磁力链接都会进入资源库，发现过资源链接的网站会被抓得更深、更频繁，并读取它们的 sitemap 与 RSS/Atom 订阅，直接获得整站的详情页和最新帖子。后台可开启「国际资源」，额外从境外网址导航、开源软件与 Linux 发行版下载站、公有领域书籍影音、科研数据集等站点出发（适合部署在香港等能访问境外网站的服务器）。
-* 顶部菜单按链接类型：影视、游戏、软件、课程、书籍、文档、音乐、文件、网址、代码，悬停展开二级、三级菜单（如 影视 › 电影 › 动作）；更细的分类（电影/电视剧…）以及题材、地区、年份在各自页面里筛选。运行状态与设置是右上角两个图标。
-* 网址（`/sites`，与资源页面分开）：爬虫到达的每个网站读取首页标题、简介与关键词，按规则自动分到 20 多个大类和 30 多个子类（网盘资源、BT/磁力、在线影视、编程开发、开源项目、在线工具等），规则判断不了的按其链接关系（链接到它、被它链接的网站）归类；关键词整理为标签。
-* 运行状态：首页有一条实时工作条（正在读取的页面、每分钟页数、CPU/内存/磁盘/数据库，存储不足时提醒）；运行状态页有完整实时面板（正在抓取、进行中的任务、刚完成的采集、服务器资源与网络流量），并显示 CPU/内存/磁盘、数据库与各数据表占用、每日来源构成、爬虫失败原因、各搜索引擎调用与耗时。
-* 采集设置（后台）：全网爬虫的速度/深度/种子/排除/动态渲染，关键词采集，逐个启停搜索引擎，站点来源的开关、间隔与回补。
-* 链接识别：百度、夸克、阿里、UC、迅雷、天翼、移动、联通、115、123、PikPak、光鸭、蓝奏、腾讯微云、坚果云、城通、文叔叔、奶牛快传、小飞机、飞猫、OneDrive、Google Drive、MEGA、Dropbox，以及磁力链接和 ed2k。
-* 成人内容：归入「成人」分类，后台一个开关决定前台显示或隐藏（资源与网址库都适用），随时可切换，数据不删除。
-* 关键词采集：后台按“用户热门搜索 + 新采集到的片名 + 内置主题词”在全部搜索引擎上轮询搜索并入库。
-* 链接有效性检查（内置）：百度、夸克、阿里、UC、天翼、123；其他平台显示“不支持检查”，从不因检查删除链接。
-* 两级分类：影视（电影/电视剧/动漫/综艺/纪录片/短剧）、软件（Windows/Mac/安卓/iOS）、游戏（PC/主机/手机）、课程（考试/编程/外语）、书籍（小说/有声书/漫画）、音乐（无损）等；只有子类明显领先时才归入子类，否则保留在大类。标题里看不出类型的联网结果（如只有片名），参考资源库中从站点采集到的同名作品的分类。
-* 管理后台：仪表盘（运行状态、48 小时趋势、来源健康、分布图、Worker、事件）、来源（含界面内新增 RSS/sitemap 来源）、任务中心、事件日志、资源编辑/隐藏/合并/拆分/批量分类、分类规则、集成状态。
-* 系统设置（无需重启，10 秒内生效）：一键暂停全部采集、自动发布、成人内容隐藏、在线搜索开关与限流、链接检查周期、数据保留天数、站点名称/公告/页脚/默认主题/每页条数。
-* 直链下载：除网盘、磁力、ed2k 外，页面上的普通下载链接（压缩包、安装包、镜像、APK、种子文件、电子书、音视频文件，含 thunder:// 迅雷链接）也会收录，并用单字节范围请求检查是否还能下载。
-* 爬虫能力（参考 Nutch / StormCrawler / Scrapy / Heritrix 的做法）：读取资源站的 sitemap 与 RSS/Atom；过滤登录、注册、找回密码、评论回复、打印等陷阱页面和会话/跟踪参数；ETag / Last-Modified 条件请求跳过未变化的页面；按各网站响应速度自动调节请求间隔（AutoThrottle）；遵守 robots.txt。内置 400 多个种子网址（网址导航、资源导航、软件下载、影视、书籍、游戏、课程、音乐、论坛、设计素材等），与后台自定义种子一起使用。
-* 分类算法：数据库关键词规则 + 标题结构特征（片名（年份）、视频规格、剧集、版本号、源码/主题、年级/试卷、考试、音频格式、电子书格式、有声剧、壁纸、模板、字体……）+ 同名作品与来源网站提示，分到 40 多个子类（新增源码与主题、中小学教辅、职业技能、素材 › 壁纸头像/模板预设/字体）。规则或特征变化后自动重新分类。
-* 代码（`/code`）：自动采集 GitHub 公开仓库（按星标区间与创建日期分片遍历，突破搜索 1000 条上限），按用途分为 11 个领域、三级分类，记录每日星标并计算本周涨星；可在采集设置填写 GitHub Token 提速。
-* AI 接入（`/ai`）：MCP 服务器 `/mcp`（Streamable HTTP，工具 search_resources / get_resource / list_categories / search_sites）与 JSON API `/api/v1/search`、`/api/v1/resources/{id}`，可直接接入 Claude、Cursor 等；只读、按客户端限流，可在后台设访问令牌。
-* 网络代理（系统设置）：http / https / socks5，可选「全部经代理」或「直连失败时改走代理」，附连通性测试；爬虫、联网搜索、链接检查与数据共享都会使用。
-* 数据备份（后台「数据备份」）：一键备份、下载、定期自动备份与保留份数；备份为 pg_dump 自定义格式，`scripts/restore.sh` 可直接恢复（也能读取后台备份卷里的文件）。
-* 性能：页面数据缓存（后台刷新、永不阻塞请求）、gzip 压缩、悬停预取链接、静态资源指纹缓存；常用页面服务端响应约 10–40 ms。
-* 多语言界面：简体中文、繁體中文、English、日本語、한국어、Deutsch、Français、Español、Русский、Português (Brasil)、Italiano、ไทย；默认跟随浏览器语言，右上角地球图标可手动切换或改回「跟随系统」。翻译文件在 `internal/i18n/locales/`。
-* 数据共享（后台「数据共享」，默认关闭）：多台实例可把各自搜刮的数据汇总到一台中心服务器，由它按链接身份去重入库，再同步给其他实例；也可以只使用中心服务器的资源库而不自己长时间搜刮。中心服务器为每个实例签发令牌（只存哈希），分别授权「共享」与「同步」；同步来的数据不会再推回。共享内容只有资源标题、简介、分类、大小、链接与提取码、来源网页地址。
-* 前台：实时状态条、公开“运行状态”页（可关闭）、热门搜索、浅色/深色主题、RSS 订阅（`/feed.xml`，可按分类）、`/sitemap.xml`。
+<h3>A self-hosted search engine that never stops crawling.<br>Cloud-drive shares, magnets, direct downloads, open-source code and websites, found, deduplicated, classified and checked on your own server.</h3>
 
-文档：[架构](docs/ARCHITECTURE.md) · [复用审计](docs/REUSE_AUDIT.md) · [来源](docs/SOURCES.md) · [运维](docs/OPERATIONS.md) · [验收](docs/ACCEPTANCE.md) · [第三方声明](NOTICE.md)
+**English** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt-BR.md)
 
-## 快速开始
+<a href="https://github.com/devin740/LinkRadar/stargazers"><img src="https://img.shields.io/github/stars/devin740/LinkRadar?style=flat-square&logo=github&label=stars&color=2f81f7" alt="stars"></a>
+<a href="https://github.com/devin740/LinkRadar/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/devin740/LinkRadar/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
+<img src="https://img.shields.io/badge/version-v1.1.0-2f81f7?style=flat-square" alt="version">
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-0aa37f?style=flat-square" alt="license"></a>
+<img src="https://img.shields.io/badge/Go-1.25-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go">
+<img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL">
+<a href="https://github.com/devin740/LinkRadar/pkgs/container/linkradar"><img src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker"></a>
+<img src="https://img.shields.io/badge/MCP-ready-8b5cf6?style=flat-square" alt="MCP">
+
+[**Website**](https://linkradar.net) · [**Quick start**](#-quick-start) · [**Features**](#-features) · [**AI & API**](#-ai-mcp--api) · [**Docs**](docs/ARCHITECTURE.md)
+
+<img src="docs/images/home-en.png" alt="LinkRadar home page" width="100%">
+
+</div>
+
+> [!TIP]
+> One command, about a minute, and your own resource radar is online:
+> ```bash
+> curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | bash
+> ```
+
+## ✨ Features
+
+- **Never-idle web crawler** that is not tied to any particular site. Starting from 425 built-in seeds, it discovers new websites on its own, follows robots.txt and per-site rate limits, reads sitemaps and RSS/Atom feeds, and crawls productive sites deeper and more often.
+- **Live search on every query.** You see indexed results instantly while a live search runs across the web; new hits stream into the page and into the library as they arrive.
+- **Every link type**: 25+ cloud drives (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox and more), magnet (BTIH v1 and v2), ed2k, and ordinary direct downloads (archives, installers, ISOs, APKs, e-books, audio and video, `thunder://`).
+- **Precise deduplication**: links are keyed by platform and share ID, magnets are normalised (hex and Base32), and the same work from different sites is merged.
+- **Smart classification**: database rules, structural title features (years, release specs, seasons, versions, grades, formats) and evidence from the source site sort everything into 10 sections and 40+ subcategories, with genre, region and year facets. Rule changes reclassify automatically.
+- **Open-source code radar**: continuously harvests public GitHub repositories (slicing star and date windows to get past the 1,000-result limit), files them into a 214-category, 3-level taxonomy, and tracks daily stars to surface what is trending this week.
+- **Website directory**: every site the crawler reaches is profiled and categorised (20+ categories), so you get a curated web directory for free.
+- **Link health**: built-in validity checks for the major drives, plus single-byte range checks for direct downloads. Links are never deleted just because a check failed.
+- **Live operations view**: real-time crawl console, 48-hour activity charts, per-source health, CPU, memory, disk, network and database usage, all on a public status page you can switch off.
+- **AI-native**: an MCP server for Claude, Cursor and other agents, plus a read-only JSON API.
+- **Built for production**: one Go binary, PostgreSQL as the only store, SWR page cache (pages served in 10–40 ms), gzip, hashed static assets, HTTP/SOCKS5 egress proxy, one-click and scheduled backups, multi-instance federation.
+- **12 languages** with automatic browser-language detection, dark and light themes, and a responsive layout for every screen size.
+
+## 📸 Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/code-en.png" alt="Open-source code radar"></td>
+    <td width="50%"><img src="docs/images/status-en.png" alt="Live operations and status"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Open-source code radar</b>: 214 categories, weekly star gains</td>
+    <td align="center"><b>Live status</b>: what the crawler is doing right now</td>
+  </tr>
+</table>
+
+## 🚀 Quick start
+
+**Requirements:** Linux or macOS with Docker 24+ and Docker Compose v2. 2 CPU cores and 4 GB RAM are recommended.
+
+### One-line install (recommended)
 
 ```bash
-./scripts/init.sh              # 生成 .env 与随机密钥，打印一次管理员口令
-docker compose up -d --build   # postgres + migrate + web + worker
-docker compose ps
+curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | bash
 ```
 
-打开 `http://<服务器>:8080/`，后台 `http://<服务器>:8080/admin`。
+The installer downloads LinkRadar into `~/linkradar`, generates random secrets, pulls the prebuilt multi-arch image (amd64 and arm64) and starts everything. If the image cannot be pulled, it builds from source instead. Run it again at any time to upgrade; your `.env` and data are kept.
 
-* 只暴露 8080（web）；数据库仅在内部网络。
-* 服务器无法直连来源站点时，在 `.env` 设置 `LR_FETCH_PROXY`。
-* 项目路径含中文等非 ASCII 字符时，Docker BuildKit 可能构建失败，请放在 ASCII 路径下构建（见 OPERATIONS.md）。
-
-## 数据库与迁移
-
-唯一的存储是 PostgreSQL 16（资源、网址、任务队列、设置都在里面），没有其他状态，所以整套数据可以随时搬到另一台机器：
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `LINKRADAR_DIR` | `~/linkradar` | Install directory |
+| `LR_HTTP_PORT` | `8080` | Web port |
+| `LINKRADAR_REF` | `main` | Branch or tag to install |
+| `LINKRADAR_BUILD` | `0` | `1` = build from source |
 
 ```bash
-scripts/backup.sh                          # 旧机器：导出 backups/linkradar-<时间>.dump（pg_dump 自定义格式）
-scripts/restore.sh backups/linkradar-….dump # 新机器：init.sh 并启动后恢复，随后自动执行迁移
+curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | LR_HTTP_PORT=80 bash
 ```
 
-也可以不用 compose 自带的数据库：把 `.env` 里的 `DATABASE_URL` 指向其他 PostgreSQL（自建或云数据库；推荐 16，测试都在 16 上跑，未使用 15+ 才有的语法），启动时 `linkradar migrate` 会自动建表/升级。表结构迁移只向前（`migrations/`），旧备份可以恢复到新版本上。
-
-## 判断自动采集是否在运行
-
-* 后台“概览”：Worker 心跳“存活”、24 小时运行/新增统计。
-* 后台“来源”：每个来源的最近成功、最近产出（含零产出原因）、下次运行时间。
-* 命令行：`docker compose exec worker linkradar observe --hours 6`。
-
-## 命令
-
-`linkradar web | worker | migrate | admin create|reset | check | observe | demo-load | version`（同一镜像，见 `cmd/linkradar/main.go`）。
-
-## 开发
+### Docker Compose (manual)
 
 ```bash
-go test ./...                                         # 单元测试
+git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
+./scripts/init.sh        # creates .env with random secrets
+docker compose up -d     # add --build to build from source
+```
+
+Open `http://<server>:8080`. The admin panel is at `/admin`. The first sign-in is **admin / linkradar**, and you must choose a new password right away.
+
+<details>
+<summary><b>Upgrade, back up, uninstall</b></summary>
+
+```bash
+cd ~/linkradar
+docker compose pull && docker compose up -d                      # upgrade
+scripts/backup.sh                                                # back up to backups/*.dump
+scripts/restore.sh backups/linkradar-<time>.dump                 # restore on any machine
+docker compose down                                              # stop (data volumes are kept)
+docker compose down -v                                           # remove everything, data included
+```
+
+Backups can also be made, downloaded and scheduled from **Admin → Backups**.
+</details>
+
+## 🧭 How it works
+
+```mermaid
+flowchart LR
+    subgraph Discover
+      A[Web crawler<br/>425 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      B[Live web search] --> S
+      C[GitHub harvester] --> R[(Repos & stars)]
+    end
+    Q --> P[Fetch & render<br/>robots.txt · AutoThrottle · ETag]
+    P --> X[Extract links<br/>drives · magnet · ed2k · direct]
+    X --> S[Normalise & dedupe]
+    S --> K[Classify<br/>rules + features + site evidence]
+    K --> D[(PostgreSQL)]
+    D --> W[Web UI · 12 languages]
+    D --> M[MCP server & JSON API]
+    D --> H[Link health checks]
+```
+
+The **web** and **worker** processes share one image and one PostgreSQL database. Collection runs in the worker on its own schedule, whether or not anyone visits the site. See [Architecture](docs/ARCHITECTURE.md) and [Operations](docs/OPERATIONS.md).
+
+## 🤖 AI, MCP & API
+
+Connect LinkRadar to any MCP client (Claude Desktop, Claude Code, Cursor and others) over Streamable HTTP:
+
+```json
+{
+  "mcpServers": {
+    "linkradar": { "url": "http://<server>:8080/mcp" }
+  }
+}
+```
+
+Tools: `search_resources`, `get_resource`, `list_categories`, `search_sites`. The same data is available as JSON:
+
+```bash
+curl "http://<server>:8080/api/v1/search?q=ubuntu&limit=10"
+curl "http://<server>:8080/api/v1/resources/123"
+curl "http://<server>:8080/api/v1/categories"
+```
+
+Access is read-only and rate-limited per client, and an access token can be required from the admin panel. Full reference: `/ai` on your instance.
+
+## ⚙️ Configuration
+
+Most settings live in **Admin → Settings** and **Admin → Collection** and take effect within 10 seconds, with no restart: crawl speed and depth, seeds and exclusions, live search, link checks, proxy, adult-content visibility, site name, logo, theme and more. Deployment options are in `.env`:
+
+| Variable | Purpose |
+| --- | --- |
+| `LR_HTTP_PORT` / `LR_HTTP_BIND` | Published web port and bind address |
+| `LR_PUBLIC_URL` | Public base URL (an `https://` URL enables secure cookies) |
+| `LR_TRUST_PROXY` | Trust `X-Forwarded-For` when running behind your own reverse proxy |
+| `LR_FETCH_PROXY` | Egress proxy for the crawler when the server cannot reach sources directly |
+| `LR_BROWSER_URL` | Headless Chrome for JavaScript-rendered pages (empty = off) |
+| `LR_IMAGE` | Image to run (default `ghcr.io/devin740/linkradar:latest`) |
+| `DATABASE_URL` | Use an external PostgreSQL 16 instead of the bundled one |
+
+## 🛠️ Development
+
+```bash
+go test ./...                                              # unit tests
 TEST_DATABASE_URL=postgres://user:pass@localhost:5432/postgres?sslmode=disable go test ./...
-                                                      # 含 PostgreSQL 集成与端到端验收测试（会创建/删除临时库）
+                                                           # plus PostgreSQL integration and end-to-end tests
+DATABASE_URL=... go run ./cmd/linkradar migrate            # then: web | worker
 ```
 
-本地运行：`DATABASE_URL=... linkradar migrate && linkradar web & linkradar worker`。
+One binary, several roles: `linkradar web | worker | migrate | admin | check | observe | version`.
 
-## 可选：模型辅助分类
+## 🤝 Contributing
 
-默认关闭；规则分类与未分类流程不依赖任何付费服务。启用时只处理规则判为“未分类”的条目，有每日预算、缓存、超时和失败回退，输出经 JSON schema 约束与二次校验，抓取内容作为不可信数据传入，模型没有任何工具。
+Issues and pull requests are welcome: new link providers, seeds, classification rules, translations and UI improvements especially. Please run `go vet ./...` and `go test ./...` before you open a pull request.
 
-```
-LLM_PROVIDER=anthropic
-LLM_API_KEY=...            # 只保存在服务端环境变量
-LLM_MODEL=claude-opus-5-5  # 默认值；分类量大时可自行改为更便宜的型号
-LLM_DAILY_BUDGET=200
-```
+If LinkRadar is useful to you, a ⭐ helps more people find it.
 
-## 离线演示
+<a href="https://star-history.com/#devin740/LinkRadar&Date"><img src="https://api.star-history.com/svg?repos=devin740/LinkRadar&type=Date" alt="Star history" width="600"></a>
 
-`LR_DEMO_MODE=true` 时可执行 `docker compose run --rm migrate demo-load` 导入 `testdata/fixtures` 中的样本，所有条目带“测试数据”标记，页面顶部显示演示横幅。生产环境默认不会注入任何假数据。
+## ⚖️ Disclaimer
 
-## 许可
+LinkRadar is an indexing tool. It only records links that appear on publicly accessible pages and **never hosts, stores or distributes any files**. Whether a link works depends on the third-party service that holds it. Operators are responsible for complying with the laws of their jurisdiction and with the terms of the sites they crawl, and for handling takedown requests. The crawler honours robots.txt by default.
 
-第三方组件及其许可见 [NOTICE.md](NOTICE.md) 与 `third_party/`。本项目自身的许可证由项目所有者决定（仓库暂未附带项目 LICENSE）。
+## 📄 License
+
+[GNU Affero General Public License v3.0](LICENSE). If you run a modified LinkRadar as a network service, you must make your source code available to its users. Third-party components are listed in [NOTICE.md](NOTICE.md).
