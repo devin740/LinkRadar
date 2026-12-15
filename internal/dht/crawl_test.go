@@ -209,3 +209,96 @@ func TestStalledFirstPeerDoesNotBlockMetadata(t *testing.T) {
 		t.Fatal("attempted connection after cancellation")
 	}
 }
+
+func TestBatchMatchesOutOfOrderReplies(t *testing.T) {
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	server, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	issuer := server.LocalAddr().(*net.UDPAddr).AddrPort()
+	a, b := strings.Repeat("a", 20), strings.Repeat("b", 20)
+	tasks := []pending{{Hash: hex.EncodeToString([]byte(a)), From: issuer}, {Hash: hex.EncodeToString([]byte(b)), From: issuer}}
+	go func() {
+		var replies [][]byte
+		for i := 1; i <= 2; i++ {
+			var buf [512]byte
+			n, _, err := server.ReadFromUDP(buf[:])
+			if err != nil {
+				return
+			}
+			m, _, err := decode(buf[:n])
+			if err != nil {
+				return
+			}
+			values := []any{string([]byte{127, 0, byte(i), 1, 12, 12}), string([]byte{127, 0, byte(i), 2, 12, 13})}
+			replies = append(replies, encode(dict{"t": m["t"], "y": "r", "r": dict{"id": a, "values": values}}))
+		}
+		for i := 1; i >= 0; i-- {
+			server.WriteToUDP(replies[i], conn.LocalAddr().(*net.UDPAddr))
+		}
+	}()
+	c := client{conn: conn, id: a, nodes: map[netip.Addr]node{}, allow: func(ap netip.AddrPort) bool { return ap.Addr().IsLoopback() }, stats: &Stats{}, wait: time.Second}
+	got := c.peerBatch(context.Background(), tasks)
+	for i, v := range tasks {
+		if len(got[v.Hash]) != 2 || got[v.Hash][0].Addr().As4()[2] != byte(i+1) {
+			t.Fatalf("wrong hash assignment: %+v", got)
+		}
+	}
+	if c.stats.Queries != 2 {
+		t.Fatalf("redundant requests: %+v", c.stats)
+	}
+}
+
+func TestRetryBudgetAndCancellation(t *testing.T) {
+	q := []pending{{Hash: "r", Attempts: 1}, {Hash: "a"}, {Hash: "b"}, {Hash: "c"}, {Hash: "d"}}
+	var order string
+	for _, v := range ordered(q, 4) {
+		order += v.Hash
+	}
+	next, dropped := trimRetries([]pending{{Hash: "old", Attempts: 1}, {Hash: "fresh"}, {Hash: "recent", Attempts: 1}}, 1)
+	if dropped != 1 || len(next) != 2 || next[0].Hash != "fresh" || next[1].Hash != "recent" {
+		t.Fatalf("bad retry trimming %v", next)
+	}
+	if order != "abcrd" {
+		t.Fatal(order)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cur := Cursor{Queue: []pending{{Hash: strings.Repeat("ab", 20), Attempts: 1}}}
+	c := client{stats: &Stats{}}
+	c.resolve(ctx, &cur, Options{Known: func(context.Context, string) bool { cancel(); return false }}, 4)
+	if len(cur.Queue) != 1 || cur.Queue[0].Attempts != 1 || c.stats.Connections != 0 {
+		t.Fatal("cancelled lookup was lost")
+	}
+}
+
+func TestRejectUnsafeMetadataBeforeStaging(t *testing.T) {
+	if unsafeLabel("Minor scales for children.mp4") || unsafeLabel("Adult education 12.mp4") {
+		t.Fatal("education rejected")
+	}
+	files := make([]any, 101)
+	for i := range files {
+		files[i] = dict{"path": []any{fmt.Sprintf("part-%d", i)}, "length": 1}
+	}
+	info := dict{"name": "Archive", "piece length": 1024, "pieces": strings.Repeat("x", 20), "files": files}
+	check := func(valid bool) {
+		t.Helper()
+		raw := encode(info)
+		sum := sha1.Sum(raw)
+		m, err := parseInfo(raw, string(sum[:]))
+		if (err == nil) != valid || !valid && m.Name != "" {
+			t.Fatal("wrong metadata disposition")
+		}
+	}
+	check(true)
+	files[100].(dict)["path.utf-8"] = []any{"underage", "sexually explicit"}
+	check(false)
+	delete(files[100].(dict), "path.utf-8")
+	info["name.utf-8"] = "underage_sexually_explicit"
+	check(false)
+}

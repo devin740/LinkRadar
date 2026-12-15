@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/devin740/LinkRadar/internal/version"
 	"log/slog"
 	"math/rand"
 	"os"
@@ -27,7 +26,9 @@ import (
 	"github.com/devin740/LinkRadar/internal/netsearch"
 	"github.com/devin740/LinkRadar/internal/render"
 	"github.com/devin740/LinkRadar/internal/settings"
+	"github.com/devin740/LinkRadar/internal/sources"
 	"github.com/devin740/LinkRadar/internal/sysstat"
+	"github.com/devin740/LinkRadar/internal/version"
 )
 
 const Version = version.Version
@@ -141,6 +142,20 @@ func (rt *Runtime) reclassifyOnRuleChange(ctx context.Context) {
 		ON CONFLICT (key) DO UPDATE SET value=excluded.value`, v)
 }
 
+func (rt *Runtime) lanes() map[string]int {
+	lanes := map[string]int{
+		jobs.LaneBackground:  rt.Cfg.WorkersBackground,
+		jobs.LaneInteractive: rt.Cfg.WorkersInteractive,
+		jobs.LaneCheck:       rt.Cfg.WorkersCheck,
+		jobs.LaneMaintenance: rt.Cfg.WorkersMaintenance,
+	}
+	// Web crawl jobs can occupy every background worker for minutes.
+	if sources.NativeDHTEnabled() && rt.Cfg.WorkersBackground > 0 {
+		lanes[jobs.LaneDHT] = 1
+	}
+	return lanes
+}
+
 // Run starts the scheduler and lane workers until ctx is cancelled.
 func (rt *Runtime) Run(ctx context.Context) error {
 	if err := rt.Pipeline.ReloadRules(ctx); err != nil {
@@ -150,12 +165,7 @@ func (rt *Runtime) Run(ctx context.Context) error {
 	rt.seedHarvestTopics(ctx)
 	rt.Event(ctx, "info", "worker_start", "", "worker started "+rt.Owner, map[string]any{"version": Version})
 	var wg sync.WaitGroup
-	lanes := map[string]int{
-		jobs.LaneBackground:  rt.Cfg.WorkersBackground,
-		jobs.LaneInteractive: rt.Cfg.WorkersInteractive,
-		jobs.LaneCheck:       rt.Cfg.WorkersCheck,
-		jobs.LaneMaintenance: rt.Cfg.WorkersMaintenance,
-	}
+	lanes := rt.lanes()
 	for lane, n := range lanes {
 		for i := 0; i < n; i++ {
 			wg.Add(1)
@@ -294,8 +304,7 @@ func (rt *Runtime) schedulerLoop(ctx context.Context) {
 }
 
 func (rt *Runtime) heartbeat(ctx context.Context) {
-	info, _ := json.Marshal(map[string]any{"lanes": map[string]int{"background": rt.Cfg.WorkersBackground, "interactive": rt.Cfg.WorkersInteractive,
-		"check": rt.Cfg.WorkersCheck, "maintenance": rt.Cfg.WorkersMaintenance}, "llm": rt.LLM.Enabled(), "sys": sysstat.Read(),
+	info, _ := json.Marshal(map[string]any{"lanes": rt.lanes(), "llm": rt.LLM.Enabled(), "sys": sysstat.Read(),
 		"render": rt.Render != nil})
 	_, _ = rt.Pool.Exec(ctx, `INSERT INTO worker_heartbeats (worker_id, role, version, started_at, seen_at, info) VALUES ($1,'worker',$2,$3,now(),$4)
 		ON CONFLICT (worker_id) DO UPDATE SET seen_at=now(), info=$4`, rt.Owner, Version, rt.startedAt, info)
@@ -374,13 +383,18 @@ func (rt *Runtime) scheduleTick(ctx context.Context) error {
 		rows.Close()
 		for _, d := range dues {
 			if d.incremental {
+				lane := jobs.LaneBackground
 				priority := 10
 				// DHT samples have a short useful lifetime. Keep the same
 				// per-source intervals, dedupe, cooldown and manual priority.
 				if d.kind == "native_dht" {
+					if !sources.NativeDHTEnabled() {
+						continue
+					}
+					lane = jobs.LaneDHT
 					priority = 15
 				}
-				if _, _, err := jobs.Enqueue(ctx, tx, jobs.Spec{Kind: "discover", Lane: jobs.LaneBackground, Priority: priority,
+				if _, _, err := jobs.Enqueue(ctx, tx, jobs.Spec{Kind: "discover", Lane: lane, Priority: priority,
 					Payload: map[string]string{"source_id": d.id, "mode": "incremental"}, DedupeKey: "discover:" + d.id + ":incremental", MaxAttempts: 4}); err != nil {
 					return err
 				}

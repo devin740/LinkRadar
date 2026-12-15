@@ -44,11 +44,26 @@ var BuiltinParents = map[string]string{
 }
 
 // FeaturesVersion changes whenever features change, so stored classifications are redone.
-const FeaturesVersion = "features-v10"
+const FeaturesVersion = "features-v12"
 
 // A title can describe the packaged work directly. These signals should not
 // fire on a footer or a recommendation list copied into the description.
 var titleFeatures = []feature{
+	f("movie", 1.4, "电影年份与主演", `[（(](?:19|20)\d{2}[)）]\s*[丨|]\s*\d(?:\.\d)?分.{0,56}主演`).unless(`电视剧|短剧|第.{1,4}[季集]`),
+	f("exam", 1.0, "备考资料", `(?:面试|雅思|托福|考研).{0,10}(?:真题|资料|题库)`),
+	f("k12", 1.1, "中小学教材", `(?:人教版|北师大版|苏教版|初中|高中).{0,24}(?:教材|教辅|真题|年级)`),
+	f("game", 1.25, "游戏追加内容", `(?:追加包|扩展包).{0,64}(?:track pack|rock band|dlc)|\b(?:track pack|expansion pack)\b.{0,32}\b(?:ps[2-5]|xbox|wii|steam|switch)\b`),
+
+	f("book", 1.15, "电子书格式组合", `\b(?:mobi|epub|azw3)\b.{1,15}\b(?:mobi|epub|azw3)\b|\bbook (?:of|on)\b.{1,90}\.pdf$|第\s*\d{1,3}(?:[-~～]\d{1,3})?\s*巻`).unless(`动画|\.mkv|\.mp4`),
+	f("sourcecode", 1.3, "项目源文件", `(?:毕设|毕业设计|课程设计).{0,14}(?:项目代码|源程序|源码)`),
+	f("course", 0.85, "班课", `系统课|考点班|冲刺班|专题班|精讲班`),
+	f("movie", 1.6, "电影评分与播放信息", `(?:19|20)\d{2}.{1,95}豆瓣(?:评分)?\s*[:：]\s*\d\.\d.{0,24}播放时间`).unless(`第.{1,4}[季集]|电视剧`),
+	f("tv", 1.1, "剧集总数", `(?:^|\s)(?:[1-9]\d?集(?:全|完结)?|[一二三四五六七八九两\d]+季全)$`).unless(`教程|有声|课程|广播剧|动漫|动画|短剧`),
+	f("video", 1.15, "广播视频与编码", `\b(?:1440|1920|1280|3840)[x×](?:720|1080|2160)\b.{0,28}\b(?:mpeg[24]|avc|hevc|h\.?26[45])\b`),
+	f("material", 1.2, "图像素材包", `\b(?:sprite|tileset|texture|icon|asset) packs?\b|\b(?:png|exr|jpeg) image sequence\b`),
+	f("dataset", 1.25, "书目数据", `書誌情報.{0,35}(?:zip|tsv|xlsx|csv)|bibliographic (?:records|data).{0,24}(?:csv|tsv|xml)`),
+	f("software", 1.1, "安装介质", `^(?:kde neon|linux mint|[a-z]+linux)\s+(?:\d{8}|\d+\.\d+(?:\.\d+)?)(?:\s+["a-z0-9.-]+)?$`),
+
 	f("k12", 1.3, "中高考学科资料", `(?:中考|高考)(?:语文|数学|英语|物理|化学|生物|历史|地理|政治).{0,45}(?:题型|教材|复习|试卷|真题|练习|考点)`).unless(`成人高考`),
 	f("software", 1.25, "发行版名称", `^(?:[a-z0-9][a-z0-9+.-]{1,20} linux|raspberry pi os|tuxedo os|elementary os|linux mint)(?: [0-9.]+)?$`).unless(`^(?:learn|install|using|mastering|learning|teach|understanding|exploring|for|with|to) `),
 	f("pcgame", 1.1, "游戏引擎发行包", `\b(?:[a-z0-9+.-]+ engine game|freeware (?:cd|floppy) version)\b`).unless(`\b(?:development|tutorial|guide|course|book)\b`),

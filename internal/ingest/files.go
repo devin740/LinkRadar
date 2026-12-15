@@ -42,7 +42,15 @@ func inferFileMetadata(m *Meta, links []parsedLink) {
 		if size > 0 && m.Size == 0 && len(links) == 1 {
 			m.Size = size
 		}
-		if name != "" && utf8.ValidString(name) && !strings.ContainsRune(name, 0) && !strings.EqualFold(path.Ext(name), ".torrent") {
+		// A descriptor can have a useful compound suffix (e.g. .iso.torrent).
+		// Keep its real name and never claim the torrent contents were inspected.
+		if suffix := path.Ext(name); strings.EqualFold(suffix, ".torrent") {
+			inner := path.Ext(strings.TrimSuffix(name, suffix))
+			if p.l.Provider != linkid.Direct || !linkid.DirectExts[strings.TrimPrefix(strings.ToLower(inner), ".")] {
+				continue
+			}
+		}
+		if name != "" && utf8.ValidString(name) && !strings.ContainsRune(name, 0) {
 			m.Files = append(m.Files, classify.File{Path: truncate(name, 300), Size: size})
 			if len(m.Files) >= 100 {
 				break

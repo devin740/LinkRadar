@@ -9,6 +9,7 @@ import (
 // Ignore sidecars and padding. A lone sample, subtitle or poster says little
 // about a collection. Unknown payloads (including zip) still dilute the vote.
 var sidecar = regexp.MustCompile("(?i)(^|/)(?:_+padding_file|\\.pad/|samples?/|sample[. _-]|thumbs\\.db|(?:cover|folder|poster|封面)\\.(?:jpe?g|png)|(?:readme|说明|必读)\\.)|\\.(?:srt|ass|ssa|vtt|nfo|md5|sfv|url|lnk|cue)$")
+var buildLog = regexp.MustCompile(`(?i)\.log\.(?:gz|bz2|xz|zst)$`)
 var episodeFile = regexp.MustCompile("(?i)(?:^|[^a-z0-9])s[0-9]{1,2}e[0-9]{1,3}\\b|第[0-9]{1,3}集")
 var releaseFile = regexp.MustCompile("(?i)\\b(720p|1080p|2160p|web-?dl|bluray|remux|bdrip)\\b")
 var lessonFile = regexp.MustCompile(`(?i)第\s*[0-9零一二三四五六七八九十百]{1,5}\s*[课讲]|\b(lesson|lecture|chapter)[- ._]*[0-9]+`)
@@ -19,6 +20,13 @@ var seasonEpisode = regexp.MustCompile(`(?i)(^|/)season[- .]*[0-9]{1,2}/(episode
 var dataArchive = regexp.MustCompile(`(?i)(?:\.(?:sql|jsonl|ndjson|geojson|shp|gpkg|parquet|fasta|fastq|fits|hdf5|osm\.pbf)\.(?:gz|bz2|xz|zst|zip)|^ne_(?:10|50|110)m_[a-z0-9_-]+\.zip)$`)
 var imageArchive = regexp.MustCompile(`(?i)(?:^|[-_. ])(?:amd64|x86[_-]64|i[3-6]86|aarch64|arm64|riscv64|ppc64le)(?:[-_. ][a-z0-9_-]+)*\.(?:iso|img|qcow2|vhdx?|vmdk)(?:\.(?:gz|xz|zip|zst))?$`)
 var windowsArchive = regexp.MustCompile(`(?i)(?:^|[-_. ])(?:mingw(?:32|64|-w64\w*)|win(?:32|64|dows)[-_. ](?:amd64|x86[_-]64|x64|arm64|x86))(?:[-_. ][a-z0-9_.-]*)?\.(?:zip|7z|rar)$`)
+
+var wikiDump = regexp.MustCompile(`(?i)^[a-z-]{2,18}wiki[a-z]*-(?:latest|\d{8})-.*\.(?:xml|json|txt)\.(?:gz|bz2|xz|zst)$`)
+var distroArchive = regexp.MustCompile(`(?i)^(?:(?:[a-z0-9]*linux|kali|ubuntu|[a-z]*bsd|debian|fedora|alpine|linuxmint|opensuse|neon|void|manjaro|arch|gentoo)[-_.].*\.(?:iso|img|qcow2)(?:\.(?:xz|gz|zip))?|(?:alpine|void|archlinux|gentoo|debian|ubuntu)[-_.].*(?:rootfs|uboot|platformfs|minirootfs|armv\d|riscv64|aarch64|x86_64|amd64).*\.tar\.(?:xz|gz|zst)|(?:7z|lzma)\d{3,5}[-_a-z0-9.]*\.(?:7z|tar\.(?:xz|bz2)))$`)
+var sourceArchive = regexp.MustCompile(`(?i)(?:[-_.](?:src|sources?)|^[a-z][\w+.-]{1,64}[-_](?:release[-_])?v?\d+(?:\.\d+){1,4}[a-z]?\.tar)\.(?:7z|zip|tar\.(?:gz|xz|bz2|zst)|gz|xz|bz2|zst)$`)
+var nonSourceArchive = regexp.MustCompile(`(?i)(?:amd64|arm64|x86|linux|windows|macos|dataset|rootfs|binaries)`)
+var audioBookArchive = regexp.MustCompile(`(?i)(?:^|[-_. ])(?:librivox|audiobook|m4b|vol\d+[-_].*?\d+kb[-_]mp3)(?:[-_. ].*)?\.(?:zip|7z|rar)$`)
+var videoArchive = regexp.MustCompile(`(?i)\.(?:mp4|mkv|avi|webm|mov)\.(?:zip|7z|rar)$`)
 
 type fileSummary struct {
 	shares         map[string]float64
@@ -37,7 +45,7 @@ func analyzeFiles(files []File) fileSummary {
 	var largest int64
 	for _, f := range files {
 		f.Path = strings.ReplaceAll(f.Path, "\\", "/")
-		if f.Path == "" || sidecar.MatchString(f.Path) {
+		if f.Path == "" || sidecar.MatchString(f.Path) || buildLog.MatchString(f.Path) {
 			continue
 		}
 		if f.Size <= 0 {
@@ -48,23 +56,44 @@ func analyzeFiles(files []File) fileSummary {
 		}
 		payload = append(payload, f)
 	}
+	// F-Droid and similar indexes publish matching binaries, source archives
+	// and build logs. Require the same package + version, not just any APK.
+	apks := map[string]bool{}
+	for _, f := range payload {
+		if ext(f.Path) == "apk" {
+			apks[strings.TrimSuffix(f.Path, path.Ext(f.Path))] = true
+		}
+	}
+	var paired float64
 	var total, episodes, lessons, releases, videos float64
-	var datasets, images, windows float64
+	var datasets, images, windows, sources, audiobooks float64
 	for _, f := range payload {
 		w := 1.0
 		if bySize {
 			w = float64(f.Size)
 		}
 		total += w
+		if ext(f.Path) == "torrent" {
+			f.Path = strings.TrimSuffix(f.Path, path.Ext(f.Path))
+		}
 		e := ext(f.Path)
 		r.shares[e] += w
 		switch e {
 		case "zip", "gz", "bz2", "xz", "zst", "7z", "rar", "iso", "img", "qcow2", "vhd", "vhdx", "vmdk":
 			name := path.Base(f.Path)
 			switch {
-			case dataArchive.MatchString(name):
+			case dataArchive.MatchString(name) || wikiDump.MatchString(name):
 				datasets += w
-			case imageArchive.MatchString(name):
+			case sourceArchive.MatchString(name) && !nonSourceArchive.MatchString(name):
+				sources += w
+				if base, ok := strings.CutSuffix(f.Path, "_src.tar.gz"); ok && apks[base] {
+					paired += w
+				}
+			case audioBookArchive.MatchString(name):
+				audiobooks += w
+			case videoArchive.MatchString(name):
+				videos += w
+			case imageArchive.MatchString(name) || distroArchive.MatchString(name):
 				images += w
 			case windowsArchive.MatchString(name):
 				windows += w
@@ -127,6 +156,12 @@ func analyzeFiles(files []File) fileSummary {
 		}
 	}
 	switch {
+	case paired > 0 && paired/total+r.shares["apk"] >= 0.65 && r.shares["apk"] < 0.65:
+		add("android", "同版本安装包和源码", 1.3)
+	case sources/total >= 0.65:
+		add("sourcecode", "源码归档", 1.35)
+	case audiobooks/total >= 0.65:
+		add("audiobook", "有声书压缩包", 1.3)
 	case datasets/total >= 0.65:
 		add("dataset", "压缩数据文件", 1.25)
 	case images/total >= 0.65:

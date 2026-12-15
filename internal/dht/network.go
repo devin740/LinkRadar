@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
+	"encoding/hex"
 	"net"
 	"net/netip"
 	"sort"
@@ -28,7 +29,8 @@ type node struct {
 }
 type answer struct {
 	node
-	r dict
+	r      dict
+	target string
 }
 type client struct {
 	conn          *net.UDPConn
@@ -38,6 +40,7 @@ type client struct {
 	allow         func(netip.AddrPort) bool
 	nodes         map[netip.Addr]node
 	stats         *Stats
+	dialTick      <-chan time.Time
 }
 
 func routers(ctx context.Context) []node {
@@ -89,17 +92,29 @@ func (c *client) learn(r answer) {
 	}
 }
 
+type query struct {
+	addr   netip.AddrPort
+	target string
+}
+
+func (c *client) round(ctx context.Context, method, target string, batch []node) []answer {
+	queries := make([]query, 0, len(batch))
+	for _, n := range batch {
+		queries = append(queries, query{n.addr, target})
+	}
+	return c.exchange(ctx, method, queries)
+}
+
 // One UDP socket, one small window of outstanding requests. Never reply to
 // queries or accept a response from a different address or transaction.
-func (c *client) round(ctx context.Context, method, target string, batch []node) []answer {
-	pending := map[string]netip.AddrPort{}
-	args := dict{"id": c.id}
+func (c *client) exchange(ctx context.Context, method string, batch []query) []answer {
+	pending := map[string]query{}
+	key := "target"
 	if method == "get_peers" {
-		args["info_hash"] = target
-	} else {
-		args["target"] = target
+		key = "info_hash"
 	}
 	for _, n := range batch {
+		args := dict{"id": c.id, key: n.target}
 		if ctx.Err() != nil || c.stats.Queries >= 100 {
 			break
 		}
@@ -118,7 +133,7 @@ func (c *client) round(ctx context.Context, method, target string, batch []node)
 		c.next = time.Now().Add(c.spacing)
 		c.stats.Queries++
 		if _, err := c.conn.WriteToUDPAddrPort(b, n.addr); err == nil {
-			pending[tx] = n.addr
+			pending[tx] = n
 		}
 	}
 	c.conn.SetReadDeadline(time.Now().Add(c.wait))
@@ -138,7 +153,8 @@ func (c *client) round(ctx context.Context, method, target string, batch []node)
 			continue
 		}
 		tx, _ := m["t"].(string)
-		if pending[tx] != from {
+		q, matched := pending[tx]
+		if !matched || q.addr != from {
 			continue
 		}
 		if m["y"] == "e" {
@@ -151,7 +167,7 @@ func (c *client) round(ctx context.Context, method, target string, batch []node)
 			continue
 		}
 		delete(pending, tx)
-		result := answer{node{id, from}, r}
+		result := answer{node{id, from}, r, q.target}
 		c.learn(result)
 		c.stats.Replies++
 		out = append(out, result)
@@ -178,37 +194,62 @@ func (c *client) closest(target string, asked map[netip.Addr]bool) []node {
 	return set[:min(len(set), 4)]
 }
 
-func (c *client) peers(ctx context.Context, hash string, issuer netip.AddrPort) []netip.AddrPort {
-	asked := map[netip.Addr]bool{}
-	seen := map[netip.Addr]bool{}
-	var peers []netip.AddrPort
-	for round := 0; round < 6 && len(peers) < 4 && ctx.Err() == nil && c.stats.Queries < 100; round++ {
-		var batch []node
-		if round == 0 && c.allow(issuer) {
-			asked[issuer.Addr()] = true
-			batch = append(batch, node{addr: issuer})
+// Query the node that supplied each sample first. Lookup targets share
+// one receive window, but replies are tied to both transaction and sender.
+// Only sparse results need additional Kademlia hops.
+func (c *client) peerBatch(ctx context.Context, tasks []pending) map[string][]netip.AddrPort {
+	peers := map[string][]netip.AddrPort{}
+	asked := map[string]map[netip.Addr]bool{}
+	for _, t := range tasks {
+		asked[t.Hash] = map[netip.Addr]bool{}
+	}
+	for hop := 0; hop < 4 && c.stats.Queries < 100 && ctx.Err() == nil; hop++ {
+		var batch []query
+		for _, t := range tasks {
+			if len(peers[t.Hash]) >= 2 || (hop >= 2 && len(peers[t.Hash]) > 0) {
+				continue
+			}
+			visited := asked[t.Hash]
+			raw, _ := hex.DecodeString(t.Hash)
+			target := string(raw)
+			if hop == 0 && c.allow(t.From) {
+				visited[t.From.Addr()] = true
+				batch = append(batch, query{t.From, target})
+				continue
+			}
+			nodes := c.closest(target, visited)
+			for _, n := range nodes[:min(len(nodes), 3)] {
+				visited[n.addr.Addr()] = true
+				batch = append(batch, query{n.addr, target})
+			}
 		}
-		batch = append(batch, c.closest(hash, asked)...)
 		if len(batch) == 0 {
 			break
 		}
-		for _, n := range batch {
-			asked[n.addr.Addr()] = true
-		}
-		for _, ans := range c.round(ctx, "get_peers", hash, batch) {
+		for _, ans := range c.exchange(ctx, "get_peers", batch) {
+			key := hex.EncodeToString([]byte(ans.target))
 			values, _ := ans.r["values"].([]any)
-			for _, raw := range values {
-				s, _ := raw.(string)
+			for _, v := range values {
+				if len(peers[key]) >= 4 {
+					break
+				}
+				s, _ := v.(string)
 				ap := compact(s)
-				if c.allow(ap) && !seen[ap.Addr()] {
-					seen[ap.Addr()] = true
-					peers = append(peers, ap)
+				if !c.allow(ap) {
+					continue
+				}
+				duplicate := false
+				for _, p := range peers[key] {
+					if p.Addr() == ap.Addr() {
+						duplicate = true
+						break
+					}
+				}
+				if !duplicate {
+					peers[key] = append(peers[key], ap)
 					c.stats.Peers++
 				}
 			}
-		}
-		if len(peers) > 0 && round >= 1 {
-			break
 		}
 	}
 	return peers

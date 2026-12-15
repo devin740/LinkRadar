@@ -288,3 +288,26 @@ func TestRepeatedPromoDoesNotPublishEmptyResource(t *testing.T) {
 		t.Fatal("missing evidence or dangling resource")
 	}
 }
+
+func TestCompoundTorrentNameIsOnlyAHint(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.New(t)
+	p := New(pool, Options{AutoPublish: true})
+	if err := p.ReloadRules(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for i, tc := range []struct{ file, want string }{
+		{"alpine-standard-3.25.1-armv7.iso.torrent", "software"},
+		{"01a21111-1111-7111-9912-7ff8cc8077e2.torrent", "uncategorized"},
+	} {
+		r, err := p.Ingest(ctx, Candidate{Title: fmt.Sprintf("Package %c", 'A'+i), SourceID: "fixture", ItemKey: tc.file, Links: []CandidateLink{{URI: "https://example.org/" + tc.file}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cat string
+		var fetched bool
+		if err = pool.QueryRow(ctx, `select category,meta ? 'metadata_fetched_at' from resources where id=$1`, r.ResourceID).Scan(&cat, &fetched); err != nil || cat != tc.want || fetched {
+			t.Fatalf("file=%s category=%s fetched=%v error=%v", tc.file, cat, fetched, err)
+		}
+	}
+}

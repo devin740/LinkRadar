@@ -12,12 +12,14 @@ import (
 	"math"
 	"net"
 	"net/netip"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/devin740/LinkRadar/internal/classify"
+	"github.com/devin740/LinkRadar/internal/textsearch"
 )
 
 const (
@@ -26,6 +28,19 @@ const (
 )
 
 var errMetadata = errors.New("invalid or unavailable torrent metadata")
+
+// Reject high-risk labels before staging. Match age and explicit language
+// together, not a lone age reference in an educational title.
+var (
+	minorSignal    = regexp.MustCompile(`\b(?:pre[ -]?teens?|underage|minors?|child(?:ren)?|kids?)\b|\b(?:[0-9]|1[0-7])\s*(?:yo|years? old)\b|未成年|儿童|幼童|児童`)
+	explicitSignal = regexp.MustCompile(`\b(?:nudes?|porn(?:ography|ographic)?|sexually explicit|xxx)\b|色情|裸照|ポルノ`)
+	abuseLabel     = regexp.MustCompile(`\b(?:pthc|childporn|csam)\b|儿童色情|児童ポルノ`)
+)
+
+func unsafeLabel(s string) bool {
+	s = strings.ReplaceAll(textsearch.Normalize(s), "_", " ")
+	return abuseLabel.MatchString(s) || (minorSignal.MatchString(s) && explicitSignal.MatchString(s))
+}
 
 type Metadata struct {
 	Hash, Name, Status string
@@ -42,6 +57,28 @@ func component(raw any) (string, bool) {
 	}
 	s = strings.TrimSpace(s)
 	return s, s != "" && s != "." && s != ".."
+}
+
+func metadataPath(raw any) (string, bool) {
+	path, _ := raw.([]any)
+	if len(path) == 0 || len(path) > 64 {
+		return "", false
+	}
+	var p strings.Builder
+	for i, seg := range path {
+		part, ok := component(seg)
+		if !ok {
+			return "", false
+		}
+		if i > 0 {
+			p.WriteByte('/')
+		}
+		p.WriteString(part)
+		if p.Len() > 4096 {
+			return "", false
+		}
+	}
+	return p.String(), true
 }
 
 func parseInfo(raw []byte, hash string) (Metadata, error) {
@@ -63,10 +100,13 @@ func parseInfo(raw []byte, hash string) (Metadata, error) {
 		return fail()
 	}
 	name, ok := component(info["name"])
-	if !ok {
+	if !ok || unsafeLabel(name) {
 		return fail()
 	}
 	if alias, valid := component(info["name.utf-8"]); valid {
+		if unsafeLabel(alias) {
+			return fail()
+		}
 		name = alias
 	}
 	out.Name = name
@@ -85,26 +125,18 @@ func parseInfo(raw []byte, hash string) (Metadata, error) {
 				return fail()
 			}
 			out.Size += size
-			path, _ := file["path"].([]any)
-			if len(path) == 0 || len(path) > 64 {
+			path, ok := metadataPath(file["path"])
+			if !ok || unsafeLabel(name+"/"+path) {
 				return fail()
 			}
-			var p strings.Builder
-			for i, seg := range path {
-				part, ok := component(seg)
-				if !ok {
-					return fail()
-				}
-				if i > 0 {
-					p.WriteByte('/')
-				}
-				p.WriteString(part)
-				if p.Len() > 4096 {
+			if alias, exists := file["path.utf-8"]; exists {
+				path, ok = metadataPath(alias)
+				if !ok || unsafeLabel(name+"/"+path) {
 					return fail()
 				}
 			}
 			if len(out.Files) < 100 {
-				out.Files = append(out.Files, classify.File{Path: p.String(), Size: size})
+				out.Files = append(out.Files, classify.File{Path: path, Size: size})
 			}
 		}
 	} else {

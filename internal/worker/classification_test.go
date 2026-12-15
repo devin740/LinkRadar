@@ -30,6 +30,7 @@ func TestRepairLegacyNameKeysAndPreserveCategoryLocks(t *testing.T) {
 }
 
 func TestStagingAndNativeDiscoveryPriority(t *testing.T) {
+	t.Setenv("LR_NATIVE_DHT", "true")
 	ctx := context.Background()
 	rt := New(testdb.New(t), &config.Config{})
 	if _, err := rt.Pool.Exec(ctx, `insert into sources(id,kind,name,enabled,interval_seconds,next_run_at) values
@@ -40,6 +41,10 @@ insert into staged_items(source_id,item_key,payload) values ('sample-dht','examp
 	}
 	if err := rt.scheduleTick(ctx); err != nil {
 		t.Fatal(err)
+	}
+	var lane string
+	if err := rt.Pool.QueryRow(ctx, `select lane from jobs where dedupe_key='discover:sample-dht:incremental'`).Scan(&lane); err != nil || lane != "native_dht" {
+		t.Fatalf("lane %s %v", lane, err)
 	}
 	var keys []string
 	err := rt.Pool.QueryRow(ctx, `select array_agg(dedupe_key order by priority desc) from jobs

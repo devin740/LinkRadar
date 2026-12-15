@@ -248,7 +248,13 @@ func (rt *Runtime) handleDiscover(ctx context.Context, j *jobs.Job) (Outcome, er
 			}
 		}
 		if staged > 0 {
-			if _, _, err := jobs.Enqueue(ctx, tx, jobs.Spec{Kind: "ingest_staged", Lane: jobs.LaneBackground, Priority: stagingPriority, DedupeKey: "ingest_staged"}); err != nil {
+			spec := jobs.Spec{Kind: "ingest_staged", Lane: jobs.LaneBackground, Priority: stagingPriority, DedupeKey: "ingest_staged"}
+			if src.Kind == "native_dht" {
+				spec.Lane = jobs.LaneDHT
+				spec.DedupeKey = "ingest_staged:" + src.ID
+				spec.Payload = map[string]string{"source_id": src.ID}
+			}
+			if _, _, err := jobs.Enqueue(ctx, tx, spec); err != nil {
 				return err
 			}
 		}
@@ -363,11 +369,19 @@ func (rt *Runtime) finishRun(ctx context.Context, runID int64, src sources.Sourc
 // ---------------- staged items -> library ----------------
 
 func (rt *Runtime) handleIngestStaged(ctx context.Context, j *jobs.Job) (Outcome, error) {
+	var filter string
+	if j != nil && j.Lane == jobs.LaneDHT {
+		var p discoverPayload
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return Outcome{}, err
+		}
+		filter = p.SourceID
+	}
 	total := map[string]int{}
 	for round := 0; round < 40 && ctx.Err() == nil; round++ {
 		n := 0
 		err := pgx.BeginFunc(ctx, rt.Pool, func(tx pgx.Tx) error {
-			rows, err := tx.Query(ctx, `SELECT id, run_id, payload, attempts FROM staged_items WHERE state='pending' AND (attempts = 0 OR now() - created_at > attempts * interval '2 minutes') ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED`)
+			rows, err := tx.Query(ctx, `SELECT id, run_id, payload, attempts FROM staged_items WHERE state='pending' AND ($1::text='' OR source_id=$1) AND (attempts = 0 OR now() - created_at > attempts * interval '2 minutes') ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED`, filter)
 			if err != nil {
 				return err
 			}

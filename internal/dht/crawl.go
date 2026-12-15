@@ -31,7 +31,7 @@ type Cursor struct {
 	Routers  []netip.AddrPort `json:"routers,omitempty"`
 }
 type Stats struct {
-	Queries, Datagrams, Replies, Samples, Hashes, Known, Lookups, Peers, Connections, Verified int
+	Queries, Datagrams, Replies, Samples, Hashes, Known, Lookups, WithPeers, Peers, Connections, Verified, Expired int
 }
 
 func Crawl(ctx context.Context, opts Options, cur *Cursor) ([]Metadata, Stats, error) {
@@ -114,9 +114,15 @@ func crawl(ctx context.Context, opts Options, cur *Cursor, allow func(netip.Addr
 	for _, task := range cur.Queue {
 		seen[task.Hash] = true
 	}
-	// Drain the backlog before requesting more samples. One reply can
-	// contain hundreds of hashes, many of which go stale in a long queue.
-	if len(cur.Queue) < 2*min(max(opts.Lookups, 1), 12) {
+	// A queue full of retries should not suppress fresh samples.
+	limit := min(max(opts.Lookups, 1), 16)
+	fresh := 0
+	for _, t := range cur.Queue {
+		if t.Attempts == 0 {
+			fresh++
+		}
+	}
+	if fresh < limit && len(cur.Queue) < 48 {
 		c.sample(ctx, min(max(opts.Samples, 1), 32), cur, seen, &active)
 	}
 	if len(active) > 0 {
@@ -126,33 +132,111 @@ func crawl(ctx context.Context, opts Options, cur *Cursor, allow func(netip.Addr
 			cur.Routers = append(cur.Routers, active[i])
 		}
 	}
-	var out []Metadata
-	var retry []pending
-	for len(cur.Queue) > 0 && stats.Lookups < min(max(opts.Lookups, 1), 12) && stats.Queries < 100 && ctx.Err() == nil {
-		task := cur.Queue[0]
-		cur.Queue = cur.Queue[1:]
-		h, err := hex.DecodeString(task.Hash)
-		if err != nil || len(h) != 20 {
-			continue
-		}
-		if opts.Known != nil && opts.Known(ctx, task.Hash) {
-			stats.Known++
-			continue
-		}
-		stats.Lookups++
-		peers := c.peers(ctx, string(h), task.From)
-		meta, ok := c.fetchFromPeers(ctx, peers, string(h))
-		if ok {
-			stats.Verified++
-			out = append(out, meta)
-		}
-		if !ok && task.Attempts < 1 {
-			task.Attempts++
-			retry = append(retry, task)
+	out := c.resolve(ctx, cur, opts, limit)
+	return out, stats, nil
+}
+
+// Reserve part of each run for retries without delaying new samples behind
+// every unreachable swarm from the previous run. Preserve FIFO within each group.
+func ordered(queue []pending, limit int) []pending {
+	var fresh, retry []pending
+	for _, t := range queue {
+		if t.Attempts == 0 {
+			fresh = append(fresh, t)
+		} else {
+			retry = append(retry, t)
 		}
 	}
-	cur.Queue = append(cur.Queue, retry...)
-	return out, stats, nil
+	n := min(len(fresh), limit-limit/4)
+	return append(append(append([]pending{}, fresh[:n]...), retry...), fresh[n:]...)
+}
+
+func (c *client) resolve(ctx context.Context, cur *Cursor, opts Options, limit int) []Metadata {
+	type result struct {
+		task        pending
+		meta        Metadata
+		attempts    int
+		interrupted bool
+	}
+	// Only the caller owns the UDP socket, routing table, stats and cursor.
+	// Each worker has a private counter and shares the TCP pacing clock.
+	tick := time.NewTicker(max(200*time.Millisecond, c.spacing))
+	defer tick.Stop()
+	results := make(chan result, limit)
+	slots := make(chan struct{}, 3)
+	cur.Queue = ordered(cur.Queue, limit)
+	submitted := 0
+	for len(cur.Queue) > 0 && c.stats.Lookups < limit && c.stats.Queries < 100 && ctx.Err() == nil {
+		var tasks []pending
+		for len(cur.Queue) > 0 && len(tasks) < min(6, 100-c.stats.Queries) && c.stats.Lookups < limit && ctx.Err() == nil {
+			task := cur.Queue[0]
+			cur.Queue = cur.Queue[1:]
+			h, err := hex.DecodeString(task.Hash)
+			if err != nil || len(h) != 20 {
+				continue
+			}
+			if opts.Known != nil && opts.Known(ctx, task.Hash) {
+				c.stats.Known++
+				continue
+			}
+			c.stats.Lookups++
+			tasks = append(tasks, task)
+		}
+		peers := c.peerBatch(ctx, tasks)
+		for _, task := range tasks {
+			submitted++
+			if len(peers[task.Hash]) == 0 {
+				results <- result{task: task, interrupted: ctx.Err() != nil}
+				continue
+			}
+			c.stats.WithPeers++
+			worker := client{allow: c.allow, spacing: c.spacing, stats: &Stats{}, dialTick: tick.C}
+			go func(t pending, addrs []netip.AddrPort) {
+				slots <- struct{}{}
+				defer func() { <-slots }()
+				h, _ := hex.DecodeString(t.Hash)
+				m, _ := worker.fetchFromPeers(ctx, addrs, string(h))
+				results <- result{t, m, worker.stats.Connections, ctx.Err() != nil}
+			}(task, peers[task.Hash])
+		}
+	}
+	var out []Metadata
+	for i := 0; i < submitted; i++ {
+		r := <-results
+		c.stats.Connections += r.attempts
+		if r.meta.Hash != "" {
+			c.stats.Verified++
+			out = append(out, r.meta)
+		} else if r.interrupted || r.task.Attempts == 0 {
+			if !r.interrupted {
+				r.task.Attempts++
+			}
+			cur.Queue = append(cur.Queue, r.task)
+		}
+	}
+	// Retain at most one round of failed lookups. A long tail of dead
+	// swarms must not consume all queue slots and starve new BEP 51 samples.
+	cur.Queue, c.stats.Expired = trimRetries(cur.Queue, limit)
+	return out
+}
+
+func trimRetries(queue []pending, limit int) ([]pending, int) {
+	count := 0
+	for _, task := range queue {
+		if task.Attempts > 0 {
+			count++
+		}
+	}
+	drop := max(0, count-limit)
+	keep := queue[:0]
+	for _, task := range queue {
+		if task.Attempts != 0 && drop > 0 {
+			drop--
+			continue
+		}
+		keep = append(keep, task)
+	}
+	return keep, len(queue) - len(keep)
 }
 
 // At most two staggered connections per hash, four attempts in total.
@@ -167,14 +251,22 @@ func (c *client) fetchFromPeers(ctx context.Context, peers []netip.AddrPort, has
 	var next time.Time
 	active := 0
 	for active > 0 || (len(peers) > 0 && ctx.Err() == nil) {
-		var launch <-chan time.Time
+		var launch, wait <-chan time.Time
 		if active < 2 && len(peers) > 0 && ctx.Err() == nil {
-			launch = time.After(max(0, time.Until(next)))
+			if c.dialTick == nil {
+				launch = time.After(max(0, time.Until(next)))
+			} else if d := time.Until(next); d > 0 {
+				wait = time.After(d)
+			} else {
+				launch = c.dialTick
+			}
 		}
-		if active == 0 && launch == nil {
+		if active == 0 && launch == nil && wait == nil {
 			break
 		}
 		select {
+		case <-wait:
+			continue
 		case <-launch:
 			if ctx.Err() != nil {
 				continue

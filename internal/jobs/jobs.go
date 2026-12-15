@@ -21,6 +21,7 @@ import (
 
 const (
 	LaneBackground  = "background"
+	LaneDHT         = "native_dht"
 	LaneInteractive = "interactive"
 	LaneCheck       = "check"
 	LaneMaintenance = "maintenance"

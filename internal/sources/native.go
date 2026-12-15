@@ -51,7 +51,7 @@ func (*NativeDHT) Discover(ctx context.Context, env *Env, mode string, raw json.
 	res := &Result{Stats: Stats{Requests: stat.Queries + stat.Connections, ListPages: stat.Samples, ListItems: stat.Hashes,
 		Skipped: stat.Known, NewItems: stat.Lookups, DetailPages: stat.Connections, DetailErrors: stat.Connections - stat.Verified,
 		Candidates: len(items), Links: len(items)}}
-	res.Notes = []string{fmt.Sprintf("DHT UDP=%d/%d replies=%d samples=%d hashes=%d queued=%d lookups=%d peers=%d connections=%d verified=%d", stat.Datagrams, stat.Queries, stat.Replies, stat.Samples, stat.Hashes, len(cur.Queue), stat.Lookups, stat.Peers, stat.Connections, stat.Verified)}
+	res.Notes = []string{fmt.Sprintf("DHT UDP=%d/%d replies=%d samples=%d hashes=%d queued=%d lookups=%d peers=%d connections=%d verified=%d with_peers=%d known=%d expired=%d", stat.Datagrams, stat.Queries, stat.Replies, stat.Samples, stat.Hashes, len(cur.Queue), stat.Lookups, stat.Peers, stat.Connections, stat.Verified, stat.WithPeers, stat.Known, stat.Expired)}
 	if len(items) == 0 {
 		res.ZeroReason = ZeroNoUpdates
 		if stat.Replies == 0 {
