@@ -651,7 +651,8 @@ func catIcon(slug string) string {
 		"movie": "🎞️", "tv": "📺", "anime": "🧸", "variety": "🎤", "documentary": "🌍", "shortdrama": "📱",
 		"windows": "🪟", "macos": "🍎", "android": "🤖", "ios": "📲", "exam": "📝", "programming": "💻", "language": "🗣️",
 		"novel": "📖", "audiobook": "🎧", "lossless": "💿", "sourcecode": "🧩", "k12": "✏️", "skill": "🛠️",
-		"material": "🎨", "wallpaper": "🖼️", "template": "🧰", "font": "🔤", "pcgame": "🖥️", "consolegame": "🕹️", "mobilegame": "📱"}[slug]; ok {
+		"material": "🎨", "wallpaper": "🖼️", "template": "🧰", "font": "🔤",
+		"ppt": "📊", "paper": "📑", "office-doc": "🗂️", "literature": "📜", "techbook": "🧠", "ost": "🎼", "instrumental": "🎹", "kids-song": "🧸", "game-tools": "🔧", "pcgame": "🖥️", "consolegame": "🕹️", "mobilegame": "📱"}[slug]; ok {
 		return v
 	}
 	return "📁"

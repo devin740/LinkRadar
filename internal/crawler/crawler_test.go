@@ -145,3 +145,21 @@ func TestTrapURLs(t *testing.T) {
 		t.Errorf("tracking param kept: %s", n)
 	}
 }
+
+func TestFormatLabels(t *testing.T) {
+	for _, l := range []string{"MP3 (320 kbps)", "WAV (1411 kbps)", "Download x64", "下载 64位", "mp3"} {
+		if !reFormatLabel.MatchString(l) {
+			t.Errorf("format label not recognised: %q", l)
+		}
+	}
+	for _, l := range []string{"Sound Booster 1.11", "三体 全集", "Windows 11 24H2 ISO"} {
+		if reFormatLabel.MatchString(l) {
+			t.Errorf("real title taken for a format label: %q", l)
+		}
+	}
+	for _, tt := range []string{"Nothing here yet...", "This profile's section is private", "_Varyag_'s reviews on GOG.com"} {
+		if !reJunkPage.MatchString(tt) {
+			t.Errorf("junk page title not recognised: %q", tt)
+		}
+	}
+}

@@ -728,7 +728,9 @@ var genericLabel = map[string]bool{"下载": true, "下载地址": true, "点击
 // harvestLinks extracts netdisk/magnet links from the page into the resource library.
 func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, base *url.URL, doc *goquery.Document, m pageMeta, st *runStats) int {
 	found := linkid.ExtractHTML(doc.Find("body"))
-	found = append(found, directLinks(base, doc, found)...)
+	if !reJunkPage.MatchString(m.Title) {
+		found = append(found, directLinks(base, doc, found)...)
+	}
 	if len(found) == 0 {
 		return 0
 	}
@@ -743,7 +745,11 @@ func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, base
 	for _, f := range found {
 		k := f.Link.Provider + "|" + f.Link.Identity
 		seen[k]++
-		if seen[k] <= 2 {
+		limit := 2
+		if f.Link.Provider == linkid.Direct {
+			limit = 1
+		}
+		if seen[k] <= limit {
 			kept = append(kept, f)
 		}
 	}
@@ -833,15 +839,26 @@ func directLinks(base *url.URL, doc *goquery.Document, have []linkid.Found) []li
 			return true
 		}
 		seen[l.Provider+"|"+l.Identity] = true
+		// site chrome (menus, headers, footers, sidebars) carries installers and app links
+		// repeated on every page, not resources
+		if a.Closest("nav, header, footer, aside, [role=navigation], .footer, .header, .navbar, .menu, .sidebar").Length() > 0 {
+			return true
+		}
 		label := strings.Join(strings.Fields(a.Text()), " ")
-		if n := len([]rune(label)); n < 4 || genericLabel[strings.ToLower(label)] || strings.Contains(label, "下载") && n < 8 {
-			label = linkid.FileName(l)
+		if n := len([]rune(label)); n < 4 || genericLabel[strings.ToLower(label)] || strings.Contains(label, "下载") && n < 8 || reFormatLabel.MatchString(label) {
+			label = linkid.FileTitle(l)
 		}
 		out = append(out, linkid.Found{Link: l, Evidence: "anchor_href", Label: label})
 		return true
 	})
 	return out
 }
+
+// reFormatLabel: anchor texts that only name a format or quality ("MP3 (320 kbps)", "Download x64").
+var reFormatLabel = regexp.MustCompile(`(?i)^\s*(download|get|mirror|direct|free|下载|高速下载|本地下载|普通下载)?\s*(mp3|wav|flac|ape|m4a|aac|ogg|mp4|mkv|avi|zip|rar|7z|exe|msi|apk|dmg|iso|torrent|epub|mobi|azw3|x64|x86|32|64|win|mac|linux|android|ios)?(\s*[\(（]?[\d.]+\s*(kbps|khz|mb|gb|bit)[\)）]?)*\s*(版|位|bit)?\s*$`)
+
+// reJunkPage: page titles that are errors, empty states or account pages, never resources.
+var reJunkPage = regexp.MustCompile(`(?i)nothing here|is private|not found|404|page not found|access denied|reviews on|'s profile|sign in|log in|登录|注册|页面不存在|找不到页面|无权访问`)
 
 var reLabelNoise = regexp.MustCompile(`(?i)\s*(提取码|访问码|密码|pwd|code)\s*[:：=]?\s*[a-z0-9]{4,8}|(https?://|magnet:)\S+|[（(]?(百度|夸克|阿里|迅雷|天翼|UC|115|123)(网盘|云盘|云)[)）]?`)
 

@@ -31,6 +31,7 @@ func filterFromQuery(q url.Values) Filter {
 		Genre:    q.Get("genre"),
 		Region:   q.Get("region"),
 		Year:     q.Get("year"),
+		Format:   q.Get("fmt"),
 		Provider: q.Get("provider"),
 		Check:    q.Get("check"),
 		Days:     atoiDefault(q.Get("days"), 0),
@@ -139,9 +140,12 @@ func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	genres, regions, years := s.facets(ctx, members)
+	section := sectionFor(slug)
+	if top != nil {
+		section = sectionFor(top.Slug)
+	}
 	s.render(w, r, "list", name, map[string]any{"Heading": name, "Listing": l, "Categories": cats, "Top": top, "Providers": s.providers(ctx), "Slug": slug,
-		"Tags": otherTags(s.topTags(ctx, members)), "Genres": genres, "Regions": regions, "Years": years})
+		"Tags": otherTags(section, s.topTags(ctx, members)), "Facets": s.facetGroups(ctx, section, members)})
 }
 
 func (s *Server) topTagsDB(ctx context.Context, cats []string) []string {
@@ -586,15 +590,23 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	logErr(r, err)
 }
 
-// otherTags drops tags that already have their own facet row (genres, regions, years).
-func otherTags(tags []string) []string {
-	facet := map[string]bool{}
+// otherTags keeps the tags that have no facet row of their own in this section and are
+// not another section's vocabulary (a film genre is not a tag of software).
+func otherTags(section string, tags []string) []string {
+	foreign := map[string]bool{}
 	for _, v := range append(append([]string{}, classify.Genres...), classify.Regions...) {
-		facet[v] = true
+		foreign[v] = true
+	}
+	for sec := range classify.Sections {
+		for _, d := range classify.Sections[sec] {
+			for _, t := range d.Terms {
+				foreign[t.Tag] = true
+			}
+		}
 	}
 	var out []string
 	for _, t := range tags {
-		if facet[t] || len(t) == 4 && t[0] >= '0' && t[0] <= '9' {
+		if foreign[t] || classify.DimensionOf(section, t) != "" || len(t) == 4 && t[0] >= '0' && t[0] <= '9' {
 			continue
 		}
 		out = append(out, t)

@@ -259,35 +259,45 @@ func (a *githubAdapter) store(ctx context.Context, items []ghRepo) (saved, creat
 	return saved, created, err
 }
 
-// reclassify redoes classifications made by an older taxonomy version (bounded per run).
+// reclassify redoes classifications made by an older taxonomy version (bounded per run;
+// one UPDATE per resulting category, so a whole pass over the catalogue takes a few runs).
 func (a *githubAdapter) reclassify(ctx context.Context) int {
-	rows, err := a.rt.Pool.Query(ctx, `SELECT id, full_name, description, language, topics FROM repos WHERE cat_version <> $1 LIMIT 5000`, codecat.Version)
+	rows, err := a.rt.Pool.Query(ctx, `SELECT id, full_name, description, language, topics FROM repos WHERE cat_version <> $1 LIMIT 20000`, codecat.Version)
 	if err != nil {
 		return 0
 	}
-	type item struct {
-		id   int64
-		path []string
-		r    codecat.Result
+	type group struct {
+		ids   []int64
+		score int
 	}
-	var items []item
+	groups := map[string]*group{}
+	n := 0
 	for rows.Next() {
 		var id int64
 		var r codecat.Repo
-		if rows.Scan(&id, &r.Name, &r.Description, &r.Language, &r.Topics) == nil {
-			cr := codecat.Classify(r)
-			p := []string{}
-			for _, c := range codecat.Path(cr.Slug) {
-				p = append(p, c.Slug)
-			}
-			items = append(items, item{id, p, cr})
+		if rows.Scan(&id, &r.Name, &r.Description, &r.Language, &r.Topics) != nil {
+			continue
 		}
+		cr := codecat.Classify(r)
+		key := cr.Slug + "|" + strconv.Itoa(cr.Score)
+		g := groups[key]
+		if g == nil {
+			g = &group{score: cr.Score}
+			groups[key] = g
+		}
+		g.ids = append(g.ids, id)
+		n++
 	}
 	rows.Close()
-	for _, it := range items {
-		_, _ = a.rt.Pool.Exec(ctx, `UPDATE repos SET category=$2, cat_path=$3, cat_score=$4, cat_version=$5 WHERE id=$1`, it.id, it.r.Slug, it.path, it.r.Score, codecat.Version)
+	for key, g := range groups {
+		slug, _, _ := strings.Cut(key, "|")
+		p := []string{}
+		for _, c := range codecat.Path(slug) {
+			p = append(p, c.Slug)
+		}
+		_, _ = a.rt.Pool.Exec(ctx, `UPDATE repos SET category=$2, cat_path=$3, cat_score=$4, cat_version=$5 WHERE id = ANY($1)`, g.ids, slug, p, g.score, codecat.Version)
 	}
-	return len(items)
+	return n
 }
 
 func truncateRunes(s string, n int) string {

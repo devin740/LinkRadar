@@ -349,3 +349,43 @@ tr.pinned td { background: color-mix(in srgb, var(--accent-weak) 45%, transparen
 .repo-desc { margin: 3px 0 0; font-size: .86rem; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .repo-stars { font-weight: 600; color: var(--text); font-size: .86rem; }
 .lang-dot { background: var(--series-1) !important; }
+
+/* dropdown with categories on the left and the section's facets on the right */
+.mega-split { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 26px; }
+.mega-label { font-size: .74rem; color: var(--text-3); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 6px; }
+.mega-cats { display: flex; flex-direction: column; border-right: 1px solid var(--line); padding-right: 18px; }
+.primary-nav .mega .mega-cats a { display: flex; justify-content: space-between; gap: 10px; padding: 6px 8px; border-radius: 8px; color: var(--text); font-size: .9rem; }
+.primary-nav .mega .mega-cats a:hover { background: var(--surface-2); color: var(--accent); }
+.mega-cats small { color: var(--text-3); }
+.mega-groups { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.mega-chips { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+.primary-nav .mega .mega-chips a { padding: 3px 10px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); font-size: .84rem; }
+.primary-nav .mega .mega-chips a:hover { color: var(--accent); background: var(--accent-weak); }
+.mega-cols { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+
+/* ---------- resource / repository card grid: 4 per row, every card the same size ---------- */
+.res-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.res-card { position: relative; display: flex; flex-direction: column; gap: 8px; height: 168px; padding: 14px 14px 12px; min-width: 0;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); transition: border-color .15s, box-shadow .15s, transform .15s; }
+.res-card:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); box-shadow: var(--shadow); transform: translateY(-1px); }
+.rc-link { position: absolute; inset: 0; z-index: 1; border-radius: inherit; }
+.res-card a:not(.rc-link) { position: relative; z-index: 2; }
+.rc-top { display: flex; align-items: center; gap: 8px; min-width: 0; height: 24px; }
+.rc-ico { width: 24px; height: 24px; flex: none; display: grid; place-items: center; font-size: .95rem; border-radius: 7px; background: var(--surface-2); }
+.rc-top .pill { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60%; }
+.rc-chk { margin-left: auto; white-space: nowrap; }
+.rc-title { margin: 0; font-size: .95rem; font-weight: 600; line-height: 1.4; height: 2.8em; color: var(--text);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-all; }
+.res-card:hover .rc-title { color: var(--accent); }
+.rc-title.rc-one { height: 1.4em; -webkit-line-clamp: 1; }
+.rc-desc { margin: 0; font-size: .82rem; color: var(--text-2); line-height: 1.45; height: 2.9em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.rc-meta { display: flex; align-items: center; gap: 4px 10px; height: 20px; overflow: hidden; flex-wrap: wrap; }
+.rc-foot { margin-top: auto; display: flex; justify-content: space-between; gap: 8px; font-size: .78rem; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.repo-card { height: 188px; }
+@media (max-width: 1200px) { .res-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 860px) { .res-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .res-grid { grid-template-columns: 1fr; } .res-card, .repo-card { height: auto; min-height: 150px; } }
+/* the home page's side column is narrow: two per row there */
+.home-grid .res-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 1200px) { .home-grid .res-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .home-grid .res-grid { grid-template-columns: 1fr; } }

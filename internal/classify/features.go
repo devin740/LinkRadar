@@ -39,10 +39,12 @@ var BuiltinParents = map[string]string{
 	"novel": "book", "audiobook": "book", "lossless": "music",
 	"pcgame": "game", "consolegame": "game", "mobilegame": "game",
 	"wallpaper": "material", "template": "material", "font": "material",
+	"ppt": "document", "paper": "document", "office-doc": "document", "literature": "book", "techbook": "book",
+	"ost": "music", "instrumental": "music", "kids-song": "music", "game-tools": "game",
 }
 
 // FeaturesVersion changes whenever features change, so stored classifications are redone.
-const FeaturesVersion = "features-v1"
+const FeaturesVersion = "features-v2"
 
 var features = []feature{
 	// ---- video ----
@@ -83,6 +85,20 @@ var features = []feature{
 	// ---- music ----
 	f("music", 0.8, "音频", `\.(mp3|flac|wav|ape|m4a|aac|dsf|dff)\b|原声带|\bost\b|专辑|单曲|歌曲|铃声|伴奏|\bcue\b|母带|黑胶`),
 	f("lossless", 0.8, "无损", `\b(flac|wav|ape|dsd|dsf|hi-?res|24bit|192khz)\b|无损|母带|原抓`),
+	// ---- documents ----
+	f("document", 0.6, "文档", `\.(docx?|xlsx?|pptx?|pdf)\b|文档|资料包|合集资料|word版|pdf版`),
+	f("ppt", 1.0, "演示文稿", `\bppt\b|pptx|演示文稿|幻灯片|keynote`).unless(`模板|教程|课程`),
+	f("paper", 0.9, "论文报告", `论文|毕业设计|开题报告|文献综述|研究报告|白皮书|行业报告|研报`),
+	f("office-doc", 0.8, "办公文档", `合同|协议范本|简历|规章制度|方案|计划书|工作总结|\bexcel\b.*表|表格模板`).unless(`教程|课程`),
+	// ---- books, finer ----
+	f("literature", 0.6, "文学社科", `散文|诗集|名著|文集|哲学|历史|社会学|心理学|传记|回忆录|经济学`).unless(`小说|漫画|有声|课程|教程|视频`),
+	f("techbook", 0.75, "技术书", `(编程|算法|计算机|python|java|linux|数据库|机器学习|网络|架构).*(\.pdf|\.epub|电子书|书籍|pdf版|中文版|第\d版)|o'?reilly|图灵`),
+	// ---- music, finer ----
+	f("ost", 1.0, "原声", `原声|\bost\b|soundtrack|主题曲|片头曲|片尾曲|插曲`),
+	f("instrumental", 0.85, "纯音乐", `纯音乐|轻音乐|钢琴曲|古筝|instrumental|白噪音|助眠音乐|冥想音乐|bgm`),
+	f("kids-song", 0.9, "儿歌", `儿歌|童谣|早教|胎教|宝宝|贝乐虎|小猪佩奇.*(歌|曲)`),
+	// ---- game tools ----
+	f("game-tools", 0.85, "修改器", `修改器|风灵月影|trainer|金手指|\bmod\b.*(合集|整合)|整合包|ce\s*修改|存档`),
 	// ---- material ----
 	f("material", 0.6, "素材", `素材|图包|png\s*免抠|psd|矢量|图标|插画|高清图|图片合集`),
 	f("wallpaper", 0.95, "壁纸", `壁纸|头像|锁屏|表情包|动态壁纸`),

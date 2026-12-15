@@ -186,3 +186,9 @@ func (s *Server) seedCount(ctx context.Context) int {
 		return len(cfg.AllSeeds()), nil
 	})
 }
+
+func (s *Server) facetGroups(ctx context.Context, section string, slugs []string) []FacetGroup {
+	return cached(s, "fg:"+section+":"+strings.Join(slugs, ","), 2*time.Minute, func(ctx context.Context) ([]FacetGroup, error) {
+		return s.facetGroupsDB(ctx, section, slugs), nil
+	})
+}

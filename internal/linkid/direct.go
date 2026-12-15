@@ -83,3 +83,13 @@ func FileName(l Link) string {
 	n, _ := url.PathUnescape(path.Base(u.EscapedPath()))
 	return n
 }
+
+// FileTitle turns a file name into a readable title: "joe-crotty-trust.mp3" -> "joe crotty trust".
+func FileTitle(l Link) string {
+	n := FileName(l)
+	if i := strings.LastIndexByte(n, '.'); i > 0 {
+		n = n[:i]
+	}
+	n = strings.NewReplacer("-", " ", "_", " ", "+", " ", ".", " ").Replace(n)
+	return strings.Join(strings.Fields(n), " ")
+}

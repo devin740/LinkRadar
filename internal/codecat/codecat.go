@@ -28,7 +28,7 @@ type Category struct {
 var taxonomyJSON []byte
 
 // Version changes when the taxonomy or the scoring changes (stored with each assignment).
-const Version = "codecat-v1"
+const Version = "codecat-v2"
 
 var (
 	All    []Category
@@ -134,10 +134,10 @@ func isASCII(s string) bool {
 // languageFallback places repositories with no topical evidence by their main language.
 var languageFallback = map[string]string{
 	"Jupyter Notebook": "data-analysis", "R": "data-analysis", "Julia": "scientific-computing", "MATLAB": "scientific-computing",
-	"Swift": "ios", "Objective-C": "ios", "Kotlin": "android", "Dart": "flutter", "Vue": "vue", "Svelte": "frontend-framework",
+	"Swift": "ios", "Objective-C": "ios", "Lua": "games", "TeX": "math", "Solidity": "blockchain-core", "Kotlin": "android", "Dart": "flutter", "Vue": "vue", "Svelte": "frontend-framework",
 	"HTML": "frontend-framework", "CSS": "frontend-framework", "SCSS": "frontend-framework", "Shell": "cli", "PowerShell": "cli",
 	"Dockerfile": "containers", "HCL": "ci-cd", "Nix": "developer-tools", "Vim Script": "text-editor", "Emacs Lisp": "text-editor",
-	"Solidity": "cryptography", "GDScript": "game-engine", "ShaderLab": "game-engine", "Verilog": "developer-tools",
+	"GDScript": "game-engine", "ShaderLab": "game-engine", "Verilog": "developer-tools",
 }
 
 // Classify picks the best-supported category. Topic matches score 100, description phrases
@@ -151,7 +151,7 @@ func Classify(r Repo) Result {
 	text := strings.ToLower(r.Name + " " + r.Description)
 	normText := norm(text)
 	best := Result{}
-	bestDepth := 0
+	bestDepth, bestRaw := 0, 0
 	for _, c := range All {
 		score := 0
 		for _, t := range append([]string{c.Slug}, c.Topics...) {
@@ -173,10 +173,9 @@ func Classify(r Repo) Result {
 		if score == 0 {
 			continue
 		}
-		score = min(score, 100)
 		depth := len(Path(c.Slug))
-		if score > best.Score || (score == best.Score && depth > bestDepth) {
-			best, bestDepth = Result{Slug: c.Slug, Score: score}, depth
+		if score > bestRaw || (score == bestRaw && depth > bestDepth) {
+			best, bestDepth, bestRaw = Result{Slug: c.Slug, Score: min(score, 100)}, depth, score
 		}
 	}
 	if best.Score == 0 {

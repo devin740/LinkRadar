@@ -13,17 +13,9 @@
     <a href="/c/{{.Slug}}" class="chip{{if eq .Slug $.Data.Slug}} active{{end}}">{{t "全部"}} <small>{{compact .Count}}</small></a>
     {{range .Children}}{{if or .Count (eq .Slug $.Data.Slug)}}<a href="/c/{{.Slug}}{{with $.Query.Encode}}?{{.}}{{end}}" class="chip{{if eq .Slug $.Data.Slug}} active{{end}}">{{t .Name}} <small>{{compact .Count}}</small></a>{{end}}{{end}}
   </div></div>{{end}}{{end}}
-  {{if .Genres}}<div class="facet-row"><span class="facet-label">{{t "题材"}}</span><div class="facet-chips">
-    <a href="{{qs $.Query "genre" "" "page" ""}}" class="chip{{if not ($.Query.Get "genre")}} active{{end}}">{{t "全部"}}</a>
-    {{range .Genres}}<a href="{{qs $.Query "genre" .Value "page" ""}}" class="chip{{if eq ($.Query.Get "genre") .Value}} active{{end}}">{{t .Value}} <small>{{compact .Count}}</small></a>{{end}}
-  </div></div>{{end}}
-  {{if .Regions}}<div class="facet-row"><span class="facet-label">{{t "地区"}}</span><div class="facet-chips">
-    <a href="{{qs $.Query "region" "" "page" ""}}" class="chip{{if not ($.Query.Get "region")}} active{{end}}">{{t "全部"}}</a>
-    {{range .Regions}}<a href="{{qs $.Query "region" .Value "page" ""}}" class="chip{{if eq ($.Query.Get "region") .Value}} active{{end}}">{{t .Value}} <small>{{compact .Count}}</small></a>{{end}}
-  </div></div>{{end}}
-  {{if .Years}}<div class="facet-row"><span class="facet-label">{{t "年份"}}</span><div class="facet-chips">
-    <a href="{{qs $.Query "year" "" "page" ""}}" class="chip{{if not ($.Query.Get "year")}} active{{end}}">{{t "全部"}}</a>
-    {{range .Years}}<a href="{{qs $.Query "year" .Value "page" ""}}" class="chip{{if eq ($.Query.Get "year") .Value}} active{{end}}">{{.Value}}</a>{{end}}
+  {{range .Facets}}{{$k := .Key}}<div class="facet-row"><span class="facet-label">{{t .Label}}</span><div class="facet-chips">
+    <a href="{{qs $.Query $k "" "page" ""}}" class="chip{{if not ($.Query.Get $k)}} active{{end}}">{{t "全部"}}</a>
+    {{range .Values}}<a href="{{qs $.Query $k .Value "page" ""}}" class="chip{{if eq ($.Query.Get $k) .Value}} active{{end}}">{{t .Value}}{{if ne $k "year"}} <small>{{compact .Count}}</small>{{end}}</a>{{end}}
   </div></div>{{end}}
   {{if .Tags}}<div class="facet-row"><span class="facet-label">{{t "标签"}}</span><div class="facet-chips">
     <a href="{{qs $.Query "tag" "" "page" ""}}" class="chip{{if not ($.Query.Get "tag")}} active{{end}}">{{t "全部"}}</a>

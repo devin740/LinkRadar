@@ -339,7 +339,11 @@ func (e *Engine) Classify(in Input) Result {
 		}
 	}
 	res.Adult = strings.EqualFold(in.UpstreamType, "xxx")
-	res.Tags = Tags(in)
+	sec := res.Category
+	if p := e.parent[sec]; p != "" {
+		sec = p
+	}
+	res.Tags = TagsFor(in, sec)
 	return res
 }
 

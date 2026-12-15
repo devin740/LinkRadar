@@ -78,10 +78,16 @@
         {{if .Children}}<div class="mega" role="group" aria-label="{{t .Name}}">
           <div class="mega-inner">
             <a class="mega-all" href="{{.Href}}">{{t "全部"}}{{t .Name}} <small>{{compact .Count}}</small> →</a>
+            {{if .Groups}}<div class="mega-split">
+              <div class="mega-cats"><div class="mega-label">{{t "分类"}}</div>
+                {{range .Children}}<a href="{{.Href}}"><span>{{t .Name}}</span><small>{{compact .Count}}</small></a>{{end}}</div>
+              <div class="mega-groups">{{range .Groups}}<div class="mega-group"><div class="mega-label">{{t .Label}}</div>
+                <div class="mega-chips">{{range .Items}}<a href="{{.Href}}">{{t .Name}}</a>{{end}}</div></div>{{end}}</div>
+            </div>{{else}}
             <div class="mega-cols">{{range .Children}}<div class="mega-col">
               <a class="mega-h" href="{{.Href}}">{{template "mname" (list $.L .Name .NameEN)}} <small>{{compact .Count}}</small></a>
               {{range .Children}}<a href="{{.Href}}">{{template "mname" (list $.L .Name .NameEN)}}</a>{{end}}
-            </div>{{end}}</div>
+            </div>{{end}}</div>{{end}}
           </div>
         </div>{{end}}
       </div>{{end}}
@@ -160,24 +166,20 @@
 
 {{define "cards"}}
 {{if .}}
-<ul class="res-list">
+<ul class="res-grid">
 {{range .}}
-  <li class="res-row">
-    <span class="res-ico" aria-hidden="true">{{catIcon .Category}}</span>
-    <div class="res-main">
-      <a class="res-title" href="/r/{{.ID}}">{{.Title}}</a>
-      <div class="res-meta">
-        <a class="pill cat" href="/c/{{.Category}}">{{t .CategoryName}}</a>
-        {{range .Providers}}{{template "provbadge" .}}{{end}}
-        {{range $i, $t := .Tags}}{{if lt $i 4}}<span class="tag">{{t $t}}</span>{{end}}{{end}}
-        {{if .IsTest}}<span class="pill warn">{{t "测试数据"}}</span>{{end}}
-        {{if ne .Status "published"}}<span class="pill warn">{{t (statusLabel .Status)}}</span>{{end}}
-      </div>
+  <li class="res-card">
+    <a class="rc-link" href="/r/{{.ID}}" aria-label="{{.Title}}"></a>
+    <div class="rc-top">
+      <span class="rc-ico" aria-hidden="true">{{catIcon .Category}}</span>
+      <a class="pill cat" href="/c/{{.Category}}">{{t .CategoryName}}</a>
+      {{if gt .Valid 0}}<span class="chk ok rc-chk">✓ {{t "有效"}}</span>{{else if gt .Invalid 0}}<span class="chk bad rc-chk">× {{t "已失效"}}</span>{{end}}
     </div>
-    <div class="res-side">
-      {{if gt .Valid 0}}<span class="chk ok">✓ {{t "有效"}}</span>{{else if gt .Invalid 0}}<span class="chk bad">× {{t "已失效"}}</span>{{else}}<span class="chk">{{t "待检查"}}</span>{{end}}
-      {{if gt .Size 0}}<span class="faint">{{size .Size}}</span>{{end}}
-      <time class="faint" title="{{t "本站首次发现时间"}}">{{ago .FirstSeen}}</time>
+    <h3 class="rc-title" title="{{.Title}}">{{.Title}}</h3>
+    <div class="rc-meta">{{range .Providers}}{{template "provbadge" .}}{{end}}{{range $i, $t := .Tags}}{{if lt $i 3}}<span class="tag">{{t $t}}</span>{{end}}{{end}}</div>
+    <div class="rc-foot">
+      <span>{{if gt .Size 0}}{{size .Size}}{{else if .IsTest}}{{t "测试数据"}}{{else}}&nbsp;{{end}}</span>
+      <time title="{{t "本站首次发现时间"}}">{{ago .FirstSeen}}</time>
     </div>
   </li>
 {{end}}

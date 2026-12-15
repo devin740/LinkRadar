@@ -163,3 +163,42 @@ func TestStructuralFeatures(t *testing.T) {
 		}
 	}
 }
+
+func TestSectionTags(t *testing.T) {
+	has := func(tags []string, want string) bool {
+		for _, x := range tags {
+			if x == want {
+				return true
+			}
+		}
+		return false
+	}
+	if tags := TagsFor(Input{Title: "Adobe Photoshop 2025 绿色便携版 动作插件"}, "software"); !has(tags, "图像") || !has(tags, "绿色版") || has(tags, "动作") {
+		t.Errorf("software tags: %v", tags)
+	}
+	if tags := TagsFor(Input{Title: "艾尔登法环 官方中文版 全DLC 联机"}, "game"); !has(tags, "中文") || !has(tags, "DLC") || !has(tags, "联机") {
+		t.Errorf("game tags: %v", tags)
+	}
+	if tags := TagsFor(Input{Title: "周杰伦 范特西 FLAC 无损"}, "music"); !has(tags, "FLAC") {
+		t.Errorf("music tags: %v", tags)
+	}
+	if DimensionOf("software", "动作") != "" || DimensionOf("video", "动作") != "genre" || DimensionOf("game", "动作") != "genre" {
+		t.Error("dimension lookup")
+	}
+}
+
+func TestFinerSubcategories(t *testing.T) {
+	e := testEngine()
+	for title, want := range map[string]string{
+		"2025 年度工作总结汇报 PPT 演示文稿.pptx": "ppt",
+		"人工智能行业研究报告 白皮书 PDF":          "paper",
+		"《星际穿越》电影原声 OST FLAC":         "ost",
+		"贝乐虎儿歌 300 首 MP3":             "kids-song",
+		"黑神话悟空 风灵月影修改器 v2.1":          "game-tools",
+	} {
+		r := e.Classify(Input{Title: title})
+		if r.Category != want {
+			t.Errorf("%s: got %s want %s (%v)", title, r.Category, want, r.Scores)
+		}
+	}
+}

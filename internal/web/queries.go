@@ -36,6 +36,7 @@ type Filter struct {
 	Genre        string // facet tags (题材 / 地区 / 年份)
 	Region       string
 	Year         string
+	Format       string // facet tag of the 版本/格式/特性 row
 	Provider     string
 	Check        string
 	Days         int
@@ -129,7 +130,7 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	if f.Public && s.st(ctx).HideAdult {
 		where = append(where, "r.category <> 'adult'")
 	}
-	for _, t := range []string{f.Tag, f.Genre, f.Region, f.Year} {
+	for _, t := range []string{f.Tag, f.Genre, f.Region, f.Year, f.Format} {
 		if t != "" {
 			where = append(where, "r.tags @> ARRAY["+arg(t)+"]::text[]")
 		}
@@ -239,6 +240,68 @@ func (s *Server) publicCategories(ctx context.Context) ([]CategoryCount, error) 
 type Facet struct {
 	Value string
 	Count int
+}
+
+// FacetGroup is one facet row of a section page (题材 / 用途 / 类型 / 格式 / 年份 …).
+type FacetGroup struct {
+	Key, Label string
+	Values     []Facet
+}
+
+// sectionFor is the vocabulary section of a category page (virtual 文件 uses 素材's).
+func sectionFor(slug string) string {
+	if slug == "files" {
+		return "material"
+	}
+	if p := classify.BuiltinParents[slug]; p != "" {
+		return p
+	}
+	return slug
+}
+
+// facetGroupsDB counts the facet tags of a section's resources, grouped by the section's own
+// dimensions; tags of other sections never appear.
+func (s *Server) facetGroupsDB(ctx context.Context, section string, slugs []string) []FacetGroup {
+	rows, err := s.Pool.Query(ctx, `SELECT t, count(*) FROM (SELECT unnest(tags) t FROM resources
+		WHERE status='published' AND category IN (SELECT slug FROM categories WHERE slug = ANY($1) OR parent = ANY($1))) x
+		GROUP BY t ORDER BY 2 DESC LIMIT 400`, slugs)
+	if err != nil {
+		return nil
+	}
+	byKey := map[string][]Facet{}
+	for rows.Next() {
+		var f Facet
+		if rows.Scan(&f.Value, &f.Count) != nil {
+			continue
+		}
+		k := classify.DimensionOf(section, f.Value)
+		if k == "year" {
+			if y, _ := strconv.Atoi(f.Value); y < 1900 || y > time.Now().Year()+1 {
+				continue
+			}
+		}
+		if k != "" {
+			byKey[k] = append(byKey[k], f)
+		}
+	}
+	rows.Close()
+	var out []FacetGroup
+	for _, d := range classify.Sections[section] {
+		vals := byKey[d.Key]
+		if len(vals) == 0 {
+			continue
+		}
+		if d.Key == "year" {
+			sort.Slice(vals, func(i, j int) bool { return vals[i].Value > vals[j].Value })
+			if len(vals) > 16 {
+				vals = vals[:16]
+			}
+		} else if len(vals) > 24 {
+			vals = vals[:24]
+		}
+		out = append(out, FacetGroup{Key: d.Key, Label: d.Label, Values: vals})
+	}
+	return out
 }
 
 // facets returns genre, region and year facet values of published resources in a category

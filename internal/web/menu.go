@@ -9,13 +9,21 @@ import (
 // RepoURL is the project's source repository (header GitHub icon).
 const RepoURL = "https://github.com/devin740/LinkRadar"
 
-// MenuItem is one entry of the top navigation; Children form the dropdown (level 2) and
-// their Children the links under each column (level 3).
+// MenuItem is one entry of the top navigation. Children are the dropdown's category columns
+// (with their own Children for real trees: 网址, 代码); Groups are the section's facet rows
+// (题材 / 地区 / 用途 …), listed once for the whole section rather than under every column.
 type MenuItem struct {
 	Key, Name, Href string
 	NameEN          string // own English name (code taxonomy); otherwise Name is translated
 	Count           int
 	Children        []MenuItem
+	Groups          []MenuGroup
+}
+
+// MenuGroup is one facet row in a dropdown.
+type MenuGroup struct {
+	Label string
+	Items []MenuItem
 }
 
 // menu builds the top navigation from the live category trees (cached).
@@ -39,28 +47,29 @@ func (s *Server) menu(ctx context.Context) []MenuItem {
 				}
 				it.Count += top.Count
 				kids := top.Children
-				if len(sec.Cats) > 1 { // virtual section (文件): its member categories are the columns
+				if len(sec.Cats) > 1 { // virtual section (文件): its member categories are the entries
 					kids = []CategoryCount{top}
 				}
 				for _, ch := range kids {
-					if ch.Count == 0 {
-						continue
+					if ch.Count > 0 {
+						it.Children = append(it.Children, MenuItem{Key: ch.Slug, Name: ch.Name, Href: "/c/" + ch.Slug, Count: ch.Count})
 					}
-					col := MenuItem{Key: ch.Slug, Name: ch.Name, Href: "/c/" + ch.Slug, Count: ch.Count}
-					// level 3: the most common genres, scoped to this column
-					if sec.Slug == "video" {
-						genres, _, _ := s.facets(ctx, []string{ch.Slug})
-						for i, g := range genres {
-							if i >= 8 {
-								break
-							}
-							col.Children = append(col.Children, MenuItem{Key: g.Value, Name: g.Value, Href: "/c/" + ch.Slug + "?genre=" + url.QueryEscape(g.Value)})
-						}
-					}
-					it.Children = append(it.Children, col)
 				}
 			}
+			for _, g := range s.facetGroups(ctx, sectionFor(sec.Slug), sec.Cats) {
+				mg := MenuGroup{Label: g.Label}
+				for i, v := range g.Values {
+					if i >= 14 {
+						break
+					}
+					mg.Items = append(mg.Items, MenuItem{Key: v.Value, Name: v.Value, Href: "/c/" + sec.Slug + "?" + g.Key + "=" + url.QueryEscape(v.Value), Count: v.Count})
+				}
+				it.Groups = append(it.Groups, mg)
+			}
 			out = append(out, it)
+			if sec.Slug == "software" {
+				out = append(out, s.codeMenu(ctx))
+			}
 		}
 		sites := MenuItem{Key: "sites", Name: "网址", Href: "/sites"}
 		for _, c := range s.siteCategories(ctx, true) {
@@ -75,27 +84,29 @@ func (s *Server) menu(ctx context.Context) []MenuItem {
 				col.Children = append(col.Children, MenuItem{Key: ch.Slug, Name: ch.Name, Href: "/sites?cat=" + url.QueryEscape(ch.Slug), Count: ch.Count})
 			}
 			sites.Children = append(sites.Children, col)
+			sites.Count += c.Count
 		}
 		out = append(out, sites)
-		code := MenuItem{Key: "code", Name: "代码", Href: "/code", Count: s.codeCounts(ctx)[""]}
-		en := map[string]string{}
-		for _, c := range s.codeTree(ctx, "", "en") {
-			en[c.Slug] = c.Name
-			for _, k := range c.Children {
-				en[k.Slug] = k.Name
-			}
-		}
-		for _, top := range s.codeTree(ctx, "", "zh-CN") {
-			col := MenuItem{Key: top.Slug, Name: top.Name, NameEN: en[top.Slug], Href: "/code?cat=" + top.Slug, Count: top.Count}
-			for i, ch := range top.Children {
-				if i >= 7 {
-					break
-				}
-				col.Children = append(col.Children, MenuItem{Key: ch.Slug, Name: ch.Name, NameEN: en[ch.Slug], Href: "/code?cat=" + ch.Slug, Count: ch.Count})
-			}
-			code.Children = append(code.Children, col)
-		}
-		out = append(out, code)
 		return out, nil
 	})
+}
+
+// codeMenu is 代码: the 14 areas as columns with their groups beneath.
+func (s *Server) codeMenu(ctx context.Context) MenuItem {
+	code := MenuItem{Key: "code", Name: "代码", Href: "/code", Count: s.codeCounts(ctx)[""]}
+	en := map[string]string{}
+	for _, c := range s.codeTree(ctx, "", "en") {
+		en[c.Slug] = c.Name
+		for _, k := range c.Children {
+			en[k.Slug] = k.Name
+		}
+	}
+	for _, top := range s.codeTree(ctx, "", "zh-CN") {
+		col := MenuItem{Key: top.Slug, Name: top.Name, NameEN: en[top.Slug], Href: "/code?cat=" + top.Slug, Count: top.Count}
+		for _, ch := range top.Children {
+			col.Children = append(col.Children, MenuItem{Key: ch.Slug, Name: ch.Name, NameEN: en[ch.Slug], Href: "/code?cat=" + ch.Slug, Count: ch.Count})
+		}
+		code.Children = append(code.Children, col)
+	}
+	return code
 }

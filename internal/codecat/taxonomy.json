@@ -1,314 +1,2766 @@
 [
  {
-  "slug": "productivity-knowledge",
-  "en": "Productivity and knowledge",
-  "zh": "效率与知识",
+  "slug": "ai-context",
+  "en": "AI and context",
+  "zh": "AI 与大模型",
   "parent": "",
-  "aliases": [
-   "productivity",
-   "knowledge",
-   "知识管理"
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 0
+ },
+ {
+  "slug": "llm-apps",
+  "en": "LLM applications",
+  "zh": "大模型应用",
+  "parent": "ai-context",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 0
+ },
+ {
+  "slug": "chatbot",
+  "en": "Chatbot / chat UI",
+  "zh": "聊天机器人",
+  "parent": "llm-apps",
+  "aliases": [],
+  "topics": [
+   "chatbot",
+   "chatgpt",
+   "chat-ui",
+   "llm-chat",
+   "chatgpt-app"
   ],
+  "text": [
+   "chatbot",
+   "chat ui",
+   "chatgpt client",
+   "chat interface"
+  ],
+  "sort": 0
+ },
+ {
+  "slug": "ai-assistant",
+  "en": "AI assistant",
+  "zh": "AI 助手",
+  "parent": "llm-apps",
+  "aliases": [],
+  "topics": [
+   "ai-assistant",
+   "assistant",
+   "personal-assistant",
+   "copilot"
+  ],
+  "text": [
+   "ai assistant",
+   "personal assistant"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "ai-search",
+  "en": "AI search",
+  "zh": "AI 搜索",
+  "parent": "llm-apps",
+  "aliases": [],
+  "topics": [
+   "ai-search",
+   "perplexity",
+   "answer-engine"
+  ],
+  "text": [
+   "ai search",
+   "answer engine"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "ai-coding",
+  "en": "AI coding",
+  "zh": "AI 编程",
+  "parent": "llm-apps",
+  "aliases": [],
+  "topics": [
+   "ai-coding",
+   "code-generation",
+   "coding-assistant",
+   "claude-code",
+   "codex",
+   "cursor",
+   "copilot-alternative",
+   "vibe-coding"
+  ],
+  "text": [
+   "coding agent",
+   "code generation",
+   "ai coding",
+   "coding assistant",
+   "ai pair programmer"
+  ],
+  "sort": 30
+ },
+ {
+  "slug": "ai-writing",
+  "en": "AI writing / translation",
+  "zh": "AI 写作与翻译",
+  "parent": "llm-apps",
+  "aliases": [],
+  "topics": [
+   "ai-writing",
+   "ai-translation",
+   "translator"
+  ],
+  "text": [
+   "ai writing",
+   "ai translation",
+   "translate with llm"
+  ],
+  "sort": 40
+ },
+ {
+  "slug": "agents",
+  "en": "Agents",
+  "zh": "智能体",
+  "parent": "ai-context",
+  "aliases": [],
   "topics": [],
   "text": [],
   "sort": 10
  },
  {
-  "slug": "terminal-remote",
-  "en": "Terminal and remote access",
-  "zh": "终端与远程",
-  "parent": "",
-  "aliases": [
-   "remote connection",
-   "远程连接",
-   "终端"
+  "slug": "ai-agents",
+  "en": "AI agents",
+  "zh": "AI Agent",
+  "parent": "agents",
+  "aliases": [],
+  "topics": [
+   "ai-agents",
+   "ai-agent",
+   "agent-skills",
+   "autonomous-agents",
+   "agentic"
   ],
+  "text": [
+   "ai agent",
+   "autonomous agent",
+   "agentic"
+  ],
+  "sort": 0
+ },
+ {
+  "slug": "agent-framework",
+  "en": "Agent frameworks",
+  "zh": "Agent 框架",
+  "parent": "agents",
+  "aliases": [],
+  "topics": [
+   "langchain",
+   "llamaindex",
+   "autogen",
+   "crewai",
+   "agent-framework",
+   "multi-agent"
+  ],
+  "text": [
+   "agent framework",
+   "multi-agent",
+   "multi agent"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "mcp",
+  "en": "Model Context Protocol",
+  "zh": "MCP",
+  "parent": "agents",
+  "aliases": [],
+  "topics": [
+   "mcp",
+   "model-context-protocol",
+   "mcp-server",
+   "mcp-client"
+  ],
+  "text": [
+   "model context protocol",
+   "mcp server"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "browser-agent",
+  "en": "Browser automation agents",
+  "zh": "浏览器智能体",
+  "parent": "agents",
+  "aliases": [],
+  "topics": [
+   "browser-use",
+   "computer-use",
+   "web-agent"
+  ],
+  "text": [
+   "browser agent",
+   "computer use"
+  ],
+  "sort": 30
+ },
+ {
+  "slug": "llm-infra",
+  "en": "LLM infrastructure",
+  "zh": "大模型基础设施",
+  "parent": "ai-context",
+  "aliases": [],
   "topics": [],
   "text": [],
   "sort": 20
  },
  {
-  "slug": "files-storage",
-  "en": "Files and storage",
-  "zh": "文件与存储",
-  "parent": "",
-  "aliases": [
-   "storage",
-   "文件"
+  "slug": "inference",
+  "en": "Inference engine",
+  "zh": "推理引擎",
+  "parent": "llm-infra",
+  "aliases": [],
+  "topics": [
+   "inference",
+   "inference-engine",
+   "llama-cpp",
+   "vllm",
+   "ollama",
+   "llm-inference",
+   "onnx"
   ],
+  "text": [
+   "inference engine",
+   "llm inference",
+   "serve llms",
+   "run llms locally"
+  ],
+  "sort": 0
+ },
+ {
+  "slug": "llm-gateway",
+  "en": "LLM gateway / API proxy",
+  "zh": "大模型网关",
+  "parent": "llm-infra",
+  "aliases": [],
+  "topics": [
+   "llm-gateway",
+   "openai-api",
+   "api-proxy",
+   "one-api"
+  ],
+  "text": [
+   "openai compatible",
+   "llm gateway",
+   "api gateway for llm"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "fine-tuning",
+  "en": "Fine-tuning / training",
+  "zh": "微调与训练",
+  "parent": "llm-infra",
+  "aliases": [],
+  "topics": [
+   "fine-tuning",
+   "lora",
+   "rlhf",
+   "peft",
+   "training"
+  ],
+  "text": [
+   "fine-tuning",
+   "fine tune",
+   "lora"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "rag",
+  "en": "Retrieval augmented generation",
+  "zh": "RAG",
+  "parent": "llm-infra",
+  "aliases": [],
+  "topics": [
+   "rag",
+   "retrieval-augmented-generation",
+   "knowledge-base-qa"
+  ],
+  "text": [
+   "retrieval augmented generation",
+   "rag pipeline"
+  ],
+  "sort": 30
+ },
+ {
+  "slug": "vector-database",
+  "en": "Vector database",
+  "zh": "向量数据库",
+  "parent": "llm-infra",
+  "aliases": [],
+  "topics": [
+   "vector-database",
+   "vector-search",
+   "embeddings",
+   "milvus",
+   "qdrant"
+  ],
+  "text": [
+   "vector database",
+   "vector search",
+   "embedding store"
+  ],
+  "sort": 40
+ },
+ {
+  "slug": "context-engineering",
+  "en": "Prompt and context engineering",
+  "zh": "提示词与上下文",
+  "parent": "llm-infra",
+  "aliases": [],
+  "topics": [
+   "prompt-engineering",
+   "prompts",
+   "context-engineering",
+   "system-prompt"
+  ],
+  "text": [
+   "prompt engineering",
+   "prompt collection",
+   "system prompts"
+  ],
+  "sort": 50
+ },
+ {
+  "slug": "llm-eval",
+  "en": "Evaluation and benchmarks",
+  "zh": "评测与基准",
+  "parent": "llm-infra",
+  "aliases": [],
+  "topics": [
+   "llm-evaluation",
+   "benchmark",
+   "evals"
+  ],
+  "text": [
+   "llm evaluation",
+   "benchmark for llm"
+  ],
+  "sort": 60
+ },
+ {
+  "slug": "ml",
+  "en": "Machine learning",
+  "zh": "机器学习",
+  "parent": "ai-context",
+  "aliases": [],
   "topics": [],
   "text": [],
   "sort": 30
  },
  {
-  "slug": "apps-interface",
-  "en": "Applications and interface",
-  "zh": "应用与界面",
-  "parent": "",
-  "aliases": [
-   "application UI",
-   "用户界面"
+  "slug": "machine-learning",
+  "en": "Machine learning",
+  "zh": "机器学习",
+  "parent": "ml",
+  "aliases": [],
+  "topics": [
+   "machine-learning",
+   "ml",
+   "scikit-learn"
   ],
-  "topics": [],
-  "text": [],
+  "text": [
+   "machine learning"
+  ],
+  "sort": 0
+ },
+ {
+  "slug": "deep-learning",
+  "en": "Deep learning",
+  "zh": "深度学习",
+  "parent": "ml",
+  "aliases": [],
+  "topics": [
+   "deep-learning",
+   "pytorch",
+   "tensorflow",
+   "jax",
+   "neural-network"
+  ],
+  "text": [
+   "deep learning",
+   "neural network"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "computer-vision",
+  "en": "Computer vision",
+  "zh": "计算机视觉",
+  "parent": "ml",
+  "aliases": [],
+  "topics": [
+   "computer-vision",
+   "object-detection",
+   "yolo",
+   "image-segmentation",
+   "ocr",
+   "face-recognition"
+  ],
+  "text": [
+   "computer vision",
+   "object detection",
+   "ocr"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "nlp",
+  "en": "Natural language processing",
+  "zh": "自然语言处理",
+  "parent": "ml",
+  "aliases": [],
+  "topics": [
+   "nlp",
+   "natural-language-processing",
+   "transformers",
+   "tokenizer"
+  ],
+  "text": [
+   "natural language processing"
+  ],
+  "sort": 30
+ },
+ {
+  "slug": "speech",
+  "en": "Speech / TTS / ASR",
+  "zh": "语音",
+  "parent": "ml",
+  "aliases": [],
+  "topics": [
+   "tts",
+   "text-to-speech",
+   "speech-recognition",
+   "asr",
+   "whisper",
+   "voice-cloning"
+  ],
+  "text": [
+   "text to speech",
+   "speech recognition",
+   "voice clone"
+  ],
   "sort": 40
+ },
+ {
+  "slug": "image-generation",
+  "en": "Image / video generation",
+  "zh": "AI 绘画与视频",
+  "parent": "ml",
+  "aliases": [],
+  "topics": [
+   "stable-diffusion",
+   "comfyui",
+   "diffusion",
+   "text-to-image",
+   "image-generation",
+   "text-to-video",
+   "aigc"
+  ],
+  "text": [
+   "stable diffusion",
+   "text to image",
+   "image generation",
+   "text to video"
+  ],
+  "sort": 50
+ },
+ {
+  "slug": "recommender",
+  "en": "Recommender systems",
+  "zh": "推荐系统",
+  "parent": "ml",
+  "aliases": [],
+  "topics": [
+   "recommender-system",
+   "recommendation"
+  ],
+  "text": [
+   "recommender system"
+  ],
+  "sort": 60
+ },
+ {
+  "slug": "reinforcement-learning",
+  "en": "Reinforcement learning",
+  "zh": "强化学习",
+  "parent": "ml",
+  "aliases": [],
+  "topics": [
+   "reinforcement-learning",
+   "rl"
+  ],
+  "text": [
+   "reinforcement learning"
+  ],
+  "sort": 70
  },
  {
   "slug": "web-mobile",
   "en": "Web and mobile",
   "zh": "Web 与移动端",
   "parent": "",
-  "aliases": [
-   "mobile",
-   "移动开发"
-  ],
+  "aliases": [],
   "topics": [],
   "text": [],
+  "sort": 10
+ },
+ {
+  "slug": "frontend",
+  "en": "Frontend",
+  "zh": "前端",
+  "parent": "web-mobile",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 0
+ },
+ {
+  "slug": "frontend-framework",
+  "en": "Frontend framework",
+  "zh": "前端框架",
+  "parent": "frontend",
+  "aliases": [],
+  "topics": [
+   "frontend-framework",
+   "frontend",
+   "svelte",
+   "angular",
+   "solidjs",
+   "preact",
+   "web-components"
+  ],
+  "text": [
+   "frontend framework",
+   "web framework"
+  ],
+  "sort": 0
+ },
+ {
+  "slug": "react",
+  "en": "React",
+  "zh": "React",
+  "parent": "frontend",
+  "aliases": [],
+  "topics": [
+   "react",
+   "reactjs",
+   "react-hooks",
+   "nextjs",
+   "next"
+  ],
+  "text": [
+   "react component",
+   "next.js"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "vue",
+  "en": "Vue",
+  "zh": "Vue",
+  "parent": "frontend",
+  "aliases": [],
+  "topics": [
+   "vue",
+   "vuejs",
+   "vue3",
+   "nuxt",
+   "nuxtjs"
+  ],
+  "text": [
+   "vue component",
+   "nuxt"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "css",
+  "en": "CSS / styling",
+  "zh": "CSS 与样式",
+  "parent": "frontend",
+  "aliases": [],
+  "topics": [
+   "css",
+   "tailwindcss",
+   "sass",
+   "css-framework",
+   "styled-components"
+  ],
+  "text": [
+   "css framework",
+   "tailwind"
+  ],
+  "sort": 30
+ },
+ {
+  "slug": "ui-components",
+  "en": "UI components",
+  "zh": "UI 组件",
+  "parent": "frontend",
+  "aliases": [],
+  "topics": [
+   "ui-components",
+   "component-library",
+   "ui-library",
+   "design-system",
+   "shadcn"
+  ],
+  "text": [
+   "component library",
+   "ui kit",
+   "design system"
+  ],
+  "sort": 40
+ },
+ {
+  "slug": "state-management",
+  "en": "State and data fetching",
+  "zh": "状态管理",
+  "parent": "frontend",
+  "aliases": [],
+  "topics": [
+   "state-management",
+   "redux",
+   "zustand",
+   "react-query"
+  ],
+  "text": [
+   "state management"
+  ],
   "sort": 50
  },
  {
-  "slug": "ai-context",
-  "en": "AI and context",
-  "zh": "AI 与上下文",
-  "parent": "",
-  "aliases": [
-   "artificial intelligence",
-   "人工智能"
+  "slug": "build-tools",
+  "en": "Build tools / bundlers",
+  "zh": "构建工具",
+  "parent": "frontend",
+  "aliases": [],
+  "topics": [
+   "vite",
+   "webpack",
+   "bundler",
+   "esbuild",
+   "rollup",
+   "babel",
+   "turbopack"
   ],
-  "topics": [],
-  "text": [],
+  "text": [
+   "bundler",
+   "build tool"
+  ],
   "sort": 60
  },
  {
-  "slug": "networking-services",
-  "en": "Networking and services",
-  "zh": "网络与服务",
-  "parent": "",
-  "aliases": [
-   "network services",
-   "网络服务"
-  ],
+  "slug": "backend",
+  "en": "Backend",
+  "zh": "后端",
+  "parent": "web-mobile",
+  "aliases": [],
   "topics": [],
   "text": [],
-  "sort": 70
+  "sort": 10
+ },
+ {
+  "slug": "web-framework",
+  "en": "Web framework",
+  "zh": "Web 框架",
+  "parent": "backend",
+  "aliases": [],
+  "topics": [
+   "web-framework",
+   "django",
+   "flask",
+   "fastapi",
+   "express",
+   "spring-boot",
+   "gin",
+   "laravel",
+   "rails",
+   "nestjs",
+   "koa"
+  ],
+  "text": [
+   "web framework",
+   "rest framework"
+  ],
+  "sort": 0
+ },
+ {
+  "slug": "api",
+  "en": "API / GraphQL / RPC",
+  "zh": "API 开发",
+  "parent": "backend",
+  "aliases": [],
+  "topics": [
+   "api",
+   "rest-api",
+   "graphql",
+   "grpc",
+   "openapi",
+   "trpc"
+  ],
+  "text": [
+   "rest api",
+   "graphql server",
+   "grpc"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "cms",
+  "en": "CMS / blog",
+  "zh": "内容管理与博客",
+  "parent": "backend",
+  "aliases": [],
+  "topics": [
+   "cms",
+   "headless-cms",
+   "blog",
+   "static-site-generator",
+   "hexo",
+   "hugo",
+   "wordpress"
+  ],
+  "text": [
+   "content management",
+   "static site generator",
+   "blog engine"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "ecommerce",
+  "en": "E-commerce",
+  "zh": "电商",
+  "parent": "backend",
+  "aliases": [],
+  "topics": [
+   "ecommerce",
+   "e-commerce",
+   "shop",
+   "payment"
+  ],
+  "text": [
+   "e-commerce",
+   "online store"
+  ],
+  "sort": 30
+ },
+ {
+  "slug": "admin-panel",
+  "en": "Admin panel / low-code",
+  "zh": "后台与低代码",
+  "parent": "backend",
+  "aliases": [],
+  "topics": [
+   "admin-dashboard",
+   "admin-panel",
+   "low-code",
+   "no-code",
+   "admin-template"
+  ],
+  "text": [
+   "admin dashboard",
+   "low-code",
+   "no-code"
+  ],
+  "sort": 40
+ },
+ {
+  "slug": "auth-server",
+  "en": "Auth server / SSO",
+  "zh": "认证服务",
+  "parent": "backend",
+  "aliases": [],
+  "topics": [
+   "oauth2",
+   "sso",
+   "keycloak",
+   "oidc"
+  ],
+  "text": [
+   "single sign-on",
+   "oauth server"
+  ],
+  "sort": 50
+ },
+ {
+  "slug": "mobile",
+  "en": "Mobile",
+  "zh": "移动端",
+  "parent": "web-mobile",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 20
+ },
+ {
+  "slug": "ios",
+  "en": "iOS",
+  "zh": "iOS",
+  "parent": "mobile",
+  "aliases": [],
+  "topics": [
+   "ios",
+   "iphone",
+   "swiftui",
+   "uikit"
+  ],
+  "text": [
+   "ios app",
+   "iphone app"
+  ],
+  "sort": 0
+ },
+ {
+  "slug": "android",
+  "en": "Android",
+  "zh": "Android",
+  "parent": "mobile",
+  "aliases": [],
+  "topics": [
+   "android",
+   "jetpack-compose",
+   "android-app"
+  ],
+  "text": [
+   "android app"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "flutter",
+  "en": "Flutter",
+  "zh": "Flutter",
+  "parent": "mobile",
+  "aliases": [],
+  "topics": [
+   "flutter",
+   "dart"
+  ],
+  "text": [
+   "flutter app"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "react-native",
+  "en": "React Native",
+  "zh": "React Native",
+  "parent": "mobile",
+  "aliases": [],
+  "topics": [
+   "react-native",
+   "expo"
+  ],
+  "text": [
+   "react native"
+  ],
+  "sort": 30
+ },
+ {
+  "slug": "mini-program",
+  "en": "Mini programs",
+  "zh": "小程序",
+  "parent": "mobile",
+  "aliases": [],
+  "topics": [
+   "miniprogram",
+   "wechat-miniprogram",
+   "uniapp",
+   "taro"
+  ],
+  "text": [
+   "mini program",
+   "小程序"
+  ],
+  "sort": 40
+ },
+ {
+  "slug": "browser",
+  "en": "Browser",
+  "zh": "浏览器",
+  "parent": "web-mobile",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 30
+ },
+ {
+  "slug": "browser-extension",
+  "en": "Browser extension",
+  "zh": "浏览器扩展",
+  "parent": "browser",
+  "aliases": [],
+  "topics": [
+   "browser-extension",
+   "chrome-extension",
+   "firefox-addon",
+   "webextension",
+   "userscript",
+   "tampermonkey"
+  ],
+  "text": [
+   "browser extension",
+   "chrome extension",
+   "userscript"
+  ],
+  "sort": 0
+ },
+ {
+  "slug": "web-browser",
+  "en": "Web browser",
+  "zh": "浏览器",
+  "parent": "browser",
+  "aliases": [],
+  "topics": [
+   "browser",
+   "web-browser",
+   "chromium",
+   "webkit"
+  ],
+  "text": [
+   "web browser"
+  ],
+  "sort": 10
  },
  {
   "slug": "development-operations",
   "en": "Development and operations",
   "zh": "开发与运维",
   "parent": "",
-  "aliases": [
-   "devops",
-   "开发运维"
-  ],
+  "aliases": [],
   "topics": [],
   "text": [],
-  "sort": 80
+  "sort": 20
  },
  {
-  "slug": "media-creation",
-  "en": "Media and creation",
-  "zh": "多媒体与创作",
-  "parent": "",
-  "aliases": [
-   "creative tools",
-   "创作工具"
-  ],
+  "slug": "devtools",
+  "en": "Developer tools",
+  "zh": "开发工具",
+  "parent": "development-operations",
+  "aliases": [],
   "topics": [],
   "text": [],
-  "sort": 90
+  "sort": 0
+ },
+ {
+  "slug": "developer-tools",
+  "en": "Developer tools",
+  "zh": "开发者工具",
+  "parent": "devtools",
+  "aliases": [],
+  "topics": [
+   "developer-tools",
+   "devtools",
+   "dev-tools"
+  ],
+  "text": [
+   "developer tool"
+  ],
+  "sort": 0
+ },
+ {
+  "slug": "ide",
+  "en": "IDE / editor plugins",
+  "zh": "IDE 与插件",
+  "parent": "devtools",
+  "aliases": [],
+  "topics": [
+   "ide",
+   "vscode-extension",
+   "neovim-plugin",
+   "jetbrains-plugin",
+   "vim-plugin"
+  ],
+  "text": [
+   "vscode extension",
+   "neovim plugin",
+   "ide"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "git-tools",
+  "en": "Git tools",
+  "zh": "Git 工具",
+  "parent": "devtools",
+  "aliases": [],
+  "topics": [
+   "git",
+   "github",
+   "gitlab",
+   "git-client",
+   "github-actions"
+  ],
+  "text": [
+   "git client",
+   "git tool"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "testing",
+  "en": "Testing",
+  "zh": "测试",
+  "parent": "devtools",
+  "aliases": [],
+  "topics": [
+   "testing",
+   "test-automation",
+   "unit-testing",
+   "e2e",
+   "playwright",
+   "selenium",
+   "jest",
+   "pytest"
+  ],
+  "text": [
+   "testing framework",
+   "end-to-end testing"
+  ],
+  "sort": 30
+ },
+ {
+  "slug": "debugging",
+  "en": "Debugging / profiling",
+  "zh": "调试与性能",
+  "parent": "devtools",
+  "aliases": [],
+  "topics": [
+   "debugging",
+   "debugger",
+   "profiler",
+   "profiling",
+   "performance"
+  ],
+  "text": [
+   "debugger",
+   "profiler"
+  ],
+  "sort": 40
+ },
+ {
+  "slug": "api-client",
+  "en": "API clients",
+  "zh": "接口调试",
+  "parent": "devtools",
+  "aliases": [],
+  "topics": [
+   "api-client",
+   "http-client",
+   "postman",
+   "insomnia"
+  ],
+  "text": [
+   "api client",
+   "http client"
+  ],
+  "sort": 50
+ },
+ {
+  "slug": "linter",
+  "en": "Linters / formatters",
+  "zh": "代码检查与格式化",
+  "parent": "devtools",
+  "aliases": [],
+  "topics": [
+   "linter",
+   "formatter",
+   "eslint",
+   "prettier",
+   "static-analysis"
+  ],
+  "text": [
+   "linter",
+   "code formatter",
+   "static analysis"
+  ],
+  "sort": 60
+ },
+ {
+  "slug": "documentation",
+  "en": "Documentation tools",
+  "zh": "文档工具",
+  "parent": "devtools",
+  "aliases": [],
+  "topics": [
+   "documentation",
+   "docs",
+   "documentation-generator",
+   "mkdocs",
+   "docusaurus"
+  ],
+  "text": [
+   "documentation site",
+   "docs generator"
+  ],
+  "sort": 70
+ },
+ {
+  "slug": "cloud-native",
+  "en": "Cloud native",
+  "zh": "云原生",
+  "parent": "development-operations",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 10
+ },
+ {
+  "slug": "containers",
+  "en": "Containers",
+  "zh": "容器",
+  "parent": "cloud-native",
+  "aliases": [],
+  "topics": [
+   "containers",
+   "container",
+   "docker",
+   "podman",
+   "dockerfile"
+  ],
+  "text": [
+   "docker image",
+   "container runtime"
+  ],
+  "sort": 0
+ },
+ {
+  "slug": "kubernetes",
+  "en": "Kubernetes",
+  "zh": "Kubernetes",
+  "parent": "cloud-native",
+  "aliases": [],
+  "topics": [
+   "kubernetes",
+   "k8s",
+   "helm",
+   "operator",
+   "k3s"
+  ],
+  "text": [
+   "kubernetes"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "serverless",
+  "en": "Serverless",
+  "zh": "Serverless",
+  "parent": "cloud-native",
+  "aliases": [],
+  "topics": [
+   "serverless",
+   "faas",
+   "cloudflare-workers",
+   "lambda"
+  ],
+  "text": [
+   "serverless"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "infrastructure-as-code",
+  "en": "Infrastructure as code",
+  "zh": "基础设施即代码",
+  "parent": "cloud-native",
+  "aliases": [],
+  "topics": [
+   "terraform",
+   "ansible",
+   "pulumi",
+   "infrastructure-as-code",
+   "iac"
+  ],
+  "text": [
+   "infrastructure as code"
+  ],
+  "sort": 30
+ },
+ {
+  "slug": "self-hosted",
+  "en": "Self-hosted platforms",
+  "zh": "自托管平台",
+  "parent": "cloud-native",
+  "aliases": [],
+  "topics": [
+   "self-hosted",
+   "selfhosted",
+   "homelab",
+   "paas"
+  ],
+  "text": [
+   "self-hosted",
+   "homelab"
+  ],
+  "sort": 40
+ },
+ {
+  "slug": "ops",
+  "en": "Operations",
+  "zh": "运维",
+  "parent": "development-operations",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 20
+ },
+ {
+  "slug": "ci-cd",
+  "en": "CI/CD",
+  "zh": "持续集成",
+  "parent": "ops",
+  "aliases": [],
+  "topics": [
+   "ci-cd",
+   "continuous-integration",
+   "continuous-delivery",
+   "devops",
+   "gitops",
+   "jenkins"
+  ],
+  "text": [
+   "continuous integration",
+   "ci/cd",
+   "deployment pipeline"
+  ],
+  "sort": 0
+ },
+ {
+  "slug": "monitoring",
+  "en": "Monitoring",
+  "zh": "监控",
+  "parent": "ops",
+  "aliases": [],
+  "topics": [
+   "monitoring",
+   "observability",
+   "prometheus",
+   "grafana",
+   "metrics",
+   "apm",
+   "uptime-monitor"
+  ],
+  "text": [
+   "monitoring",
+   "observability",
+   "uptime"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "logging",
+  "en": "Logging",
+  "zh": "日志",
+  "parent": "ops",
+  "aliases": [],
+  "topics": [
+   "logging",
+   "log-management",
+   "logs",
+   "elk"
+  ],
+  "text": [
+   "log management"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "server-panel",
+  "en": "Server panels",
+  "zh": "服务器面板",
+  "parent": "ops",
+  "aliases": [],
+  "topics": [
+   "control-panel",
+   "server-management",
+   "vps",
+   "linux-panel"
+  ],
+  "text": [
+   "server panel",
+   "vps management"
+  ],
+  "sort": 30
+ },
+ {
+  "slug": "languages-compilers",
+  "en": "Languages and compilers",
+  "zh": "编程语言与编译器",
+  "parent": "",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 30
+ },
+ {
+  "slug": "languages",
+  "en": "Programming languages",
+  "zh": "编程语言",
+  "parent": "languages-compilers",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 0
+ },
+ {
+  "slug": "programming-language",
+  "en": "Programming language",
+  "zh": "编程语言实现",
+  "parent": "languages",
+  "aliases": [],
+  "topics": [
+   "programming-language",
+   "language",
+   "interpreter",
+   "esolang"
+  ],
+  "text": [
+   "programming language",
+   "interpreter"
+  ],
+  "sort": 0
+ },
+ {
+  "slug": "compiler",
+  "en": "Compilers / toolchains",
+  "zh": "编译器与工具链",
+  "parent": "languages",
+  "aliases": [],
+  "topics": [
+   "compiler",
+   "llvm",
+   "toolchain",
+   "transpiler",
+   "jit"
+  ],
+  "text": [
+   "compiler",
+   "transpiler"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "webassembly",
+  "en": "WebAssembly",
+  "zh": "WebAssembly",
+  "parent": "languages",
+  "aliases": [],
+  "topics": [
+   "webassembly",
+   "wasm",
+   "wasi"
+  ],
+  "text": [
+   "webassembly"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "runtime",
+  "en": "Runtimes / VMs",
+  "zh": "运行时与虚拟机",
+  "parent": "languages",
+  "aliases": [],
+  "topics": [
+   "runtime",
+   "nodejs",
+   "deno",
+   "bun",
+   "jvm",
+   "virtual-machine"
+  ],
+  "text": [
+   "javascript runtime",
+   "virtual machine"
+  ],
+  "sort": 30
+ },
+ {
+  "slug": "libraries",
+  "en": "Libraries",
+  "zh": "通用库",
+  "parent": "languages-compilers",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 10
+ },
+ {
+  "slug": "utility-library",
+  "en": "Utility libraries",
+  "zh": "工具库",
+  "parent": "libraries",
+  "aliases": [],
+  "topics": [
+   "utility",
+   "utils",
+   "library",
+   "stdlib",
+   "helpers"
+  ],
+  "text": [
+   "utility library"
+  ],
+  "sort": 0
+ },
+ {
+  "slug": "concurrency",
+  "en": "Concurrency / async",
+  "zh": "并发与异步",
+  "parent": "libraries",
+  "aliases": [],
+  "topics": [
+   "async",
+   "concurrency",
+   "coroutines",
+   "actor-model"
+  ],
+  "text": [
+   "async runtime",
+   "concurrency"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "serialization",
+  "en": "Serialization / parsing",
+  "zh": "序列化与解析",
+  "parent": "libraries",
+  "aliases": [],
+  "topics": [
+   "json",
+   "serialization",
+   "parser",
+   "protobuf",
+   "yaml"
+  ],
+  "text": [
+   "json parser",
+   "serialization"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "package-manager",
+  "en": "Package managers",
+  "zh": "包管理",
+  "parent": "libraries",
+  "aliases": [],
+  "topics": [
+   "package-manager",
+   "npm",
+   "pip",
+   "cargo",
+   "homebrew"
+  ],
+  "text": [
+   "package manager"
+  ],
+  "sort": 30
+ },
+ {
+  "slug": "databases",
+  "en": "Databases",
+  "zh": "数据库",
+  "parent": "",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 40
+ },
+ {
+  "slug": "db-engines",
+  "en": "Database engines",
+  "zh": "数据库引擎",
+  "parent": "databases",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 0
+ },
+ {
+  "slug": "database",
+  "en": "Database",
+  "zh": "数据库",
+  "parent": "db-engines",
+  "aliases": [],
+  "topics": [
+   "database",
+   "databases",
+   "sql",
+   "nosql",
+   "newsql"
+  ],
+  "text": [
+   "database"
+  ],
+  "sort": 0
+ },
+ {
+  "slug": "relational-db",
+  "en": "Relational databases",
+  "zh": "关系型数据库",
+  "parent": "db-engines",
+  "aliases": [],
+  "topics": [
+   "postgresql",
+   "mysql",
+   "sqlite",
+   "mariadb",
+   "postgres"
+  ],
+  "text": [
+   "relational database",
+   "postgres extension"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "key-value",
+  "en": "Key-value / cache",
+  "zh": "键值与缓存",
+  "parent": "db-engines",
+  "aliases": [],
+  "topics": [
+   "redis",
+   "key-value",
+   "cache",
+   "memcached",
+   "kv-store"
+  ],
+  "text": [
+   "key-value store",
+   "in-memory cache"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "time-series",
+  "en": "Time series / analytics DB",
+  "zh": "时序与分析库",
+  "parent": "db-engines",
+  "aliases": [],
+  "topics": [
+   "time-series",
+   "timeseries",
+   "olap",
+   "clickhouse",
+   "duckdb"
+  ],
+  "text": [
+   "time series database",
+   "olap"
+  ],
+  "sort": 30
+ },
+ {
+  "slug": "graph-db",
+  "en": "Graph databases",
+  "zh": "图数据库",
+  "parent": "db-engines",
+  "aliases": [],
+  "topics": [
+   "graph-database",
+   "neo4j"
+  ],
+  "text": [
+   "graph database"
+  ],
+  "sort": 40
+ },
+ {
+  "slug": "db-tools",
+  "en": "Database tools",
+  "zh": "数据库工具",
+  "parent": "databases",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 10
+ },
+ {
+  "slug": "orm",
+  "en": "ORM / query builders",
+  "zh": "ORM",
+  "parent": "db-tools",
+  "aliases": [],
+  "topics": [
+   "orm",
+   "query-builder",
+   "prisma",
+   "sqlalchemy",
+   "typeorm"
+  ],
+  "text": [
+   "orm"
+  ],
+  "sort": 0
+ },
+ {
+  "slug": "db-client",
+  "en": "Database clients / GUI",
+  "zh": "数据库客户端",
+  "parent": "db-tools",
+  "aliases": [],
+  "topics": [
+   "database-client",
+   "sql-client",
+   "database-gui",
+   "dbeaver"
+  ],
+  "text": [
+   "database client",
+   "sql client"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "migration-tool",
+  "en": "Migrations / sync",
+  "zh": "迁移与同步",
+  "parent": "db-tools",
+  "aliases": [],
+  "topics": [
+   "database-migration",
+   "cdc",
+   "data-sync"
+  ],
+  "text": [
+   "database migration",
+   "change data capture"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "networking-services",
+  "en": "Networking and services",
+  "zh": "网络与服务",
+  "parent": "",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 50
+ },
+ {
+  "slug": "network",
+  "en": "Networking",
+  "zh": "网络",
+  "parent": "networking-services",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 0
+ },
+ {
+  "slug": "networking",
+  "en": "Networking",
+  "zh": "网络库",
+  "parent": "network",
+  "aliases": [],
+  "topics": [
+   "network",
+   "networking",
+   "tcp",
+   "udp",
+   "socket"
+  ],
+  "text": [
+   "networking library"
+  ],
+  "sort": 0
+ },
+ {
+  "slug": "http",
+  "en": "HTTP",
+  "zh": "HTTP",
+  "parent": "network",
+  "aliases": [],
+  "topics": [
+   "http",
+   "http-client",
+   "http-server",
+   "http2",
+   "http3"
+  ],
+  "text": [
+   "http server",
+   "http client"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "websocket",
+  "en": "WebSocket / realtime",
+  "zh": "WebSocket 与实时通信",
+  "parent": "network",
+  "aliases": [],
+  "topics": [
+   "websocket",
+   "websockets",
+   "realtime",
+   "webrtc",
+   "sse"
+  ],
+  "text": [
+   "websocket",
+   "real-time communication",
+   "webrtc"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "dns",
+  "en": "DNS",
+  "zh": "DNS",
+  "parent": "network",
+  "aliases": [],
+  "topics": [
+   "dns",
+   "dns-server",
+   "doh"
+  ],
+  "text": [
+   "dns server"
+  ],
+  "sort": 30
+ },
+ {
+  "slug": "message-queue",
+  "en": "Message queue",
+  "zh": "消息队列",
+  "parent": "network",
+  "aliases": [],
+  "topics": [
+   "message-queue",
+   "mq",
+   "kafka",
+   "rabbitmq",
+   "nats",
+   "pubsub"
+  ],
+  "text": [
+   "message queue",
+   "event streaming"
+  ],
+  "sort": 40
+ },
+ {
+  "slug": "proxy-vpn",
+  "en": "Proxy and VPN",
+  "zh": "代理与组网",
+  "parent": "networking-services",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 10
+ },
+ {
+  "slug": "proxy",
+  "en": "Proxy",
+  "zh": "代理",
+  "parent": "proxy-vpn",
+  "aliases": [],
+  "topics": [
+   "proxy",
+   "tunnel-proxy",
+   "tunnel",
+   "socks5",
+   "clash",
+   "v2ray",
+   "xray",
+   "shadowsocks",
+   "trojan",
+   "sing-box"
+  ],
+  "text": [
+   "proxy client",
+   "tunnel"
+  ],
+  "sort": 0
+ },
+ {
+  "slug": "vpn",
+  "en": "VPN / mesh network",
+  "zh": "VPN 与组网",
+  "parent": "proxy-vpn",
+  "aliases": [],
+  "topics": [
+   "vpn",
+   "wireguard",
+   "tailscale",
+   "zerotier",
+   "mesh-network"
+  ],
+  "text": [
+   "vpn",
+   "mesh vpn"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "reverse-proxy",
+  "en": "Reverse proxy / gateway",
+  "zh": "反向代理与网关",
+  "parent": "proxy-vpn",
+  "aliases": [],
+  "topics": [
+   "reverse-proxy",
+   "nginx",
+   "caddy",
+   "traefik",
+   "api-gateway",
+   "load-balancer"
+  ],
+  "text": [
+   "reverse proxy",
+   "api gateway",
+   "load balancer"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "nat-traversal",
+  "en": "Tunneling / NAT traversal",
+  "zh": "内网穿透",
+  "parent": "proxy-vpn",
+  "aliases": [],
+  "topics": [
+   "frp",
+   "ngrok",
+   "nat-traversal",
+   "port-forwarding"
+  ],
+  "text": [
+   "intranet penetration",
+   "nat traversal",
+   "expose local server",
+   "expose a local server",
+   "behind a nat",
+   "nat or firewall",
+   "内网穿透"
+  ],
+  "sort": 30
+ },
+ {
+  "slug": "communication",
+  "en": "Communication",
+  "zh": "通信",
+  "parent": "networking-services",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 20
+ },
+ {
+  "slug": "chat-app",
+  "en": "Chat / IM",
+  "zh": "聊天与即时通讯",
+  "parent": "communication",
+  "aliases": [],
+  "topics": [
+   "chat",
+   "im",
+   "instant-messaging",
+   "matrix",
+   "telegram",
+   "discord"
+  ],
+  "text": [
+   "chat app",
+   "instant messaging"
+  ],
+  "sort": 0
+ },
+ {
+  "slug": "email",
+  "en": "Email",
+  "zh": "邮件",
+  "parent": "communication",
+  "aliases": [],
+  "topics": [
+   "email",
+   "smtp",
+   "mail-server",
+   "imap"
+  ],
+  "text": [
+   "email client",
+   "mail server"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "bot",
+  "en": "Bots",
+  "zh": "机器人",
+  "parent": "communication",
+  "aliases": [],
+  "topics": [
+   "bot",
+   "telegram-bot",
+   "discord-bot",
+   "qq-bot",
+   "wechat-bot",
+   "chatbot-framework"
+  ],
+  "text": [
+   "telegram bot",
+   "discord bot",
+   "qq bot",
+   "wechat bot"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "notification",
+  "en": "Notifications / push",
+  "zh": "通知推送",
+  "parent": "communication",
+  "aliases": [],
+  "topics": [
+   "notifications",
+   "push-notifications",
+   "webhook"
+  ],
+  "text": [
+   "push notification"
+  ],
+  "sort": 30
  },
  {
   "slug": "security-identity",
   "en": "Security and identity",
   "zh": "安全与身份",
   "parent": "",
-  "aliases": [
-   "security",
-   "identity",
-   "安全"
-  ],
+  "aliases": [],
   "topics": [],
   "text": [],
-  "sort": 100
+  "sort": 60
+ },
+ {
+  "slug": "security",
+  "en": "Security",
+  "zh": "安全",
+  "parent": "security-identity",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 0
+ },
+ {
+  "slug": "security-tools",
+  "en": "Security tools",
+  "zh": "安全工具",
+  "parent": "security",
+  "aliases": [],
+  "topics": [
+   "security",
+   "cybersecurity",
+   "security-tools",
+   "hacking"
+  ],
+  "text": [
+   "security tool"
+  ],
+  "sort": 0
+ },
+ {
+  "slug": "pentest",
+  "en": "Penetration testing",
+  "zh": "渗透测试",
+  "parent": "security",
+  "aliases": [],
+  "topics": [
+   "pentest",
+   "penetration-testing",
+   "red-team",
+   "exploit",
+   "ctf",
+   "bug-bounty"
+  ],
+  "text": [
+   "penetration testing",
+   "red team",
+   "ctf"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "vulnerability-scanner",
+  "en": "Vulnerability scanning",
+  "zh": "漏洞扫描",
+  "parent": "security",
+  "aliases": [],
+  "topics": [
+   "vulnerability-scanner",
+   "scanner",
+   "sast",
+   "dast",
+   "cve"
+  ],
+  "text": [
+   "vulnerability scanner"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "reverse-engineering",
+  "en": "Reverse engineering",
+  "zh": "逆向工程",
+  "parent": "security",
+  "aliases": [],
+  "topics": [
+   "reverse-engineering",
+   "disassembler",
+   "decompiler",
+   "frida",
+   "ida-pro"
+  ],
+  "text": [
+   "reverse engineering",
+   "decompiler"
+  ],
+  "sort": 30
+ },
+ {
+  "slug": "malware-analysis",
+  "en": "Malware / threat intel",
+  "zh": "恶意软件分析",
+  "parent": "security",
+  "aliases": [],
+  "topics": [
+   "malware",
+   "malware-analysis",
+   "threat-intelligence",
+   "forensics"
+  ],
+  "text": [
+   "malware analysis",
+   "threat intelligence"
+  ],
+  "sort": 40
+ },
+ {
+  "slug": "privacy",
+  "en": "Privacy",
+  "zh": "隐私",
+  "parent": "security",
+  "aliases": [],
+  "topics": [
+   "privacy",
+   "anonymity",
+   "tor",
+   "adblock",
+   "ad-blocker"
+  ],
+  "text": [
+   "privacy",
+   "ad blocker"
+  ],
+  "sort": 50
+ },
+ {
+  "slug": "identity",
+  "en": "Identity",
+  "zh": "身份",
+  "parent": "security-identity",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 10
+ },
+ {
+  "slug": "authentication",
+  "en": "Authentication",
+  "zh": "身份验证",
+  "parent": "identity",
+  "aliases": [],
+  "topics": [
+   "authentication",
+   "auth",
+   "login",
+   "jwt",
+   "2fa",
+   "passkey",
+   "webauthn"
+  ],
+  "text": [
+   "authentication",
+   "two-factor"
+  ],
+  "sort": 0
+ },
+ {
+  "slug": "authorization",
+  "en": "Authorization",
+  "zh": "权限控制",
+  "parent": "identity",
+  "aliases": [],
+  "topics": [
+   "authorization",
+   "rbac",
+   "access-control",
+   "permissions"
+  ],
+  "text": [
+   "access control"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "password-manager",
+  "en": "Password manager",
+  "zh": "密码管理",
+  "parent": "identity",
+  "aliases": [],
+  "topics": [
+   "password-manager",
+   "passwords",
+   "bitwarden",
+   "keepass"
+  ],
+  "text": [
+   "password manager"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "cryptography",
+  "en": "Cryptography",
+  "zh": "加密",
+  "parent": "identity",
+  "aliases": [],
+  "topics": [
+   "cryptography",
+   "encryption",
+   "crypto-library",
+   "tls"
+  ],
+  "text": [
+   "encryption library",
+   "cryptography"
+  ],
+  "sort": 30
  },
  {
   "slug": "data-science",
   "en": "Data and science",
   "zh": "数据与科学",
   "parent": "",
-  "aliases": [
-   "data science",
-   "科学"
-  ],
+  "aliases": [],
   "topics": [],
   "text": [],
-  "sort": 110
+  "sort": 70
+ },
+ {
+  "slug": "data",
+  "en": "Data engineering",
+  "zh": "数据工程",
+  "parent": "data-science",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 0
+ },
+ {
+  "slug": "data-analysis",
+  "en": "Data analysis",
+  "zh": "数据分析",
+  "parent": "data",
+  "aliases": [],
+  "topics": [
+   "data-analysis",
+   "pandas",
+   "analytics",
+   "jupyter",
+   "notebook"
+  ],
+  "text": [
+   "data analysis"
+  ],
+  "sort": 0
+ },
+ {
+  "slug": "data-visualization",
+  "en": "Data visualization",
+  "zh": "数据可视化",
+  "parent": "data",
+  "aliases": [],
+  "topics": [
+   "data-visualization",
+   "visualization",
+   "charts",
+   "dashboard",
+   "echarts",
+   "d3"
+  ],
+  "text": [
+   "data visualization",
+   "charting library",
+   "dashboard"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "etl",
+  "en": "ETL / pipelines",
+  "zh": "数据管道",
+  "parent": "data",
+  "aliases": [],
+  "topics": [
+   "etl",
+   "data-pipeline",
+   "data-engineering",
+   "airflow",
+   "spark"
+  ],
+  "text": [
+   "data pipeline",
+   "etl"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "web-scraping",
+  "en": "Web scraping",
+  "zh": "爬虫",
+  "parent": "data",
+  "aliases": [],
+  "topics": [
+   "web-scraping",
+   "crawler",
+   "scraper",
+   "spider",
+   "scrapy"
+  ],
+  "text": [
+   "web scraper",
+   "crawler"
+  ],
+  "sort": 30
+ },
+ {
+  "slug": "workflow",
+  "en": "Workflow automation",
+  "zh": "工作流自动化",
+  "parent": "data",
+  "aliases": [],
+  "topics": [
+   "workflow",
+   "automation",
+   "n8n",
+   "workflow-automation",
+   "rpa"
+  ],
+  "text": [
+   "workflow automation"
+  ],
+  "sort": 40
+ },
+ {
+  "slug": "datasets",
+  "en": "Datasets",
+  "zh": "数据集",
+  "parent": "data",
+  "aliases": [],
+  "topics": [
+   "dataset",
+   "datasets",
+   "open-data"
+  ],
+  "text": [
+   "dataset"
+  ],
+  "sort": 50
+ },
+ {
+  "slug": "science",
+  "en": "Science",
+  "zh": "科学",
+  "parent": "data-science",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 10
+ },
+ {
+  "slug": "scientific-computing",
+  "en": "Scientific computing",
+  "zh": "科学计算",
+  "parent": "science",
+  "aliases": [],
+  "topics": [
+   "scientific-computing",
+   "numpy",
+   "numerical",
+   "simulation",
+   "hpc"
+  ],
+  "text": [
+   "scientific computing",
+   "numerical"
+  ],
+  "sort": 0
+ },
+ {
+  "slug": "bioinformatics",
+  "en": "Bioinformatics / chemistry",
+  "zh": "生物与化学信息",
+  "parent": "science",
+  "aliases": [],
+  "topics": [
+   "bioinformatics",
+   "genomics",
+   "chemistry",
+   "drug-discovery"
+  ],
+  "text": [
+   "bioinformatics"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "quant-finance",
+  "en": "Quantitative finance",
+  "zh": "量化金融",
+  "parent": "science",
+  "aliases": [],
+  "topics": [
+   "quant",
+   "trading",
+   "algorithmic-trading",
+   "backtesting",
+   "finance",
+   "stock"
+  ],
+  "text": [
+   "quantitative trading",
+   "backtesting"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "geo",
+  "en": "Maps / GIS",
+  "zh": "地图与地理",
+  "parent": "science",
+  "aliases": [],
+  "topics": [
+   "gis",
+   "maps",
+   "geospatial",
+   "openstreetmap",
+   "mapbox"
+  ],
+  "text": [
+   "gis",
+   "map library"
+  ],
+  "sort": 30
+ },
+ {
+  "slug": "math",
+  "en": "Mathematics / education",
+  "zh": "数学",
+  "parent": "science",
+  "aliases": [],
+  "topics": [
+   "math",
+   "mathematics",
+   "statistics",
+   "latex"
+  ],
+  "text": [
+   "mathematics"
+  ],
+  "sort": 40
+ },
+ {
+  "slug": "productivity-knowledge",
+  "en": "Productivity and knowledge",
+  "zh": "效率与知识",
+  "parent": "",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 80
  },
  {
   "slug": "notes-editing",
   "en": "Notes and editing",
   "zh": "笔记与编辑",
   "parent": "productivity-knowledge",
-  "aliases": [
-   "editors and notes",
-   "笔记编辑"
-  ],
+  "aliases": [],
   "topics": [],
   "text": [],
-  "sort": 10
- },
- {
-  "slug": "remote-access",
-  "en": "Remote access",
-  "zh": "远程连接",
-  "parent": "terminal-remote",
-  "aliases": [
-   "remote connection",
-   "远程访问"
-  ],
-  "topics": [],
-  "text": [],
-  "sort": 10
- },
- {
-  "slug": "terminal-tools",
-  "en": "Terminal tools",
-  "zh": "终端工具",
-  "parent": "terminal-remote",
-  "aliases": [
-   "terminal and shell",
-   "终端与 Shell"
-  ],
-  "topics": [],
-  "text": [],
-  "sort": 20
+  "sort": 0
  },
  {
   "slug": "note-taking",
   "en": "Note taking",
   "zh": "笔记",
   "parent": "notes-editing",
-  "aliases": [
-   "notes",
-   "notebook",
-   "笔记应用"
-  ],
+  "aliases": [],
   "topics": [
    "note-taking",
    "notes-app",
-   "notebook"
+   "notebook",
+   "obsidian",
+   "obsidian-plugin",
+   "logseq",
+   "notion"
   ],
   "text": [
    "note taking",
    "note-taking app"
   ],
-  "sort": 10
+  "sort": 0
  },
  {
   "slug": "markdown-editor",
   "en": "Markdown editor",
   "zh": "Markdown 编辑器",
   "parent": "notes-editing",
-  "aliases": [
-   "markdown editing",
-   "Markdown 编辑"
-  ],
+  "aliases": [],
   "topics": [
-   "markdown-editor"
+   "markdown-editor",
+   "markdown"
   ],
   "text": [
-   "markdown editor",
-   "markdown editing app"
+   "markdown editor"
   ],
-  "sort": 20
+  "sort": 10
  },
  {
   "slug": "text-editor",
   "en": "Text editor",
   "zh": "文本编辑器",
   "parent": "notes-editing",
-  "aliases": [
-   "editor",
-   "文本编辑"
-  ],
+  "aliases": [],
   "topics": [
    "text-editor",
-   "code-editor"
+   "code-editor",
+   "editor",
+   "vim",
+   "neovim",
+   "emacs"
   ],
   "text": [
-   "text editor"
+   "text editor",
+   "code editor"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "knowledge-base",
+  "en": "Knowledge base / wiki",
+  "zh": "知识库",
+  "parent": "notes-editing",
+  "aliases": [],
+  "topics": [
+   "knowledge-base",
+   "personal-knowledge-management",
+   "wiki",
+   "pkm"
+  ],
+  "text": [
+   "knowledge base",
+   "wiki"
   ],
   "sort": 30
  },
  {
-  "slug": "knowledge-base",
-  "en": "Knowledge base",
-  "zh": "知识库",
-  "parent": "notes-editing",
-  "aliases": [
-   "wiki",
-   "知识管理"
-  ],
-  "topics": [
-   "knowledge-base",
-   "personal-knowledge-management",
-   "wiki"
-  ],
+  "slug": "office",
+  "en": "Office and planning",
+  "zh": "办公与计划",
+  "parent": "productivity-knowledge",
+  "aliases": [],
+  "topics": [],
   "text": [],
-  "sort": 40
+  "sort": 10
  },
  {
   "slug": "task-management",
   "en": "Task management",
   "zh": "任务管理",
-  "parent": "productivity-knowledge",
-  "aliases": [
-   "todo",
-   "待办事项"
-  ],
+  "parent": "office",
+  "aliases": [],
   "topics": [
    "task-management",
    "todo",
-   "todo-app"
+   "todo-app",
+   "kanban",
+   "project-management"
   ],
-  "text": [],
-  "sort": 50
+  "text": [
+   "todo app",
+   "project management",
+   "kanban"
+  ],
+  "sort": 0
  },
  {
   "slug": "calendar",
-  "en": "Calendar",
-  "zh": "日历",
-  "parent": "productivity-knowledge",
-  "aliases": [
-   "scheduling",
-   "日程"
-  ],
+  "en": "Calendar / time",
+  "zh": "日历与时间",
+  "parent": "office",
+  "aliases": [],
   "topics": [
    "calendar",
-   "calendar-app"
+   "calendar-app",
+   "pomodoro",
+   "time-tracking"
   ],
+  "text": [
+   "calendar",
+   "time tracking"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "office-docs",
+  "en": "Office documents / PDF",
+  "zh": "办公文档与 PDF",
+  "parent": "office",
+  "aliases": [],
+  "topics": [
+   "pdf",
+   "office",
+   "spreadsheet",
+   "excel",
+   "docx",
+   "word"
+  ],
+  "text": [
+   "pdf tool",
+   "spreadsheet"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "reading",
+  "en": "Reading / e-books / RSS",
+  "zh": "阅读与订阅",
+  "parent": "office",
+  "aliases": [],
+  "topics": [
+   "rss",
+   "rss-reader",
+   "ebook",
+   "epub",
+   "reader",
+   "read-later"
+  ],
+  "text": [
+   "rss reader",
+   "ebook reader"
+  ],
+  "sort": 30
+ },
+ {
+  "slug": "translation-tool",
+  "en": "Translation / dictionary",
+  "zh": "翻译与词典",
+  "parent": "office",
+  "aliases": [],
+  "topics": [
+   "translation",
+   "translator",
+   "dictionary",
+   "i18n"
+  ],
+  "text": [
+   "translation tool",
+   "dictionary"
+  ],
+  "sort": 40
+ },
+ {
+  "slug": "learning-resources",
+  "en": "Learning resources",
+  "zh": "学习资源",
+  "parent": "productivity-knowledge",
+  "aliases": [],
+  "topics": [],
   "text": [],
-  "sort": 60
+  "sort": 20
+ },
+ {
+  "slug": "awesome-list",
+  "en": "Awesome lists",
+  "zh": "资源合集",
+  "parent": "learning-resources",
+  "aliases": [],
+  "topics": [
+   "awesome",
+   "awesome-list",
+   "awesome-lists",
+   "list",
+   "resources"
+  ],
+  "text": [
+   "awesome list",
+   "curated list"
+  ],
+  "sort": 0
+ },
+ {
+  "slug": "tutorial",
+  "en": "Tutorials / courses",
+  "zh": "教程与课程",
+  "parent": "learning-resources",
+  "aliases": [],
+  "topics": [
+   "tutorial",
+   "tutorials",
+   "course",
+   "learning",
+   "education",
+   "roadmap"
+  ],
+  "text": [
+   "tutorial",
+   "learning path",
+   "roadmap"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "books",
+  "en": "Books",
+  "zh": "书籍",
+  "parent": "learning-resources",
+  "aliases": [],
+  "topics": [
+   "books",
+   "ebooks",
+   "free-books",
+   "book"
+  ],
+  "text": [
+   "free books",
+   "programming books"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "interview",
+  "en": "Interview prep",
+  "zh": "面试",
+  "parent": "learning-resources",
+  "aliases": [],
+  "topics": [
+   "interview",
+   "interview-questions",
+   "leetcode",
+   "algorithms",
+   "coding-interview",
+   "system-design"
+  ],
+  "text": [
+   "interview",
+   "leetcode",
+   "system design"
+  ],
+  "sort": 30
+ },
+ {
+  "slug": "cheatsheet",
+  "en": "Cheat sheets / docs",
+  "zh": "速查与笔记",
+  "parent": "learning-resources",
+  "aliases": [],
+  "topics": [
+   "cheatsheet",
+   "cheat-sheet",
+   "notes",
+   "handbook"
+  ],
+  "text": [
+   "cheat sheet",
+   "handbook"
+  ],
+  "sort": 40
+ },
+ {
+  "slug": "terminal-remote",
+  "en": "Terminal and remote access",
+  "zh": "终端与远程",
+  "parent": "",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 90
+ },
+ {
+  "slug": "remote-access",
+  "en": "Remote access",
+  "zh": "远程连接",
+  "parent": "terminal-remote",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 0
  },
  {
   "slug": "ssh",
   "en": "SSH client",
   "zh": "SSH",
   "parent": "remote-access",
-  "aliases": [
-   "secure shell",
-   "SSH 客户端"
-  ],
+  "aliases": [],
   "topics": [
    "ssh-client",
-   "lazyssh"
+   "ssh",
+   "lazyssh",
+   "sftp"
   ],
   "text": [
    "ssh client",
    "ssh manager",
    "secure shell client"
   ],
+  "sort": 0
+ },
+ {
+  "slug": "remote-desktop",
+  "en": "Remote desktop",
+  "zh": "远程桌面",
+  "parent": "remote-access",
+  "aliases": [],
+  "topics": [
+   "remote-desktop",
+   "vnc",
+   "rdp",
+   "rustdesk"
+  ],
+  "text": [
+   "remote desktop"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "terminal-tools",
+  "en": "Terminal and shell",
+  "zh": "终端与 Shell",
+  "parent": "terminal-remote",
+  "aliases": [],
+  "topics": [],
+  "text": [],
   "sort": 10
  },
  {
@@ -316,976 +2768,814 @@
   "en": "Terminal emulator",
   "zh": "终端模拟器",
   "parent": "terminal-tools",
-  "aliases": [
-   "terminal app",
-   "终端"
-  ],
+  "aliases": [],
   "topics": [
    "terminal",
    "terminal-emulator"
   ],
   "text": [
-   "terminal emulator",
-   "terminal based",
-   "terminal-based"
+   "terminal emulator"
   ],
-  "sort": 20
- },
- {
-  "slug": "remote-desktop",
-  "en": "Remote desktop",
-  "zh": "远程桌面",
-  "parent": "remote-access",
-  "aliases": [
-   "desktop sharing",
-   "桌面共享"
-  ],
-  "topics": [
-   "remote-desktop",
-   "vnc",
-   "rdp"
-  ],
-  "text": [],
-  "sort": 30
+  "sort": 0
  },
  {
   "slug": "shell",
-  "en": "Shell",
-  "zh": "Shell",
+  "en": "Shell / dotfiles",
+  "zh": "Shell 与配置",
   "parent": "terminal-tools",
-  "aliases": [
-   "command shell",
-   "命令外壳"
-  ],
+  "aliases": [],
   "topics": [
    "shell",
    "bash",
    "zsh",
-   "fish"
+   "fish",
+   "dotfiles",
+   "oh-my-zsh",
+   "prompt"
   ],
-  "text": [],
-  "sort": 40
+  "text": [
+   "shell prompt",
+   "dotfiles"
+  ],
+  "sort": 10
  },
  {
   "slug": "cli",
   "en": "Command-line tools",
   "zh": "命令行工具",
   "parent": "terminal-tools",
-  "aliases": [
-   "command line",
-   "命令行"
-  ],
+  "aliases": [],
   "topics": [
    "cli",
    "command-line",
-   "command-line-tool"
+   "command-line-tool",
+   "tui",
+   "terminal-ui"
   ],
   "text": [
-   "command line tool"
+   "command line tool",
+   "cli tool",
+   "terminal ui"
   ],
-  "sort": 50
+  "sort": 20
+ },
+ {
+  "slug": "files-storage",
+  "en": "Files and storage",
+  "zh": "文件与存储",
+  "parent": "",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 100
+ },
+ {
+  "slug": "files",
+  "en": "Files",
+  "zh": "文件",
+  "parent": "files-storage",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 0
  },
  {
   "slug": "file-manager",
   "en": "File manager",
   "zh": "文件管理",
-  "parent": "files-storage",
-  "aliases": [
-   "files",
-   "文件浏览器"
-  ],
+  "parent": "files",
+  "aliases": [],
   "topics": [
    "file-manager",
-   "file-browser"
+   "file-browser",
+   "file-explorer"
   ],
-  "text": [],
-  "sort": 10
+  "text": [
+   "file manager"
+  ],
+  "sort": 0
  },
  {
   "slug": "synchronization",
-  "en": "Synchronization",
-  "zh": "同步",
-  "parent": "files-storage",
-  "aliases": [
-   "sync",
-   "文件同步"
-  ],
+  "en": "Sync / sharing",
+  "zh": "同步与分享",
+  "parent": "files",
+  "aliases": [],
   "topics": [
    "synchronization",
    "file-sync",
-   "sync"
+   "sync",
+   "file-sharing",
+   "p2p"
   ],
-  "text": [],
-  "sort": 20
+  "text": [
+   "file sync",
+   "file sharing"
+  ],
+  "sort": 10
  },
  {
   "slug": "backup",
   "en": "Backup",
   "zh": "备份",
-  "parent": "files-storage",
-  "aliases": [
-   "restore",
-   "恢复"
-  ],
+  "parent": "files",
+  "aliases": [],
   "topics": [
    "backup",
-   "backup-tool"
+   "backup-tool",
+   "restore"
   ],
-  "text": [],
+  "text": [
+   "backup tool"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "download-manager",
+  "en": "Download managers",
+  "zh": "下载工具",
+  "parent": "files",
+  "aliases": [],
+  "topics": [
+   "downloader",
+   "download-manager",
+   "youtube-dl",
+   "yt-dlp",
+   "aria2",
+   "bittorrent",
+   "torrent"
+  ],
+  "text": [
+   "downloader",
+   "download manager",
+   "torrent client"
+  ],
   "sort": 30
  },
  {
-  "slug": "database",
-  "en": "Database",
-  "zh": "数据库",
-  "parent": "files-storage",
-  "aliases": [
-   "db",
-   "数据存储"
-  ],
+  "slug": "netdisk",
+  "en": "Cloud drive / netdisk",
+  "zh": "网盘工具",
+  "parent": "files",
+  "aliases": [],
   "topics": [
-   "database",
-   "databases",
-   "sql",
-   "nosql"
+   "alist",
+   "cloud-drive",
+   "netdisk",
+   "webdav",
+   "baidunetdisk",
+   "aliyundrive"
   ],
-  "text": [],
+  "text": [
+   "cloud drive",
+   "netdisk",
+   "webdav"
+  ],
   "sort": 40
+ },
+ {
+  "slug": "storage",
+  "en": "Storage",
+  "zh": "存储",
+  "parent": "files-storage",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 10
  },
  {
   "slug": "object-storage",
   "en": "Object storage",
   "zh": "对象存储",
-  "parent": "files-storage",
-  "aliases": [
-   "blob storage",
-   "对象存储"
-  ],
+  "parent": "storage",
+  "aliases": [],
   "topics": [
    "object-storage",
-   "s3"
+   "s3",
+   "minio"
   ],
-  "text": [],
-  "sort": 50
+  "text": [
+   "object storage"
+  ],
+  "sort": 0
  },
  {
   "slug": "search-engine",
   "en": "Search engine",
   "zh": "搜索引擎",
-  "parent": "files-storage",
-  "aliases": [
-   "search",
-   "全文搜索"
-  ],
+  "parent": "storage",
+  "aliases": [],
   "topics": [
    "search-engine",
-   "full-text-search"
+   "full-text-search",
+   "elasticsearch",
+   "meilisearch"
   ],
+  "text": [
+   "search engine",
+   "full-text search"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "filesystem",
+  "en": "File systems",
+  "zh": "文件系统",
+  "parent": "storage",
+  "aliases": [],
+  "topics": [
+   "filesystem",
+   "fuse",
+   "zfs",
+   "nas"
+  ],
+  "text": [
+   "file system",
+   "nas"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "apps-interface",
+  "en": "Applications and interface",
+  "zh": "应用与界面",
+  "parent": "",
+  "aliases": [],
+  "topics": [],
   "text": [],
-  "sort": 60
+  "sort": 110
+ },
+ {
+  "slug": "desktop",
+  "en": "Desktop applications",
+  "zh": "桌面应用",
+  "parent": "apps-interface",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 0
  },
  {
   "slug": "desktop-app",
   "en": "Desktop application",
   "zh": "桌面应用",
-  "parent": "apps-interface",
-  "aliases": [
-   "desktop",
-   "桌面软件"
-  ],
+  "parent": "desktop",
+  "aliases": [],
   "topics": [
    "desktop-app",
    "desktop-application",
-   "macos-app"
+   "macos-app",
+   "windows-app",
+   "linux-app"
   ],
-  "text": [],
-  "sort": 10
+  "text": [
+   "desktop app"
+  ],
+  "sort": 0
  },
  {
   "slug": "electron",
   "en": "Electron",
   "zh": "Electron",
-  "parent": "apps-interface",
+  "parent": "desktop",
   "aliases": [],
   "topics": [
    "electron",
    "electron-app"
   ],
-  "text": [],
-  "sort": 20
+  "text": [
+   "electron app"
+  ],
+  "sort": 10
  },
  {
   "slug": "tauri",
   "en": "Tauri",
   "zh": "Tauri",
-  "parent": "apps-interface",
+  "parent": "desktop",
   "aliases": [],
   "topics": [
    "tauri",
    "tauri-app"
   ],
-  "text": [],
-  "sort": 30
+  "text": [
+   "tauri app"
+  ],
+  "sort": 20
  },
  {
   "slug": "swiftui",
-  "en": "SwiftUI",
-  "zh": "SwiftUI",
-  "parent": "apps-interface",
-  "aliases": [
-   "swift ui"
-  ],
+  "en": "SwiftUI / macOS",
+  "zh": "SwiftUI 与 macOS",
+  "parent": "desktop",
+  "aliases": [],
   "topics": [
-   "swiftui"
+   "swiftui",
+   "macos",
+   "menubar-app"
   ],
-  "text": [],
+  "text": [
+   "macos app",
+   "menu bar"
+  ],
+  "sort": 30
+ },
+ {
+  "slug": "gui-toolkit",
+  "en": "GUI toolkits",
+  "zh": "GUI 框架",
+  "parent": "desktop",
+  "aliases": [],
+  "topics": [
+   "gui",
+   "qt",
+   "gtk",
+   "imgui",
+   "wpf",
+   "winui"
+  ],
+  "text": [
+   "gui toolkit",
+   "gui framework"
+  ],
   "sort": 40
  },
  {
-  "slug": "ui-components",
-  "en": "UI components",
-  "zh": "UI 组件",
-  "parent": "apps-interface",
-  "aliases": [
-   "component library",
-   "组件库"
-  ],
+  "slug": "system-utility",
+  "en": "System utilities",
+  "zh": "系统工具",
+  "parent": "desktop",
+  "aliases": [],
   "topics": [
-   "ui-components",
-   "component-library",
-   "ui-library"
+   "system-utility",
+   "windows-tweaks",
+   "cleaner",
+   "launcher",
+   "clipboard-manager"
   ],
-  "text": [],
+  "text": [
+   "system utility",
+   "launcher",
+   "clipboard manager"
+  ],
   "sort": 50
  },
  {
-  "slug": "design-system",
-  "en": "Design system",
-  "zh": "设计系统",
+  "slug": "customization",
+  "en": "Customization",
+  "zh": "美化与定制",
   "parent": "apps-interface",
-  "aliases": [
-   "design tokens",
-   "设计规范"
-  ],
-  "topics": [
-   "design-system",
-   "design-tokens"
-  ],
+  "aliases": [],
+  "topics": [],
   "text": [],
-  "sort": 60
+  "sort": 10
+ },
+ {
+  "slug": "themes",
+  "en": "Themes / ricing",
+  "zh": "主题与美化",
+  "parent": "customization",
+  "aliases": [],
+  "topics": [
+   "theme",
+   "themes",
+   "ricing",
+   "wallpaper",
+   "icons"
+  ],
+  "text": [
+   "theme",
+   "icon pack"
+  ],
+  "sort": 0
  },
  {
   "slug": "accessibility",
   "en": "Accessibility",
   "zh": "可访问性",
-  "parent": "apps-interface",
-  "aliases": [
-   "a11y",
-   "无障碍"
-  ],
+  "parent": "customization",
+  "aliases": [],
   "topics": [
    "accessibility",
    "a11y"
   ],
-  "text": [],
-  "sort": 70
- },
- {
-  "slug": "frontend-framework",
-  "en": "Frontend framework",
-  "zh": "前端框架",
-  "parent": "web-mobile",
-  "aliases": [
-   "web framework",
-   "前端"
+  "text": [
+   "accessibility"
   ],
-  "topics": [
-   "frontend-framework",
-   "frontend"
-  ],
-  "text": [],
   "sort": 10
  },
  {
-  "slug": "react",
-  "en": "React",
-  "zh": "React",
-  "parent": "web-mobile",
-  "aliases": [
-   "reactjs"
-  ],
-  "topics": [
-   "react",
-   "reactjs"
-  ],
-  "text": [],
-  "sort": 20
- },
- {
-  "slug": "vue",
-  "en": "Vue",
-  "zh": "Vue",
-  "parent": "web-mobile",
-  "aliases": [
-   "vuejs"
-  ],
-  "topics": [
-   "vue",
-   "vuejs",
-   "vuejs2"
-  ],
-  "text": [],
-  "sort": 30
- },
- {
-  "slug": "ios",
-  "en": "iOS",
-  "zh": "iOS",
-  "parent": "web-mobile",
-  "aliases": [
-   "iphone",
-   "iPhone"
-  ],
-  "topics": [
-   "ios",
-   "iphone"
-  ],
-  "text": [],
-  "sort": 40
- },
- {
-  "slug": "android",
-  "en": "Android",
-  "zh": "Android",
-  "parent": "web-mobile",
+  "slug": "design-system",
+  "en": "Design system",
+  "zh": "设计规范",
+  "parent": "customization",
   "aliases": [],
   "topics": [
-   "android"
+   "design-tokens",
+   "figma-plugin"
   ],
-  "text": [],
-  "sort": 50
- },
- {
-  "slug": "flutter",
-  "en": "Flutter",
-  "zh": "Flutter",
-  "parent": "web-mobile",
-  "aliases": [
-   "dart UI"
+  "text": [
+   "design tokens"
   ],
-  "topics": [
-   "flutter"
-  ],
-  "text": [],
-  "sort": 60
- },
- {
-  "slug": "browser-extension",
-  "en": "Browser extension",
-  "zh": "浏览器扩展",
-  "parent": "web-mobile",
-  "aliases": [
-   "web extension",
-   "浏览器插件"
-  ],
-  "topics": [
-   "browser-extension",
-   "browser-extensions",
-   "webextension"
-  ],
-  "text": [],
-  "sort": 70
- },
- {
-  "slug": "ai-agents",
-  "en": "AI agents",
-  "zh": "AI Agent",
-  "parent": "ai-context",
-  "aliases": [
-   "agentic AI",
-   "智能体"
-  ],
-  "topics": [
-   "ai-agents",
-   "ai-agent",
-   "agent-skills"
-  ],
-  "text": [],
-  "sort": 10
- },
- {
-  "slug": "mcp",
-  "en": "Model Context Protocol",
-  "zh": "MCP",
-  "parent": "ai-context",
-  "aliases": [
-   "model context protocol"
-  ],
-  "topics": [
-   "mcp",
-   "model-context-protocol"
-  ],
-  "text": [],
   "sort": 20
  },
  {
-  "slug": "context-engineering",
-  "en": "Context engineering",
-  "zh": "上下文工程",
-  "parent": "ai-context",
-  "aliases": [
-   "prompt context",
-   "上下文"
-  ],
-  "topics": [
-   "context-engineering",
-   "prompt-engineering"
-  ],
+  "slug": "media-creation",
+  "en": "Media and creation",
+  "zh": "多媒体与创作",
+  "parent": "",
+  "aliases": [],
+  "topics": [],
   "text": [],
-  "sort": 30
+  "sort": 120
  },
  {
-  "slug": "rag",
-  "en": "Retrieval augmented generation",
-  "zh": "RAG",
-  "parent": "ai-context",
-  "aliases": [
-   "retrieval augmented generation"
-  ],
-  "topics": [
-   "rag",
-   "retrieval-augmented-generation"
-  ],
+  "slug": "media",
+  "en": "Media",
+  "zh": "音视频",
+  "parent": "media-creation",
+  "aliases": [],
+  "topics": [],
   "text": [],
-  "sort": 40
- },
- {
-  "slug": "inference",
-  "en": "Inference engine",
-  "zh": "推理引擎",
-  "parent": "ai-context",
-  "aliases": [
-   "model inference",
-   "模型推理"
-  ],
-  "topics": [
-   "inference",
-   "inference-engine"
-  ],
-  "text": [],
-  "sort": 50
- },
- {
-  "slug": "machine-learning",
-  "en": "Machine learning",
-  "zh": "机器学习",
-  "parent": "ai-context",
-  "aliases": [
-   "ml",
-   "机器学习"
-  ],
-  "topics": [
-   "machine-learning",
-   "deep-learning"
-  ],
-  "text": [],
-  "sort": 60
- },
- {
-  "slug": "vector-database",
-  "en": "Vector database",
-  "zh": "向量数据库",
-  "parent": "ai-context",
-  "aliases": [
-   "vector store",
-   "向量存储"
-  ],
-  "topics": [
-   "vector-database",
-   "vector-store"
-  ],
-  "text": [],
-  "sort": 70
- },
- {
-  "slug": "networking",
-  "en": "Networking",
-  "zh": "网络",
-  "parent": "networking-services",
-  "aliases": [
-   "network",
-   "网络库"
-  ],
-  "topics": [
-   "network",
-   "networking"
-  ],
-  "text": [],
-  "sort": 10
- },
- {
-  "slug": "http",
-  "en": "HTTP",
-  "zh": "HTTP",
-  "parent": "networking-services",
-  "aliases": [
-   "HTTP client",
-   "HTTP 客户端"
-  ],
-  "topics": [
-   "http",
-   "http-client",
-   "http-api"
-  ],
-  "text": [],
-  "sort": 20
- },
- {
-  "slug": "api-gateway",
-  "en": "API gateway",
-  "zh": "API 网关",
-  "parent": "networking-services",
-  "aliases": [
-   "gateway",
-   "网关"
-  ],
-  "topics": [
-   "api-gateway"
-  ],
-  "text": [],
-  "sort": 30
- },
- {
-  "slug": "websocket",
-  "en": "WebSocket",
-  "zh": "WebSocket",
-  "parent": "networking-services",
-  "aliases": [
-   "web sockets"
-  ],
-  "topics": [
-   "websocket",
-   "websockets"
-  ],
-  "text": [],
-  "sort": 40
- },
- {
-  "slug": "proxy",
-  "en": "Proxy",
-  "zh": "代理",
-  "parent": "networking-services",
-  "aliases": [
-   "tunnel proxy",
-   "隧道代理"
-  ],
-  "topics": [
-   "proxy",
-   "tunnel-proxy",
-   "tunneling",
-   "reverse-proxy"
-  ],
-  "text": [],
-  "sort": 50
- },
- {
-  "slug": "message-queue",
-  "en": "Message queue",
-  "zh": "消息队列",
-  "parent": "networking-services",
-  "aliases": [
-   "messaging",
-   "消息中间件"
-  ],
-  "topics": [
-   "message-queue",
-   "messaging"
-  ],
-  "text": [],
-  "sort": 60
- },
- {
-  "slug": "developer-tools",
-  "en": "Developer tools",
-  "zh": "开发工具",
-  "parent": "development-operations",
-  "aliases": [
-   "devtools",
-   "开发者工具"
-  ],
-  "topics": [
-   "developer-tools",
-   "devtools",
-   "development-tools"
-  ],
-  "text": [],
-  "sort": 10
- },
- {
-  "slug": "testing",
-  "en": "Testing",
-  "zh": "测试",
-  "parent": "development-operations",
-  "aliases": [
-   "test tools",
-   "软件测试"
-  ],
-  "topics": [
-   "testing",
-   "test-automation",
-   "testing-tools",
-   "tdd"
-  ],
-  "text": [],
-  "sort": 20
- },
- {
-  "slug": "debugging",
-  "en": "Debugging",
-  "zh": "调试",
-  "parent": "development-operations",
-  "aliases": [
-   "debug",
-   "调试器"
-  ],
-  "topics": [
-   "debugging",
-   "debug",
-   "debugger"
-  ],
-  "text": [],
-  "sort": 30
- },
- {
-  "slug": "ci-cd",
-  "en": "Continuous integration and delivery",
-  "zh": "持续集成",
-  "parent": "development-operations",
-  "aliases": [
-   "continuous integration",
-   "deployment automation"
-  ],
-  "topics": [
-   "ci-cd",
-   "continuous-integration",
-   "github-actions",
-   "deployment"
-  ],
-  "text": [],
-  "sort": 40
- },
- {
-  "slug": "containers",
-  "en": "Containers",
-  "zh": "容器",
-  "parent": "development-operations",
-  "aliases": [
-   "container",
-   "容器化"
-  ],
-  "topics": [
-   "containers",
-   "container",
-   "docker",
-   "kubernetes"
-  ],
-  "text": [],
-  "sort": 50
- },
- {
-  "slug": "monitoring",
-  "en": "Monitoring",
-  "zh": "监控",
-  "parent": "development-operations",
-  "aliases": [
-   "observability",
-   "可观测性"
-  ],
-  "topics": [
-   "monitoring",
-   "observability"
-  ],
-  "text": [],
-  "sort": 60
- },
- {
-  "slug": "logging",
-  "en": "Logging",
-  "zh": "日志",
-  "parent": "development-operations",
-  "aliases": [
-   "log management",
-   "日志管理"
-  ],
-  "topics": [
-   "logging",
-   "log-management"
-  ],
-  "text": [],
-  "sort": 70
+  "sort": 0
  },
  {
   "slug": "audio",
   "en": "Audio",
   "zh": "音频",
-  "parent": "media-creation",
-  "aliases": [
-   "sound",
-   "声音"
-  ],
+  "parent": "media",
+  "aliases": [],
   "topics": [
    "audio",
-   "audio-processing"
+   "audio-processing",
+   "music",
+   "music-player",
+   "spotify"
   ],
-  "text": [],
-  "sort": 10
+  "text": [
+   "audio processing",
+   "music player"
+  ],
+  "sort": 0
  },
  {
   "slug": "video",
   "en": "Video",
   "zh": "视频",
-  "parent": "media-creation",
-  "aliases": [
-   "movie",
-   "视频处理"
-  ],
+  "parent": "media",
+  "aliases": [],
   "topics": [
    "video",
-   "video-processing"
+   "video-processing",
+   "ffmpeg",
+   "video-player",
+   "streaming",
+   "iptv",
+   "live-streaming"
   ],
-  "text": [],
+  "text": [
+   "video player",
+   "video processing",
+   "live streaming"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "media-server",
+  "en": "Media server",
+  "zh": "媒体服务器",
+  "parent": "media",
+  "aliases": [],
+  "topics": [
+   "media-server",
+   "jellyfin",
+   "plex",
+   "emby",
+   "home-theater"
+  ],
+  "text": [
+   "media server"
+  ],
   "sort": 20
  },
  {
   "slug": "image-processing",
   "en": "Image processing",
   "zh": "图像处理",
-  "parent": "media-creation",
-  "aliases": [
-   "computer vision",
-   "图像"
-  ],
+  "parent": "media",
+  "aliases": [],
   "topics": [
    "image-processing",
-   "image-manipulation"
+   "image",
+   "photo",
+   "image-editor"
   ],
-  "text": [],
+  "text": [
+   "image processing",
+   "photo editor"
+  ],
   "sort": 30
+ },
+ {
+  "slug": "creation",
+  "en": "Creation",
+  "zh": "创作",
+  "parent": "media-creation",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 10
  },
  {
   "slug": "drawing",
-  "en": "Drawing",
-  "zh": "绘图",
-  "parent": "media-creation",
-  "aliases": [
-   "illustration",
-   "画图"
-  ],
+  "en": "Drawing / whiteboard",
+  "zh": "绘图与白板",
+  "parent": "creation",
+  "aliases": [],
   "topics": [
    "drawing",
-   "illustration"
+   "illustration",
+   "whiteboard",
+   "excalidraw",
+   "diagram"
   ],
-  "text": [],
-  "sort": 40
+  "text": [
+   "whiteboard",
+   "diagram"
+  ],
+  "sort": 0
  },
  {
   "slug": "animation",
-  "en": "Animation",
+  "en": "Animation / motion",
   "zh": "动画",
-  "parent": "media-creation",
-  "aliases": [
-   "motion",
-   "动效"
-  ],
+  "parent": "creation",
+  "aliases": [],
   "topics": [
    "animation",
-   "motion-design"
+   "motion-design",
+   "lottie"
   ],
-  "text": [],
-  "sort": 50
+  "text": [
+   "animation library"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "3d",
+  "en": "3D / CAD",
+  "zh": "3D 与建模",
+  "parent": "creation",
+  "aliases": [],
+  "topics": [
+   "3d",
+   "blender",
+   "cad",
+   "threejs",
+   "webgl",
+   "3d-printing"
+  ],
+  "text": [
+   "3d engine",
+   "cad"
+  ],
+  "sort": 20
  },
  {
   "slug": "game-engine",
-  "en": "Game engine",
-  "zh": "游戏引擎",
-  "parent": "media-creation",
-  "aliases": [
-   "gaming",
-   "游戏开发"
-  ],
+  "en": "Game engine / gamedev",
+  "zh": "游戏开发",
+  "parent": "creation",
+  "aliases": [],
   "topics": [
    "game-engine",
-   "game-development"
+   "gamedev",
+   "game-development",
+   "unity",
+   "godot",
+   "unreal-engine",
+   "bevy"
   ],
-  "text": [],
-  "sort": 60
+  "text": [
+   "game engine",
+   "game development"
+  ],
+  "sort": 30
  },
  {
-  "slug": "authentication",
-  "en": "Authentication",
-  "zh": "身份验证",
-  "parent": "security-identity",
-  "aliases": [
-   "authn",
-   "登录"
-  ],
+  "slug": "games",
+  "en": "Games",
+  "zh": "游戏",
+  "parent": "creation",
+  "aliases": [],
   "topics": [
-   "authentication",
-   "authn",
-   "oauth"
+   "game",
+   "games",
+   "emulator",
+   "minecraft",
+   "retro-games"
   ],
+  "text": [
+   "open source game",
+   "emulator"
+  ],
+  "sort": 40
+ },
+ {
+  "slug": "systems-embedded",
+  "en": "Systems and hardware",
+  "zh": "系统与硬件",
+  "parent": "",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 130
+ },
+ {
+  "slug": "os",
+  "en": "Operating systems",
+  "zh": "操作系统",
+  "parent": "systems-embedded",
+  "aliases": [],
+  "topics": [],
+  "text": [],
+  "sort": 0
+ },
+ {
+  "slug": "operating-system",
+  "en": "Operating systems / kernels",
+  "zh": "操作系统",
+  "parent": "os",
+  "aliases": [],
+  "topics": [
+   "operating-system",
+   "os",
+   "kernel",
+   "linux-kernel",
+   "bootloader"
+  ],
+  "text": [
+   "operating system",
+   "kernel"
+  ],
+  "sort": 0
+ },
+ {
+  "slug": "linux-distro",
+  "en": "Linux / distro tools",
+  "zh": "Linux 发行版工具",
+  "parent": "os",
+  "aliases": [],
+  "topics": [
+   "linux",
+   "archlinux",
+   "nixos",
+   "ubuntu",
+   "debian"
+  ],
+  "text": [
+   "linux distribution"
+  ],
+  "sort": 10
+ },
+ {
+  "slug": "virtualization",
+  "en": "Virtualization / emulation",
+  "zh": "虚拟化与模拟",
+  "parent": "os",
+  "aliases": [],
+  "topics": [
+   "virtualization",
+   "qemu",
+   "hypervisor",
+   "wsl",
+   "virtual-machine"
+  ],
+  "text": [
+   "virtual machine",
+   "hypervisor"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "hardware",
+  "en": "Hardware",
+  "zh": "硬件",
+  "parent": "systems-embedded",
+  "aliases": [],
+  "topics": [],
   "text": [],
   "sort": 10
  },
  {
-  "slug": "password-manager",
-  "en": "Password manager",
-  "zh": "密码管理",
-  "parent": "security-identity",
-  "aliases": [
-   "password vault",
-   "密码库"
-  ],
+  "slug": "embedded",
+  "en": "Embedded / MCU",
+  "zh": "嵌入式",
+  "parent": "hardware",
+  "aliases": [],
   "topics": [
-   "password-manager",
-   "password-management"
+   "embedded",
+   "esp32",
+   "arduino",
+   "stm32",
+   "microcontroller",
+   "rtos",
+   "firmware"
   ],
-  "text": [],
-  "sort": 20
+  "text": [
+   "embedded",
+   "firmware",
+   "microcontroller"
+  ],
+  "sort": 0
  },
  {
-  "slug": "cryptography",
-  "en": "Cryptography",
-  "zh": "加密",
-  "parent": "security-identity",
-  "aliases": [
-   "crypto",
-   "密码学"
-  ],
+  "slug": "iot",
+  "en": "IoT / smart home",
+  "zh": "物联网与智能家居",
+  "parent": "hardware",
+  "aliases": [],
   "topics": [
-   "cryptography",
-   "encryption",
-   "crypto"
+   "iot",
+   "home-assistant",
+   "smart-home",
+   "mqtt",
+   "homekit"
   ],
-  "text": [],
-  "sort": 30
- },
- {
-  "slug": "authorization",
-  "en": "Authorization",
-  "zh": "权限控制",
-  "parent": "security-identity",
-  "aliases": [
-   "authz",
-   "访问控制"
+  "text": [
+   "smart home",
+   "home assistant"
   ],
-  "topics": [
-   "authorization",
-   "authz",
-   "access-control"
-  ],
-  "text": [],
-  "sort": 40
- },
- {
-  "slug": "security-tools",
-  "en": "Security tools",
-  "zh": "安全工具",
-  "parent": "security-identity",
-  "aliases": [
-   "cybersecurity",
-   "安全工具"
-  ],
-  "topics": [
-   "security-tools",
-   "security",
-   "cybersecurity"
-  ],
-  "text": [],
-  "sort": 50
- },
- {
-  "slug": "data-analysis",
-  "en": "Data analysis",
-  "zh": "数据分析",
-  "parent": "data-science",
-  "aliases": [
-   "analytics",
-   "分析"
-  ],
-  "topics": [
-   "data-analysis",
-   "data-analytics",
-   "analytics",
-   "data-science"
-  ],
-  "text": [],
   "sort": 10
  },
  {
-  "slug": "data-visualization",
-  "en": "Data visualization",
-  "zh": "可视化",
-  "parent": "data-science",
-  "aliases": [
-   "visualization",
-   "数据可视化"
-  ],
+  "slug": "robotics",
+  "en": "Robotics / drones",
+  "zh": "机器人",
+  "parent": "hardware",
+  "aliases": [],
   "topics": [
-   "data-visualization",
-   "visualization",
-   "codebase-visualization"
+   "robotics",
+   "ros",
+   "drone",
+   "autonomous-driving"
   ],
+  "text": [
+   "robotics",
+   "drone"
+  ],
+  "sort": 20
+ },
+ {
+  "slug": "hardware-design",
+  "en": "Hardware design / keyboards",
+  "zh": "硬件设计",
+  "parent": "hardware",
+  "aliases": [],
+  "topics": [
+   "keyboard",
+   "pcb",
+   "fpga",
+   "hardware",
+   "qmk"
+  ],
+  "text": [
+   "mechanical keyboard",
+   "fpga"
+  ],
+  "sort": 30
+ },
+ {
+  "slug": "blockchain",
+  "en": "Blockchain",
+  "zh": "区块链",
+  "parent": "systems-embedded",
+  "aliases": [],
+  "topics": [],
   "text": [],
   "sort": 20
  },
  {
-  "slug": "web-scraping",
-  "en": "Web scraping",
-  "zh": "爬虫",
-  "parent": "data-science",
-  "aliases": [
-   "crawler",
-   "网页抓取"
-  ],
+  "slug": "blockchain-core",
+  "en": "Blockchain / crypto",
+  "zh": "区块链",
+  "parent": "blockchain",
+  "aliases": [],
   "topics": [
-   "web-scraping",
-   "crawler",
-   "scraping"
+   "blockchain",
+   "ethereum",
+   "bitcoin",
+   "solana",
+   "web3",
+   "defi",
+   "smart-contracts",
+   "nft"
   ],
-  "text": [],
-  "sort": 30
- },
- {
-  "slug": "workflow",
-  "en": "Workflow",
-  "zh": "工作流",
-  "parent": "data-science",
-  "aliases": [
-   "automation workflow",
-   "自动化工作流"
+  "text": [
+   "blockchain",
+   "smart contract",
+   "web3"
   ],
-  "topics": [
-   "workflow",
-   "workflow-automation"
-  ],
-  "text": [],
-  "sort": 40
- },
- {
-  "slug": "scientific-computing",
-  "en": "Scientific computing",
-  "zh": "科学计算",
-  "parent": "data-science",
-  "aliases": [
-   "numerical computing",
-   "数值计算"
-  ],
-  "topics": [
-   "scientific-computing",
-   "numerical-computing"
-  ],
-  "text": [],
-  "sort": 50
+  "sort": 0
  }
 ]

@@ -34,24 +34,18 @@
   </nav>
 </div>
 
-{{if .Cards}}<ul class="res-list repo-list">
-{{range .Cards}}<li class="res-row">
-  <span class="res-ico" aria-hidden="true">📦</span>
-  <div class="res-main">
-    <a class="res-title" href="https://github.com/{{.FullName}}" target="_blank" rel="noopener noreferrer">{{.FullName}}</a>
-    {{if .Description}}<p class="repo-desc">{{.Description}}</p>{{end}}
-    <div class="res-meta">
-      {{with .Path}}{{$last := index . (sub (len .) 1)}}<a class="pill cat" href="/code?cat={{$last.Slug}}">{{if hasPrefix $.L "zh"}}{{$last.ZH}}{{else}}{{$last.EN}}{{end}}</a>{{end}}
-      {{if .Language}}<span class="prov"><span class="dot lang-dot"></span>{{.Language}}</span>{{end}}
-      {{range $i, $tp := .Topics}}{{if lt $i 5}}<span class="tag">{{$tp}}</span>{{end}}{{end}}
-      {{if .Archived}}<span class="pill warn">{{t "已归档"}}</span>{{end}}
-    </div>
+{{if .Cards}}<ul class="res-grid repo-grid">
+{{range .Cards}}<li class="res-card repo-card">
+  <a class="rc-link" href="https://github.com/{{.FullName}}" target="_blank" rel="noopener noreferrer" aria-label="{{.FullName}}"></a>
+  <div class="rc-top">
+    <span class="rc-ico" aria-hidden="true">📦</span>
+    {{with .Path}}{{$last := index . (sub (len .) 1)}}<a class="pill cat" href="/code?cat={{$last.Slug}}">{{if hasPrefix $.L "zh"}}{{$last.ZH}}{{else}}{{$last.EN}}{{end}}</a>{{end}}
+    <span class="repo-stars rc-chk">★ {{compact .Stars}}</span>
   </div>
-  <div class="res-side">
-    <span class="repo-stars">★ {{compact .Stars}}</span>
-    {{if gt .Stars7d 0}}<span class="ok">+{{compact .Stars7d}} {{t "本周"}}</span>{{end}}
-    {{if .Pushed}}<time class="faint">{{ago .Pushed}}</time>{{end}}
-  </div>
+  <h3 class="rc-title rc-one" title="{{.FullName}}">{{.FullName}}</h3>
+  <p class="rc-desc">{{.Description}}</p>
+  <div class="rc-meta">{{if .Language}}<span class="prov"><span class="dot lang-dot"></span>{{.Language}}</span>{{end}}{{range $i, $tp := .Topics}}{{if lt $i 3}}<span class="tag">{{$tp}}</span>{{end}}{{end}}</div>
+  <div class="rc-foot"><span>{{if gt .Stars7d 0}}<span class="ok">+{{compact .Stars7d}} {{t "本周"}}</span>{{else if .Archived}}{{t "已归档"}}{{else}}&nbsp;{{end}}</span>{{if .Pushed}}<time>{{ago .Pushed}}</time>{{end}}</div>
 </li>{{end}}
 </ul>
 {{if gt .Pages 1}}<nav class="pager" aria-label="{{t "分页"}}">

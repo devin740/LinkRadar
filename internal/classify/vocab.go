@@ -1,0 +1,207 @@
+package classify
+
+import (
+	"regexp"
+	"strings"
+
+	"github.com/devin740/LinkRadar/internal/textsearch"
+)
+
+// Facet vocabularies per top-level category: every section has its own dimensions (a film
+// has 题材/地区/年份, software has 用途/版本, a game 类型/特性 …), so a section never shows
+// another section's values (no "动作" under 软件).
+
+// Dimension is one facet row of a section.
+type Dimension struct {
+	Key   string // query parameter: genre | region | year | fmt
+	Label string // row label (translated in the UI)
+	Terms []Term
+}
+
+// Term is one facet value and how it is recognised in a title or description.
+type Term struct {
+	Tag string
+	re  *regexp.Regexp
+}
+
+func terms(pairs ...string) []Term {
+	out := make([]Term, 0, len(pairs)/2)
+	for i := 0; i+1 < len(pairs); i += 2 {
+		out = append(out, Term{Tag: pairs[i], re: regexp.MustCompile("(?i)" + pairs[i+1])})
+	}
+	return out
+}
+
+// Sections maps a top-level category slug to its facet dimensions. Video's 题材/地区 come
+// from videoTags (stated ◎类别/◎产地 lines first), so only their vocabulary is listed here.
+var Sections = map[string][]Dimension{
+	"video": {
+		{Key: "genre", Label: "题材"}, {Key: "region", Label: "地区"}, {Key: "year", Label: "年份"},
+	},
+	"software": {
+		{Key: "genre", Label: "用途", Terms: terms(
+			"办公", `office|wps|word|excel|ppt|pdf|办公|文档|表格|思维导图|xmind`,
+			"图像", `photoshop|\bps\b|lightroom|图片|图像|修图|抠图|看图|截图|画图|illustrator|\bai\b绘图|coreldraw|cad|3d\s*max|blender|maya`,
+			"视频", `premiere|\bpr\b|after\s*effects|\bae\b|剪辑|剪映|视频编辑|davinci|达芬奇|会声会影|录屏|格式工厂|转码|camtasia|obs`,
+			"音频", `audition|音频|音乐制作|录音|变声|fl\s*studio|cubase|goldwave|音效|调音`,
+			"影音播放", `播放器|potplayer|vlc|iina|影视盒|tvbox|影视仓|直播|听歌|音乐(软件|app)|酷狗|网易云|qq音乐`,
+			"系统工具", `系统|优化|清理|卸载|驱动|激活|重装|pe\b|winpe|分区|磁盘|备份|还原|任务栏|右键|启动|ghost|dism`,
+			"网络工具", `浏览器|下载器|下载工具|idm|迅雷|bt|种子|aria2|代理|加速器|远程|ftp|ssh|网盘客户端|抓包`,
+			"安全", `杀毒|安全|防火墙|加密|解密|密码|隐私|360|火绒|卡巴斯基|eset`,
+			"开发", `ide|vscode|visual studio|jetbrains|idea|pycharm|android studio|xcode|git|数据库|navicat|postman|编程|开发工具|源码`,
+			"阅读学习", `阅读|小说|电子书|词典|翻译|学习|背单词|笔记|知识库|kindle|epub`,
+			"社交通讯", `微信|qq|telegram|聊天|通讯|多开|分身|社交`,
+			"输入法", `输入法|键盘|ime`,
+			"虚拟机", `虚拟机|vmware|virtualbox|parallels|模拟器|wsl`,
+			"压缩解压", `压缩|解压|winrar|7-?zip|bandizip`,
+			"数据恢复", `数据恢复|文件恢复|recovery|easyrecovery|diskgenius`,
+		)},
+		{Key: "fmt", Label: "版本", Terms: terms(
+			"绿色版", `绿色版|绿色便携|免安装`, "便携版", `便携|portable`, "破解版", `破解|crack|激活版|注册版|学习版`,
+			"会员版", `解锁(会员|高级|永久|vip)|会员版|vip版|高级版|专业版|pro\b|premium`, "去广告", `去广告|无广告|纯净`,
+			"中文版", `中文版|汉化|简体中文`, "安装版", `安装版|安装包|setup`, "精简版", `精简|lite`,
+		)},
+	},
+	"game": {
+		{Key: "genre", Label: "类型", Terms: terms(
+			"动作", `动作|act\b|action|砍杀|格斗`, "角色扮演", `角色扮演|\brpg\b|arpg|jrpg`, "策略", `策略|战棋|slg|rts|策略战争|即时战略`,
+			"模拟经营", `模拟|经营|养成|种田|建造|simulator|tycoon`, "射击", `射击|fps|tps|shooter|枪`, "赛车", `赛车|竞速|racing|极品飞车|驾驶`,
+			"体育", `体育|足球|篮球|fifa|nba|网球|高尔夫`, "冒险", `冒险|adventure|探索`, "解谜", `解谜|益智|puzzle|推理`,
+			"恐怖", `恐怖|horror|生化危机|寂静岭`, "沙盒生存", `沙盒|生存|开放世界|sandbox|survival|minecraft|我的世界`,
+			"卡牌", `卡牌|card|肉鸽|roguelike|rogue`, "音乐节奏", `音游|节奏|rhythm|音乐游戏`, "休闲", `休闲|消除|小游戏|casual`,
+			"格斗", `格斗|拳皇|街霸|铁拳|fighting`, "恋爱", `恋爱|galgame|视觉小说|avg`,
+		)},
+		{Key: "fmt", Label: "特性", Terms: terms(
+			"中文", `中文|汉化|简体`, "联机", `联机|多人|online|co-?op|局域网`, "免安装", `免安装|绿色版|解压即玩`, "DLC", `dlc|全dlc|季票`,
+			"MOD", `\bmod\b|模组|mods`, "修改器", `修改器|trainer|金手指|作弊`, "模拟器", `模拟器|emulator|rom`,
+		)},
+		{Key: "year", Label: "年份"},
+	},
+	"course": {
+		{Key: "genre", Label: "学科", Terms: terms(
+			"编程开发", `编程|python|java|前端|后端|golang|c\+\+|算法|开发|爬虫|数据结构|linux|运维|网络安全`,
+			"人工智能", `人工智能|\bai\b|机器学习|深度学习|大模型|chatgpt|aigc|stable diffusion|midjourney`,
+			"设计", `设计|photoshop|\bps\b|平面|ui|ux|插画|c4d|blender|室内设计|cad`,
+			"摄影剪辑", `摄影|拍摄|剪辑|调色|premiere|\bpr\b|达芬奇|vlog|短视频`, "办公技能", `excel|word|ppt|办公|wps|表格`,
+			"外语", `英语|日语|韩语|法语|德语|口语|雅思|托福|四六级|单词`, "考研", `考研`, "公考", `公务员|考公|事业编|国考|省考|申论|行测`,
+			"职业资格", `会计|cpa|注会|一建|二建|教资|法考|证券|基金|医考|执业`, "中小学", `小学|初中|高中|中考|高考|年级`,
+			"经管理财", `理财|投资|股票|基金|经济|管理|营销|运营|电商|创业|副业`, "心理成长", `心理|情商|沟通|演讲|成长|思维`,
+			"健身生活", `健身|瑜伽|减肥|烹饪|美食|育儿|养生`, "艺术音乐", `钢琴|吉他|唱歌|声乐|绘画|书法|音乐`,
+		)},
+	},
+	"book": {
+		{Key: "genre", Label: "题材", Terms: terms(
+			"文学", `文学|散文|诗|名著|文集`, "小说", `小说|长篇`, "玄幻仙侠", `玄幻|仙侠|修仙|修真`, "言情", `言情|甜宠|总裁|霸道`,
+			"科幻", `科幻|三体`, "悬疑推理", `悬疑|推理|侦探|东野圭吾|阿加莎`, "武侠", `武侠|金庸|古龙`, "历史", `历史|史记|朝|帝国|传记`,
+			"哲学", `哲学|思想`, "心理", `心理`, "经管", `经济|管理|商业|营销|投资|理财|金融`, "科普", `科普|科学|宇宙|物理|生物`,
+			"计算机", `编程|计算机|python|java|算法|数据库|linux|人工智能`, "儿童", `儿童|绘本|童话|少儿`, "漫画", `漫画|comic|manga`,
+			"有声", `有声|广播剧|评书`,
+		)},
+		{Key: "fmt", Label: "格式", Terms: terms("EPUB", `epub`, "MOBI", `mobi`, "AZW3", `azw3`, "PDF", `pdf`, "TXT", `txt`)},
+	},
+	"music": {
+		{Key: "genre", Label: "风格", Terms: terms(
+			"流行", `流行|pop|华语|热歌|新歌`, "摇滚", `摇滚|rock`, "古典", `古典|classical|交响|钢琴曲`, "纯音乐", `纯音乐|轻音乐|instrumental|bgm`,
+			"电子", `电子|edm|dj|电音|remix`, "民谣", `民谣|folk`, "爵士", `爵士|jazz|蓝调|blues`, "说唱", `说唱|rap|hip-?hop|嘻哈`,
+			"影视原声", `原声|ost|主题曲|插曲`, "儿歌", `儿歌|童谣|早教`, "戏曲", `戏曲|京剧|越剧|黄梅戏|昆曲`, "经典老歌", `经典|老歌|怀旧|80年代|90年代`,
+			"粤语", `粤语|广东歌`, "欧美", `欧美|billboard`, "日韩", `日语|韩语|kpop|jpop|日韩`,
+		)},
+		{Key: "fmt", Label: "格式", Terms: terms("FLAC", `flac`, "APE", `\bape\b`, "WAV", `wav`, "MP3", `mp3`, "DSD", `dsd|dsf|dff`, "Hi-Res", `hi-?res|24bit|192k`)},
+	},
+	"document": {
+		{Key: "genre", Label: "类型", Terms: terms(
+			"PPT", `ppt|演示|幻灯片|keynote`, "Word", `word|docx?\b`, "Excel", `excel|xlsx?\b|表格`, "PDF", `pdf`,
+			"论文", `论文|毕业设计|开题|文献`, "报告", `报告|白皮书|研报|研究`, "简历", `简历`, "合同", `合同|协议`,
+			"试卷题库", `试卷|真题|题库|习题|答案`, "教案课件", `教案|课件|讲义`, "标准规范", `标准|规范|国标|gb/?t`, "模板", `模板`,
+		)},
+	},
+	"material": {
+		{Key: "genre", Label: "类型", Terms: terms(
+			"壁纸", `壁纸|wallpaper`, "头像", `头像|avatar`, "表情包", `表情包`, "字体", `字体|font`, "PR模板", `pr\s*模板|premiere`,
+			"AE模板", `ae\s*模板|after\s*effects`, "PPT模板", `ppt\s*模板`, "LUT调色", `\blut\b|调色预设`, "音效", `音效|sfx|sound effect`,
+			"图标", `图标|icon`, "插画", `插画|illustration`, "3D模型", `3d模型|c4d|模型|blender`, "PSD", `psd|ps素材`, "免抠", `免抠|png`,
+		)},
+	},
+}
+
+// SectionOf maps any category to its section (top-level) using the built-in tree.
+func SectionOf(cat string, parent func(string) string) string {
+	if p := parent(cat); p != "" {
+		return p
+	}
+	return cat
+}
+
+// TagsFor extracts the facet tags of a resource in the given section (top-level category).
+func TagsFor(in Input, section string) []string {
+	if section == "video" || section == "" || section == Uncategorized {
+		return Tags(in)
+	}
+	dims := Sections[section]
+	title := strings.ToLower(in.Title)
+	desc := strings.ToLower(in.Description)
+	if r := []rune(desc); len(r) > 300 {
+		desc = string(r[:300])
+	}
+	out := []string{}
+	seen := map[string]bool{}
+	add := func(s string) {
+		if s != "" && !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	for _, d := range dims {
+		if d.Key == "year" {
+			if m := reYear.FindStringSubmatch(textsearch.Normalize(in.Title)); m != nil {
+				add(m[1])
+			}
+			continue
+		}
+		n := 0
+		for _, t := range d.Terms {
+			if n >= 3 {
+				break
+			}
+			if t.re.MatchString(title) || (desc != "" && t.re.MatchString(desc)) {
+				add(t.Tag)
+				n++
+			}
+		}
+	}
+	return out
+}
+
+// DimensionOf tells which dimension of section a tag belongs to ("" if none).
+func DimensionOf(section, tag string) string {
+	for _, d := range Sections[section] {
+		if d.Key == "year" {
+			if len(tag) == 4 && tag[0] >= '1' && tag[0] <= '2' {
+				return "year"
+			}
+			continue
+		}
+		if d.Key == "genre" && section == "video" {
+			for _, g := range Genres {
+				if g == tag {
+					return "genre"
+				}
+			}
+			continue
+		}
+		if d.Key == "region" && section == "video" {
+			for _, r := range Regions {
+				if r == tag {
+					return "region"
+				}
+			}
+			continue
+		}
+		for _, t := range d.Terms {
+			if t.Tag == tag {
+				return d.Key
+			}
+		}
+	}
+	return ""
+}
