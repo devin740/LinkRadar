@@ -44,7 +44,7 @@ var BuiltinParents = map[string]string{
 }
 
 // FeaturesVersion changes whenever features change, so stored classifications are redone.
-const FeaturesVersion = "features-v2"
+const FeaturesVersion = "features-v3"
 
 var features = []feature{
 	// ---- video ----
@@ -57,6 +57,10 @@ var features = []feature{
 	f("shortdrama", 0.95, "短剧", `短剧|微短剧|\bai短剧|[（(]\s*\d{2,3}\s*集\s*[)）]|竖屏剧|爽剧`),
 	f("documentary", 0.8, "纪录片", `纪录片|国家地理|discovery|bbc\s*地球|cctv\s*纪录`),
 	f("variety", 0.8, "综艺", `综艺|真人秀|脱口秀|晚会|第\s*\d+\s*期`),
+	f("movie", 0.6, "片名(年份)", `^[^\d]{1,30}[（(]\s*(19[3-9]\d|20[0-4]\d)\s*[)）]\s*$`).unless(`季|集|番|动画|动漫|剧场版`),
+	f("movie", 0.6, "电影版本", `蓝光原盘|原盘remux|\bremux\b|院线|导演剪辑版|加长版|典藏版|修复版|电影版`).unless(`季|集|番|动画|剧场版`),
+	f("tv", 0.9, "剧集类型", `全\s*\d+(\s*-\s*\d+)?\s*季|\d+\s*-\s*\d+\s*季|美剧|韩剧|日剧|英剧|泰剧|港剧|台剧|国产剧|电视剧|连续剧`).unless(`有声|广播剧|小说|漫画|短剧|ost|原声|主题曲`),
+	f("anime", 0.9, "动画作品", `国漫|国番|日漫|动画片|动漫|高达|龙珠|圣斗士|海贼王|航海王|火影忍者|名侦探柯南|鬼灭之刃|咒术回战|进击的巨人|宝可梦|奥特曼|喜羊羊|熊出没|虹猫蓝兔|哆啦a梦|蜡笔小新|新世纪福音战士|间谍过家家|葬送的芙莉莲|斗罗大陆|斗破苍穹|凡人修仙传|完美世界|吞噬星空`).unless(`卷|漫画|手办|游戏|小说|\.zip|\.cbz|txt|有声`),
 	// ---- software ----
 	f("software", 0.55, "版本号", `(^|[\s\-_])v?\d{1,4}\.\d{1,4}(\.\d{1,6}){1,3}([\s\-_]|$)|\bbuild\s*\d{3,5}\b`),
 	f("software", 0.75, "软件特征", `解锁(会员|高级|永久|vip|专业)|去广告|破解版?|汉化版?|绿色版|便携版|免安装版?|专业版|高级版|旗舰版|企业版|激活|注册机|安装包|精简版|增强版|官方版|\b(pro|premium|portable|repack|x64|x86)\b|\.(exe|msi|apk|dmg|pkg|ipa)\b`),
@@ -64,19 +68,28 @@ var features = []feature{
 	f("sourcecode", 0.95, "源码", `源码|源代码|系统源码|开源程序|(wordpress|typecho|zblog|discuz|emlog)\s*(主题|插件|模板)|主题\s*v?\d|插件\s*v?\d|小程序源码|php\s*(程序|系统)|html\s*(源码|模板)|引导页`),
 	f("android", 0.7, "安卓", `\.apk\b|安卓|android|手机版|\btv版|盒子版|xposed|magisk`),
 	f("windows", 0.6, "Windows", `windows|\bwin(7|8|10|11|xp)\b|\bwinpe\b|\.exe\b|\.msi\b|\bx64\b`),
+	f("windows", 0.6, "电脑软件", `绿色(免费|精简)?版|免安装|单机版|电脑(端|版)|\bpc\s*端|\bvst3?\b|效果器插件|音频插件|全家桶|\boffice\b|adobe|autodesk|\bcad\b`).unless(`安卓|android|手机|\bapp\b|mac|苹果|教程|课程|技巧|入门`),
+	f("android", 0.45, "手机应用", `\bapp\b|手机|免root|会员版|解锁版|去广告版`).unless(`电脑|windows|\bwin\d|\bpc\b|mac|iphone|ios`),
+	f("software", 0.7, "操作系统", `ubuntu|debian|fedora|centos|rocky\s*linux|almalinux|arch\s*linux|manjaro|linux\s*mint|opensuse|kali|deepin|统信|麒麟系统|kylin|alpine\s*linux|gentoo|slackware|freebsd|openbsd|netbsd|\bkaos\b|endeavouros|pop!?_?os|zorin|tails\s*os|qubes|proxmox|truenas|openwrt|ikuai|爱快|黑群晖|chromeos|fydeos|\blinux\b|发行版|netinst|[a-z]+os\s+(pup|\d)|系统镜像|纯净版系统|\bpe\s*系统|winpe`).unless(`课程|教程|视频|书|\.pdf|epub|入门|实战`),
 	f("macos", 0.7, "Mac", `\bmac(os)?\b|\.dmg\b|苹果电脑|apple\s*silicon|m[1-4]\s*芯片`),
 	f("ios", 0.7, "iOS", `\bios\b|iphone|ipad|\.ipa\b|巨魔|trollstore`),
 	// ---- games ----
 	f("game", 0.8, "游戏发行", `\bbuild\.?\d{6,}\b|免安装中文版|官方中文版|学习版|豪华版|游戏专区|\bdlc\b|\bsteam\b|switch|\bnsp\b|\bxci\b|模拟器|\bfitgirl\b|\bdodi\b|\bgog\b`),
+	f("pcgame", 0.8, "《》中文版", `《[^》]{1,30}》\s*(简体)?(中文版|汉化版|中文硬盘版|豪华版|完整版)`).unless(`小说|电子书|书籍|\.pdf|epub|漫画|字幕|剧|电影|动画`),
+	f("pcgame", 0.6, "硬盘版", `硬盘版|简体中文完美版|绿色中文版|免安装绿色版.*游戏|游戏.*免安装`),
+	f("game", 0.6, "游戏词", `游戏|\brpg\b|\bavg\b|\bslg\b|galgame|街机|掌机|batocera|retroarch|模拟器合集`).unless(`游戏(本|鼠标|键盘|耳机|手柄|显示器)|加速器|开发|教程|课程|源码|引擎|直播|攻略书|原声|\bost\b|主题曲|电影|动画|剧`),
+	f("game", 0.7, "游戏作品", `最终幻想|仙剑奇侠|轩辕剑|金庸群侠|三国志\s*\d|大富翁\s*\d|生化危机|使命召唤|刺客信条|侠盗猎车|\bgta\s*\d|塞尔达|超级马里奥|怪物猎人|艾尔登法环|只狼|黑神话|原神|英雄联盟|魔兽争霸|魔兽世界|暗黑破坏神|星际争霸|红色警戒|帝国时代|文明\s*[ivx\d]|模拟人生|我的世界|minecraft|泰拉瑞亚|饥荒|鬼泣|荒野大镖客|赛博朋克\s*2077|巫师\s*3|上古卷轴|辐射\s*\d|求生之路|半条命|拳皇|街头霸王|真三国无双|恶魔城|洛克人|魂斗罗|合金弹头|俄罗斯方块|植物大战僵尸|传奇私服|cs\s*1\.6|反恐精英`).unless(`电影|剧|小说|漫画|动画|原声|\bost\b|音轨|字幕|1080p|2160p|\b4k\b|remux|蓝光|课`),
 	f("pcgame", 0.5, "PC 游戏", `免安装中文版|官方中文版|\bsteam\b|pc\s*版|单机`),
 	f("consolegame", 0.7, "主机游戏", `switch|\bns\b|\bnsp\b|\bxci\b|ps[345]|xbox|\bpkg\b.*(ps4|ps5)`).unless(`pc\s*(版|移植)|steam|免安装`),
 	// ---- courses ----
 	f("course", 0.7, "课程", `课程|教程|网课|讲义|课件|训练营|实战|从入门到|零基础|精讲|讲解|系列课|全套视频`),
 	f("k12", 0.9, "教辅", `[1-9一二三四五六七八九]\s*年级|小学|初中|高中|中考|高考|期末|期中|单元检测|练习册|同步练习|教材帮|试卷|五年|三年模拟|学霸|课时作业|知识清单|学而思|作业帮`),
-	f("exam", 0.85, "考试", `考研|公务员|考公|事业编|教资|四六级|cet-?[46]|雅思|托福|法考|注会|cpa|一建|二建|会计(初级|中级)|真题|题库|押题`),
+	f("exam", 0.85, "考试", `考研|公务员|考公|国考|省考|行测|申论|事业编|教资|四六级|cet-?[46]|雅思|托福|法考|注会|cpa|一建|二建|会计(初级|中级)|真题|题库|押题`),
 	f("programming", 0.7, "编程", `python|java\b|golang|\bgo\s*语言|c\+\+|javascript|前端|后端|算法|机器学习|深度学习|数据结构|linux|docker|k8s|kubernetes|大模型|ai\s*绘画|stable\s*diffusion`),
 	f("language", 0.75, "外语", `英语|日语|韩语|口语|单词|语法|听力|新概念|toefl|ielts`),
-	f("skill", 0.7, "技能", `剪辑|调色|摄影|photoshop|\bps\s*教程|pr\s*教程|ae\s*教程|excel|ppt|word\s*教程|办公技巧|运营|直播带货|自媒体|副业|理财课|小红书|抖音运营`),
+	f("skill", 0.7, "技能", `剪辑|剪映|达芬奇|调色|摄影|photoshop|\bps\s*教程|pr\s*教程|ae\s*教程|excel|ppt|word\s*教程|办公技巧|运营|直播带货|自媒体|副业|理财课|小红书|抖音运营`),
+	f("skill", 0.75, "生活技能", `健身|减肥|瘦身|减脂|瑜伽|塑形|轻食|养生|口才|演讲|沟通技巧|情商|人性弱点|销售技巧|谈判|穿搭|化妆|美妆|烹饪|厨艺|家常菜|书法|吉他教学|钢琴教学|绘画教程|手绘|育儿|理财`).unless(`小说|电影|剧|游戏|音乐|歌`),
+	f("course", 0.7, "速成", `\d+\s*(天|小时|分钟|节课|讲|堂课)\s*(精通|学会|入门|搞定|掌握|陪你|见证|速成|突破)|精通|速成|从零开始|零基础`).unless(`小说|电影|剧|游戏`),
 	// ---- books ----
 	f("book", 0.8, "电子书", `\.(epub|azw3|mobi|pdf|txt|djvu)\b|电子书|全本|完本|精校|kindle`),
 	f("novel", 0.6, "小说", `小说|网文|玄幻|仙侠|都市|言情|穿越|重生|txt全集|完结小说`),
@@ -96,6 +109,7 @@ var features = []feature{
 	// ---- music, finer ----
 	f("ost", 1.0, "原声", `原声|\bost\b|soundtrack|主题曲|片头曲|片尾曲|插曲`),
 	f("instrumental", 0.85, "纯音乐", `纯音乐|轻音乐|钢琴曲|古筝|instrumental|白噪音|助眠音乐|冥想音乐|bgm`),
+	f("instrumental", 0.6, "配乐风格", `\b(lo-?fi|chill\s*(out|hop|beats)?|ambient|cinematic|royalty[- ]free|background music|loop|beats)\b`).unless(`课程|教程|游戏|电影|剧`),
 	f("kids-song", 0.9, "儿歌", `儿歌|童谣|早教|胎教|宝宝|贝乐虎|小猪佩奇.*(歌|曲)`),
 	// ---- game tools ----
 	f("game-tools", 0.85, "修改器", `修改器|风灵月影|trainer|金手指|\bmod\b.*(合集|整合)|整合包|ce\s*修改|存档`),

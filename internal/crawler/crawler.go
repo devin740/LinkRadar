@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"path"
 	"regexp"
 	"strings"
 	"sync"
@@ -727,7 +728,25 @@ func readPage(doc *goquery.Document) pageMeta {
 func squash(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // workTitle picks the title of the work a page is about.
+// reTitleNoise: reminders to click adverts and copy suffixes ("(1)") in titles.
+var reTitleNoise = regexp.MustCompile(`[（(][^）)]*(广告|点赞|关注|收藏|记得|返回文章)[^）)]*[）)]|(\s*[（(]1[）)])+\s*$`)
+
+// reListIndex: a list position before a title ("209.《画界心动》").
+var reListIndex = regexp.MustCompile(`^\s*\d{1,4}\s*[.、．]\s*([《\p{Han}])`)
+
+func cleanTitle(s string) string {
+	s = reListIndex.ReplaceAllString(s, "$1")
+	if c := strings.TrimSpace(reTitleNoise.ReplaceAllString(s, "")); len([]rune(c)) >= 2 {
+		return c
+	}
+	return s
+}
+
 func workTitle(m pageMeta) string {
+	return cleanTitle(workTitle0(m))
+}
+
+func workTitle0(m pageMeta) string {
 	if n := len([]rune(m.H1)); n >= 2 && n <= 120 {
 		return m.H1
 	}
@@ -785,12 +804,18 @@ func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, base
 		desc = m.Text
 	}
 	hint := resourceHint[site.Category]
+	if hint == "" {
+		hint = directHint(kept)
+	}
+	// a developer, tag or category page, or a navigation label, names no single work: only
+	// its labelled links become items
+	listing := reListingPath.MatchString(it.URL) || reNavTitle.MatchString(title)
 	srcID := "web:" + it.Host
 	link := func(f linkid.Found) ingest.CandidateLink {
 		return ingest.CandidateLink{URI: f.Link.Raw, Code: f.Code, CodeEvidence: f.CodeEvidence, Evidence: "crawler_" + f.Evidence, Label: cut(f.Label, 80)}
 	}
 	var cands []ingest.Candidate
-	if len(kept) <= 6 {
+	if len(kept) <= 6 && !listing {
 		c := ingest.Candidate{SourceID: srcID, ItemKey: it.URL, PageURL: it.URL, Title: title, Description: cut(desc, 1000), SourceCategory: hint}
 		for _, f := range kept {
 			c.Links = append(c.Links, link(f))
@@ -803,7 +828,7 @@ func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, base
 		byLabel := map[string]int{}
 		for i, f := range kept {
 			lbl := cleanLabel(f.Label)
-			if n := len([]rune(lbl)); n >= 4 && n <= 120 && !genericLabel[strings.ToLower(lbl)] && !strings.HasPrefix(lbl, "http") && !reVersionOnly.MatchString(lbl) {
+			if n := len([]rune(lbl)); n >= 4 && n <= 120 && !genericLabel[strings.ToLower(lbl)] && !strings.HasPrefix(lbl, "http") && !reVersionOnly.MatchString(lbl) && !reNavTitle.MatchString(lbl) && !reFormatLabel.MatchString(lbl) {
 				key := strings.ToLower(lbl)
 				if j, ok := byLabel[key]; ok {
 					cands[j].Links = append(cands[j].Links, link(f))
@@ -816,7 +841,7 @@ func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, base
 				rest = append(rest, link(f))
 			}
 		}
-		if len(rest) > 0 {
+		if len(rest) > 0 && !listing {
 			cands = append(cands, ingest.Candidate{SourceID: srcID, ItemKey: it.URL, PageURL: it.URL, Title: title, Description: cut(desc, 1000), SourceCategory: hint, Links: rest})
 		}
 	}
@@ -882,7 +907,43 @@ func directLinks(base *url.URL, doc *goquery.Document, have []linkid.Found) []li
 }
 
 // reFormatLabel: anchor texts that only name a format or quality ("MP3 (320 kbps)", "Download x64").
-var reFormatLabel = regexp.MustCompile(`(?i)^\s*(download|get|mirror|direct|free|下载|高速下载|本地下载|普通下载)?\s*(mp3|wav|flac|ape|m4a|aac|ogg|mp4|mkv|avi|zip|rar|7z|exe|msi|apk|dmg|iso|torrent|epub|mobi|azw3|x64|x86|32|64|win|mac|linux|android|ios)?(\s*[\(（]?[\d.]+\s*(kbps|khz|mb|gb|bit)[\)）]?)*\s*(版|位|bit)?\s*$`)
+var reFormatLabel = regexp.MustCompile(`(?i)^\s*(download|get|mirror|direct|free|下载|高速下载|本地下载|普通下载)?\s*(mp3|wav|flac|ape|m4a|aac|ogg|mp4|mkv|avi|zip|rar|7z|exe|msi|apk|dmg|iso|torrent|epub|mobi|azw3|x64|x86|32|64|win|mac|linux|android|ios|amd64|arm64|aarch64|armhf|armel|i386|i686|x86_64|s390x|ppc64el|ppc64le|mips64el|riscv64|loong64|universal)?(\s*[\(（]?[\d.]+\s*(kbps|khz|mb|gb|bit)[\)）]?)*\s*(版|位|bit)?\s*$`)
+
+// reListingPath: pages that list many works (a developer's games, a tag, a category, a
+// search or archive page) rather than describing one.
+var reListingPath = regexp.MustCompile(`(?i)https?://[^/]+/([a-z]{2}(-[a-z]{2})?/)?(developers?|publishers?|authors?|tags?|categor(y|ies)|topics?|labels?|lists?|search|archives?|users?|members?|studios?|genres?|sort|filter)(/|\?|$)|[/?&](page|paged)[=/]\d+`)
+
+// reNavTitle: site navigation and portal labels that are never resource names.
+var reNavTitle = regexp.MustCompile(`^\s*(友情链接|网站导航|网址导航|地图导航|导航|首页|主页|关于我们|联系我们|免责声明|广告合作|商务合作|意见反馈|留言板|网站地图|会员中心|用户中心|最新更新|热门推荐|排行榜|人民网|新华网|央视网|\d+大网盘.{0,4}|.{0,16}(抽好礼|领红包|签到|对口令|免费领会员))\s*$`)
+
+// directHint guesses the kind of work from the files of direct links when the site has no
+// category: a page of only audio files is music, only videos is a video.
+func directHint(found []linkid.Found) string {
+	kinds := map[string]int{}
+	for _, f := range found {
+		if f.Link.Provider != linkid.Direct {
+			return ""
+		}
+		switch strings.ToLower(path.Ext(linkid.FileName(f.Link))) {
+		case ".mp3", ".flac", ".ape", ".wav", ".m4a", ".ogg":
+			kinds["音乐"]++
+		case ".mkv", ".mp4", ".avi", ".rmvb":
+			kinds["影视"]++
+		case ".apk", ".xapk", ".apks", ".exe", ".msi", ".dmg", ".pkg", ".deb", ".rpm", ".appimage":
+			kinds["软件"]++
+		case ".epub", ".mobi", ".azw3":
+			kinds["书籍"]++
+		default:
+			return ""
+		}
+	}
+	if len(kinds) == 1 {
+		for k := range kinds {
+			return k
+		}
+	}
+	return ""
+}
 
 // reVersionOnly: anchor texts that are just a version ("162.0.1", "v2.44").
 var reVersionOnly = regexp.MustCompile(`(?i)^\s*v?\d+(\.\d+)*[a-z0-9-]{0,8}\s*$`)
@@ -895,6 +956,7 @@ var reLabelNoise = regexp.MustCompile(`(?i)\s*(提取码|访问码|密码|pwd|co
 // cleanLabel removes extraction codes, raw URLs and platform names from a link label.
 func cleanLabel(s string) string {
 	s = reLabelNoise.ReplaceAllString(s, " ")
+	s = cleanTitle(s)
 	return strings.Trim(strings.Join(strings.Fields(s), " "), " -_|:：、，,。")
 }
 

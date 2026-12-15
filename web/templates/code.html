@@ -44,11 +44,7 @@
   <div class="rc-foot">{{with .Path}}{{$last := index . (sub (len .) 1)}}<a class="pill cat" href="/code?cat={{$last.Slug}}">{{if hasPrefix $.L "zh"}}{{$last.ZH}}{{else}}{{$last.EN}}{{end}}</a>{{end}}{{range $i, $tp := .Topics}}{{if lt $i 2}}<span class="tag">{{$tp}}</span>{{end}}{{end}}<span class="rc-time">{{if .Pushed}}<time>{{ago .Pushed}}</time>{{end}}</span></div>
 </li>{{end}}
 </ul></div>
-{{if gt .Pages 1}}<nav class="pager" aria-label="{{t "分页"}}">
-  {{if gt .Page 1}}<a class="btn" href="{{qs $.Query "page" (printf "%d" (sub .Page 1))}}">← {{t "上一页"}}</a>{{end}}
-  <span>{{tf "第 %d / %d 页" .Page .Pages}}</span>
-  {{if lt .Page .Pages}}<a class="btn" href="{{qs $.Query "page" (printf "%d" (add .Page 1))}}">{{t "下一页"}} →</a>{{end}}
-</nav>{{end}}
+{{template "pagenav" (dict "Q" $.Query "Page" .Page "Pages" .Pages)}}
 {{else}}<div class="empty">{{t "还没有收录项目。采集进程会自动从 GitHub 采集，稍后再来看看。"}}</div>{{end}}
 {{end}}
 {{template "bottom" .}}{{end}}

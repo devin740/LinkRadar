@@ -35,6 +35,8 @@ var reSummaryNoise = regexp.MustCompile(`[◎●★☆■□◆◇▲△▼▽�
 
 var reSummaryAd = regexp.MustCompile(`(?i)(进群|加群|加\s*vx|加微信|vx[:：]|微信号|公众号|关注我们|扫码|qq群)`)
 
+var reSpacedLabel = regexp.MustCompile(`(?:^|\s)(译|片|年|产|类|语|字|国|地|导|编|主|简|集|片|上)\s+(名|代|地|别|言|幕|家|区|演|剧|介|数|长|映)(?:\s|$)`)
+
 // cardSummary is a one-paragraph description for cards: noise removed, at most ~120 runes,
 // empty when it would only repeat the title.
 func cardSummary(desc, title string) string {
@@ -43,6 +45,10 @@ func cardSummary(desc, title string) string {
 	}
 	d := reSummaryNoise.ReplaceAllString(desc, " ")
 	d = strings.Join(strings.Fields(d), " ")
+	// release notes write their field names letter-spaced ("◎译　　名", "年 代"): join them and
+	// separate the fields, so "译名 PolarStar · 片名 北极星 · 年代 2017" reads as a summary
+	d = reSpacedLabel.ReplaceAllString(d, " · $1$2 ")
+	d = strings.TrimLeft(strings.Join(strings.Fields(d), " "), " ·")
 	if d == "" || strings.EqualFold(strings.TrimSpace(d), strings.TrimSpace(title)) || len([]rune(d)) < 6 {
 		return ""
 	}

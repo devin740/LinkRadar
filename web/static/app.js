@@ -361,3 +361,32 @@
   if (finalStates[live.dataset.status]) { live.classList.add("is-done"); lsBar.style.width = "100%"; poll(0); }
   else poll(800);
 })();
+
+/* hourly chart tooltip */
+(function () {
+  document.querySelectorAll(".hchart").forEach(function (chart) {
+    var tip = chart.querySelector(".hc-tip"), cur = null;
+    function esc(s) { var d = document.createElement("span"); d.textContent = s; return d.innerHTML; }
+    function hide() { if (cur) cur.classList.remove("on"); cur = null; tip.hidden = true; }
+    chart.addEventListener("mousemove", function (e) {
+      var col = e.target.closest ? e.target.closest(".hc-col") : null;
+      if (!col) { hide(); return; }
+      if (col !== cur) {
+        if (cur) cur.classList.remove("on");
+        cur = col; col.classList.add("on");
+        var p = (col.dataset.tip || "").split("|"), h = "<b>" + esc(p[0]) + "</b>";
+        var sw = ["var(--series-1)", "var(--series-2)"];
+        for (var i = 1, k = 0; i + 1 < p.length; i += 2, k++) {
+          h += '<div><span><i style="background:' + sw[k] + '"></i>' + esc(p[i]) + "</span><strong>" + Number(p[i + 1]).toLocaleString() + "</strong></div>";
+        }
+        tip.innerHTML = h; tip.hidden = false;
+      }
+      var r = chart.getBoundingClientRect(), cr = col.getBoundingClientRect();
+      var x = cr.left - r.left + cr.width / 2 - tip.offsetWidth / 2;
+      x = Math.max(0, Math.min(x, r.width - tip.offsetWidth));
+      var y = e.clientY - r.top - tip.offsetHeight - 14;
+      tip.style.left = x + "px"; tip.style.top = Math.max(0, y) + "px";
+    });
+    chart.addEventListener("mouseleave", hide);
+  });
+})();

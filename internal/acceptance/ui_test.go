@@ -145,7 +145,7 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 		t.Fatalf("api search: %s", b)
 	}
 	home := get("/")
-	if !strings.Contains(home, "data-live-status") || !strings.Contains(home, `class="chart"`) {
+	if !strings.Contains(home, "data-live-status") || !strings.Contains(home, `class="hchart"`) {
 		t.Fatal("home lacks live status strip or activity chart")
 	}
 	// hot searches come from real searches that returned results

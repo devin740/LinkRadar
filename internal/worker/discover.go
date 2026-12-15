@@ -315,8 +315,10 @@ func (rt *Runtime) finishRun(ctx context.Context, runID int64, src sources.Sourc
 		if status == "partial" {
 			srcStatus = "degraded"
 		}
+		// a clean run clears the previous error; a partial one keeps it only when it has its own
 		_, _ = rt.Pool.Exec(ctx, `UPDATE sources SET status=$2, last_success_at=now(), consecutive_failures=0, last_yield=$3,
-			last_error = CASE WHEN $4 = '' THEN last_error ELSE $4 END, updated_at=now() WHERE id=$1`, src.ID, srcStatus, yield, errText)
+			last_error = CASE WHEN $2 = 'ok' THEN $4 WHEN $4 = '' THEN last_error ELSE $4 END,
+			last_error_kind = CASE WHEN $2 = 'ok' THEN '' ELSE last_error_kind END, updated_at=now() WHERE id=$1`, src.ID, srcStatus, yield, errText)
 		return
 	}
 	// Failure: back off this source only (others keep running). Restricted / rate limited /

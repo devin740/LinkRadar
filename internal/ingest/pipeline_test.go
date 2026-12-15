@@ -251,7 +251,7 @@ func TestShippedRulesOnRealTitles(t *testing.T) {
 		{"繁花 电视剧 第一季 4K", "", "tv"},
 		{"狗剩快跑[全集]", "电视剧/影视", "tv"},
 		{"奥本海默 BD国语中字", "电影/影视", "movie"},
-		{"猫和老鼠：星盘奇缘 蓝光原盘REMUX 国英双音轨", "", "video"},
+		{"猫和老鼠：星盘奇缘 蓝光原盘REMUX 国英双音轨", "", "movie"},
 		{"《GTA6》PC移植版v1.0.2.1（xbox移植）【208GB】", "", "game"}, // PC and Xbox signals: subtype unclear
 		{"Adobe Photoshop 2025 v26.1 破解版 Windows", "", "windows"},
 	}

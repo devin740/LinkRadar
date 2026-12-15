@@ -23,7 +23,7 @@ func niceMax(v int) int {
 		return 4
 	}
 	mag := math.Pow(10, math.Floor(math.Log10(float64(v))))
-	for _, m := range []float64{1, 2, 2.5, 5, 10} {
+	for _, m := range []float64{1, 1.2, 1.6, 2, 2.4, 3, 4, 5, 6, 8, 10} {
 		if float64(v) <= m*mag {
 			return int(m * mag)
 		}
@@ -69,60 +69,107 @@ func roundTopBar(x, y, w, h float64, class string) string {
 		class, x, y+h, y+r, x, y, x+r, y, x+w-r, x+w, y, x+w, y+r, y+h)
 }
 
-// hourlyChart: stacked bars (新增 series-1 at the baseline, 更新 series-2 on top) per hour.
+// hourlyChart: stacked bars (新增 at the baseline, 更新 on top) per hour, drawn in HTML so the
+// text stays crisp at any width, with a KPI row (totals, peak, average, last hour), day
+// separators and a hover tooltip (app.js). The table view below it carries the same data.
 func hourlyChart(tr func(string) string, points []metrics.HourPoint, showUpdated bool) template.HTML {
-	const W, H, padL, padR, padT, padB = 720.0, 200.0, 36.0, 8.0, 12.0, 26.0
-	maxV := 0
-	for _, p := range points {
+	if len(points) == 0 {
+		return ""
+	}
+	maxV, sumC, sumU, peak := 0, 0, 0, 0
+	for i, p := range points {
 		v := p.Created
 		if showUpdated {
 			v += p.Updated
 		}
-		maxV = max(maxV, v)
+		if v > maxV {
+			maxV, peak = v, i
+		}
+		sumC += p.Created
+		sumU += p.Updated
 	}
 	top := niceMax(maxV)
-	plotW, plotH := W-padL-padR, H-padT-padB
-	n := float64(len(points))
-	slot := plotW / n
-	bw := math.Max(2, slot-2) // 2px surface gap between adjacent bars
+	last := points[len(points)-1]
+	if len(points) > 1 && time.Since(last.Start) < 20*time.Minute {
+		last = points[len(points)-2] // the current hour has only just begun
+	}
+	active := 0
+	for _, p := range points {
+		if p.Created > 0 {
+			active++
+		}
+	}
+	avg := 0
+	if active > 0 {
+		avg = sumC / active
+	}
+	pk := points[peak].Start.In(cst)
 	var b strings.Builder
-	fmt.Fprintf(&b, `<svg class="chart" viewBox="0 0 %.0f %.0f" role="img" aria-label="%s" preserveAspectRatio="none">`, W, H, esc(fmt.Sprintf(tr("每小时新增与更新资源数（最近 %d 小时）"), len(points))))
-	for i := 0; i <= 2; i++ {
-		v := top * i / 2
-		y := padT + plotH - plotH*float64(v)/float64(top)
-		fmt.Fprintf(&b, `<line class="grid" x1="%.0f" x2="%.0f" y1="%.1f" y2="%.1f"/><text class="tick" x="%.0f" y="%.1f" text-anchor="end">%s</text>`,
-			padL, W-padR, y, y, padL-6, y+4, compact(v))
+	fmt.Fprintf(&b, `<div class="hchart" role="img" aria-label="%s">`, esc(fmt.Sprintf(tr("每小时新增与更新资源数（最近 %d 小时）"), len(points))))
+	kpi := func(label, value, sub string) {
+		fmt.Fprintf(&b, `<div class="hc-kpi"><span class="hc-kl">%s</span><strong>%s</strong>`, esc(label), esc(value))
+		if sub != "" {
+			fmt.Fprintf(&b, `<small>%s</small>`, esc(sub))
+		}
+		b.WriteString(`</div>`)
 	}
+	b.WriteString(`<div class="hc-kpis">`)
+	kpi(tr("新增合计"), compact(sumC), fmt.Sprintf(tr("最近 %d 小时"), len(points)))
+	if showUpdated {
+		kpi(tr("更新合计"), compact(sumU), "")
+	}
+	kpi(tr("峰值"), compact(maxV), fmt.Sprintf("%s %02d:00", pk.Format("01-02"), pk.Hour()))
+	kpi(tr("平均每小时"), compact(avg), tr("有采集的时段"))
+	kpi(tr("最近一小时"), compact(last.Created), fmt.Sprintf("%02d:00", last.Start.In(cst).Hour()))
+	b.WriteString(`</div><div class="hc-body"><div class="hc-y" aria-hidden="true">`)
+	for i := 0; i <= 4; i++ {
+		fmt.Fprintf(&b, `<span style="bottom:%d%%">%s</span>`, i*25, esc(compact(top*i/4)))
+	}
+	b.WriteString(`</div><div class="hc-plot">`)
+	for i := 1; i <= 4; i++ {
+		fmt.Fprintf(&b, `<i class="hc-grid" style="bottom:%d%%"></i>`, i*25)
+	}
+	b.WriteString(`<div class="hc-cols">`)
+	n := len(points)
 	for i, p := range points {
-		x := padL + float64(i)*slot + (slot-bw)/2
-		hc := plotH * float64(p.Created) / float64(top)
-		hu := 0.0
-		if showUpdated {
-			hu = plotH * float64(p.Updated) / float64(top)
-		}
-		base := padT + plotH
 		local := p.Start.In(cst)
-		tip := fmt.Sprintf("%s %02d:00–%02d:00 · %s %d", local.Format("01-02"), local.Hour(), (local.Hour()+1)%24, tr("新增"), p.Created)
+		tip := fmt.Sprintf("%s %02d:00–%02d:00|%s|%d", local.Format("01-02"), local.Hour(), (local.Hour()+1)%24, tr("新增"), p.Created)
 		if showUpdated {
-			tip += fmt.Sprintf(" · %s %d", tr("更新"), p.Updated)
+			tip += fmt.Sprintf("|%s|%d", tr("更新"), p.Updated)
 		}
-		fmt.Fprintf(&b, `<g class="bar-g"><title>%s</title><rect class="hit" x="%.1f" y="%.0f" width="%.1f" height="%.0f"/>`, esc(tip), padL+float64(i)*slot, padT, slot, plotH)
-		if hu > 0 && hc > 0 {
-			// stacked: lower segment square-topped, 2px gap, rounded data-end on the top segment
-			fmt.Fprintf(&b, `<rect class="s1" x="%.1f" y="%.1f" width="%.1f" height="%.1f"/>`, x, base-hc, bw, hc)
-			b.WriteString(roundTopBar(x, base-hc-hu, bw, math.Max(0, hu-2), "s2"))
-		} else if hc > 0 {
-			b.WriteString(roundTopBar(x, base-hc, bw, hc, "s1"))
-		} else if hu > 0 {
-			b.WriteString(roundTopBar(x, base-hu, bw, hu, "s2"))
+		cls := "hc-col"
+		if local.Hour() == 0 && i > 0 {
+			cls += " day"
 		}
-		b.WriteString(`</g>`)
-		if local.Hour()%6 == 0 {
-			fmt.Fprintf(&b, `<text class="tick" x="%.1f" y="%.0f" text-anchor="middle">%02d:00</text>`, x+bw/2, H-8, local.Hour())
+		if i == n-1 {
+			cls += " now"
 		}
+		if i == peak && maxV > 0 {
+			cls += " peak"
+		}
+		fmt.Fprintf(&b, `<div class="%s" data-tip="%s">`, cls, esc(tip))
+		if showUpdated && p.Updated > 0 {
+			fmt.Fprintf(&b, `<span class="hc-u" style="height:%.2f%%"></span>`, 100*float64(p.Updated)/float64(top))
+		}
+		if p.Created > 0 {
+			fmt.Fprintf(&b, `<span class="hc-c" style="height:%.2f%%"></span>`, 100*float64(p.Created)/float64(top))
+		}
+		b.WriteString(`</div>`)
 	}
-	fmt.Fprintf(&b, `<line class="axis" x1="%.0f" x2="%.0f" y1="%.1f" y2="%.1f"/>`, padL, W-padR, padT+plotH, padT+plotH)
-	b.WriteString(`</svg>`)
+	b.WriteString(`</div></div><div class="hc-x" aria-hidden="true">`)
+	for i, p := range points {
+		local := p.Start.In(cst)
+		if local.Hour()%6 != 0 {
+			continue
+		}
+		label := fmt.Sprintf("%02d:00", local.Hour())
+		cls := ""
+		if local.Hour() == 0 {
+			label, cls = local.Format("01-02"), ` class="d"`
+		}
+		fmt.Fprintf(&b, `<span%s style="left:%.3f%%">%s</span>`, cls, 100*(float64(i)+0.5)/float64(n), label)
+	}
+	b.WriteString(`</div></div><div class="hc-tip" hidden></div></div>`)
 	return template.HTML(b.String())
 }
 

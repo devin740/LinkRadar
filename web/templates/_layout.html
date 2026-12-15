@@ -32,7 +32,7 @@
 <a class="skip" href="#main">{{t "跳到正文"}}</a>
 <div class="admin-shell">
   <aside class="sidebar" aria-label="{{t "管理导航"}}">
-    <a class="brand" href="/admin">{{template "brandmark"}}<span>{{.Site.Name}}</span></a>
+    <a class="brand" href="/" title="{{t "返回首页"}}">{{template "brandmark"}}<span>{{.Site.Name}}</span></a>
     <div class="side-group">{{t "概览"}}</div>
     <a class="side-link" href="/admin" {{if eq .Path "/admin"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z"/></svg>{{t "仪表盘"}}</a>
     <div class="side-group">{{t "采集"}}</div>
@@ -147,7 +147,7 @@
           <a class="fb-chip" href="{{.Repo}}" target="_blank" rel="noopener">{{template "icon-github"}}{{t "开源项目 · GitHub"}}</a>
         </div>
       </div>
-      <nav class="footer-col" aria-label="{{t "资源"}}"><h4>{{t "资源"}}</h4>{{range navSections}}<a href="/c/{{.Slug}}">{{t .Name}}</a>{{end}}</nav>
+      <nav class="footer-col footer-col-2" aria-label="{{t "资源"}}"><h4>{{t "资源"}}</h4><div class="fc-grid">{{range .Menu}}<a href="{{.Href}}">{{t .Name}}</a>{{end}}</div></nav>
       <nav class="footer-col" aria-label="{{t "发现"}}"><h4>{{t "发现"}}</h4>
         <a href="/search?sort=new">{{t "最近新增"}}</a><a href="/sites">{{t "网址"}}</a><a href="/code">{{t "代码"}}</a><a href="/feed.xml">{{t "RSS 订阅"}}</a></nav>
       <nav class="footer-col" aria-label="{{t "开发者"}}"><h4>{{t "开发者"}}</h4>
@@ -203,12 +203,19 @@
   <button type="button" class="vt-btn{{if ne $v "list"}} on{{end}}" data-view="grid" title="{{t "网格"}}" aria-label="{{t "网格"}}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></svg></button>
 </div>{{end}}
 
-{{define "pager"}}
-{{if gt .L.Pages 1}}
+{{define "pager"}}{{template "pagenav" (dict "Q" .Q "Page" .L.Page "Pages" .L.Pages)}}{{end}}
+
+{{define "pagenav"}}{{$q := .Q}}{{$cur := .Page}}{{$n := .Pages}}
+{{if gt $n 1}}
 <nav class="pager" aria-label="{{t "分页"}}">
-  {{if gt .L.Page 1}}<a class="btn" href="{{qs .Q "page" (printf "%d" (sub .L.Page 1))}}">← {{t "上一页"}}</a>{{end}}
-  <span>{{tf "第 %d / %d 页" .L.Page .L.Pages}}</span>
-  {{if lt .L.Page .L.Pages}}<a class="btn" href="{{qs .Q "page" (printf "%d" (add .L.Page 1))}}">{{t "下一页"}} →</a>{{end}}
+  {{if gt $cur 1}}<a class="pg pg-step" href="{{qs $q "page" (printf "%d" (sub $cur 1))}}" rel="prev"><span aria-hidden="true">‹</span> {{t "上一页"}}</a>{{else}}<span class="pg pg-step off"><span aria-hidden="true">‹</span> {{t "上一页"}}</span>{{end}}
+  <span class="pg-nums">{{range pageNums $cur $n}}{{if eq . 0}}<span class="pg-gap">…</span>{{else if eq . $cur}}<span class="pg on" aria-current="page">{{.}}</span>{{else}}<a class="pg" href="{{qs $q "page" (printf "%d" .)}}">{{.}}</a>{{end}}{{end}}</span>
+  {{if lt $cur $n}}<a class="pg pg-step" href="{{qs $q "page" (printf "%d" (add $cur 1))}}" rel="next">{{t "下一页"}} <span aria-hidden="true">›</span></a>{{else}}<span class="pg pg-step off">{{t "下一页"}} <span aria-hidden="true">›</span></span>{{end}}
+  <form class="pg-jump" method="get" action="">
+    {{range $k, $vs := $q}}{{if ne $k "page"}}{{range $vs}}<input type="hidden" name="{{$k}}" value="{{.}}">{{end}}{{end}}{{end}}
+    <label>{{t "跳至"}} <input type="number" name="page" min="1" max="{{$n}}" value="{{$cur}}" inputmode="numeric" aria-label="{{t "页码"}}"> / {{$n}} {{t "页"}}</label>
+    <button class="pg" type="submit">{{t "跳转"}}</button>
+  </form>
 </nav>
 {{end}}
 {{end}}

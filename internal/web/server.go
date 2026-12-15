@@ -176,6 +176,18 @@ var funcs = template.FuncMap{
 		}
 		return fmt.Sprintf("%.0f%%", float64(a)*100/float64(b))
 	},
+	// pageNums lists the page links to show around cur: first, last, cur±2, 0 marks a gap.
+	"pageNums": func(cur, total int) []int {
+		var out []int
+		for p := 1; p <= total; p++ {
+			if p == 1 || p == total || (p >= cur-2 && p <= cur+2) {
+				out = append(out, p)
+			} else if len(out) > 0 && out[len(out)-1] != 0 {
+				out = append(out, 0)
+			}
+		}
+		return out
+	},
 	"qs": func(base url.Values, kv ...string) string {
 		v := url.Values{}
 		for k, vs := range base {

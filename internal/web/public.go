@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -40,6 +41,26 @@ func filterFromQuery(q url.Values) Filter {
 	}
 }
 
+var reCardKeyNoise = regexp.MustCompile(`^\s*\d{1,4}\s*[.、．]\s*|[\s《》【】\[\]（）()·:：,，.。!！?？_-]+`)
+
+// distinctCards keeps the first card of each title (the same work shared by several sites
+// arrives as several resources), up to n.
+func distinctCards(cards []Card, n int) []Card {
+	seen := map[string]bool{}
+	out := make([]Card, 0, n)
+	for _, c := range cards {
+		k := strings.ToLower(reCardKeyNoise.ReplaceAllString(c.Title, ""))
+		if k != "" && seen[k] {
+			continue
+		}
+		seen[k] = true
+		if out = append(out, c); len(out) == n {
+			break
+		}
+	}
+	return out
+}
+
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	cats, err := s.publicCategories(ctx)
@@ -47,7 +68,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	recent, err := s.list(ctx, Filter{Sort: "new", PerPage: 18, Public: true})
+	recent, err := s.list(ctx, Filter{Sort: "new", PerPage: 40, Public: true})
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -57,7 +78,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	lang, _ := langOf(r)
 	o, _ := s.overview(ctx, st.CollectionPaused)
 	s.render(w, r, "home", "", map[string]any{
-		"Categories": cats, "Recent": recent.Cards, "Updated": updated.Cards, "Stats": s.libraryStats(ctx), "Providers": s.providers(ctx),
+		"Categories": cats, "Recent": distinctCards(recent.Cards, 18), "Updated": distinctCards(updated.Cards, 8), "Stats": s.libraryStats(ctx), "Providers": s.providers(ctx),
 		"Overview": o, "Hot": s.hotSearches(ctx, 12), "PublicStatus": st.PublicStatus,
 		"Activity": s.activity(ctx).Localized(lang), "OnlineSearch": st.OnlineSearchEnabled, "Engines": s.engineCount(ctx), "Collect": s.collectStats(ctx),
 	})
