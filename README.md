@@ -2,7 +2,9 @@
 
 <a href="https://linkradar.net"><img src="docs/images/banner.svg" alt="LinkRadar" width="100%"></a>
 
-<h3>A self-hosted search engine that never stops crawling.<br>Cloud-drive shares, magnets, direct downloads, open-source code and websites, found, deduplicated, classified and checked on your own server.</h3>
+<h3>A powerful web crawler and a search engine, in one self-hosted box.</h3>
+
+<p>LinkRadar crawls the web 24/7 and harvests every cloud-drive share, magnet, ed2k link, direct download, GitHub repository and website it finds.<br>It deduplicates, classifies and health-checks all of it, so every search answers instantly from your own index, and goes live to the web for anything new.</p>
 
 **English** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt-BR.md)
 
@@ -15,7 +17,7 @@
 <a href="https://github.com/devin740/LinkRadar/pkgs/container/linkradar"><img src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker"></a>
 <img src="https://img.shields.io/badge/MCP-ready-8b5cf6?style=flat-square" alt="MCP">
 
-[**Website**](https://linkradar.net) · [**Quick start**](#-quick-start) · [**Features**](#-features) · [**AI & API**](#-ai-mcp--api) · [**Docs**](docs/ARCHITECTURE.md)
+[**Website**](https://linkradar.net) · [**Quick start**](#-quick-start) · [**At a glance**](#-at-a-glance) · [**Features**](#-features) · [**AI & API**](#-ai-mcp--api) · [**Docs**](docs/ARCHITECTURE.md)
 
 <img src="docs/images/home-en.png" alt="LinkRadar home page" width="100%">
 
@@ -27,20 +29,53 @@
 > curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | bash
 > ```
 
+## ⚡ At a glance
+
+<table>
+  <tr>
+    <th width="33%">🕷️ Crawl</th>
+    <th width="33%">🧠 Organise</th>
+    <th width="33%">🔍 Search</th>
+  </tr>
+  <tr valign="top">
+    <td>Crawls the open web around the clock from 425 seed sites, discovers new sites on its own, reads sitemaps and feeds, renders JavaScript pages and harvests GitHub.</td>
+    <td>Extracts links for 25+ cloud drives, magnet, ed2k and direct downloads, deduplicates them by share ID, sorts them into 40+ categories (214 for code) and checks that they still work.</td>
+    <td>Answers from your own index in milliseconds while a live web search runs alongside. Comes with a web UI in 12 languages, an MCP server for AI agents and a JSON API.</td>
+  </tr>
+</table>
+
+<div align="center">
+
+**425** seed sites · **25+** link providers · **40+** categories · **214** code categories · **12** languages · **10–40 ms** page loads · **1** command to install
+
+</div>
+
 ## ✨ Features
 
-- **Never-idle web crawler** that is not tied to any particular site. Starting from 425 built-in seeds, it discovers new websites on its own, follows robots.txt and per-site rate limits, reads sitemaps and RSS/Atom feeds, and crawls productive sites deeper and more often.
-- **Live search on every query.** You see indexed results instantly while a live search runs across the web; new hits stream into the page and into the library as they arrive.
-- **Every link type**: 25+ cloud drives (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox and more), magnet (BTIH v1 and v2), ed2k, and ordinary direct downloads (archives, installers, ISOs, APKs, e-books, audio and video, `thunder://`).
-- **Precise deduplication**: links are keyed by platform and share ID, magnets are normalised (hex and Base32), and the same work from different sites is merged.
-- **Smart classification**: database rules, structural title features (years, release specs, seasons, versions, grades, formats) and evidence from the source site sort everything into 10 sections and 40+ subcategories, with genre, region and year facets. Rule changes reclassify automatically.
-- **Open-source code radar**: continuously harvests public GitHub repositories (slicing star and date windows to get past the 1,000-result limit), files them into a 214-category, 3-level taxonomy, and tracks daily stars to surface what is trending this week.
-- **Website directory**: every site the crawler reaches is profiled and categorised (20+ categories), so you get a curated web directory for free.
-- **Link health**: built-in validity checks for the major drives, plus single-byte range checks for direct downloads. Links are never deleted just because a check failed.
-- **Live operations view**: real-time crawl console, 48-hour activity charts, per-source health, CPU, memory, disk, network and database usage, all on a public status page you can switch off.
+### 🕷️ A crawler that never sleeps
+
+- **Not tied to any site.** Starting from 425 built-in seeds (directories, resource blogs, software, film, book, game, course and music sites), it discovers new websites by itself and keeps expanding its map of the web.
+- **Crawls like a professional.** It follows robots.txt, adapts its speed to each site (AutoThrottle), skips unchanged pages (ETag and Last-Modified), avoids trap URLs, and reads sitemaps and RSS/Atom feeds to find every detail page and new post.
+- **Gets smarter as it runs.** Sites that yield resources are crawled deeper and more often, and their feeds are subscribed automatically. Headless Chrome renders JavaScript-only pages.
+- **Collects every kind of link**: 25+ cloud drives (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox and more), magnet (BTIH v1 and v2), ed2k, and direct downloads (archives, installers, ISOs, APKs, e-books, audio, video, `thunder://`).
+- **Harvests open source, too.** It continuously collects public GitHub repositories, slicing star and date windows to get past the 1,000-result search limit, and records stars every day.
+- **Shows its work.** A live console shows the pages being crawled right now, with pages per minute, new resources per hour, per-source health, and CPU, memory, disk, network and database usage.
+
+### 🔍 A search engine that is always fresh
+
+- **Instant and live at once.** Every query answers from the local index in milliseconds, then searches the web live; new hits stream into the page and into the library as they arrive.
+- **Clean results.** Links are keyed by platform and share ID, magnets are normalised (hex and Base32), the same work from different sites is merged, and copy suffixes, adverts and navigation junk are filtered out.
+- **Organised for browsing.** Database rules, structural title features (years, release specs, seasons, versions, grades, formats) and evidence from the source site sort everything into 10 sections and 40+ subcategories, with genre, region and year facets.
+- **An open-source code radar**: 214 categories in three levels, sorted by stars, weekly star gains, recent updates or newest projects.
+- **A website directory**: every site the crawler reaches is profiled and filed into 20+ categories.
+- **Links you can trust**: validity checks for the major drives and single-byte range checks for direct downloads; links are never deleted just because a check failed.
+
+### 🧩 A platform built to run for years
+
 - **AI-native**: an MCP server for Claude, Cursor and other agents, plus a read-only JSON API.
-- **Built for production**: one Go binary, PostgreSQL as the only store, SWR page cache (pages served in 10–40 ms), gzip, hashed static assets, HTTP/SOCKS5 egress proxy, one-click and scheduled backups, multi-instance federation.
-- **12 languages** with automatic browser-language detection, dark and light themes, and a responsive layout for every screen size.
+- **Fast and lean**: one Go binary, PostgreSQL as the only store, SWR page cache (pages in 10–40 ms), gzip, and hashed static assets.
+- **Operable**: settings apply without a restart, HTTP/SOCKS5 egress proxy, one-click and scheduled backups, federation between instances, and admin sign-in with a forced first-login password change.
+- **For everyone**: 12 languages with automatic detection, dark and light themes, and a responsive layout for every screen size.
 
 ## 📸 Screenshots
 

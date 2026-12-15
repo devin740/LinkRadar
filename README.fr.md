@@ -2,7 +2,9 @@
 
 <a href="https://linkradar.net"><img src="docs/images/banner.svg" alt="LinkRadar" width="100%"></a>
 
-<h3>Un moteur de recherche auto-hébergé qui n’arrête jamais d’explorer.<br>Partages cloud, liens magnet, téléchargements directs, code open source et sites web : découverts, dédoublonnés, classés et vérifiés sur votre propre serveur.</h3>
+<h3>Un crawler web puissant et un moteur de recherche, réunis dans une seule solution auto-hébergée.</h3>
+
+<p>LinkRadar explore le web 24 h/24 et récolte chaque partage cloud, lien magnet ou ed2k, téléchargement direct, dépôt GitHub et site web qu’il rencontre.<br>Tout est dédoublonné, classé et vérifié : chaque recherche répond instantanément depuis votre propre index et complète en direct avec ce qui est nouveau sur le web.</p>
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · **Français** · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt-BR.md)
 
@@ -15,7 +17,7 @@
 <a href="https://github.com/devin740/LinkRadar/pkgs/container/linkradar"><img src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker"></a>
 <img src="https://img.shields.io/badge/MCP-ready-8b5cf6?style=flat-square" alt="MCP">
 
-[**Site officiel**](https://linkradar.net) · [**Démarrage rapide**](#-démarrage-rapide) · [**Fonctionnalités**](#-fonctionnalités) · [**IA & API**](#-ia--mcp--api) · [**Docs**](docs/ARCHITECTURE.md)
+[**Site officiel**](https://linkradar.net) · [**Démarrage rapide**](#-démarrage-rapide) · [**En bref**](#-en-bref) · [**Fonctionnalités**](#-fonctionnalités) · [**IA & API**](#-ia--mcp--api) · [**Docs**](docs/ARCHITECTURE.md)
 
 <img src="docs/images/home-en.png" alt="LinkRadar" width="100%">
 
@@ -27,17 +29,46 @@
 > curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | bash
 > ```
 
+## ⚡ En bref
+
+<table>
+  <tr>
+    <th width="33%">🕷️ Explorer</th>
+    <th width="33%">🧠 Organiser</th>
+    <th width="33%">🔍 Rechercher</th>
+  </tr>
+  <tr valign="top">
+    <td>Explore le web ouvert en continu à partir de 425 sites de départ, découvre seul de nouveaux sites, lit sitemaps et flux, rend les pages JavaScript et récolte GitHub.</td>
+    <td>Extrait les liens de plus de 25 stockages cloud, magnet, ed2k et téléchargements directs, les dédoublonne par identifiant de partage, les classe en plus de 40 catégories (214 pour le code) et vérifie qu’ils fonctionnent encore.</td>
+    <td>Répond en quelques millisecondes depuis votre index tandis qu’une recherche web en direct tourne en parallèle. Interface en 12 langues, serveur MCP pour agents IA et API JSON.</td>
+  </tr>
+</table>
+
+<div align="center">
+
+**425** sites de départ · **25+** fournisseurs de liens · **40+** catégories · **214** catégories de code · **12** langues · **10–40 ms** par page · **1** commande pour installer
+
+</div>
+
 ## ✨ Fonctionnalités
 
+### 🕷️ Un crawler qui ne dort jamais
+
 - **Un crawler infatigable**, lié à aucun site en particulier. À partir de 425 graines intégrées, il découvre seul de nouveaux sites, respecte robots.txt et l’intervalle d’accès de chaque site, lit les sitemaps et les flux RSS/Atom, et explore plus souvent et plus profondément les sites productifs.
-- **Recherche en direct à chaque requête** : les résultats indexés s’affichent immédiatement pendant qu’une recherche en direct parcourt le web ; les nouveaux résultats arrivent au fil de l’eau dans la page et dans la bibliothèque.
 - **Tous les types de liens** : plus de 25 stockages cloud (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox, etc.), magnet (BTIH v1 et v2), ed2k et téléchargements directs ordinaires (archives, installateurs, ISO, APK, livres numériques, audio et vidéo, `thunder://`).
+- **Radar du code open source** : collecte en continu les dépôts publics GitHub (par tranches d’étoiles et de dates pour dépasser la limite de 1 000 résultats), les range dans une taxonomie à 3 niveaux et 214 catégories, et suit les étoiles chaque jour pour révéler les tendances de la semaine.
+- **Supervision en temps réel** : console d’exploration en direct, activité sur 48 heures, état de chaque source, utilisation CPU, mémoire, disque, réseau et base de données, sur une page d’état publique désactivable.
+
+### 🔍 Un moteur de recherche toujours à jour
+
+- **Recherche en direct à chaque requête** : les résultats indexés s’affichent immédiatement pendant qu’une recherche en direct parcourt le web ; les nouveaux résultats arrivent au fil de l’eau dans la page et dans la bibliothèque.
 - **Dédoublonnage précis** : les liens sont identifiés par plateforme et identifiant de partage, les hachages magnet (hex et Base32) normalisés, et une même œuvre trouvée sur plusieurs sites est fusionnée.
 - **Classification intelligente** : règles en base, caractéristiques structurelles des titres (année, spécifications de release, saisons, versions, niveaux scolaires, formats) et indices du site source répartissent tout en 10 sections et plus de 40 sous-catégories, avec filtres par genre, région et année. Toute modification des règles déclenche une reclassification automatique.
-- **Radar du code open source** : collecte en continu les dépôts publics GitHub (par tranches d’étoiles et de dates pour dépasser la limite de 1 000 résultats), les range dans une taxonomie à 3 niveaux et 214 catégories, et suit les étoiles chaque jour pour révéler les tendances de la semaine.
 - **Annuaire de sites** : chaque site atteint par le crawler est décrit et classé (plus de 20 catégories) ; un annuaire web soigné, offert.
 - **Santé des liens** : vérifications intégrées pour les principaux stockages cloud et requêtes Range d’un octet pour les téléchargements directs. Un lien n’est jamais supprimé à cause d’un simple échec de vérification.
-- **Supervision en temps réel** : console d’exploration en direct, activité sur 48 heures, état de chaque source, utilisation CPU, mémoire, disque, réseau et base de données, sur une page d’état publique désactivable.
+
+### 🧩 Une plateforme taillée pour durer
+
 - **Pensé pour l’IA** : un serveur MCP pour Claude, Cursor et d’autres agents, plus une API JSON en lecture seule.
 - **Prêt pour la production** : un seul binaire Go, PostgreSQL comme unique stockage, cache de pages SWR (réponses en 10 à 40 ms), gzip, ressources statiques hachées, proxy sortant HTTP/SOCKS5, sauvegardes en un clic et planifiées, fédération multi-instances.
 - **12 langues** avec détection automatique de la langue du navigateur, thèmes sombre et clair, et mise en page adaptée à tous les écrans.

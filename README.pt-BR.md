@@ -2,7 +2,9 @@
 
 <a href="https://linkradar.net"><img src="docs/images/banner.svg" alt="LinkRadar" width="100%"></a>
 
-<h3>Um mecanismo de busca auto-hospedado que nunca para de rastrear.<br>Compartilhamentos em nuvem, magnet, downloads diretos, código aberto e sites: descobertos, deduplicados, classificados e verificados no seu próprio servidor.</h3>
+<h3>Um poderoso rastreador web e um mecanismo de busca, em uma única solução auto-hospedada.</h3>
+
+<p>O LinkRadar rastreia a web 24 horas por dia e coleta cada compartilhamento em nuvem, link magnet e ed2k, download direto, repositório do GitHub e site que encontra.<br>Tudo é deduplicado, classificado e verificado, então cada busca responde na hora a partir do seu próprio índice e completa ao vivo com o que há de novo na web.</p>
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · **Português**
 
@@ -15,7 +17,7 @@
 <a href="https://github.com/devin740/LinkRadar/pkgs/container/linkradar"><img src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker"></a>
 <img src="https://img.shields.io/badge/MCP-ready-8b5cf6?style=flat-square" alt="MCP">
 
-[**Site oficial**](https://linkradar.net) · [**Início rápido**](#-início-rápido) · [**Recursos**](#-recursos) · [**IA e API**](#-ia-mcp-e-api) · [**Docs**](docs/ARCHITECTURE.md)
+[**Site oficial**](https://linkradar.net) · [**Início rápido**](#-início-rápido) · [**Em resumo**](#-em-resumo) · [**Recursos**](#-recursos) · [**IA e API**](#-ia-mcp-e-api) · [**Docs**](docs/ARCHITECTURE.md)
 
 <img src="docs/images/home-en.png" alt="LinkRadar" width="100%">
 
@@ -27,17 +29,46 @@
 > curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | bash
 > ```
 
+## ⚡ Em resumo
+
+<table>
+  <tr>
+    <th width="33%">🕷️ Rastrear</th>
+    <th width="33%">🧠 Organizar</th>
+    <th width="33%">🔍 Buscar</th>
+  </tr>
+  <tr valign="top">
+    <td>Rastreia a web aberta sem parar a partir de 425 sites semente, descobre novos sites sozinho, lê sitemaps e feeds, renderiza páginas JavaScript e coleta o GitHub.</td>
+    <td>Extrai links de mais de 25 nuvens, magnet, ed2k e downloads diretos, deduplica por ID de compartilhamento, organiza em mais de 40 categorias (214 para código) e verifica se ainda funcionam.</td>
+    <td>Responde em milissegundos a partir do seu índice enquanto uma busca web ao vivo roda em paralelo. Interface web em 12 idiomas, servidor MCP para agentes de IA e API JSON.</td>
+  </tr>
+</table>
+
+<div align="center">
+
+**425** sites semente · **25+** provedores de links · **40+** categorias · **214** categorias de código · **12** idiomas · **10–40 ms** por página · **1** comando para instalar
+
+</div>
+
 ## ✨ Recursos
 
+### 🕷️ Um rastreador que nunca dorme
+
 - **Um rastreador web incansável**, sem depender de nenhum site específico. A partir de 425 sementes embutidas, descobre novos sites sozinho, respeita o robots.txt e o intervalo de acesso de cada site, lê sitemaps e feeds RSS/Atom, e rastreia com mais profundidade e frequência os sites produtivos.
-- **Busca ao vivo em cada consulta**: os resultados indexados aparecem na hora enquanto uma busca ao vivo percorre a web; novos resultados chegam à página e à biblioteca conforme surgem.
 - **Todos os tipos de link**: mais de 25 nuvens (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox e outras), magnet (BTIH v1 e v2), ed2k e downloads diretos comuns (arquivos compactados, instaladores, ISOs, APKs, e-books, áudio e vídeo, `thunder://`).
+- **Radar de código aberto**: coleta continuamente repositórios públicos do GitHub (em janelas de estrelas e datas para superar o limite de 1.000 resultados), organiza-os em uma taxonomia de 3 níveis com 214 categorias e acompanha as estrelas diariamente para mostrar as tendências da semana.
+- **Operação em tempo real**: console de rastreamento ao vivo, atividade de 48 horas, saúde de cada fonte e uso de CPU, memória, disco, rede e banco de dados, em uma página de status pública que pode ser desativada.
+
+### 🔍 Um buscador sempre atualizado
+
+- **Busca ao vivo em cada consulta**: os resultados indexados aparecem na hora enquanto uma busca ao vivo percorre a web; novos resultados chegam à página e à biblioteca conforme surgem.
 - **Deduplicação precisa**: links identificados por plataforma e ID de compartilhamento, hashes magnet (hex e Base32) normalizados, e a mesma obra vinda de sites diferentes é mesclada.
 - **Classificação inteligente**: regras no banco de dados, características estruturais dos títulos (ano, especificações do release, temporadas, versões, séries escolares, formatos) e indícios do site de origem organizam tudo em 10 seções e mais de 40 subcategorias, com filtros por gênero, região e ano. Mudanças nas regras reclassificam automaticamente.
-- **Radar de código aberto**: coleta continuamente repositórios públicos do GitHub (em janelas de estrelas e datas para superar o limite de 1.000 resultados), organiza-os em uma taxonomia de 3 níveis com 214 categorias e acompanha as estrelas diariamente para mostrar as tendências da semana.
 - **Diretório de sites**: cada site alcançado pelo rastreador é descrito e classificado (mais de 20 categorias); um diretório web curado, de brinde.
 - **Saúde dos links**: verificações embutidas para as principais nuvens e requisições Range de um byte para downloads diretos. Nenhum link é apagado só porque uma verificação falhou.
-- **Operação em tempo real**: console de rastreamento ao vivo, atividade de 48 horas, saúde de cada fonte e uso de CPU, memória, disco, rede e banco de dados, em uma página de status pública que pode ser desativada.
+
+### 🧩 Uma plataforma feita para durar
+
 - **Nativo para IA**: um servidor MCP para Claude, Cursor e outros agentes, além de uma API JSON somente leitura.
 - **Pronto para produção**: um único binário Go, PostgreSQL como único armazenamento, cache de páginas SWR (respostas em 10–40 ms), gzip, arquivos estáticos com hash, proxy de saída HTTP/SOCKS5, backups com um clique e agendados, federação entre instâncias.
 - **12 idiomas** com detecção automática do idioma do navegador, temas escuro e claro e layout responsivo para qualquer tela.

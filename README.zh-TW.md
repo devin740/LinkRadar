@@ -2,7 +2,9 @@
 
 <a href="https://linkradar.net"><img src="docs/images/banner.svg" alt="LinkRadar" width="100%"></a>
 
-<h3>永不停歇的自架資源搜尋引擎。<br>網盤分享、磁力、直連下載、開源程式碼與網址，在你自己的伺服器上自動發現、去重、分類、校驗。</h3>
+<h3>強大的網路爬蟲 + 搜尋引擎，一套部署，全部擁有。</h3>
+
+<p>LinkRadar 7×24 小時全網爬取，自動收集網盤分享、磁力、ed2k、直連下載、GitHub 開源專案與網站；<br>再統一去重、分類、校驗有效性。每次搜尋都先從自己的索引毫秒級回應，同時即時聯網補全最新結果。</p>
 
 [English](README.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt-BR.md)
 
@@ -15,7 +17,7 @@
 <a href="https://github.com/devin740/LinkRadar/pkgs/container/linkradar"><img src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker"></a>
 <img src="https://img.shields.io/badge/MCP-ready-8b5cf6?style=flat-square" alt="MCP">
 
-[**官網**](https://linkradar.net) · [**快速開始**](#-快速開始) · [**功能**](#-功能亮點) · [**AI 與 API**](#-ai-接入mcp-與-api) · [**文件**](docs/ARCHITECTURE.md)
+[**官網**](https://linkradar.net) · [**快速開始**](#-快速開始) · [**一圖看懂**](#-一圖看懂) · [**功能**](#-功能亮點) · [**AI 與 API**](#-ai-接入mcp-與-api) · [**文件**](docs/ARCHITECTURE.md)
 
 <img src="docs/images/home.png" alt="LinkRadar" width="100%">
 
@@ -27,17 +29,46 @@
 > curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | bash
 > ```
 
+## ⚡ 一圖看懂
+
+<table>
+  <tr>
+    <th width="33%">🕷️ 爬取</th>
+    <th width="33%">🧠 整理</th>
+    <th width="33%">🔍 搜尋</th>
+  </tr>
+  <tr valign="top">
+    <td>從 425 個種子網站出發 7×24 小時全網爬取，自動發現新網站，讀取 sitemap 與訂閱源，渲染 JavaScript 頁面，並持續採集 GitHub。</td>
+    <td>識別 25+ 網盤、磁力、ed2k 與直連，依分享 ID 精準去重，自動分入 40+ 分類（程式碼 214 類），並定期校驗連結是否仍然有效。</td>
+    <td>從自己的索引毫秒級回傳結果，同時即時聯網檢索；提供 12 種語言的網頁介面、面向 AI 智慧體的 MCP 伺服器與 JSON API。</td>
+  </tr>
+</table>
+
+<div align="center">
+
+**425** 個種子網站 · **25+** 種連結來源 · **40+** 個分類 · **214** 個程式碼分類 · **12** 種語言 · **10–40 ms** 頁面回應 · **1** 行指令安裝
+
+</div>
+
 ## ✨ 功能亮點
 
+### 🕷️ 永不休眠的網路爬蟲
+
 - **全天候全網爬蟲**：不綁定任何特定網站。從 425 個內建種子出發自動發現新網站，遵守 robots.txt 與每站存取間隔，讀取 sitemap 與 RSS/Atom 訂閱，越有資源的網站抓得越深、越勤。
-- **每次搜尋都即時聯網**：本地結果立即呈現，同時在全網即時檢索；新結果邊搜邊出現，並自動收錄進資源庫。
 - **涵蓋所有連結類型**：25+ 網盤（百度、夸克、阿里、115、123、PikPak、OneDrive、Google Drive、MEGA、Dropbox 等）、磁力（BTIH v1/v2）、ed2k，以及一般直連下載（壓縮檔、安裝檔、映像檔、APK、電子書、影音、`thunder://`）。
+- **開源程式碼雷達**：持續採集 GitHub 公開儲存庫（依星標與日期區間切片，突破 1000 筆搜尋上限），歸入 214 個三層分類，每日記錄星標，呈現本週漲星最快的專案。
+- **即時維運面板**：即時抓取主控台、48 小時趨勢、各來源健康度、CPU/記憶體/磁碟/網路/資料庫用量，前台「運行狀態」頁可隨時關閉。
+
+### 🔍 永遠新鮮的搜尋引擎
+
+- **每次搜尋都即時聯網**：本地結果立即呈現，同時在全網即時檢索；新結果邊搜邊出現，並自動收錄進資源庫。
 - **精準去重**：依「平台 + 分享 ID」識別連結，磁力十六進位/Base32 統一正規化，不同網站的同一作品自動合併。
 - **智慧分類**：資料庫規則 + 標題結構特徵（年份、片源規格、季集、版本號、年級、格式等）+ 來源網站佐證，分入 10 大板塊、40+ 子類，並提供題材、地區、年份篩選；規則變更後自動重新分類。
-- **開源程式碼雷達**：持續採集 GitHub 公開儲存庫（依星標與日期區間切片，突破 1000 筆搜尋上限），歸入 214 個三層分類，每日記錄星標，呈現本週漲星最快的專案。
 - **網址目錄**：爬蟲到達的每個網站都會讀取簡介並自動分入 20+ 類，順手得到一份精選網址導覽。
 - **連結有效性檢查**：內建主流網盤有效性檢查，直連以單位元組範圍請求校驗；從不因檢查失敗刪除連結。
-- **即時維運面板**：即時抓取主控台、48 小時趨勢、各來源健康度、CPU/記憶體/磁碟/網路/資料庫用量，前台「運行狀態」頁可隨時關閉。
+
+### 🧩 可以穩定運行多年的平台
+
 - **AI 原生**：內建 MCP 伺服器，可直接接入 Claude、Cursor 等智慧體，另有唯讀 JSON API。
 - **生產級架構**：單一 Go 執行檔，PostgreSQL 為唯一儲存；頁面快取背景更新（常用頁面 10–40 ms 回應）、gzip、靜態資源指紋快取、HTTP/SOCKS5 出口代理、一鍵與定時備份、多實例資料共享。
 - **12 種介面語言**：自動符合瀏覽器語言，深色/淺色主題，適配從手機到大螢幕的各種尺寸。

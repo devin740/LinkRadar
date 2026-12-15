@@ -2,7 +2,9 @@
 
 <a href="https://linkradar.net"><img src="docs/images/banner.svg" alt="LinkRadar" width="100%"></a>
 
-<h3>Eine selbst gehostete Suchmaschine, die nie aufhört zu crawlen.<br>Cloud-Freigaben, Magnet-Links, Direktdownloads, Open-Source-Code und Websites: auf deinem eigenen Server gefunden, dedupliziert, klassifiziert und geprüft.</h3>
+<h3>Ein leistungsstarker Web-Crawler und eine Suchmaschine in einem selbst gehosteten Paket.</h3>
+
+<p>LinkRadar crawlt das Web rund um die Uhr und sammelt jede Cloud-Freigabe, jeden Magnet- und ed2k-Link, jeden Direktdownload, jedes GitHub-Repository und jede Website, die es findet.<br>Alles wird dedupliziert, klassifiziert und geprüft, sodass jede Suche sofort aus deinem eigenen Index antwortet und Neues live aus dem Web ergänzt.</p>
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **Deutsch** · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt-BR.md)
 
@@ -15,7 +17,7 @@
 <a href="https://github.com/devin740/LinkRadar/pkgs/container/linkradar"><img src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker"></a>
 <img src="https://img.shields.io/badge/MCP-ready-8b5cf6?style=flat-square" alt="MCP">
 
-[**Website**](https://linkradar.net) · [**Schnellstart**](#-schnellstart) · [**Funktionen**](#-funktionen) · [**KI & API**](#-ki-mcp--api) · [**Doku**](docs/ARCHITECTURE.md)
+[**Website**](https://linkradar.net) · [**Schnellstart**](#-schnellstart) · [**Auf einen Blick**](#-auf-einen-blick) · [**Funktionen**](#-funktionen) · [**KI & API**](#-ki-mcp--api) · [**Doku**](docs/ARCHITECTURE.md)
 
 <img src="docs/images/home-en.png" alt="LinkRadar" width="100%">
 
@@ -27,17 +29,46 @@
 > curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | bash
 > ```
 
+## ⚡ Auf einen Blick
+
+<table>
+  <tr>
+    <th width="33%">🕷️ Crawlen</th>
+    <th width="33%">🧠 Ordnen</th>
+    <th width="33%">🔍 Suchen</th>
+  </tr>
+  <tr valign="top">
+    <td>Crawlt das offene Web rund um die Uhr ab 425 Seed-Sites, entdeckt selbst neue Websites, liest Sitemaps und Feeds, rendert JavaScript-Seiten und sammelt GitHub.</td>
+    <td>Extrahiert Links für über 25 Cloud-Speicher, Magnet, ed2k und Direktdownloads, dedupliziert sie per Freigabe-ID, ordnet sie in über 40 Kategorien (214 für Code) und prüft, ob sie noch funktionieren.</td>
+    <td>Antwortet in Millisekunden aus dem eigenen Index, während parallel live im Web gesucht wird. Mit Web-Oberfläche in 12 Sprachen, MCP-Server für KI-Agenten und JSON-API.</td>
+  </tr>
+</table>
+
+<div align="center">
+
+**425** Seed-Sites · **25+** Link-Anbieter · **40+** Kategorien · **214** Code-Kategorien · **12** Sprachen · **10–40 ms** Ladezeit · **1** Befehl zur Installation
+
+</div>
+
 ## ✨ Funktionen
 
+### 🕷️ Ein Crawler, der nie schläft
+
 - **Ein Web-Crawler, der nie ruht** und an keine bestimmte Website gebunden ist. Ausgehend von 425 eingebauten Seeds entdeckt er selbstständig neue Websites, beachtet robots.txt und Zugriffsintervalle pro Site, liest Sitemaps und RSS/Atom-Feeds und crawlt ergiebige Sites tiefer und häufiger.
-- **Live-Suche bei jeder Anfrage**: Indexierte Ergebnisse erscheinen sofort, während parallel das Web live durchsucht wird; neue Treffer fließen laufend in die Seite und in die Bibliothek.
 - **Jeder Link-Typ**: über 25 Cloud-Speicher (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox und mehr), Magnet (BTIH v1 und v2), ed2k sowie gewöhnliche Direktdownloads (Archive, Installer, ISOs, APKs, E-Books, Audio und Video, `thunder://`).
+- **Open-Source-Code-Radar**: sammelt fortlaufend öffentliche GitHub-Repositories (in Stern- und Datumsfenstern, um die 1.000-Treffer-Grenze zu umgehen), ordnet sie in eine dreistufige Taxonomie mit 214 Kategorien ein und erfasst täglich die Sterne, um die Trends der Woche zu zeigen.
+- **Live-Betriebsansicht**: Echtzeit-Crawl-Konsole, 48-Stunden-Verlauf, Zustand je Quelle, CPU-, Speicher-, Festplatten-, Netzwerk- und Datenbanknutzung, auf einer öffentlichen Statusseite, die sich abschalten lässt.
+
+### 🔍 Eine Suchmaschine, die immer aktuell ist
+
+- **Live-Suche bei jeder Anfrage**: Indexierte Ergebnisse erscheinen sofort, während parallel das Web live durchsucht wird; neue Treffer fließen laufend in die Seite und in die Bibliothek.
 - **Präzise Deduplizierung**: Links werden über Plattform und Freigabe-ID erkannt, Magnet-Hashes (Hex und Base32) normalisiert und dasselbe Werk von verschiedenen Sites zusammengeführt.
 - **Intelligente Klassifizierung**: Datenbankregeln, strukturelle Titelmerkmale (Jahr, Release-Angaben, Staffeln, Versionen, Klassenstufen, Formate) und Hinweise der Quell-Site sortieren alles in 10 Bereiche und über 40 Unterkategorien, mit Filtern nach Genre, Region und Jahr. Bei Regeländerungen wird automatisch neu klassifiziert.
-- **Open-Source-Code-Radar**: sammelt fortlaufend öffentliche GitHub-Repositories (in Stern- und Datumsfenstern, um die 1.000-Treffer-Grenze zu umgehen), ordnet sie in eine dreistufige Taxonomie mit 214 Kategorien ein und erfasst täglich die Sterne, um die Trends der Woche zu zeigen.
 - **Website-Verzeichnis**: Jede vom Crawler erreichte Site wird beschrieben und in über 20 Kategorien eingeordnet; ein kuratiertes Webverzeichnis gibt es gratis dazu.
 - **Link-Prüfung**: eingebaute Gültigkeitsprüfungen für die großen Cloud-Speicher sowie 1-Byte-Range-Anfragen für Direktdownloads. Links werden nie gelöscht, nur weil eine Prüfung fehlschlug.
-- **Live-Betriebsansicht**: Echtzeit-Crawl-Konsole, 48-Stunden-Verlauf, Zustand je Quelle, CPU-, Speicher-, Festplatten-, Netzwerk- und Datenbanknutzung, auf einer öffentlichen Statusseite, die sich abschalten lässt.
+
+### 🧩 Eine Plattform für den Dauerbetrieb
+
 - **KI-nativ**: ein MCP-Server für Claude, Cursor und andere Agenten sowie eine schreibgeschützte JSON-API.
 - **Für den Produktivbetrieb gebaut**: ein Go-Binary, PostgreSQL als einziger Speicher, SWR-Seitencache (Antworten in 10–40 ms), gzip, gehashte statische Assets, HTTP/SOCKS5-Ausgangsproxy, Backups per Klick und nach Zeitplan, Datenaustausch zwischen Instanzen.
 - **12 Sprachen** mit automatischer Erkennung der Browsersprache, dunklem und hellem Design und responsivem Layout für jede Bildschirmgröße.
