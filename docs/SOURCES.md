@@ -1,6 +1,6 @@
 # 来源说明（SOURCES）
 
-实测日期：2026-12-14（UTC+8 凌晨）。测试环境：macOS arm64 + Docker Desktop 29.6.2，出口经本机 HTTP 代理（直连部分站点超时，见“环境限制”）。数字是这一次有界预算运行的真实结果，不代表来源的长期产量。
+2026-12-15 新增来源、抓取实测和接入说明见 [主动采集与分类](DISCOVERY.md)。下方旧来源的实测日期为 2026-12-14（UTC+8 凌晨）。测试环境：macOS arm64 + Docker Desktop 29.6.2，出口经本机 HTTP 代理（直连部分站点超时，见“环境限制”）。数字是这一次有界预算运行的真实结果，不代表来源的长期产量。
 
 ## 已实现的来源
 
@@ -11,13 +11,19 @@
 | `sm3` | site（列表内联链接） | 久久看剧 https://sm3.cc/new/ （列表行直接含夸克/百度链接与日期分组），回补 `?page=N` | latest, backfill | ✔ | ✔ 分页 | 启用，60 分钟 |
 | `488run` | sitemap（通用 sitemap 适配器 + 站点配置） | 488绿站 https://488.run/sitemap.xml（索引 → `sitemap-articles-N.xml`，含 lastmod）；详情 `#article-body, #article-down`，链接在 `data-source-url` 属性中 | sitemap, latest, backfill, detail | ✔ | ✔ 遍历全部子 sitemap | 启用，2 小时 |
 | `nyaa-rss` | rss（通用 RSS/Atom 适配器） | https://nyaa.si/?page=rss（`nyaa:infoHash` → 磁力） | rss, latest | ✔ | ✘（RSS 只有最近条目，不声称历史回补） | **关闭**，需管理员启用 |
+| `xcili` | site | [XCili 最新列表](https://xcili.net/listing) | latest, detail, backfill | ✔ | ✔ 分页 | 启用，15 分钟 |
+| `tokyotosho` / `animetosho` | site | [Tokyo Toshokan](https://www.tokyotosho.info/) / [Anime Tosho](https://animetosho.org/) | latest, backfill | ✔ | ✔ 分页 | 启用，15 分钟 |
+| `dmhy` | site | [动漫花园](https://share.dmhy.org/) | latest | ✔ | 仅首页 | 启用，15 分钟 |
+| `mikan-rss` / `academic-rss` | rss | [蜜柑计划](https://mikanani.me/RSS/Classic) / [Academic Torrents](https://academictorrents.com/rss.xml) | rss, latest | ✔ | 最近条目 | 启用，15 / 120 分钟 |
+| `melost-map` / `dyyjpro-map` | sitemap | [Melost](https://www.melost.cn/static/sitemap.xml) / [电影云集](https://dyyjpro.com/wp-sitemap.xml) | latest, sitemap, detail, backfill | ✔ | ✔ 分片 | 启用，60 分钟 |
+| `dht` | bitmagnet | 管理员指定的自建 GraphQL 服务 | sync, latest, backfill | ✔ | ✔ 按哈希 | 可选，3 分钟 |
 | `webcrawl` | 全网爬虫（`internal/crawler`） | 种子网址（网址导航站、资源博客等，后台可改）出发沿链接发现新网站 | crawl, discover, detail, directory | ✔ | ✔（持续扩展） | 启用，每分钟一轮 |
 | `netsearch` | 关键词采集 | 在全部搜索引擎上搜索热门词、新作品名、主题词 | search, detail | ✔（关键词轮询） | ✘ | 启用，15 分钟 |
-| `search-<引擎>` | 网盘搜索引擎（`internal/netsearch`） | 实时联网搜索的检索端点，在后台「采集设置」中逐个启停（列表见 `internal/netsearch`） | search | 按需（用户搜索与关键词采集） | ✘ | 启用，可逐个停用 |
+| `search-<引擎>` | 网盘与磁力搜索引擎（`internal/netsearch`） | 实时联网搜索的检索端点，在后台「采集设置」中逐个启停（列表见 `internal/netsearch`） | search | 按需（用户搜索与关键词采集） | ✘ | 启用，可逐个停用 |
 
-三个非 Telegram 网站适配器（dygang、xb6v、sm3）加 sitemap 适配器（488run）均具备无关键词的主动发现；Telegram 未使用。
+关键词引擎共 12 个，包括 `search-xcili`、`search-lemonto` 和 `search-nyaa`。Lemonto 实测遇到验证码，访问受限时自动冷却。后台可分别启停主动采集与关键词检索。
 
-可复用适配器：`rss`（任何 RSS/Atom，包括 Jackett/Prowlarr 的 Torznab RSS）、`sitemap`（配置 `sitemap_url`、`url_pattern`、标题/正文选择器）。在后台“来源”页修改 JSON 配置即可新增同类来源（需要在 `seed` 或数据库中插入一行 `sources`）。
+在“后台 → 来源”可以新增公开 RSS/Atom 或站点地图，支持 Torznab RSS 的 infohash、大小与同伴统计属性。管理员可在来源配置中调整站点地图的 `child_prefix`、`newest_last` 及详情页选择器。
 
 ## 实测结果（每次运行都有请求预算）
 

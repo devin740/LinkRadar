@@ -38,7 +38,7 @@
     <th width="33%">🔍 검색</th>
   </tr>
   <tr valign="top">
-    <td>425개 시드 사이트에서 출발해 24시간 웹을 크롤링하고, 새 사이트를 스스로 발견하며, sitemap과 피드를 읽고, JavaScript 페이지를 렌더링하고, GitHub도 수집합니다.</td>
+    <td>503개 시드 URL에서 출발해 24시간 웹을 크롤링하고, 새 사이트를 스스로 발견하며, sitemap과 피드를 읽고, JavaScript 페이지를 렌더링하고, GitHub도 수집합니다.</td>
     <td>25개 이상 클라우드 드라이브, 마그넷, ed2k, 직접 다운로드 링크를 추출해 공유 ID로 중복 제거하고, 40개 이상 카테고리(코드는 214개)로 분류하며, 링크가 살아 있는지 확인합니다.</td>
     <td>자체 색인에서 밀리초 단위로 응답하는 동시에 실시간 웹 검색을 병행합니다. 12개 언어 웹 UI, AI 에이전트용 MCP 서버, JSON API를 제공합니다.</td>
   </tr>
@@ -46,7 +46,7 @@
 
 <div align="center">
 
-시드 사이트 **425** · 링크 제공자 **25+** · 카테고리 **40+** · 코드 카테고리 **214** · 언어 **12** · 페이지 응답 **10–40 ms** · 설치 명령 **1**줄
+시드 URL **503** · 링크 제공자 **35+** · 카테고리 **40+** · 코드 카테고리 **214** · 언어 **12** · 페이지 응답 **10–40 ms** · 설치 명령 **1**줄
 
 </div>
 
@@ -54,7 +54,7 @@
 
 ### 🕷️ 잠들지 않는 크롤러
 
-- **쉬지 않는 웹 크롤러**: 특정 사이트에 묶이지 않습니다. 내장된 425개 시드에서 출발해 새 사이트를 스스로 찾아내고, robots.txt와 사이트별 접근 간격을 지키며, sitemap과 RSS/Atom 피드를 읽고, 리소스가 많은 사이트일수록 더 깊고 자주 수집합니다.
+- **쉬지 않는 웹 크롤러**: 특정 사이트에 묶이지 않습니다. 내장된 503개 시드에서 출발해 새 사이트를 스스로 찾아내고, robots.txt와 사이트별 접근 간격을 지키며, sitemap과 RSS/Atom 피드를 읽고, 리소스가 많은 사이트일수록 더 깊고 자주 수집합니다.
 - **모든 링크 유형**: 25개 이상의 클라우드 드라이브(Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox 등), 마그넷(BTIH v1/v2), ed2k, 일반 직접 다운로드(압축 파일, 설치 파일, ISO, APK, 전자책, 오디오·비디오, `thunder://`).
 - **오픈소스 코드 레이더**: GitHub 공개 저장소를 지속적으로 수집(스타·날짜 구간을 나눠 1,000건 한도를 우회)하여 214개 카테고리·3단계 분류로 정리하고, 매일 스타를 기록해 이번 주 급상승 프로젝트를 보여 줍니다.
 - **실시간 운영 화면**: 실시간 크롤링 콘솔, 48시간 추이, 소스별 상태, CPU·메모리·디스크·네트워크·데이터베이스 사용량. 공개 상태 페이지는 언제든 끌 수 있습니다.
@@ -101,7 +101,7 @@ curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/ins
 | 옵션 | 기본값 | 설명 |
 | --- | --- | --- |
 | `LINKRADAR_DIR` | `~/linkradar` | 설치 디렉터리 |
-| `LR_HTTP_PORT` | `8080` | 웹 포트 |
+| `LR_HTTP_PORT` | `7373` | 웹 포트 |
 | `LINKRADAR_REF` | `main` | 설치할 브랜치 또는 태그 |
 | `LINKRADAR_BUILD` | `0` | `1` = 소스에서 빌드 |
 
@@ -117,7 +117,7 @@ git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
 docker compose up -d     # --build를 붙이면 소스에서 빌드
 ```
 
-`http://<server>:8080`을 엽니다. 관리자 페이지는 `/admin`입니다. 첫 로그인은 **admin / linkradar**이며, 바로 새 비밀번호를 설정해야 합니다.
+`http://<server>:7373`을 엽니다. 관리자 페이지는 `/admin`입니다. 첫 로그인은 **admin / linkradar**이며, 바로 새 비밀번호를 설정해야 합니다.
 
 <details>
 <summary><b>업그레이드, 백업, 제거</b></summary>
@@ -139,7 +139,7 @@ docker compose down -v                                           # 데이터 포
 ```mermaid
 flowchart LR
     subgraph Discover
-      A[Web crawler<br/>425 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      A[Web crawler<br/>503 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
       B[Live web search] --> S
       C[GitHub harvester] --> R[(Repos & stars)]
     end
@@ -162,7 +162,7 @@ Streamable HTTP로 모든 MCP 클라이언트(Claude Desktop, Claude Code, Curso
 ```json
 {
   "mcpServers": {
-    "linkradar": { "url": "http://<server>:8080/mcp" }
+    "linkradar": { "url": "http://<server>:7373/mcp" }
   }
 }
 ```
@@ -170,9 +170,9 @@ Streamable HTTP로 모든 MCP 클라이언트(Claude Desktop, Claude Code, Curso
 도구: `search_resources`, `get_resource`, `list_categories`, `search_sites`. 같은 데이터를 JSON으로도 받을 수 있습니다:
 
 ```bash
-curl "http://<server>:8080/api/v1/search?q=ubuntu&limit=10"
-curl "http://<server>:8080/api/v1/resources/123"
-curl "http://<server>:8080/api/v1/categories"
+curl "http://<server>:7373/api/v1/search?q=ubuntu&limit=10"
+curl "http://<server>:7373/api/v1/resources/123"
+curl "http://<server>:7373/api/v1/categories"
 ```
 
 접근은 읽기 전용이며 클라이언트별로 속도가 제한되고, 관리자 페이지에서 액세스 토큰을 요구하도록 설정할 수 있습니다. 전체 설명은 인스턴스의 `/ai` 페이지를 참고하세요.

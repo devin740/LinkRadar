@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/devin740/LinkRadar/internal/fetch"
 	"github.com/devin740/LinkRadar/internal/ingest"
@@ -33,6 +34,7 @@ import (
 
 // Hit is one search result: a titled item with one or more share links.
 type Hit struct {
+	Meta      ingest.Meta
 	Key       string // unique within the engine
 	Title     string
 	Content   string
@@ -55,6 +57,7 @@ func SourceID(engineID string) string { return "search-" + engineID }
 
 // Client is the HTTP access engines use.
 type Client struct {
+	Pool  *pgxpool.Pool
 	Fetch *fetch.Fetcher
 	// Interval between requests to the same host (search and detail pages).
 	Interval time.Duration
@@ -202,7 +205,7 @@ func Candidates(engineID string, hits []Hit) []ingest.Candidate {
 			page = src + ":" + key
 		}
 		c := ingest.Candidate{SourceID: src, ItemKey: key, PageURL: page, Title: cut(squash(h.Title), 200), Description: cut(h.Content, 2000),
-			SourceCategory: h.Category, Links: h.Links}
+			SourceCategory: h.Category, Links: h.Links, Meta: h.Meta}
 		if !h.Published.IsZero() && h.Published.Year() > 2000 {
 			t := h.Published.UTC()
 			c.PublishedAt = &t

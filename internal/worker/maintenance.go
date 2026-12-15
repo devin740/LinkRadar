@@ -160,11 +160,14 @@ func (rt *Runtime) handleReclassify(ctx context.Context, j *jobs.Job) (Outcome, 
 			var title, desc string
 			var locks []string
 			var metaRaw []byte
-			if err := tx.QueryRow(ctx, `SELECT title, description, manual_locks, meta FROM resources WHERE id=$1`, id).Scan(&title, &desc, &locks, &metaRaw); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT title, description, manual_locks, meta FROM resources WHERE id=$1 FOR UPDATE`, id).Scan(&title, &desc, &locks, &metaRaw); err != nil {
 				return err
 			}
 			var meta ingest.Meta
 			_ = json.Unmarshal(metaRaw, &meta)
+			if err := ingest.FillFileHints(ctx, tx, id, &meta); err != nil {
+				return err
+			}
 			var hints []string
 			rows, err := tx.Query(ctx, `SELECT DISTINCT o.source_category FROM link_occurrences o JOIN resource_links l ON l.id=o.link_id WHERE l.resource_id=$1 AND o.source_category<>'' ORDER BY 1 LIMIT 10`, id)
 			if err != nil {

@@ -65,19 +65,20 @@ type Link struct {
 var ErrUnsupported = errors.New("unsupported or unrecognised share link")
 
 var (
-	reShareSeg = regexp.MustCompile(`^/s/([A-Za-z0-9_-]+)`)
-	reTianyiT  = regexp.MustCompile(`^/t/([A-Za-z0-9]+)`)
-	reLanzouID = regexp.MustCompile(`^/([A-Za-z0-9]{5,20})/?$`)
-	reCode4to8 = regexp.MustCompile(`^[A-Za-z0-9]{4,8}$`)
-	reMobileID = regexp.MustCompile(`(?:/w/i/|/m/i\?|#/w/i/)([A-Za-z0-9]+)`)
-	reTianyiAC = regexp.MustCompile(`(?:（访问码[：:]|\(访问码[：:])([A-Za-z0-9]{4,8})`)
-	reShareID  = regexp.MustCompile(`^/([A-Za-z0-9_-]{4,64})/?$`)
-	reSegID    = regexp.MustCompile(`^/(?:s|f|p|d|file|folder)/([A-Za-z0-9_!.-]{4,80})`)
-	reGDrive   = regexp.MustCompile(`^/(?:file/d|drive/folders|drive/u/[0-9]+/folders)/([A-Za-z0-9_-]{10,})`)
-	reMegaOld  = regexp.MustCompile(`^#F?!([A-Za-z0-9_-]{8})!`)
-	reDropbox  = regexp.MustCompile(`^/(?:s|sh|scl/fi|scl/fo)/([A-Za-z0-9_-]{6,})`)
-	reED2K     = regexp.MustCompile(`(?i)^ed2k://\|file\|([^|]+)\|([0-9]+)\|([0-9a-f]{32})\|`)
-	re123Code  = regexp.MustCompile(`(?:提取码|%E6%8F%90%E5%8F%96%E7%A0%81)(?:[:：]|%EF%BC%9A)([A-Za-z0-9]{4,8})`)
+	reShareSeg   = regexp.MustCompile(`^/s/([A-Za-z0-9_-]+)`)
+	reTianyiT    = regexp.MustCompile(`^/t/([A-Za-z0-9]+)`)
+	reLanzouID   = regexp.MustCompile(`^/([A-Za-z0-9]{5,20})/?$`)
+	reCode4to8   = regexp.MustCompile(`^[A-Za-z0-9]{4,8}$`)
+	reMobileID   = regexp.MustCompile(`(?:/w/i/|/m/i\?|#/w/i/)([A-Za-z0-9]+)`)
+	reTianyiAC   = regexp.MustCompile(`(?:（访问码[：:]|\(访问码[：:])([A-Za-z0-9]{4,8})`)
+	reShareID    = regexp.MustCompile(`^/([A-Za-z0-9_-]{4,64})/?$`)
+	reSegID      = regexp.MustCompile(`^/(?:s|f|p|d|file|folder)/([A-Za-z0-9_!.-]{4,80})`)
+	reGoogleDocs = regexp.MustCompile("^/(?:document|spreadsheets|presentation|forms)/d/([A-Za-z0-9_-]{10,})(?:/|$)")
+	reGDrive     = regexp.MustCompile(`^/(?:file/d|drive/folders|drive/u/[0-9]+/folders)/([A-Za-z0-9_-]{10,})`)
+	reMegaOld    = regexp.MustCompile(`^#F?!([A-Za-z0-9_-]{8})!`)
+	reDropbox    = regexp.MustCompile(`^/(?:s|sh|scl/fi|scl/fo)/([A-Za-z0-9_-]{6,})`)
+	reED2K       = regexp.MustCompile(`(?i)^ed2k://\|file\|([^|]+)\|([0-9]+)\|([0-9a-f]{32})\|`)
+	re123Code    = regexp.MustCompile(`(?:提取码|%E6%8F%90%E5%8F%96%E7%A0%81)(?:[:：]|%EF%BC%9A)([A-Za-z0-9]{4,8})`)
 )
 
 func hostIs(h string, names ...string) bool {
@@ -125,7 +126,7 @@ func Parse(raw string) (Link, error) {
 		}
 	}
 	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
 		return Link{}, ErrUnsupported
 	}
 	host := strings.ToLower(u.Hostname())
@@ -190,7 +191,7 @@ func Parse(raw string) (Link, error) {
 		if m := reShareSeg.FindStringSubmatch(path); m != nil {
 			set(Guangya, m[1], "https://www.guangyapan.com/s/"+m[1])
 		}
-	case strings.HasSuffix(host, "yun.139.com") || strings.HasSuffix(host, "caiyun.139.com") || host == "caiyun.feixin.10086.cn":
+	case host == "yun.139.com" || strings.HasSuffix(host, ".yun.139.com") || host == "caiyun.139.com" || strings.HasSuffix(host, ".caiyun.139.com") || host == "caiyun.feixin.10086.cn":
 		if m := reMobileID.FindStringSubmatch(raw); m != nil {
 			set(Mobile, m[1], "https://yun.139.com/shareweb/#/w/i/"+m[1])
 		} else if host == "caiyun.feixin.10086.cn" {
@@ -242,6 +243,10 @@ func Parse(raw string) (Link, error) {
 		if id := q.Get("resid"); id != "" {
 			set(OneDrive, "resid:"+id, "https://onedrive.live.com/?resid="+url.QueryEscape(id))
 		}
+	case host == "docs.google.com":
+		if m := reGoogleDocs.FindStringSubmatch(path); m != nil {
+			set(GDrive, m[1], "https://drive.google.com/open?id="+m[1])
+		}
 	case host == "drive.google.com":
 		if m := reGDrive.FindStringSubmatch(path); m != nil {
 			set(GDrive, m[1], "https://drive.google.com/open?id="+m[1])
@@ -261,7 +266,10 @@ func Parse(raw string) (Link, error) {
 		}
 	case hostIs(host, "dropbox.com"):
 		if m := reDropbox.FindStringSubmatch(path); m != nil {
-			set(Dropbox, m[1], "https://www.dropbox.com"+strings.SplitN(u.EscapedPath(), "?", 2)[0])
+			set(Dropbox, m[1], "https://www.dropbox.com"+u.EscapedPath())
+			if key := q.Get("rlkey"); key != "" && reAlnum(key) {
+				l.Canonical += "?rlkey=" + key
+			}
 		}
 	case isLanzouHost(host):
 		if m := reLanzouID.FindStringSubmatch(path); m != nil {
@@ -270,10 +278,34 @@ func Parse(raw string) (Link, error) {
 		}
 	}
 	if l.Provider == "" {
+		if provider, id := otherShare(u); provider != "" {
+			canonical := *u
+			if provider != "pcloud" {
+				params := u.Query()
+				for k := range params {
+					if k == "pwd" || k == "password" || strings.HasPrefix(k, "utm_") {
+						params.Del(k)
+					}
+				}
+				canonical.RawQuery = params.Encode()
+			}
+			set(provider, id, canonical.String())
+		}
+	}
+	if l.Provider == "" {
 		if d, ok := ParseDirect(raw); ok {
 			return d, nil
 		}
 		return Link{}, ErrUnsupported
+	}
+	if l.URLCode == "" {
+		switch l.Provider {
+		case Aliyun, UC, P123, PikPak, Lanzou, Guangya, Feiji, "terabox":
+			l.URLCode = q.Get("pwd")
+			if l.URLCode == "" {
+				l.URLCode = q.Get("password")
+			}
+		}
 	}
 	if l.URLCode != "" && !reCode4to8.MatchString(l.URLCode) {
 		l.URLCode = ""

@@ -38,7 +38,7 @@
     <th width="33%">🔍 Suchen</th>
   </tr>
   <tr valign="top">
-    <td>Crawlt das offene Web rund um die Uhr ab 425 Seed-Sites, entdeckt selbst neue Websites, liest Sitemaps und Feeds, rendert JavaScript-Seiten und sammelt GitHub.</td>
+    <td>Crawlt das offene Web rund um die Uhr ab 503 Start-URLs, entdeckt selbst neue Websites, liest Sitemaps und Feeds, rendert JavaScript-Seiten und sammelt GitHub.</td>
     <td>Extrahiert Links für über 25 Cloud-Speicher, Magnet, ed2k und Direktdownloads, dedupliziert sie per Freigabe-ID, ordnet sie in über 40 Kategorien (214 für Code) und prüft, ob sie noch funktionieren.</td>
     <td>Antwortet in Millisekunden aus dem eigenen Index, während parallel live im Web gesucht wird. Mit Web-Oberfläche in 12 Sprachen, MCP-Server für KI-Agenten und JSON-API.</td>
   </tr>
@@ -46,7 +46,7 @@
 
 <div align="center">
 
-**425** Seed-Sites · **25+** Link-Anbieter · **40+** Kategorien · **214** Code-Kategorien · **12** Sprachen · **10–40 ms** Ladezeit · **1** Befehl zur Installation
+**503** Start-URLs · **35+** Link-Anbieter · **40+** Kategorien · **214** Code-Kategorien · **12** Sprachen · **10–40 ms** Ladezeit · **1** Befehl zur Installation
 
 </div>
 
@@ -54,7 +54,7 @@
 
 ### 🕷️ Ein Crawler, der nie schläft
 
-- **Ein Web-Crawler, der nie ruht** und an keine bestimmte Website gebunden ist. Ausgehend von 425 eingebauten Seeds entdeckt er selbstständig neue Websites, beachtet robots.txt und Zugriffsintervalle pro Site, liest Sitemaps und RSS/Atom-Feeds und crawlt ergiebige Sites tiefer und häufiger.
+- **Ein Web-Crawler, der nie ruht** und an keine bestimmte Website gebunden ist. Ausgehend von 503 eingebauten Seeds entdeckt er selbstständig neue Websites, beachtet robots.txt und Zugriffsintervalle pro Site, liest Sitemaps und RSS/Atom-Feeds und crawlt ergiebige Sites tiefer und häufiger.
 - **Jeder Link-Typ**: über 25 Cloud-Speicher (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox und mehr), Magnet (BTIH v1 und v2), ed2k sowie gewöhnliche Direktdownloads (Archive, Installer, ISOs, APKs, E-Books, Audio und Video, `thunder://`).
 - **Open-Source-Code-Radar**: sammelt fortlaufend öffentliche GitHub-Repositories (in Stern- und Datumsfenstern, um die 1.000-Treffer-Grenze zu umgehen), ordnet sie in eine dreistufige Taxonomie mit 214 Kategorien ein und erfasst täglich die Sterne, um die Trends der Woche zu zeigen.
 - **Live-Betriebsansicht**: Echtzeit-Crawl-Konsole, 48-Stunden-Verlauf, Zustand je Quelle, CPU-, Speicher-, Festplatten-, Netzwerk- und Datenbanknutzung, auf einer öffentlichen Statusseite, die sich abschalten lässt.
@@ -101,7 +101,7 @@ Das Installationsskript lädt LinkRadar nach `~/linkradar`, erzeugt zufällige G
 | Option | Standard | Bedeutung |
 | --- | --- | --- |
 | `LINKRADAR_DIR` | `~/linkradar` | Installationsverzeichnis |
-| `LR_HTTP_PORT` | `8080` | Web-Port |
+| `LR_HTTP_PORT` | `7373` | Web-Port |
 | `LINKRADAR_REF` | `main` | Zu installierender Branch oder Tag |
 | `LINKRADAR_BUILD` | `0` | `1` = aus dem Quellcode bauen |
 
@@ -117,7 +117,7 @@ git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
 docker compose up -d     # mit --build aus dem Quellcode bauen
 ```
 
-Öffne `http://<server>:8080`. Der Admin-Bereich liegt unter `/admin`. Die erste Anmeldung erfolgt mit **admin / linkradar**; danach musst du sofort ein neues Passwort festlegen.
+Öffne `http://<server>:7373`. Der Admin-Bereich liegt unter `/admin`. Die erste Anmeldung erfolgt mit **admin / linkradar**; danach musst du sofort ein neues Passwort festlegen.
 
 <details>
 <summary><b>Aktualisieren, sichern, deinstallieren</b></summary>
@@ -139,7 +139,7 @@ Backups lassen sich auch unter **Admin → Datensicherung** erstellen, herunterl
 ```mermaid
 flowchart LR
     subgraph Discover
-      A[Web crawler<br/>425 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      A[Web crawler<br/>503 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
       B[Live web search] --> S
       C[GitHub harvester] --> R[(Repos & stars)]
     end
@@ -162,7 +162,7 @@ Verbinde LinkRadar per Streamable HTTP mit jedem MCP-Client (Claude Desktop, Cla
 ```json
 {
   "mcpServers": {
-    "linkradar": { "url": "http://<server>:8080/mcp" }
+    "linkradar": { "url": "http://<server>:7373/mcp" }
   }
 }
 ```
@@ -170,9 +170,9 @@ Verbinde LinkRadar per Streamable HTTP mit jedem MCP-Client (Claude Desktop, Cla
 Werkzeuge: `search_resources`, `get_resource`, `list_categories`, `search_sites`. Dieselben Daten gibt es als JSON:
 
 ```bash
-curl "http://<server>:8080/api/v1/search?q=ubuntu&limit=10"
-curl "http://<server>:8080/api/v1/resources/123"
-curl "http://<server>:8080/api/v1/categories"
+curl "http://<server>:7373/api/v1/search?q=ubuntu&limit=10"
+curl "http://<server>:7373/api/v1/resources/123"
+curl "http://<server>:7373/api/v1/categories"
 ```
 
 Der Zugriff ist schreibgeschützt und pro Client begrenzt; im Admin-Bereich lässt sich ein Zugriffstoken verlangen. Vollständige Referenz: `/ai` auf deiner Instanz.

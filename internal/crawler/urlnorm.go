@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/devin740/LinkRadar/internal/linkid"
 	"golang.org/x/net/publicsuffix"
 )
 
@@ -90,7 +91,7 @@ func Normalize(base *url.URL, href string) string {
 	if u.Path == "" {
 		u.Path = "/"
 	}
-	if e := strings.ToLower(strings.TrimPrefix(path.Ext(u.Path), ".")); skipExt[e] {
+	if e := strings.ToLower(strings.TrimPrefix(path.Ext(u.Path), ".")); skipExt[e] || linkid.DirectExts[e] {
 		return ""
 	}
 	if u.RawQuery != "" {

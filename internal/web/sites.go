@@ -35,7 +35,7 @@ type SiteCard struct {
 	Tags          []string
 }
 
-// Initial and Hue give a text avatar (no third-party icons are loaded).
+// Initial and Hue keep a stable fallback while a favicon loads.
 func (c SiteCard) Initial() string {
 	t := strings.TrimSpace(c.Title)
 	if t == "" {
@@ -98,7 +98,7 @@ func (s *Server) siteList(ctx context.Context, f SiteFilter) (*SiteListing, erro
 	if f.PerPage <= 0 || f.PerPage > 100 {
 		f.PerPage = 30
 	}
-	f.Page = max(1, min(f.Page, 200))
+	f.Page = max(1, f.Page)
 	var where []string
 	var args []any
 	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
@@ -134,7 +134,7 @@ func (s *Server) siteList(ctx context.Context, f SiteFilter) (*SiteListing, erro
 	case "new":
 		order = "s.first_seen_at DESC, s.id DESC"
 	case "resource":
-		order = "s.resource_links DESC, s.inbound DESC"
+		order = "s.resource_links DESC, s.inbound DESC, s.id"
 	}
 	res := &SiteListing{Filter: f, Page: f.Page}
 	const capN = 5000
@@ -145,8 +145,9 @@ func (s *Server) siteList(ctx context.Context, f SiteFilter) (*SiteListing, erro
 		res.Total, res.Capped = capN, true
 	}
 	res.Pages = (res.Total + f.PerPage - 1) / f.PerPage
+	res.Page = min(res.Page, max(1, res.Pages))
 	rows, err := s.Pool.Query(ctx, `SELECT `+siteCols+` FROM sites s JOIN site_categories c ON c.slug=s.category WHERE `+w+
-		` ORDER BY `+order+fmt.Sprintf(" LIMIT %d OFFSET %d", f.PerPage, (f.Page-1)*f.PerPage), args...)
+		` ORDER BY `+order+fmt.Sprintf(" LIMIT %d OFFSET %d", f.PerPage, (res.Page-1)*f.PerPage), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -229,7 +230,7 @@ func (s *Server) handleSites(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := r.URL.Query()
 	f := SiteFilter{Query: strings.TrimSpace(q.Get("q")), Category: q.Get("cat"), Tag: q.Get("tag"), Sort: q.Get("sort"), Resource: q.Get("resource") == "1",
-		Page: atoiDefault(q.Get("page"), 1), Public: true}
+		PerPage: pageSize(r, 30), Page: atoiDefault(q.Get("page"), 1), Public: true}
 	if utf8.RuneCountInString(f.Query) > 60 {
 		f.Query = string([]rune(f.Query)[:60])
 	}
@@ -237,7 +238,7 @@ func (s *Server) handleSites(w http.ResponseWriter, r *http.Request) {
 		f.Category = ""
 	}
 	data := map[string]any{"Filter": f, "Categories": s.siteCategories(ctx, true), "Stats": s.directoryStats(ctx)}
-	browsing := f.Query != "" || f.Category != "" || f.Tag != "" || f.Resource || f.Sort != "" || f.Page > 1
+	browsing := q.Has("sort") || q.Has("per_page") || f.Query != "" || f.Category != "" || f.Tag != "" || f.Resource || f.Page > 1
 	if browsing {
 		if !s.allow(ctx, "local:"+s.clientIP(r), s.st(ctx).LocalSearchPerMinute, time.Minute) {
 			w.WriteHeader(http.StatusTooManyRequests)
@@ -264,7 +265,7 @@ func (s *Server) handleSites(w http.ResponseWriter, r *http.Request) {
 		}
 		data["Tags"] = s.siteTagCounts(ctx, f.Category, 24)
 	} else {
-		pop, _ := s.siteList(ctx, SiteFilter{PerPage: 24, Public: true})
+		pop, _ := s.siteList(ctx, SiteFilter{PerPage: f.PerPage, Public: true})
 		res, _ := s.siteList(ctx, SiteFilter{Resource: true, Sort: "resource", PerPage: 12, Public: true})
 		recent, _ := s.siteList(ctx, SiteFilter{Sort: "new", PerPage: 12, Public: true})
 		data["Popular"], data["ResourceSites"], data["Recent"] = pop, res, recent

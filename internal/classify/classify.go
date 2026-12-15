@@ -82,6 +82,7 @@ type Result struct {
 }
 
 type Engine struct {
+	site    bool
 	rules   []Rule
 	parent  map[string]string // subcategory -> top-level category
 	version string
@@ -91,16 +92,28 @@ func NewEngine(rules []Rule) *Engine { return NewEngineWithTree(rules, nil) }
 
 // NewEngineWithTree builds an engine aware of the category tree (child slug -> parent slug).
 func NewEngineWithTree(rules []Rule, parents map[string]string) *Engine {
+	return newEngine(rules, parents, false)
+}
+
+// NewSiteEngine restricts the vocabulary to site_categories. Resource features
+// (e.g. Linux -> programming) can otherwise violate the directory foreign key.
+func NewSiteEngine(rules []Rule, parents map[string]string) *Engine {
+	return newEngine(rules, parents, true)
+}
+
+func newEngine(rules []Rule, parents map[string]string, site bool) *Engine {
 	merged := map[string]string{}
-	for k, v := range BuiltinParents {
-		merged[k] = v
+	if !site {
+		for k, v := range BuiltinParents {
+			merged[k] = v
+		}
 	}
 	for k, v := range parents { // the database tree wins
 		merged[k] = v
 	}
 	parents = merged
 	h := sha256.New()
-	fmt.Fprintf(h, "engine|library=%.2f|tags-v2|%s\n", LibraryWeight, FeaturesVersion)
+	fmt.Fprintf(h, "engine|site=%t|library=%.2f|tags-v3|%s\n", site, LibraryWeight, FeaturesVersion)
 	keys := make([]string, 0, len(parents))
 	for k := range parents {
 		keys = append(keys, k)
@@ -131,7 +144,7 @@ func NewEngineWithTree(rules []Rule, parents map[string]string) *Engine {
 	if parents == nil {
 		parents = map[string]string{}
 	}
-	return &Engine{rules: rules, parent: parents, version: "rules-" + hex.EncodeToString(h.Sum(nil))[:12]}
+	return &Engine{site: site, rules: rules, parent: parents, version: "rules-" + hex.EncodeToString(h.Sum(nil))[:12]}
 }
 
 func (e *Engine) Version() string { return e.version }
@@ -207,22 +220,8 @@ func (e *Engine) Classify(in Input) Result {
 	}
 	scores := map[string]float64{}
 	var ev []Evidence
-	// Extension shares, by size when known else by count.
-	extShare := map[string]float64{}
-	var total float64
-	for _, f := range in.Files {
-		w := float64(f.Size)
-		if w <= 0 {
-			w = 1
-		}
-		total += w
-		extShare[ext(f.Path)] += w
-	}
-	if total > 0 {
-		for k := range extShare {
-			extShare[k] /= total
-		}
-	}
+	files := analyzeFiles(in.Files)
+	extShare := files.shares
 	hints := map[string]bool{}
 	for _, h := range in.SourceHints {
 		for _, part := range strings.FieldsFunc(h, func(r rune) bool { return r == '/' || r == '>' || r == ',' || r == '|' }) {
@@ -268,7 +267,13 @@ func (e *Engine) Classify(in Input) Result {
 			ev = append(ev, Evidence{Category: r.Category, Kind: r.Kind, Pattern: r.Pattern, Score: round(s)})
 		}
 	}
-	ev = append(ev, featureScores(in, scores)...)
+	if !e.site {
+		ev = append(ev, featureScores(in, scores)...)
+		for _, v := range files.evidence {
+			scores[v.Category] += v.Score
+			ev = append(ev, v)
+		}
+	}
 	if in.LibraryCategory != "" && in.LibraryCategory != Uncategorized {
 		scores[in.LibraryCategory] += LibraryWeight
 		ev = append(ev, Evidence{Category: in.LibraryCategory, Kind: "library", Pattern: "同名作品", Score: LibraryWeight})
@@ -338,12 +343,24 @@ func (e *Engine) Classify(in Input) Result {
 			res.Confidence = round(conf * 0.5)
 		}
 	}
-	res.Adult = strings.EqualFold(in.UpstreamType, "xxx")
+	if e.site {
+		return res
+	}
+	// Explicit upstream age labels must survive stronger codec/format clues.
+	if strings.EqualFold(in.UpstreamType, "xxx") || hints["成人"] {
+		res.Category, res.BestGuess, res.Confidence = "adult", "adult", 1
+		res.Evidence = append(res.Evidence, Evidence{"adult", "explicit", "上游成人分类", 1})
+	}
+	res.Adult = res.Category == "adult"
 	sec := res.Category
 	if p := e.parent[sec]; p != "" {
 		sec = p
 	}
-	res.Tags = TagsFor(in, sec)
+	tags := in
+	if files.representative != "" {
+		tags.Title += " " + files.representative
+	}
+	res.Tags = TagsFor(tags, sec)
 	return res
 }
 

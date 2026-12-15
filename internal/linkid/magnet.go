@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -17,7 +18,7 @@ import (
 //     reported as v2. A v2-only magnet is NOT treated as a v1 infohash.
 //
 // Hybrid magnets carrying both are identified by their v1 infohash (that is what DHT
-// DHT indexers key on); the v2 hash is preserved in BTMH.
+// indexers key on); the v2 hash is preserved in BTMH.
 type MagnetInfo struct {
 	BTIH        string   `json:"btih,omitempty"` // 40 lowercase hex
 	BTMH        string   `json:"btmh,omitempty"` // lowercase hex multihash
@@ -41,35 +42,49 @@ func ParseMagnet(raw string) (MagnetInfo, error) {
 		// Some magnets carry unescaped characters in dn; fall back to a lenient split.
 		q = lenientQuery(s[8:])
 	}
-	for key, vals := range q {
+	keys := make([]string, 0, len(q))
+	for key := range q {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		vals := q[key]
 		k := strings.ToLower(key)
 		// xt, xt.1, xt.2 ...
 		if k == "xt" || strings.HasPrefix(k, "xt.") {
 			for _, v := range vals {
-				parseXT(v, &mi)
+				var part MagnetInfo
+				parseXT(v, &part)
+				if part.BTIH != "" {
+					if mi.BTIH != "" && mi.BTIH != part.BTIH {
+						return MagnetInfo{}, errors.New("ambiguous btih")
+					}
+					mi.BTIH = part.BTIH
+				}
+				if part.BTMH != "" {
+					if mi.BTMH != "" && mi.BTMH != part.BTMH {
+						return MagnetInfo{}, errors.New("ambiguous btmh")
+					}
+					mi.BTMH = part.BTMH
+				}
 			}
 		}
 	}
-	for key, vals := range q {
+	for _, key := range keys {
+		vals := q[key]
 		k := strings.ToLower(key)
 		switch {
 		case k == "dn":
 			if len(vals) > 0 {
-				mi.DisplayName = strings.TrimSpace(vals[0])
+				mi.DisplayName = strings.TrimSpace(strings.ToValidUTF8(strings.ReplaceAll(vals[0], "\x00", ""), ""))
 			}
 		case k == "tr" || strings.HasPrefix(k, "tr."):
 			mi.Trackers = append(mi.Trackers, vals...)
 		case k == "xl":
 			if len(vals) > 0 {
-				var n int64
-				for _, c := range vals[0] {
-					if c < '0' || c > '9' {
-						n = 0
-						break
-					}
-					n = n*10 + int64(c-'0')
+				if n, err := strconv.ParseInt(vals[0], 10, 64); err == nil && n > 0 {
+					mi.ExactLength = n
 				}
-				mi.ExactLength = n
 			}
 		}
 	}
@@ -109,7 +124,7 @@ func parseXT(v string, mi *MagnetInfo) {
 		}
 	case strings.HasPrefix(lv, "urn:btmh:"):
 		h := strings.ToLower(strings.TrimSpace(v[len("urn:btmh:"):]))
-		if isHex(h) && len(h) >= 68 && strings.HasPrefix(h, "1220") {
+		if isHex(h) && len(h) == 68 && strings.HasPrefix(h, "1220") {
 			mi.BTMH = h
 		}
 	}

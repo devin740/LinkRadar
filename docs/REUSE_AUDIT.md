@@ -4,7 +4,7 @@
 
 ## 结论
 
-LinkRadar 的采集、网盘聚合搜索、全网爬虫、链接识别与链接有效性检查全部为本项目自有代码，不包含、也不在运行时依赖任何第三方搜索服务或索引服务。部署只有本项目的 `web` / `worker` 与 PostgreSQL。
+LinkRadar 的采集、聚合搜索、链接识别与分类代码由本项目实现。默认部署包括 web、worker、PostgreSQL 和浏览器渲染服务。配置 `LR_BITMAGNET_URL` 后，worker 通过 GraphQL 读取独立运行的 bitmagnet，LinkRadar 镜像中没有打包它的实现。参考项目、代码位置与验证范围见 [主动采集与分类](DISCOVERY.md)。
 
 网盘聚合搜索的每个“搜索引擎”（`internal/netsearch`）对应一个公开网站：使用该网站网页本身发出的搜索请求，并读取结果列表或结果详情页。请求地址、表单字段、页面选择器等属于这些网站的公开接口事实；解析与入库代码为本项目编写。链接有效性检查（`internal/linkcheck`）同样只调用各网盘分享页本身使用的公开查询接口。
 

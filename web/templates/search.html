@@ -1,10 +1,11 @@
 {{define "search.html"}}{{template "top" .}}
 {{with .Data}}
 <header class="search-hero">
+  <h1 class="sr">{{t "资源搜索"}}</h1>
   <form class="search-box" action="/search" method="get" role="search">
     <label class="sr" for="sq">{{t "搜索资源"}}</label>
     {{template "icon-search"}}
-    <input id="sq" type="search" name="q" value="{{.Filter.Query}}" placeholder="{{t "输入片名、软件名、课程名…"}}" maxlength="60" autocomplete="off">
+    <input id="sq" type="search" name="q" value="{{.Filter.Query}}" placeholder="{{t "输入片名、软件名、课程名…"}}" maxlength="4096" autocomplete="off">
     {{range $k := (list "cat" "provider" "check" "days" "sort")}}{{if $.Query.Get $k}}<input type="hidden" name="{{$k}}" value="{{$.Query.Get $k}}">{{end}}{{end}}
     <button type="submit" class="primary">{{t "搜索"}}</button>
   </form>
@@ -41,7 +42,7 @@
     <div class="result-head">
       <h2 id="local-h" class="sr">{{t "搜索结果"}}</h2>
       <span class="count">{{tf "共 %s 个资源" (printf "%s%s" (compact .Listing.Total) (or (and .Listing.Capped "+") ""))}}{{if .Filter.Query}} · 「{{.Filter.Query}}」{{end}}</span>
-      {{template "viewtoggle" (list "list" $.ViewList)}}{{template "sorttabs" (dict_sort $.Query (ne .Filter.Query ""))}}
+      {{template "pagesize" (dict "Q" $.Query "Size" .Listing.Filter.PerPage)}}{{template "viewtoggle" (list "list" $.ViewList)}}{{template "sorttabs" (dict_sort $.Query (ne .Filter.Query ""))}}
     </div>
     <div class="res-wrap{{if eq $.ViewList "list"}} is-list{{end}}" data-view-target="list">{{template "cards" .Listing.Cards}}</div>
     {{template "pager" (dict_pager .Listing $.Query)}}

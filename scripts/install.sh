@@ -6,7 +6,7 @@
 # Options (environment variables):
 #   LINKRADAR_DIR   install directory            (default: ~/linkradar)
 #   LINKRADAR_REF   branch or tag to install      (default: main)
-#   LR_HTTP_PORT    web port                      (default: 8080)
+#   LR_HTTP_PORT    web port                      (default: 7373)
 #   LINKRADAR_BUILD 1 = build from source instead of pulling the prebuilt image
 #
 # Running it again upgrades an existing installation in place; .env and data are kept.
@@ -15,7 +15,7 @@ set -euo pipefail
 REPO="devin740/LinkRadar"
 DIR="${LINKRADAR_DIR:-$HOME/linkradar}"
 REF="${LINKRADAR_REF:-main}"
-PORT="${LR_HTTP_PORT:-8080}"
+PORT="${LR_HTTP_PORT:-7373}"
 
 c_ok=$'\033[32m'; c_warn=$'\033[33m'; c_err=$'\033[31m'; c_dim=$'\033[2m'; c_b=$'\033[1m'; c_0=$'\033[0m'
 step() { printf '%s==>%s %s\n' "$c_b" "$c_0" "$*"; }
@@ -67,10 +67,24 @@ if [ ! -f .env ]; then
 else
   ok "Keeping existing .env"
 fi
+# Keep an explicit port on upgrade. Only the web container of this
+# Compose project may already own that port.
+configured="$(sed -n 's/^LR_HTTP_PORT=//p' .env | tail -1 | tr -d '\r')"
+PORT="${LR_HTTP_PORT:-${configured:-7373}}"
+[[ "$PORT" =~ ^[1-9][0-9]{0,4}$ ]] && (( PORT <= 65535 )) || die "LR_HTTP_PORT must be an integer from 1 to 65535."
+if ! docker compose port web 8080 2>/dev/null | grep -Eq ":$PORT$"; then
+  busy=0
+  if command -v ss >/dev/null 2>&1; then
+    [ -z "$(ss -H -lnt "sport = :$PORT" 2>/dev/null)" ] || busy=1
+  elif command -v lsof >/dev/null 2>&1; then
+    lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1 && busy=1
+  fi
+  if docker ps --format '{{.Ports}}' | grep -Eq ":$PORT->"; then busy=1; fi
+  [ "$busy" = 0 ] || die "TCP port $PORT is in use. Choose a free LR_HTTP_PORT in $DIR/.env and retry."
+fi
 if [ -n "${LR_HTTP_PORT:-}" ]; then
   if grep -q '^LR_HTTP_PORT=' .env; then sed -i.bak "s|^LR_HTTP_PORT=.*|LR_HTTP_PORT=$PORT|" .env && rm -f .env.bak; else echo "LR_HTTP_PORT=$PORT" >> .env; fi
 fi
-PORT="$(grep -E '^LR_HTTP_PORT=' .env | tail -1 | cut -d= -f2)"; PORT="${PORT:-8080}"
 
 # ---- start -------------------------------------------------------------------
 build=0

@@ -1,4 +1,5 @@
-{{define "brandmark"}}<svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lrg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#338ced"/><stop offset="1" stop-color="#00a888"/></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#lrg)"/><circle cx="16" cy="16" r="9.5" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.6"/><circle cx="16" cy="16" r="5" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="1.6"/><path d="M16 16 L24.5 9.5" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><circle cx="16" cy="16" r="1.9" fill="#fff"/><circle cx="21.5" cy="20.5" r="1.6" fill="#fff"/></svg>{{end}}
+{{define "brandmark"}}<svg class="brand-mark" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><circle cx="20" cy="20" r="19" fill="#003f36"/><path d="M20 3a17 17 0 1 0 17 17H20z" fill="#00c881"/><g stroke="#003f36" stroke-width="2.6" fill="none"><circle cx="20" cy="20" r="11"/><circle cx="20" cy="20" r="5"/></g><path d="m20 20 12-12" stroke="#f4fffb" stroke-width="2.6" stroke-linecap="round"/><circle cx="31" cy="9" r="3.4" fill="#fff"/></svg>{{end}}
+
 
 {{define "icon-search"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>{{end}}
 {{define "icon-theme"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>{{end}}
@@ -20,6 +21,7 @@
 <link rel="icon" href="{{asset "favicon.svg"}}" type="image/svg+xml">
 <link rel="stylesheet" href="{{asset "app.css"}}">
 <link rel="stylesheet" href="{{asset "ui.css"}}">
+<link rel="stylesheet" href="{{asset "catalog.css"}}">
 <script src="{{asset "theme.js"}}"></script>
 <script src="{{asset "app.js"}}" defer></script>
 <script type="application/json" id="lr-i18n">{{.JS}}</script>
@@ -72,31 +74,22 @@
     <a class="brand" href="/">{{if .Site.Logo}}<img src="{{.Site.Logo}}" alt="" class="logo">{{else}}{{template "brandmark"}}{{end}}<span>{{.Site.Name}}</span></a>
     <nav class="primary-nav" id="main-nav" aria-label="{{t "主导航"}}">
       <a href="/" {{if eq .Nav "home"}}aria-current="page"{{end}}>{{t "首页"}}</a>
-      {{range .Menu}}<div class="nav-item{{if .Children}} has-menu{{end}}">
-        <a href="{{.Href}}" {{if eq $.Nav .Key}}aria-current="page"{{end}}>{{t .Name}}</a>
-        {{if .Children}}<div class="mega" role="group" aria-label="{{t .Name}}">
-          <div class="mega-inner">
-            <a class="mega-all" href="{{.Href}}">{{t "全部"}}{{t .Name}} <small>{{compact .Count}}</small> →</a>
-            {{if .Groups}}<div class="mega-split">
-              <div class="mega-cats"><div class="mega-label">{{t "分类"}}</div>
-                {{range .Children}}<a href="{{.Href}}"><span>{{t .Name}}</span><small>{{compact .Count}}</small></a>{{end}}</div>
-              <div class="mega-groups">{{range .Groups}}<div class="mega-group"><div class="mega-label">{{t .Label}}</div>
-                <div class="mega-chips">{{range .Items}}<a href="{{.Href}}">{{t .Name}}</a>{{end}}</div></div>{{end}}</div>
-            </div>{{else}}
-            <div class="mega-cols">{{range .Children}}<div class="mega-col">
-              <a class="mega-h" href="{{.Href}}">{{template "mname" (list $.L .Name .NameEN)}} <small>{{compact .Count}}</small></a>
-              {{range .Children}}<a href="{{.Href}}">{{template "mname" (list $.L .Name .NameEN)}}</a>{{end}}
-            </div>{{end}}</div>{{end}}
-          </div>
-        </div>{{end}}
-      </div>{{end}}
+      <div class="nav-item has-menu">
+        <a href="/search" {{if or (eq .Nav "search") (hasPrefix .Path "/c/") (hasPrefix .Path "/r/")}}aria-current="page"{{end}}>{{t "资源"}}</a>
+        <div class="mega" role="group" aria-label="{{t "资源"}}"><div class="mega-inner">
+          <a class="mega-all" href="/search">{{t "全部资源"}} →</a>
+          <div class="mega-cols">{{range .Menu}}{{if and (ne .Key "code") (ne .Key "sites")}}<div class="mega-col">
+            <a class="mega-h" href="{{.Href}}">{{t .Name}} <small>{{compact .Count}}</small></a>
+            {{range .Children}}<a href="{{.Href}}">{{t .Name}}</a>{{end}}
+          </div>{{end}}{{end}}</div>
+        </div></div>
+      </div>
+      <a href="/sites" {{if eq .Nav "sites"}}aria-current="page"{{end}}>{{t "网址"}}</a>
+      <a href="/code" {{if eq .Nav "code"}}aria-current="page"{{end}}>{{t "开源项目"}}</a>
+      <a href="/code/rank" {{if eq .Nav "rank"}}aria-current="page"{{end}}>{{t "排行榜"}}</a>
+      {{if .Site.PublicStatus}}<a href="/status" {{if eq .Nav "status"}}aria-current="page"{{end}}>{{t "运行状态"}}</a>{{end}}
     </nav>
     <div class="topbar-tools">
-      <form class="quick-search" action="/search" method="get" role="search">
-        <label class="sr" for="hq">{{t "搜索资源"}}</label>
-        {{template "icon-search"}}
-        <input id="hq" type="search" name="q" value="{{.Query.Get "q"}}" placeholder="{{t "搜索资源…"}}" maxlength="60" autocomplete="off">
-      </form>
       <details class="menu lang-menu">
         <summary class="icon-btn" title="{{t "语言"}}" aria-label="{{t "语言"}}">{{template "icon-globe"}}</summary>
         <div class="menu-pop">
@@ -104,14 +97,14 @@
           {{range .Langs}}<a href="/lang?l={{.Code}}&amp;next={{$.Path}}" lang="{{.Code}}" {{if and $.LangSet (eq .Code $.L)}}aria-current="true"{{end}}>{{.Name}}</a>{{end}}
         </div>
       </details>
-      {{if .Site.PublicStatus}}<a class="icon-btn status-icon" href="/status" title="{{t "运行状态"}}" aria-label="{{t "运行状态"}}"{{if eq .Nav "status"}} aria-current="page"{{end}}>{{template "icon-pulse"}}{{with .Status}}<span class="dot {{.Level}}" aria-hidden="true"></span>{{end}}</a>{{end}}
+      <button class="icon-btn" type="button" data-theme-toggle aria-label="{{t "切换深色/浅色主题"}}">{{template "icon-theme"}}</button>
       <a class="icon-btn" href="{{.Repo}}" target="_blank" rel="noopener" title="{{t "开源项目 · GitHub"}}" aria-label="GitHub">{{template "icon-github"}}</a>
       <a class="icon-btn" href="/admin/settings" title="{{t "设置"}}" aria-label="{{t "设置"}}">{{template "icon-gear"}}</a>
       <button class="icon-btn nav-toggle" type="button" aria-controls="main-nav" aria-expanded="false" data-nav-toggle aria-label="{{t "菜单"}}">{{template "icon-menu"}}</button>
     </div>
   </div>
 </header>
-{{with .Status}}
+{{if or (eq .Nav "home") (eq .Nav "status")}}{{with .Status}}
 <div class="pulsebar" data-live-status>
   <div class="wrap pulsebar-row">
     <span class="item"><span class="pulse {{.Level}}" data-live="pulse" aria-hidden="true"></span><strong data-live="level_text">{{t .Text}}</strong></span>
@@ -120,7 +113,7 @@
     <a class="item hide-sm" href="/status#collect">{{t "收录来源"}} <strong>{{.Collect}}</strong></a>
   </div>
 </div>
-{{end}}
+{{end}}{{end}}
 <div class="wrap">
 {{if .Demo}}<div class="banner warn" role="status">{{t "离线演示模式：带「测试数据」标记的条目来自本地样本，不是真实采集结果。"}}</div>{{end}}
 {{if .Site.Notice}}<div class="banner info">{{.Site.Notice}}</div>{{end}}
@@ -266,7 +259,7 @@
 <ul class="site-grid">
 {{range .}}
   <li class="site-card">
-    <span class="site-ava" style="--h:{{.Hue}}" aria-hidden="true">{{.Initial}}</span>
+    {{template "site-avatar" .}}
     <div class="site-body">
       <a class="site-name" href="/sites/{{.ID}}">{{.Name}}</a>
       <div class="site-host">{{.Host}}</div>

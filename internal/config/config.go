@@ -102,7 +102,7 @@ func splitList(s string) []string {
 func Load() (*Config, error) {
 	c := &Config{
 		DatabaseURL:           env("DATABASE_URL", "postgres://user:pass@localhost:5432/linkradar?sslmode=disable"),
-		Listen:                env("LR_LISTEN", ":8080"),
+		Listen:                env("LR_LISTEN", ":7373"),
 		PublicURL:             strings.TrimRight(env("LR_PUBLIC_URL", ""), "/"),
 		TrustProxy:            envBool("LR_TRUST_PROXY", false),
 		InternalToken:         env("LR_INTERNAL_TOKEN", ""),

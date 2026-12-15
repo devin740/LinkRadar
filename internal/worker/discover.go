@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/devin740/LinkRadar/internal/federation"
+	"os"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -67,6 +68,8 @@ func (rt *Runtime) addRunStats(ctx context.Context, runID int64, agg map[string]
 // BuildAdapter constructs the adapter for a source.
 func (rt *Runtime) BuildAdapter(src sources.Source, runID int64) (sources.Adapter, error) {
 	switch src.Kind {
+	case "bitmagnet":
+		return sources.NewBitmagnet(os.Getenv("LR_BITMAGNET_URL"))
 	case "site":
 		return sources.NewSiteAdapter(src)
 	case "sitemap":
@@ -193,6 +196,9 @@ func (rt *Runtime) handleDiscover(ctx context.Context, j *jobs.Job) (Outcome, er
 			_, _ = rt.Pool.Exec(context.Background(), `INSERT INTO raw_samples (source_id, url, status_code, reason, body) VALUES ($1,$2,$3,$4,$5)`, src.ID, url, status, reason, body)
 		},
 	}
+	if src.Kind == "site" || src.Kind == "sitemap" || src.Kind == "rss" {
+		env.CheckRobots = crawler.RobotsGate(rt.Pool, rt.Fetch)
+	}
 	runCtx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
 	res, derr := adapter.Discover(runCtx, env, p.Mode, cursor)
@@ -310,7 +316,8 @@ func (rt *Runtime) finishRun(ctx context.Context, runID int64, src sources.Sourc
 		runID, status, zero, sb, errText)
 
 	yield, _ := json.Marshal(map[string]any{"run_id": runID, "mode": mode, "status": status, "zero_reason": zero, "candidates": stats.Candidates, "links": stats.Links, "at": time.Now().UTC()})
-	if derr == nil || (res != nil && res.Stats.Candidates > 0) {
+	restricted := zero == sources.ZeroRestricted || zero == sources.ZeroRateLimited || zero == sources.ZeroLoginRequired
+	if derr == nil || (!restricted && res != nil && res.Stats.Candidates > 0) {
 		srcStatus := "ok"
 		if status == "partial" {
 			srcStatus = "degraded"
@@ -336,7 +343,7 @@ func (rt *Runtime) finishRun(ctx context.Context, runID int64, src sources.Sourc
 	_ = rt.Pool.QueryRow(ctx, `UPDATE sources SET consecutive_failures = consecutive_failures + 1, last_error=$2, last_error_kind=$3, last_yield=$4, updated_at=now()
 		WHERE id=$1 RETURNING consecutive_failures`, src.ID, errText, kind, yield).Scan(&failures)
 	if kind == sources.ZeroRestricted || kind == sources.ZeroRateLimited || kind == sources.ZeroLoginRequired || failures >= 3 {
-		mult := 1 << min(failures-1, 6)
+		mult := 1 << max(0, min(failures-1, 6))
 		d := cooldown * time.Duration(mult)
 		if d > 24*time.Hour {
 			d = 24 * time.Hour

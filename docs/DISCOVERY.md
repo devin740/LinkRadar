@@ -1,0 +1,63 @@
+# LinkRadar 主动采集与分类
+
+2026-12-15 · 本地开发验证 · 基线提交 `901d7bd`
+
+## 先看实际产出
+
+这次通过局域网只读查看了旧实例的状态。观测时资源库有 79,926 条资源、135,083 条链接、17 个已启用来源。状态页显示成功访问的 1,370 个网站中，83 个产出过资源链接。接口与页面有各自的缓存。网站按主域归并，一家站也可以同时有列表、订阅和搜索入口。
+
+内置种子从 397 增到 503 个去重网址，勾选国际资源后共 530 个。新增 106 个网址覆盖软件发行站、公开数据集、镜像、图书馆、公开课、素材和开源目录等。种子只提供入口，实际覆盖受站点政策、连通性、页面结构和采集预算影响。站点可通过外链、RSS、Atom、站点地图和管理员配置继续扩充。
+
+## 磁力从哪里来
+
+[bitmagnet 的 DHT 爬虫](https://github.com/bitmagnet-io/bitmagnet/tree/e31b30d7351c269dc801876f92ebc59d31fee545/internal/dhtcrawler) 从引导节点进入分布式网络，维护节点集合，向支持 [BEP 51](https://www.bittorrent.org/beps/bep_0051.html) 的节点采样 infohash。它先过滤近期已处理的哈希，再通过 get_peers 寻找持有相关元数据的节点，按 [BEP 9](https://www.bittorrent.org/beps/bep_0009.html) 获取种子元数据。哈希可用于构造磁力，文件名、大小、目录等来自元数据。采样不保证找到每个哈希，也不保证有可连接的节点。[分类工作流](https://github.com/bitmagnet-io/bitmagnet/blob/e31b30d7351c269dc801876f92ebc59d31fee545/internal/classifier/classifier.core.yml) 使用名称、文件和上游信息。
+
+LinkRadar 直接读取公开网页和订阅，也可读取管理员自建的 bitmagnet 索引。后者可能同时包含 DHT 和导入的记录，所以 `dht` 表示同步通道，单条记录的实际发现途径以该上游为准。LinkRadar 自身没有加入 DHT，无需开放 P2P 端口，不下载资源文件。
+
+| 参考实现 | 本项目的处理 |
+| --- | --- |
+| [PanSou 搜索服务](https://github.com/fish2018/pansou/blob/221665fb2c9279f22af4684ea2d8c0c331eac1cc/service/search_service.go) | 引擎并发且单独记录失败。按平台与分享 ID 或哈希合并，多处出现的链接补充分类证据，保留来源记录。 |
+| [Scrapling 调度器](https://github.com/D4Vinci/Scrapling/blob/47eb841fe5c8873d629f9dc5b5a09dddedc0f259/scrapling/spiders/scheduler.py) 和 [断点](https://github.com/D4Vinci/Scrapling/blob/47eb841fe5c8873d629f9dc5b5a09dddedc0f259/scrapling/spiders/checkpoint.py) | 列表使用稳定的链接身份，站点采集与站点地图按实际处理进度持久化。待入库记录与断点在同一事务提交。 |
+| [Scrapy 优先队列](https://github.com/scrapy/scrapy/blob/d890731bd74d2da560df5d1e77e7004400fc1e82/scrapy/pqueues.py) | PostgreSQL 领取时排除繁忙主域和冷却域，混合安排新首页、普通页和高优先级详情。 |
+
+## 真实请求与样本回放
+
+在开发机通过显式代理做有界请求。网页与订阅使用 robots.txt 检查，含详情请求的主动采集每站最多取 1 个详情，内联列表和 RSS 直接读一页。每个来源的调度与开关见 [来源说明](SOURCES.md)。
+
+| 入口 | 单次观测 |
+| --- | --- |
+| [XCili](https://xcili.net/listing) | 30 个不同详情入口，取 1 个详情得到 1 条有效磁力。另用两种详情样本检查文件清单和年龄标记。 |
+| [动漫花园](https://share.dmhy.org/) / [Tokyo Toshokan](https://www.tokyotosho.info/) / [Anime Tosho](https://animetosho.org/) | 各 80、75、75 个行级候选。动漫花园只读允许访问的首页。 |
+| [Academic Torrents](https://academictorrents.com/rss.xml) / [蜜柑计划](https://mikanani.me/RSS/Classic) | 分别得到 30、99 个候选。蜜柑仅在剧集路径与附件名哈希一致时合成磁力。 |
+| [Melost](https://www.melost.cn/static/sitemap.xml) / [电影云集](https://dyyjpro.com/wp-sitemap.xml) | 所取分片分别筛出 5,000 和 1,070 个详情网址。各取 1 个页面，得到 1 和 3 条链接。 |
+| 关键词 `ubuntu` | XCili 4 条，[Nyaa](https://nyaa.si/) 1 条。[Lemonto](https://lemonto.top/) 的公开表单为 `GET /search?keyword=`，实测转到验证页。搜索引擎进入冷却。普通结果页仅做过模拟测试。 |
+
+从同一批响应提取 363 个候选，在空 PostgreSQL 库回放，创建 298 条、更新已有资源 18 次、匹配已有资源且未改变 47 次。修正来源提示后，Academic Torrents 样本的 26 条 Dataset 和 4 条 Course 分别归入数据集、课程。上述统计衡量样本提取与去重，不代表分类准确率或线上每日新增。
+
+## 调度与分类的边界
+
+- 发现待访问站点时保留首页补排机会。合成队列含 18 万个高优先级页、2 万个低优先级页、1,000 个新首页。在 320 次领取中，三类分别获得 200、40、80 次。某一类无任务时让出名额。
+- 快速更新列表在已有记录滚出首页后尝试继续翻页，默认最多 3 页，详情请求最多 65 次。历史回补独立调度，默认上限 100 页。站点地图按分片和偏移续抓。分页期间上游新增或删除仍会导致重叠或遗漏。
+- 新增 11 个分享平台，包括 GoFile、Pixeldrain、MediaFire、Box、Yandex Disk、TeraBox、4shared、黄1111、Send.cm、Wormhole、pCloud。链接识别、分享可用性检查是两项不同能力。增加识别规则不会自动给新平台增加有效性检查。
+- 分类会忽略样片、封面、字幕和校验文件等干扰项。文件大小完整时按字节占比计算，否则按件数计算。格式组占比达到 65% 才提供强证据，视频还看课程序号、季集和发布规格。文件名推断与上游清单分别处理。公开仓库经 GitHub API 核验，网址用独立的站点分类表。
+- 规则版本变化会触发旧资源分批重分类，保留人工锁。直接粘贴可识别的链接或哈希只查本地，普通搜索新增文件名匹配。HTTP 请求 URL 仍可能保存在浏览器历史和代理访问日志中。
+
+## 启用与验收
+
+1. 按现有部署流程备份数据库。源码版 Compose 用 `docker compose up -d --build`，其中 `migrate` 执行 `0021_discovery.sql` 并插入缺少的来源。非 Compose 安装先运行 `linkradar migrate`，再启动相同版本的 web 和 worker。保留已有来源的启停与自定义参数。规则升级会增加一段时间的后台工作量。
+2. 如有独立的 bitmagnet，在迁移前设置 `LR_BITMAGNET_URL=http://bitmagnet:3333/graphql`。示例主机名要求 worker 所用网络能解析它。该服务需要单独部署，使用自己的数据库。只指定受信任、可直接访问的 [GraphQL 地址](https://bitmagnet.io/guides/endpoints.html)，不跟随重定向。停用时先在后台关掉 `dht` 来源，再清除变量。
+3. 在“采集设置”检查各开关、网络出口与限速。检查 `/api/status` 的 `discovered_sites`、`pending_sites`、`web_sites`、`resource_sites`、`crawl_queue` 和 `pages_day`。前两项是站点总数与待处理数，后两项网站指标只统计当前状态为 ok 的网站和其中已有资源的网站。`pages_day` 按最近抓取时间统计不同队列网址，可能含失败与跳过。结合任务中心的新增、更新、无变化和访问受限记录判断净产出。
+
+在隔离网络运行 bitmagnet v0.10.0 的 HTTP worker 和临时 PostgreSQL，未启用公网 DHT。3 条合成记录分两页回补。上游搜索内嵌的 files 为空，另用 [torrent.files](https://github.com/bitmagnet-io/bitmagnet/blob/e31b30d7351c269dc801876f92ebc59d31fee545/graphql/schema/torrent_files.graphqls) 批量取回清单，每个哈希最多取 100 条。复跑增量无新数据时只请求一次搜索接口。测试覆盖了大于 4 GB 的文件和未知日期占位值。
+
+回归检查使用 `go vet ./...` 和 `go test -race -count=1 ./...`。设置 `TEST_DATABASE_URL` 指向有临时建库权限的测试 PostgreSQL，才能覆盖数据库、worker、Web 验收用例。常规回归使用本地模拟响应，无需访问第三方网站。
+
+## 开源项目目录与排行
+
+2026-12-16 更新。可以在 `/code` 组合领域、语言、平台和话题，搜索关键词或粘贴 GitHub 仓库地址。14 个领域下还有方向与细分类型。平台来自仓库明确声明的话题，缺少标签的仓库可能不会出现在平台筛选结果中。分类比对仓库名、话题和简介，忽略所有者名称，按证据强度和分类深度打破平局。若新规则与历史分类不一致，等待后台重分类后再显示新依据。GitHub 公开仓库不一定带有开源许可证，使用前请查看仓库授权。
+
+`/code/rank` 只给非 Fork 仓库排名。星标榜按 Star 总数排序，Fork 榜按 Fork 数排序，新秀榜取近 90 天创建、未归档的仓库按 Star 排序。涨星榜比较最近 7 天窗口内首末两个不同日期的快照，只排净增加的项目。曲线横轴按真实观测日期间隔绘制，数值旁标出跨度。未形成两次观测时显示缺失。详情页保留近 30 天的观测表。增长候选缓存 1 分钟，分类计数缓存 2 分钟。
+
+每天从现有 GitHub 请求预算预留最多 12 页，用于刷新高星和近期新建项目，不重置历史采集进度。其余仓库随采集轮次更新。API 限额、断网和采集进度都会影响观测频率。排行榜反映本机收录范围。
+
+网站图标从同一主域的首页声明或 `/favicon.ico` 读取，仓库用 GitHub 所有者头像。仅服务端访问，使用库内编号寻址，限制响应大小和图片类型，未能加载时显示首字母。图标内存缓存上限为 32 MiB 或 4096 项，成功缓存 24 小时，常规失败缓存 10 分钟。更换每页条数会重置到第一页，保留当前筛选和排序。同一浏览器使用 `lr-per-page` Cookie 记住偏好。

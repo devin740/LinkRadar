@@ -81,7 +81,7 @@ func New(pool *pgxpool.Pool, cfg *config.Config) *Runtime {
 		SiteRules: &crawler.SiteClassifier{},
 		startedAt: time.Now(),
 	}
-	rt.Search = &netsearch.Client{Fetch: rt.Fetch}
+	rt.Search = &netsearch.Client{Fetch: rt.Fetch, Pool: pool}
 	rt.Render = render.New(cfg.BrowserURL, cfg.BrowserSlots)
 	rt.Checker = &linkcheck.Checker{Fetch: rt.Fetch}
 	rt.Settings = settings.NewStore(pool, cfg)

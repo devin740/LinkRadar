@@ -1,0 +1,101 @@
+package crawler
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/devin740/LinkRadar/internal/ingest"
+	"github.com/devin740/LinkRadar/internal/linkid"
+)
+
+func itemLabel(f linkid.Found) string {
+	choices := []string{f.RowTitle}
+	if f.Link.Magnet != nil {
+		choices = append(choices, f.Link.Magnet.DisplayName)
+	}
+	choices = append(choices, f.Label)
+	for _, v := range choices {
+		s := cleanLabel(v)
+		n := utf8.RuneCountInString(s)
+		low := strings.ToLower(s)
+		if n < 2 || n > 200 || genericLabel[low] || strings.HasPrefix(low, "http") || reVersionOnly.MatchString(s) || reNavTitle.MatchString(s) || reFormatLabel.MatchString(s) {
+			continue
+		}
+		switch low {
+		case "magnet", "magnet link", "download", "torrent", "磁力", "磁链", "复制", "复制链接", "详情", "网盘链接", "夸克", "百度", "立即获取", "保存到网盘":
+			continue
+		}
+		return s
+	}
+	return ""
+}
+
+func pageCandidates(it item, site siteInfo, links []linkid.Found, m pageMeta) []ingest.Candidate {
+	title := workTitle(m)
+	if title == "" {
+		title = it.Host
+	}
+	hint := resourceHint[site.Category]
+	// Detect even a short result table. A normal detail page containing
+	// several mirrors stays together unless there are distinct row headings.
+	rows := map[int]bool{}
+	magnets := 0
+	for _, f := range links {
+		if f.RowTitle != "" && itemLabel(f) != "" {
+			rows[f.Row] = true
+		}
+		if f.Link.Magnet != nil {
+			magnets++
+		}
+	}
+	listing := it.IsHome || reListingPath.MatchString(it.URL) || reNavTitle.MatchString(title) || len(rows) > 1 || magnets > 1 && m.H1 == "" || len(links) > 6
+	var out []ingest.Candidate
+	byLabel := map[string]int{}
+	byKey := map[string]int{}
+	for _, f := range links {
+		label := itemLabel(f)
+		name, key, desc, h := title, it.URL, m.Description, hint
+		if listing || magnets > 1 && label != "" {
+			if label == "" {
+				continue
+			}
+			name, desc = label, ""
+			group := fmt.Sprintf("%d:%s", f.Row, strings.ToLower(label))
+			// Different hashes may have the same display name.
+			if f.Link.Magnet != nil {
+				group = "hash:" + f.Link.Identity
+			}
+			// Item identity must survive sorting, inserted rows and pagination.
+			sum := sha256.Sum256([]byte(f.Link.Provider + "\x00" + f.Link.Identity))
+			key = fmt.Sprintf("link:%x", sum[:16])
+			if h == "" {
+				h = directHint([]linkid.Found{f})
+			}
+			if j, ok := byLabel[group]; ok {
+				key = out[j].ItemKey
+			} else {
+				byLabel[group] = len(out)
+			}
+		} else {
+			if desc == "" {
+				desc = m.Text
+			}
+			if h == "" {
+				h = directHint(links)
+			}
+			if len(links) == 1 && label != "" && (it.IsHome || m.H1 == "" && f.Link.Magnet != nil) {
+				name = label
+			}
+		}
+		link := ingest.CandidateLink{URI: f.Link.Raw, Code: f.Code, CodeEvidence: f.CodeEvidence, Evidence: "crawler_" + f.Evidence, Label: cut(f.Label, 80)}
+		if j, ok := byKey[key]; ok {
+			out[j].Links = append(out[j].Links, link)
+			continue
+		}
+		byKey[key] = len(out)
+		out = append(out, ingest.Candidate{SourceID: "web:" + it.Host, ItemKey: key, PageURL: it.URL, Title: name, Description: cut(desc, 1000), SourceCategory: h, Links: []ingest.CandidateLink{link}})
+	}
+	return out
+}

@@ -9,6 +9,26 @@
   try { L = JSON.parse(($("#lr-i18n") || {}).textContent || "{}"); } catch (e) { L = {}; }
   function T(s) { var a = arguments, i = 1; return (L[s] || s).replace(/%d/g, function () { return a[i++]; }); }
 
+  // Result controls survive in-place refreshes during a live search.
+  document.addEventListener("change", function (e) {
+    var input = e.target;
+    if (!input.matches("select[data-page-size]")) return;
+    document.cookie = "lr-per-page=" + input.value + "; path=/; max-age=31536000; samesite=lax";
+    input.form.requestSubmit();
+  });
+  function revealIcon(img) {
+    if (img.matches && img.matches(".lr-avatar img") && img.naturalWidth) img.classList.add("ready");
+  }
+  document.addEventListener("load", function (e) { revealIcon(e.target); }, true);
+  $$(".lr-avatar img").forEach(revealIcon);
+  var filters = $("details[data-filters]");
+  if (filters) {
+    var narrow = window.matchMedia("(max-width: 900px)");
+    function sizeFilters() { filters.open = !narrow.matches; }
+    sizeFilters();
+    narrow.addEventListener("change", sizeFilters);
+  }
+
   // ---------- dropdown menus: one open at a time; close on outside click or Escape ----------
   document.addEventListener("click", function (e) {
     $$("details.menu[open]").forEach(function (d) { if (!d.contains(e.target)) d.open = false; });

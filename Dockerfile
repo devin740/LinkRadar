@@ -31,6 +31,7 @@ RUN mkdir -p /app/backups && chown linkradar /app/backups
 COPY testdata/fixtures /app/testdata/fixtures
 COPY NOTICE.md LICENSE /app/
 USER linkradar
+ENV LR_LISTEN=:8080
 EXPOSE 8080
 ENTRYPOINT ["linkradar"]
 CMD ["web"]

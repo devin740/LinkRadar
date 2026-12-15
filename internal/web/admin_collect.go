@@ -44,9 +44,9 @@ func (s *Server) loadCollectSources(r *http.Request) (map[string]*collectSource,
 		byID[c.ID] = c
 		switch c.Kind {
 		case "search":
-			c.Name = strings.TrimPrefix(c.Name, "网盘搜索 · ")
+			c.Name = strings.TrimPrefix(strings.TrimPrefix(c.Name, "网盘搜索 · "), "磁力搜索 · ")
 			engines = append(engines, c)
-		case "site", "sitemap", "rss":
+		case "site", "sitemap", "rss", "bitmagnet":
 			sites = append(sites, c)
 		}
 	}

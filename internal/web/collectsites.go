@@ -28,6 +28,11 @@ func (s *Server) collectStats(ctx context.Context) CollectStats {
 		var st CollectStats
 		_ = s.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE kind NOT IN ('peer','federation_push','federation_pull')),
 			count(*) FILTER (WHERE kind='rss' AND id LIKE 'feed-%') FROM sources WHERE enabled`).Scan(&st.Sources, &st.Feeds)
+		var sites int
+		if err := s.Pool.QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE resource_pages > 0),
+count(*) FILTER (WHERE discovered_from='seed') FROM sites WHERE resource_pages>0 OR discovered_from='seed' `).Scan(&sites, &st.ResourceSites, &st.SeedSites); err != nil {
+			return st, err
+		}
 		rows, err := s.Pool.Query(ctx, `SELECT s.id, s.host, coalesce(nullif(s.title,''), s.host), c.name, c.icon, s.resource_links, s.pages_crawled,
 				s.resource_pages, s.last_crawled_at, s.discovered_from = 'seed',
 				EXISTS (SELECT 1 FROM sources f WHERE f.id = 'feed-' || regexp_replace(lower(s.host), '[^a-z0-9]+', '-', 'g')), s.status
@@ -43,15 +48,9 @@ func (s *Server) collectStats(ctx context.Context) CollectStats {
 			if rows.Scan(&c.ID, &c.Host, &c.Name, &c.Cat, &c.Icon, &c.ResourceLinks, &c.Pages, &c.ResourcePages, &c.LastCrawled, &c.Seed, &c.Feed, &c.Status) != nil {
 				continue
 			}
-			if c.ResourcePages > 0 {
-				st.ResourceSites++
-			}
-			if c.Seed {
-				st.SeedSites++
-			}
 			st.Sites = append(st.Sites, c)
 		}
-		st.Total = st.Sources + len(st.Sites)
+		st.Total = st.Sources + sites
 		return st, nil
 	})
 }

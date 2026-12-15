@@ -38,7 +38,7 @@
     <th width="33%">🔍 Buscar</th>
   </tr>
   <tr valign="top">
-    <td>Rastrea la web abierta sin pausa desde 425 sitios semilla, descubre sitios nuevos por sí mismo, lee sitemaps y feeds, renderiza páginas JavaScript y recopila GitHub.</td>
+    <td>Rastrea la web abierta sin pausa desde 503 URL semilla, descubre sitios nuevos por sí mismo, lee sitemaps y feeds, renderiza páginas JavaScript y recopila GitHub.</td>
     <td>Extrae enlaces de más de 25 nubes, magnet, ed2k y descargas directas, los deduplica por ID de compartición, los ordena en más de 40 categorías (214 para código) y comprueba que sigan funcionando.</td>
     <td>Responde en milisegundos desde tu propio índice mientras una búsqueda web en vivo corre en paralelo. Incluye interfaz web en 12 idiomas, servidor MCP para agentes de IA y API JSON.</td>
   </tr>
@@ -46,7 +46,7 @@
 
 <div align="center">
 
-**425** sitios semilla · **25+** proveedores de enlaces · **40+** categorías · **214** categorías de código · **12** idiomas · **10–40 ms** por página · **1** comando para instalar
+**503** URL semilla · **35+** proveedores de enlaces · **40+** categorías · **214** categorías de código · **12** idiomas · **10–40 ms** por página · **1** comando para instalar
 
 </div>
 
@@ -54,7 +54,7 @@
 
 ### 🕷️ Un rastreador que nunca duerme
 
-- **Un rastreador web incansable** que no depende de ningún sitio concreto. Partiendo de 425 semillas integradas, descubre sitios nuevos por sí mismo, respeta robots.txt y el intervalo de acceso de cada sitio, lee sitemaps y feeds RSS/Atom, y rastrea con más profundidad y frecuencia los sitios productivos.
+- **Un rastreador web incansable** que no depende de ningún sitio concreto. Partiendo de 503 semillas integradas, descubre sitios nuevos por sí mismo, respeta robots.txt y el intervalo de acceso de cada sitio, lee sitemaps y feeds RSS/Atom, y rastrea con más profundidad y frecuencia los sitios productivos.
 - **Todos los tipos de enlace**: más de 25 nubes (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox y más), magnet (BTIH v1 y v2), ed2k y descargas directas comunes (archivos comprimidos, instaladores, ISO, APK, libros electrónicos, audio y vídeo, `thunder://`).
 - **Radar de código abierto**: recopila de forma continua repositorios públicos de GitHub (en ventanas de estrellas y fechas para superar el límite de 1.000 resultados), los organiza en una taxonomía de 3 niveles con 214 categorías y registra las estrellas a diario para mostrar las tendencias de la semana.
 - **Operación en tiempo real**: consola de rastreo en vivo, actividad de 48 horas, estado de cada fuente y uso de CPU, memoria, disco, red y base de datos, en una página de estado pública que se puede desactivar.
@@ -101,7 +101,7 @@ El instalador descarga LinkRadar en `~/linkradar`, genera secretos aleatorios, o
 | Opción | Predeterminado | Significado |
 | --- | --- | --- |
 | `LINKRADAR_DIR` | `~/linkradar` | Directorio de instalación |
-| `LR_HTTP_PORT` | `8080` | Puerto web |
+| `LR_HTTP_PORT` | `7373` | Puerto web |
 | `LINKRADAR_REF` | `main` | Rama o tag a instalar |
 | `LINKRADAR_BUILD` | `0` | `1` = compilar desde el código fuente |
 
@@ -117,7 +117,7 @@ git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
 docker compose up -d     # añade --build para compilar desde el código fuente
 ```
 
-Abre `http://<server>:8080`. El panel de administración está en `/admin`. El primer inicio de sesión es **admin / linkradar** y deberás elegir una contraseña nueva de inmediato.
+Abre `http://<server>:7373`. El panel de administración está en `/admin`. El primer inicio de sesión es **admin / linkradar** y deberás elegir una contraseña nueva de inmediato.
 
 <details>
 <summary><b>Actualizar, respaldar, desinstalar</b></summary>
@@ -139,7 +139,7 @@ También puedes crear, descargar y programar copias de seguridad desde **Admin �
 ```mermaid
 flowchart LR
     subgraph Discover
-      A[Web crawler<br/>425 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      A[Web crawler<br/>503 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
       B[Live web search] --> S
       C[GitHub harvester] --> R[(Repos & stars)]
     end
@@ -162,7 +162,7 @@ Conecta LinkRadar a cualquier cliente MCP (Claude Desktop, Claude Code, Cursor y
 ```json
 {
   "mcpServers": {
-    "linkradar": { "url": "http://<server>:8080/mcp" }
+    "linkradar": { "url": "http://<server>:7373/mcp" }
   }
 }
 ```
@@ -170,9 +170,9 @@ Conecta LinkRadar a cualquier cliente MCP (Claude Desktop, Claude Code, Cursor y
 Herramientas: `search_resources`, `get_resource`, `list_categories`, `search_sites`. Los mismos datos están disponibles en JSON:
 
 ```bash
-curl "http://<server>:8080/api/v1/search?q=ubuntu&limit=10"
-curl "http://<server>:8080/api/v1/resources/123"
-curl "http://<server>:8080/api/v1/categories"
+curl "http://<server>:7373/api/v1/search?q=ubuntu&limit=10"
+curl "http://<server>:7373/api/v1/resources/123"
+curl "http://<server>:7373/api/v1/categories"
 ```
 
 El acceso es de solo lectura y con límite por cliente; desde el panel puede exigirse un token de acceso. Referencia completa: `/ai` en tu instancia.

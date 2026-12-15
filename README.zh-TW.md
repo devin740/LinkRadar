@@ -38,15 +38,15 @@
     <th width="33%">🔍 搜尋</th>
   </tr>
   <tr valign="top">
-    <td>從 425 個種子網站出發 7×24 小時全網爬取，自動發現新網站，讀取 sitemap 與訂閱源，渲染 JavaScript 頁面，並持續採集 GitHub。</td>
-    <td>識別 25+ 網盤、磁力、ed2k 與直連，依分享 ID 精準去重，自動分入 40+ 分類（程式碼 214 類），並定期校驗連結是否仍然有效。</td>
+    <td>從 503 個種子網址出發 7×24 小時全網爬取，自動發現新網站，讀取 sitemap 與訂閱源，渲染 JavaScript 頁面，並持續採集 GitHub。</td>
+    <td>識別 35+ 網盤、磁力、ed2k 與直連，依分享 ID 精準去重，自動分入 40+ 分類（程式碼 214 類），並定期校驗連結是否仍然有效。</td>
     <td>從自己的索引毫秒級回傳結果，同時即時聯網檢索；提供 12 種語言的網頁介面、面向 AI 智慧體的 MCP 伺服器與 JSON API。</td>
   </tr>
 </table>
 
 <div align="center">
 
-**425** 個種子網站 · **25+** 種連結來源 · **40+** 個分類 · **214** 個程式碼分類 · **12** 種語言 · **10–40 ms** 頁面回應 · **1** 行指令安裝
+**503** 個種子網址 · **35+** 種連結來源 · **40+** 個分類 · **214** 個程式碼分類 · **12** 種語言 · **10–40 ms** 頁面回應 · **1** 行指令安裝
 
 </div>
 
@@ -54,8 +54,8 @@
 
 ### 🕷️ 永不休眠的網路爬蟲
 
-- **全天候全網爬蟲**：不綁定任何特定網站。從 425 個內建種子出發自動發現新網站，遵守 robots.txt 與每站存取間隔，讀取 sitemap 與 RSS/Atom 訂閱，越有資源的網站抓得越深、越勤。
-- **涵蓋所有連結類型**：25+ 網盤（百度、夸克、阿里、115、123、PikPak、OneDrive、Google Drive、MEGA、Dropbox 等）、磁力（BTIH v1/v2）、ed2k，以及一般直連下載（壓縮檔、安裝檔、映像檔、APK、電子書、影音、`thunder://`）。
+- **全天候全網爬蟲**：不綁定任何特定網站。從 503 個內建種子出發自動發現新網站，遵守 robots.txt 與每站存取間隔，讀取 sitemap 與 RSS/Atom 訂閱，越有資源的網站抓得越深、越勤。
+- **涵蓋所有連結類型**：35+ 網盤（百度、夸克、阿里、115、123、PikPak、OneDrive、Google Drive、MEGA、Dropbox 等）、磁力（BTIH v1/v2）、ed2k，以及一般直連下載（壓縮檔、安裝檔、映像檔、APK、電子書、影音、`thunder://`）。
 - **開源程式碼雷達**：持續採集 GitHub 公開儲存庫（依星標與日期區間切片，突破 1000 筆搜尋上限），歸入 214 個三層分類，每日記錄星標，呈現本週漲星最快的專案。
 - **即時維運面板**：即時抓取主控台、48 小時趨勢、各來源健康度、CPU/記憶體/磁碟/網路/資料庫用量，前台「運行狀態」頁可隨時關閉。
 
@@ -101,7 +101,7 @@ curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/ins
 | 選項 | 預設值 | 說明 |
 | --- | --- | --- |
 | `LINKRADAR_DIR` | `~/linkradar` | 安裝目錄 |
-| `LR_HTTP_PORT` | `8080` | 網頁連接埠 |
+| `LR_HTTP_PORT` | `7373` | 網頁連接埠 |
 | `LINKRADAR_REF` | `main` | 安裝的分支或標籤 |
 | `LINKRADAR_BUILD` | `0` | `1` = 從原始碼建置 |
 
@@ -117,7 +117,7 @@ git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
 docker compose up -d     # 加 --build 則從原始碼建置
 ```
 
-開啟 `http://<伺服器>:8080`，管理後台在 `/admin`。首次登入帳號 **admin / linkradar**，登入後會要求立即變更密碼。
+開啟 `http://<伺服器>:7373`，管理後台在 `/admin`。首次登入帳號 **admin / linkradar**，登入後會要求立即變更密碼。
 
 <details>
 <summary><b>升級、備份與解除安裝</b></summary>
@@ -139,7 +139,7 @@ docker compose down -v                                           # 完全移除�
 ```mermaid
 flowchart LR
     subgraph Discover
-      A[Web crawler<br/>425 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      A[Web crawler<br/>503 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
       B[Live web search] --> S
       C[GitHub harvester] --> R[(Repos & stars)]
     end
@@ -162,7 +162,7 @@ flowchart LR
 ```json
 {
   "mcpServers": {
-    "linkradar": { "url": "http://<server>:8080/mcp" }
+    "linkradar": { "url": "http://<server>:7373/mcp" }
   }
 }
 ```
@@ -170,9 +170,9 @@ flowchart LR
 提供工具：`search_resources`、`get_resource`、`list_categories`、`search_sites`。同樣的資料也可透過 JSON 取得：
 
 ```bash
-curl "http://<server>:8080/api/v1/search?q=ubuntu&limit=10"
-curl "http://<server>:8080/api/v1/resources/123"
-curl "http://<server>:8080/api/v1/categories"
+curl "http://<server>:7373/api/v1/search?q=ubuntu&limit=10"
+curl "http://<server>:7373/api/v1/resources/123"
+curl "http://<server>:7373/api/v1/categories"
 ```
 
 介面唯讀，依用戶端限流，可在後台要求存取權杖。完整說明見你實例上的 `/ai` 頁面。

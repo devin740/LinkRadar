@@ -38,15 +38,15 @@
     <th width="33%">🔍 Search</th>
   </tr>
   <tr valign="top">
-    <td>Crawls the open web around the clock from 425 seed sites, discovers new sites on its own, reads sitemaps and feeds, renders JavaScript pages and harvests GitHub.</td>
-    <td>Extracts links for 25+ cloud drives, magnet, ed2k and direct downloads, deduplicates them by share ID, sorts them into 40+ categories (214 for code) and checks that they still work.</td>
+    <td>Crawls the open web around the clock from 503 seed URLs, discovers new sites on its own, reads sitemaps and feeds, renders JavaScript pages and harvests GitHub.</td>
+    <td>Extracts links for 35+ cloud drives, magnet, ed2k and direct downloads, deduplicates them by share ID, sorts them into 40+ categories (214 for code) and checks that they still work.</td>
     <td>Answers from your own index in milliseconds while a live web search runs alongside. Comes with a web UI in 12 languages, an MCP server for AI agents and a JSON API.</td>
   </tr>
 </table>
 
 <div align="center">
 
-**425** seed sites · **25+** link providers · **40+** categories · **214** code categories · **12** languages · **10–40 ms** page loads · **1** command to install
+**503** seed URLs · **35+** link providers · **40+** categories · **214** code categories · **12** languages · **10–40 ms** page loads · **1** command to install
 
 </div>
 
@@ -54,10 +54,12 @@
 
 ### 🕷️ A crawler that never sleeps
 
-- **Not tied to any site.** Starting from 425 built-in seeds (directories, resource blogs, software, film, book, game, course and music sites), it discovers new websites by itself and keeps expanding its map of the web.
+See the [collection report](docs/DISCOVERY.md) for tested public listings and feeds, source limitations and the optional `LR_BITMAGNET_URL` integration.
+
+- **Not tied to any site.** Starting from 503 built-in seeds (directories, resource blogs, software, film, book, game, course and music sites), it discovers new websites by itself and keeps expanding its map of the web.
 - **Crawls like a professional.** It follows robots.txt, adapts its speed to each site (AutoThrottle), skips unchanged pages (ETag and Last-Modified), avoids trap URLs, and reads sitemaps and RSS/Atom feeds to find every detail page and new post.
 - **Gets smarter as it runs.** Sites that yield resources are crawled deeper and more often, and their feeds are subscribed automatically. Headless Chrome renders JavaScript-only pages.
-- **Collects every kind of link**: 25+ cloud drives (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox and more), magnet (BTIH v1 and v2), ed2k, and direct downloads (archives, installers, ISOs, APKs, e-books, audio, video, `thunder://`).
+- **Collects every kind of link**: 35+ cloud drives (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox and more), magnet (BTIH v1, BTMH v2 and hybrid), ed2k, and direct downloads (archives, installers, ISOs, APKs, e-books, audio, video, `thunder://`).
 - **Harvests open source, too.** It continuously collects public GitHub repositories, slicing star and date windows to get past the 1,000-result search limit, and records stars every day.
 - **Shows its work.** A live console shows the pages being crawled right now, with pages per minute, new resources per hour, per-source health, and CPU, memory, disk, network and database usage.
 
@@ -66,7 +68,8 @@
 - **Instant and live at once.** Every query answers from the local index in milliseconds, then searches the web live; new hits stream into the page and into the library as they arrive.
 - **Clean results.** Links are keyed by platform and share ID, magnets are normalised (hex and Base32), the same work from different sites is merged, and copy suffixes, adverts and navigation junk are filtered out.
 - **Organised for browsing.** Database rules, structural title features (years, release specs, seasons, versions, grades, formats) and evidence from the source site sort everything into 10 sections and 40+ subcategories, with genre, region and year facets.
-- **An open-source code radar**: 214 categories in three levels, sorted by stars, weekly star gains, recent updates or newest projects.
+- **Project discovery** combines three levels of categories with language, platform, and topic filters. Search by GitHub URL or keyword. Project details show classification signals, licenses, observed star history and related projects.
+- **Rankings** cover stars, seven-day gains, forks and rising projects. Choose the page size on each list. LinkRadar caches site icons and GitHub owner avatars locally.
 - **A website directory**: every site the crawler reaches is profiled and filed into 20+ categories.
 - **Links you can trust**: validity checks for the major drives and single-byte range checks for direct downloads; links are never deleted just because a check failed.
 
@@ -105,7 +108,7 @@ The installer downloads LinkRadar into `~/linkradar`, generates random secrets, 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `LINKRADAR_DIR` | `~/linkradar` | Install directory |
-| `LR_HTTP_PORT` | `8080` | Web port |
+| `LR_HTTP_PORT` | `7373` | Web port |
 | `LINKRADAR_REF` | `main` | Branch or tag to install |
 | `LINKRADAR_BUILD` | `0` | `1` = build from source |
 
@@ -121,7 +124,7 @@ git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
 docker compose up -d     # add --build to build from source
 ```
 
-Open `http://<server>:8080`. The admin panel is at `/admin`. The first sign-in is **admin / linkradar**, and you must choose a new password right away.
+Open `http://<server>:7373`. The admin panel is at `/admin`. The first sign-in is **admin / linkradar**, and you must choose a new password right away.
 
 <details>
 <summary><b>Upgrade, back up, uninstall</b></summary>
@@ -143,7 +146,7 @@ Backups can also be made, downloaded and scheduled from **Admin → Backups**.
 ```mermaid
 flowchart LR
     subgraph Discover
-      A[Web crawler<br/>425 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      A[Web crawler<br/>503 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
       B[Live web search] --> S
       C[GitHub harvester] --> R[(Repos & stars)]
     end
@@ -166,7 +169,7 @@ Connect LinkRadar to any MCP client (Claude Desktop, Claude Code, Cursor and oth
 ```json
 {
   "mcpServers": {
-    "linkradar": { "url": "http://<server>:8080/mcp" }
+    "linkradar": { "url": "http://<server>:7373/mcp" }
   }
 }
 ```
@@ -174,9 +177,9 @@ Connect LinkRadar to any MCP client (Claude Desktop, Claude Code, Cursor and oth
 Tools: `search_resources`, `get_resource`, `list_categories`, `search_sites`. The same data is available as JSON:
 
 ```bash
-curl "http://<server>:8080/api/v1/search?q=ubuntu&limit=10"
-curl "http://<server>:8080/api/v1/resources/123"
-curl "http://<server>:8080/api/v1/categories"
+curl "http://<server>:7373/api/v1/search?q=ubuntu&limit=10"
+curl "http://<server>:7373/api/v1/resources/123"
+curl "http://<server>:7373/api/v1/categories"
 ```
 
 Access is read-only and rate-limited per client, and an access token can be required from the admin panel. Full reference: `/ai` on your instance.

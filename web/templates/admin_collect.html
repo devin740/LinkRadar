@@ -1,10 +1,10 @@
 {{define "admin_collect.html"}}{{template "top" .}}{{template "adminnav" .}}
 {{with .Data}}
 <div class="page-head"><h1>采集设置</h1>
-  <p class="sub">控制全网爬虫、关键词采集、网盘搜索引擎和站点来源。保存后在下一轮运行时生效，无需重启。全局开关（暂停全部采集、成人内容、联网搜索限流、链接检查）在 <a href="/admin/settings">系统设置</a>。</p></div>
+  <p class="sub">控制全网爬虫、关键词采集、网盘与磁力搜索引擎和站点来源。保存后在下一轮运行时生效，无需重启。全局开关（暂停全部采集、成人内容、联网搜索限流、链接检查）在 <a href="/admin/settings">系统设置</a>。</p></div>
 
 <nav class="tabs" aria-label="设置分区">
-  <a href="#crawler">全网爬虫</a><a href="#harvest">关键词采集</a><a href="#engines">网盘搜索引擎</a><a href="#sites">站点来源</a><a href="#github">GitHub 开源项目</a>
+  <a href="#crawler">全网爬虫</a><a href="#harvest">关键词采集</a><a href="#engines">网盘与磁力搜索引擎</a><a href="#sites">站点来源</a><a href="#github">GitHub 开源项目</a>
 </nav>
 
 {{with .Crawler}}{{$cc := $.Data.CC}}
@@ -71,7 +71,7 @@
 {{end}}
 
 <section class="panel section" id="engines">
-  <div class="panel-head"><h2>网盘搜索引擎</h2><span class="sub">每个引擎对应一个外部网盘搜索网站；访客搜索与关键词采集都会使用启用的引擎</span></div>
+  <div class="panel-head"><h2>网盘与磁力搜索引擎</h2><span class="sub">访客搜索与关键词采集使用已启用的引擎，访问受限的引擎会自动冷却</span></div>
   <div class="panel-body">
   <form method="post" action="/admin/collect">{{template "csrf" $}}<input type="hidden" name="section" value="engines">
     <div class="table-wrap"><table><thead><tr><th>启用</th><th>引擎</th><th>网站</th><th>状态</th><th>最近错误</th></tr></thead><tbody>

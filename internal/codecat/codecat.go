@@ -1,4 +1,4 @@
-// Package codecat classifies open-source repositories into a three-level taxonomy (11 areas,
+// Package codecat classifies open-source repositories into a three-level taxonomy (14 areas,
 // their groups and specific kinds, e.g. 开发与运维 › 容器 / AI 与上下文 › MCP). A repository's
 // GitHub topics are the strongest evidence, then phrases in its description, then the
 // category names themselves; the primary language decides only when nothing else does.
@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // Category is one node of the taxonomy.
@@ -28,13 +29,32 @@ type Category struct {
 var taxonomyJSON []byte
 
 // Version changes when the taxonomy or the scoring changes (stored with each assignment).
-const Version = "codecat-v2"
+const Version = "codecat-v3"
 
 var (
 	All    []Category
 	bySlug = map[string]*Category{}
 	kids   = map[string][]string{}
+	rules  []categoryRule
 )
+
+// Normalize the taxonomy once. Reclassifying a large library should spend time
+// on project evidence, not on allocating the same aliases for every project.
+type categoryRule struct {
+	slug                   string
+	depth                  int
+	topics, phrases, names []string
+}
+
+func normalizedTerms(terms []string) []string {
+	out := make([]string, 0, len(terms))
+	for _, s := range terms {
+		if v := norm(s); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
 
 func init() {
 	if err := json.Unmarshal(taxonomyJSON, &All); err != nil {
@@ -45,6 +65,14 @@ func init() {
 		c := &All[i]
 		bySlug[c.Slug] = c
 		kids[c.Parent] = append(kids[c.Parent], c.Slug)
+	}
+	for _, c := range All {
+		rules = append(rules, categoryRule{
+			slug: c.Slug, depth: len(Path(c.Slug)),
+			topics:  normalizedTerms(append([]string{c.Slug}, c.Topics...)),
+			phrases: normalizedTerms(c.Text),
+			names:   normalizedTerms(append([]string{c.EN, c.ZH}, c.Aliases...)),
+		})
 	}
 }
 
@@ -97,29 +125,30 @@ type Repo struct {
 
 // Result is the chosen category and the evidence score (0 when unclassified).
 type Result struct {
-	Slug  string
-	Score int
+	Slug    string
+	Score   int
+	Signals []string // Unique matched topics or phrases, in scoring order.
 }
 
 func norm(s string) string {
 	return strings.Join(strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return r == '-' || r == '_' || r == ' ' }), " ")
 }
 
-var wordCache = map[string]*regexp.Regexp{}
+var wordCache sync.Map
 
 func containsPhrase(hay, phrase string) bool {
-	if phrase == "" {
+	if phrase == "" || !strings.Contains(hay, phrase) {
 		return false
 	}
 	if !isASCII(phrase) {
-		return strings.Contains(hay, phrase)
+		return true
 	}
-	re, ok := wordCache[phrase]
+	re, ok := wordCache.Load(phrase)
 	if !ok {
 		re = regexp.MustCompile(`(^|[^a-z0-9])` + regexp.QuoteMeta(phrase) + `($|[^a-z0-9])`)
-		wordCache[phrase] = re
+		wordCache.Store(phrase, re)
 	}
-	return re.MatchString(hay)
+	return re.(*regexp.Regexp).MatchString(hay)
 }
 
 func isASCII(s string) bool {
@@ -148,40 +177,53 @@ func Classify(r Repo) Result {
 	for _, t := range r.Topics {
 		topics[norm(t)] = true
 	}
-	text := strings.ToLower(r.Name + " " + r.Description)
+	// An owner's name can be unrelated to the project. Count a phrase
+	// once, even if it appears as slug, topic and alias in the taxonomy.
+	name := r.Name
+	if _, repo, ok := strings.Cut(name, "/"); ok {
+		name = repo
+	}
+	text := strings.ToLower(name + " " + r.Description)
 	normText := norm(text)
 	best := Result{}
 	bestDepth, bestRaw := 0, 0
-	for _, c := range All {
+	for _, c := range rules {
 		score := 0
-		for _, t := range append([]string{c.Slug}, c.Topics...) {
-			if topics[norm(t)] {
+		var signals []string
+		seen := map[string]bool{}
+		for _, k := range c.topics {
+			if topics[k] && !seen[k] {
+				signals = append(signals, "#"+strings.ReplaceAll(k, " ", "-"))
+				seen[k] = true
 				score += 100
 			}
 		}
-		for _, t := range c.Text {
-			if containsPhrase(normText, norm(t)) {
+		for _, k := range c.phrases {
+			if !seen[k] && containsPhrase(normText, k) {
+				signals = append(signals, k)
+				seen[k] = true
 				score += 50
 			}
 		}
-		for _, a := range append([]string{c.EN, c.ZH}, c.Aliases...) {
-			a = norm(a)
-			if len([]rune(a)) >= 3 && containsPhrase(normText, a) {
+		for _, a := range c.names {
+			if !seen[a] && len([]rune(a)) >= 3 && containsPhrase(normText, a) {
+				seen[a] = true
+				signals = append(signals, a)
 				score += 30
 			}
 		}
 		if score == 0 {
 			continue
 		}
-		depth := len(Path(c.Slug))
+		depth := c.depth
 		if score > bestRaw || (score == bestRaw && depth > bestDepth) {
-			best, bestDepth, bestRaw = Result{Slug: c.Slug, Score: min(score, 100)}, depth, score
+			best, bestDepth, bestRaw = Result{Slug: c.slug, Score: min(score, 100), Signals: signals}, depth, score
 		}
 	}
 	if best.Score == 0 {
 		if s, ok := languageFallback[r.Language]; ok {
 			if _, known := bySlug[s]; known {
-				return Result{Slug: s, Score: 10}
+				return Result{Slug: s, Score: 10, Signals: []string{r.Language}}
 			}
 		}
 	}

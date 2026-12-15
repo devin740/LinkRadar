@@ -25,6 +25,7 @@ type ListItem struct {
 	PublishedAt *time.Time
 	// InlineLinks: some sites list share links directly in the list; then no detail fetch.
 	InlineLinks []linkid.Found
+	Meta        ingest.Meta
 }
 
 // Detail is the parsed detail page.
@@ -35,6 +36,7 @@ type Detail struct {
 	PublishedAt *time.Time
 	Links       []linkid.Found
 	Cover       string
+	Meta        ingest.Meta
 }
 
 // SiteProfile describes one website. Each profile is a real, tested adapter
@@ -47,6 +49,8 @@ type SiteProfile struct {
 	Caps    []string
 	// LatestURLs are crawled every incremental run (newest first).
 	LatestURLs []string
+	// CatchUp follows the next listing when a fast feed has rolled entirely past our previous run.
+	CatchUp bool
 	// BackfillEntries are walked page by page by the backfill lane.
 	BackfillEntries []string
 	// PageURL builds page n (n>=2) of an entry URL.
@@ -155,7 +159,10 @@ func (a *siteAdapter) Discover(ctx context.Context, env *Env, mode string, raw j
 	var firstErr error
 	listedOK := 0
 	pagesWithItems := 0
-	allKnownStreak := 0
+	prior := make(map[string]bool, len(cur.NewestKeys))
+	for _, key := range cur.NewestKeys {
+		prior[key] = true
+	}
 	var newestKeys []string
 	for i := 0; i < pageBudget; i++ {
 		var pageURL string
@@ -211,9 +218,13 @@ func (a *siteAdapter) Discover(ctx context.Context, env *Env, mode string, raw j
 			continue
 		}
 		pagesWithItems++
+		overlap := false
 		unknown := 0
 		for _, it := range items {
-			if len(newestKeys) < 20 && mode != "backfill" {
+			if prior[it.Key] {
+				overlap = true
+			}
+			if len(newestKeys) < 20 && mode != "backfill" && i == 0 {
 				newestKeys = append(newestKeys, it.Key)
 			}
 			k, known := env.Known(ctx, it.Key)
@@ -227,20 +238,20 @@ func (a *siteAdapter) Discover(ctx context.Context, env *Env, mode string, raw j
 				res.Stats.NewItems++
 			}
 			if len(it.InlineLinks) > 0 {
-				cand := a.candidate(it, Detail{Title: it.Title, Links: it.InlineLinks, PublishedAt: it.PublishedAt, Category: it.Category})
+				cand := a.candidate(it, Detail{Title: it.Title, Meta: it.Meta, Links: it.InlineLinks, PublishedAt: it.PublishedAt, Category: it.Category})
 				res.Candidates = append(res.Candidates, cand)
 				res.Items = append(res.Items, ItemFetch{ItemKey: it.Key, PageURL: it.URL, Title: it.Title, State: "ok"})
 				continue
 			}
-			if res.Stats.DetailPages >= itemBudget {
+			if res.Stats.Requests-res.Stats.ListPages >= itemBudget {
 				res.Partial = true
-				continue
+				break
 			}
 			d, err := a.fetchDetail(ctx, env, it, res)
 			if err != nil {
 				res.Stats.DetailErrors++
 				res.Items = append(res.Items, ItemFetch{ItemKey: it.Key, PageURL: it.URL, Title: it.Title, State: "failed", Error: err.Error()})
-				if ZeroReasonFor(err) == ZeroRateLimited || ZeroReasonFor(err) == ZeroRestricted {
+				if fetchStop(err) || ctx.Err() != nil {
 					res.Partial = true
 					firstErr = err
 					break
@@ -254,24 +265,24 @@ func (a *siteAdapter) Discover(ctx context.Context, env *Env, mode string, raw j
 			res.Candidates = append(res.Candidates, a.candidate(it, d))
 			res.Items = append(res.Items, ItemFetch{ItemKey: it.Key, PageURL: it.URL, Title: firstNonEmpty(d.Title, it.Title), State: "ok"})
 		}
+		// Leave an unfinished page in place. Known items on that page will
+		// be skipped next time, without relying on row numbers staying fixed.
+		if res.Partial {
+			break
+		}
 		if mode == "backfill" {
 			cur.Page++
 			if a.cfg.MaxPagesBackfill > 0 && cur.Page > a.cfg.MaxPagesBackfill {
 				cur.Entry++
 				cur.Page = 2
 			}
-		} else {
-			if unknown == 0 {
-				allKnownStreak++
-			}
-		}
-		if res.Partial && fetchStop(firstErr) {
-			break
+		} else if a.p.CatchUp && a.p.PageURL != nil && len(prior) > 0 && len(a.p.LatestURLs) == 1 && !overlap && unknown > 0 && i+1 < pageBudget {
+			pages = append(pages, a.p.PageURL(a.p.LatestURLs[0], i+2))
 		}
 	}
 	if mode != "backfill" {
 		cur.LastRunAt = time.Now().UTC()
-		if len(newestKeys) > 0 {
+		if len(newestKeys) > 0 && !res.Partial {
 			cur.NewestKeys = newestKeys
 		}
 	}
@@ -293,6 +304,10 @@ func (a *siteAdapter) Discover(ctx context.Context, env *Env, mode string, raw j
 		default:
 			res.ZeroReason = ZeroNoLinks
 		}
+	}
+	if firstErr != nil && fetchStop(firstErr) {
+		res.ZeroReason = ZeroReasonFor(firstErr)
+		return res, firstErr
 	}
 	if firstErr != nil && len(res.Candidates) == 0 && res.ZeroReason != ZeroNoUpdates {
 		return res, firstErr
@@ -332,7 +347,10 @@ func (a *siteAdapter) candidate(it ListItem, d Detail) ingest.Candidate {
 		Description:    d.Description,
 		SourceCategory: joinHints(firstNonEmpty(d.Category, it.Category), a.p.DefaultHint),
 		PublishedAt:    firstTime(d.PublishedAt, it.PublishedAt),
-		Meta:           ingest.Meta{Cover: d.Cover},
+		Meta:           d.Meta,
+	}
+	if d.Cover != "" {
+		c.Meta.Cover = d.Cover
 	}
 	for _, f := range d.Links {
 		c.Links = append(c.Links, ingest.CandidateLink{URI: f.Link.Raw, Code: f.Code, CodeEvidence: f.CodeEvidence, Evidence: f.Evidence, Label: f.Label})

@@ -12,8 +12,12 @@ if [ -f .env ]; then
 fi
 rand() { head -c 2048 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | head -c "$1"; }
 
+port="${LR_HTTP_PORT:-7373}"
+[[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] && (( port <= 65535 )) || { echo "Invalid LR_HTTP_PORT" >&2; exit 1; }
+umask 077
 cp .env.example .env
 sed -i.bak \
+  -e "s|^LR_HTTP_PORT=.*|LR_HTTP_PORT=$port|" \
   -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(rand 32)|" \
   -e "s|^LR_INTERNAL_TOKEN=.*|LR_INTERNAL_TOKEN=$(rand 40)|" \
   .env
@@ -29,5 +33,5 @@ Created .env with random secrets (mode 600).
 Next:
   docker compose up -d            # prebuilt image (or add --build to build from source)
   docker compose ps
-  open http://<server>:8080/  (admin: /admin)
+  open http://<server>:$port/  (admin: /admin)
 EOF

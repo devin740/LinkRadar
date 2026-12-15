@@ -5,8 +5,12 @@ package seed
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"strings"
+
 	"github.com/devin740/LinkRadar/internal/crawler"
 	"github.com/devin740/LinkRadar/internal/netsearch"
+	"github.com/devin740/LinkRadar/internal/sources"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -44,9 +48,36 @@ func defaults() []src {
 			Config: map[string]any{"seeds": crawler.DefaultSeeds, "exclude_hosts": []string{}}, Enabled: true, Interval: 60, ReqMS: 3000,
 			Pages: 3000, Items: 0, Timeout: 15, Cooldown: 300, Concurrency: 32},
 	}
+	// The optional local service is never inferred from a crawled URL.
+	if strings.TrimSpace(os.Getenv("LR_BITMAGNET_URL")) != "" {
+		out = append(out, src{ID: "dht", Kind: "bitmagnet", Name: "Bitmagnet · DHT 元数据", Caps: []string{"sync", "latest", "backfill"}, Config: map[string]any{},
+			Enabled: true, Backfill: true, Interval: 180, BackfillInt: 120, ReqMS: 1500, Pages: 4, Items: 200, Timeout: 30, Cooldown: 900})
+	}
+	// Public indexes are scheduled independently of search traffic.
+	for _, id := range []string{"xcili", "dmhy", "tokyotosho", "animetosho"} {
+		p, _ := sources.Profile(id)
+		out = append(out, src{ID: id, Kind: "site", Name: p.Name, BaseURL: p.BaseURL, Caps: p.Caps,
+			Config: sources.SiteConfig{Profile: id, RefreshHours: 720, MaxPagesBackfill: 100}, Enabled: true, Backfill: len(p.BackfillEntries) > 0,
+			Interval: 900, BackfillInt: 600, ReqMS: 3000, Pages: 3, Items: 65, Timeout: 20, Cooldown: 1800})
+	}
+	out = append(out,
+		src{ID: "academic-rss", Kind: "rss", Name: "Academic Torrents · 数据集与课程", BaseURL: "https://academictorrents.com", Caps: []string{"rss", "latest"},
+			Config: sources.RSSConfig{FeedURL: "https://academictorrents.com/rss.xml"}, Enabled: true, Interval: 7200, ReqMS: 3000, Pages: 1, Timeout: 25, Cooldown: 3600},
+		src{ID: "mikan-rss", Kind: "rss", Name: "蜜柑计划 · 最新发布", BaseURL: "https://mikanani.me", Caps: []string{"rss", "latest"},
+			Config: sources.RSSConfig{FeedURL: "https://mikanani.me/RSS/Classic", CategoryHint: "动漫"}, Enabled: true, Interval: 900, ReqMS: 3000, Pages: 1, Timeout: 25, Cooldown: 3600},
+		src{ID: "melost-map", Kind: "sitemap", Name: "Melost · 网盘文档", BaseURL: "https://www.melost.cn", Caps: []string{"latest", "sitemap", "detail", "backfill"},
+			Config:  sources.SitemapConfig{SitemapURL: "https://www.melost.cn/static/sitemap.xml", ChildPrefix: "https://www.melost.cn/static/sitemap/disk-", NewestLast: true, URLPattern: "^https://www[.]melost[.]cn/doc/[a-zA-Z0-9_-]+$", TitleSelector: "h1.doc-title", ContentSelector: "article.resource-box"},
+			Enabled: true, Backfill: true, Interval: 3600, BackfillInt: 300, ReqMS: 3000, Pages: 2, Items: 40, Timeout: 25, Cooldown: 3600},
+		src{ID: "dyyjpro-map", Kind: "sitemap", Name: "电影云集 · 网盘分享", BaseURL: "https://dyyjpro.com", Caps: []string{"latest", "sitemap", "detail", "backfill"},
+			Config:  sources.SitemapConfig{SitemapURL: "https://dyyjpro.com/wp-sitemap.xml", ChildPrefix: "https://dyyjpro.com/wp-sitemap-posts-post-", NewestLast: true, URLPattern: "^https://dyyjpro[.]com/[0-9]+[.]html$", TitleSelector: "h1.post-title", ContentSelector: "article.post-content", CategoryHint: "影视"},
+			Enabled: true, Backfill: true, Interval: 3600, BackfillInt: 300, ReqMS: 3000, Pages: 2, Items: 40, Timeout: 25, Cooldown: 3600})
 	// one source per aggregate-search engine: enabled/disabled, health and runs per website
 	for _, e := range netsearch.All() {
-		out = append(out, src{ID: netsearch.SourceID(e.ID()), Kind: "search", Name: "网盘搜索 · " + e.Name(), BaseURL: e.Home(),
+		prefix := "网盘搜索 · "
+		if e.ID() == "xcili" || e.ID() == "lemonto" || e.ID() == "nyaa" {
+			prefix = "磁力搜索 · "
+		}
+		out = append(out, src{ID: netsearch.SourceID(e.ID()), Kind: "search", Name: prefix + e.Name(), BaseURL: e.Home(),
 			Caps: []string{"search"}, Config: map[string]any{}, Enabled: true, Interval: 86400, ReqMS: 400, Pages: 1, Timeout: 30, Cooldown: 1800})
 	}
 	return out

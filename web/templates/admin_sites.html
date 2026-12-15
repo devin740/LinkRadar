@@ -15,7 +15,7 @@
 
 <div class="grid-main-side" style="margin-top:18px">
   <section class="panel">
-    <div class="panel-head"><h2>网站</h2><span class="sub">{{.Listing.Total}}{{if .Listing.Capped}}+{{end}} 个</span></div>
+    <div class="panel-head"><h2>网站</h2>{{template "pagesize" (dict "Q" $.Query "Size" .Listing.Filter.PerPage)}}<span class="sub">{{.Listing.Total}}{{if .Listing.Capped}}+{{end}} 个</span></div>
     <div class="panel-body">
       <form method="get" action="/admin/sites" class="inline-row">
         <label>搜索 <input type="search" name="q" value="{{.Filter.Query}}"></label>
@@ -27,7 +27,7 @@
       <div class="table-wrap"><table class="grid">
         <thead><tr><th>网站</th><th>分类</th><th>状态</th><th class="num">被引用</th><th class="num">资源链接</th><th>首次发现</th><th>操作</th></tr></thead>
         <tbody>{{range .Listing.Cards}}<tr>
-          <td><a href="/sites/{{.ID}}" target="_blank" rel="noopener">{{.Name}}</a><div class="faint small">{{.Host}}</div></td>
+          <td>{{template "site-avatar" .}} <a href="/sites/{{.ID}}" target="_blank" rel="noopener">{{.Name}}</a><div class="faint small">{{.Host}}</div></td>
           <td><form method="post" action="/admin/sites" class="inline">{{template "csrf" $}}<input type="hidden" name="action" value="site"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="back" value="{{$.Path}}?{{$.Query.Encode}}">
             <select name="category" aria-label="分类" data-autosubmit>{{$c := .Category}}{{range $.Data.Categories}}<option value="{{.Slug}}" {{if eq .Slug $c}}selected{{end}}>{{.Name}}</option>{{range .Children}}<option value="{{.Slug}}" {{if eq .Slug $c}}selected{{end}}>　· {{.Name}}</option>{{end}}{{end}}</select>
             <noscript><button>改</button></noscript></form></td>

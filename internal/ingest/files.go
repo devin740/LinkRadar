@@ -1,0 +1,87 @@
+package ingest
+
+import (
+	"context"
+	"encoding/json"
+	"net/url"
+	"path"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/devin740/LinkRadar/internal/classify"
+	"github.com/devin740/LinkRadar/internal/linkid"
+)
+
+// A direct file or ed2k file has an explicit name. A magnet's dn is only a
+// display name, so never claim that we fetched the torrent's file list.
+func inferFileMetadata(m *Meta, links []parsedLink) {
+	if len(m.Files) > 0 {
+		return
+	}
+	for _, p := range links {
+		var name string
+		var size int64
+		switch p.l.Provider {
+		case linkid.Direct:
+			name = linkid.FileName(p.l)
+		case linkid.ED2K:
+			parts := strings.SplitN(p.l.Canonical, "|", 5)
+			if len(parts) == 5 {
+				name, _ = url.PathUnescape(parts[2])
+				size, _ = strconv.ParseInt(parts[3], 10, 64)
+			}
+		case linkid.Magnet:
+			name, size = p.l.Magnet.DisplayName, p.l.Magnet.ExactLength
+			if path.Ext(name) == "" || m.FilesCount > 1 {
+				name = ""
+			}
+		}
+		if size > 0 && m.Size == 0 && len(links) == 1 {
+			m.Size = size
+		}
+		if name != "" && utf8.ValidString(name) && !strings.ContainsRune(name, 0) && !strings.EqualFold(path.Ext(name), ".torrent") {
+			m.Files = append(m.Files, classify.File{Path: truncate(name, 300), Size: size})
+			if len(m.Files) >= 100 {
+				break
+			}
+		}
+	}
+}
+
+// FillFileHints derives missing file facts on an existing row while the
+// reclassification job holds its row lock. Preserve unrecognized JSON fields.
+func FillFileHints(ctx context.Context, tx pgx.Tx, id int64, meta *Meta) error {
+	if len(meta.Files) > 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `SELECT raw_uri FROM resource_links WHERE resource_id=$1
+        AND provider IN ('direct','ed2k','magnet') AND status='active' ORDER BY id LIMIT 100`, id)
+	if err != nil {
+		return err
+	}
+	var links []parsedLink
+	for rows.Next() {
+		var uri string
+		if err := rows.Scan(&uri); err != nil {
+			rows.Close()
+			return err
+		}
+		if l, err := linkid.Parse(uri); err == nil {
+			links = append(links, parsedLink{l: l})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	before := meta.Size
+	inferFileMetadata(meta, links)
+	if len(meta.Files) == 0 && meta.Size == before {
+		return nil
+	}
+	patch, _ := json.Marshal(Meta{Files: meta.Files, Size: meta.Size})
+	_, err = tx.Exec(ctx, `UPDATE resources SET meta=meta || $2::jsonb WHERE id=$1`, id, patch)
+	return err
+}

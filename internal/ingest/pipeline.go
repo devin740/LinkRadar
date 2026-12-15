@@ -162,6 +162,7 @@ func (p *Pipeline) Ingest(ctx context.Context, c Candidate) (ItemResult, error) 
 			c.Title = "未命名资源"
 		}
 	}
+	inferFileMetadata(&c.Meta, links)
 	sort.Slice(links, func(i, j int) bool {
 		return links[i].l.Provider+links[i].l.Identity < links[j].l.Provider+links[j].l.Identity
 	})
@@ -407,7 +408,7 @@ func (p *Pipeline) ingestTx(ctx context.Context, tx pgx.Tx, eng *classify.Engine
 		hints = append(hints, c.SourceCategory)
 	}
 	rows, err := tx.Query(ctx, `SELECT DISTINCT o.source_category FROM link_occurrences o JOIN resource_links l ON l.id=o.link_id
-		WHERE l.resource_id=$1 AND o.source_category <> '' LIMIT 10`, resourceID)
+		WHERE l.resource_id=$1 AND o.source_category <> '' ORDER BY o.source_category LIMIT 10`, resourceID)
 	if err != nil {
 		return false, err
 	}
@@ -420,7 +421,9 @@ func (p *Pipeline) ingestTx(ctx context.Context, tx pgx.Tx, eng *classify.Engine
 	sort.Strings(hints)
 	hints = uniq(hints)
 	in := classify.Input{Title: title, Description: desc, SourceHints: hints, UpstreamType: curMeta.UpstreamType, Files: curMeta.Files}
-	if created || changed {
+	// A second source can add a category hint even when the link is already
+	// known. ApplyClassification skips duplicate evidence using the input hash.
+	if created || changed || c.SourceCategory != "" {
 		uncertain, err = ApplyClassification(ctx, tx, eng, resourceID, in, locked("category"), locked("tags"), false)
 		if err != nil {
 			return false, err
@@ -428,8 +431,10 @@ func (p *Pipeline) ingestTx(ctx context.Context, tx pgx.Tx, eng *classify.Engine
 		if err := UpdateSearchVector(ctx, tx, resourceID); err != nil {
 			return false, err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE resources SET updated_at=now(), content_updated_at=CASE WHEN $2 THEN content_updated_at ELSE now() END WHERE id=$1`, resourceID, created); err != nil {
-			return false, err
+		if created || changed {
+			if _, err := tx.Exec(ctx, `UPDATE resources SET updated_at=now(), content_updated_at=CASE WHEN $2 THEN content_updated_at ELSE now() END WHERE id=$1`, resourceID, created); err != nil {
+				return false, err
+			}
 		}
 	}
 	switch {
@@ -503,13 +508,21 @@ func mergeMeta(cur, in Meta, authoritative bool) Meta {
 	if cur.Size == 0 {
 		cur.Size = in.Size
 	}
+	if (cur.FilesStatus == "" || cur.FilesStatus == "no_info") && in.FilesStatus != "" && len(in.Files) > 0 {
+		cur.Files, cur.FilesCount = in.Files, in.FilesCount
+	}
+	if cur.FilesStatus == "" || cur.FilesStatus == "no_info" {
+		if in.FilesStatus != "" {
+			cur.FilesStatus = in.FilesStatus
+		}
+	}
 	if cur.FilesCount == 0 {
 		cur.FilesCount = in.FilesCount
 	}
 	if len(cur.Files) == 0 {
 		cur.Files = in.Files
 	}
-	if cur.UpstreamType == "" {
+	if cur.UpstreamType == "" || in.UpstreamType == "xxx" {
 		cur.UpstreamType = in.UpstreamType
 	}
 	if cur.Cover == "" {
@@ -563,9 +576,9 @@ func ApplyClassification(ctx context.Context, tx pgx.Tx, eng *classify.Engine, r
 		}
 		if in.LibraryCategory == "" {
 			// the same work collected from a crawled site (whose pages state the type)
-			err := tx.QueryRow(ctx, `SELECT category FROM resources WHERE name_key=$1 AND id<>$2 AND status='published'
-				AND category<>'uncategorized' AND origin_source NOT LIKE 'search-%' AND origin_source<>'dht'
-				GROUP BY category ORDER BY count(*) DESC, category LIMIT 1`, key, resourceID).Scan(&in.LibraryCategory)
+			err := tx.QueryRow(ctx, `SELECT category FROM (SELECT category, count(*) n, sum(count(*)) OVER () total FROM resources WHERE name_key=$1 AND id<>$2 AND status='published'
+				AND category NOT IN ('uncategorized','adult','other') AND origin_source NOT LIKE 'search-%' AND origin_source<>'dht'
+                GROUP BY category) votes WHERE 2*n > total`, key, resourceID).Scan(&in.LibraryCategory)
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return false, err
 			}
@@ -609,11 +622,22 @@ func ApplyClassification(ctx context.Context, tx pgx.Tx, eng *classify.Engine, r
 func UpdateSearchVector(ctx context.Context, tx pgx.Tx, resourceID int64) error {
 	var title, desc string
 	var tags []string
-	if err := tx.QueryRow(ctx, `SELECT title, description, tags FROM resources WHERE id=$1`, resourceID).Scan(&title, &desc, &tags); err != nil {
+	var meta Meta
+	if err := tx.QueryRow(ctx, `SELECT title, description, tags, meta FROM resources WHERE id=$1`, resourceID).Scan(&title, &desc, &tags, &meta); err != nil {
 		return err
 	}
 	tt := textsearch.DocTokens(title + " " + strings.Join(tags, " "))
-	dt := textsearch.DocTokens(desc)
+	// File names are useful for searching collections, but must not swamp
+	// the title, tags or the database's vector size limit.
+	var b strings.Builder
+	for _, f := range meta.Files {
+		if b.Len() >= 12000 {
+			break
+		}
+		b.WriteString(truncate(f.Path, 200))
+		b.WriteByte(' ')
+	}
+	dt := textsearch.DocTokens(b.String() + desc)
 	if len(dt) > 3000 {
 		dt = dt[:3000]
 	}

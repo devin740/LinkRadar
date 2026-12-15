@@ -57,7 +57,7 @@
   <div class="table-wrap collect-table"><table>
     <thead><tr><th>{{t "网站"}}</th><th>{{t "分类"}}</th><th>{{t "类型"}}</th><th class="num">{{t "资源链接"}}</th><th class="num">{{t "已抓取页面"}}</th><th>{{t "最近抓取"}}</th></tr></thead>
     <tbody>{{range .Collect.Sites}}<tr>
-      <td><a href="/sites/{{.ID}}">{{.Name}}</a><div class="small faint">{{.Host}}</div></td>
+      <td>{{if eq .Status "ok"}}<span class="lr-avatar tiny" aria-hidden="true">{{printf "%.1s" .Host}}<img alt="" loading="lazy" decoding="async" src="/icon/site/{{.ID}}"></span> {{end}}<a href="/sites/{{.ID}}">{{.Name}}</a><div class="small faint">{{.Host}}</div></td>
       <td><span aria-hidden="true">{{.Icon}}</span> {{t .Cat}}</td>
       <td class="small">{{if gt .ResourcePages 0}}<span class="pill cat">{{t "资源站"}}</span>{{end}}{{if .Seed}} <span class="pill">{{t "种子"}}</span>{{end}}{{if .Feed}} <span class="pill">RSS</span>{{end}}</td>
       <td class="num">{{compact .ResourceLinks}}</td><td class="num">{{compact .Pages}}</td>

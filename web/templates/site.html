@@ -2,7 +2,7 @@
 {{with .Data}}{{$s := .S}}
 <nav class="crumbs" aria-label="{{t "位置"}}"><a href="/sites">{{t "网址"}}</a> / <a href="/sites?cat={{$s.Category}}">{{t $s.CategoryName}}</a></nav>
 <section class="site-head panel">
-  <span class="site-ava big" style="--h:{{$s.Hue}}" aria-hidden="true">{{$s.Initial}}</span>
+  {{template "site-avatar" $s}}
   <div class="site-body">
     <h1>{{$s.Name}}</h1>
     <div class="site-host">{{$s.URL}}</div>

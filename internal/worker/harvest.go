@@ -23,6 +23,7 @@ var seedTopics = []string{
 	"4K", "蓝光原盘", "杜比视界", "高分电影", "动画电影", "悬疑剧", "古装剧", "科幻电影", "喜剧电影",
 	"Windows 软件", "Mac 软件", "安卓 APP", "办公软件", "Adobe", "PC 游戏", "Switch 游戏", "单机游戏",
 	"电子书", "小说合集", "有声书", "考研", "公务员", "英语学习", "Python", "编程教程", "无损音乐", "漫画",
+	"Ubuntu", "Debian", "Linux ISO", "开源软件", "源代码", "机器学习", "数据集", "开源模型", "语料库", "教材", "真题", "论文", "行业报告", "电子书 EPUB", "设计素材", "字体", "模板", "FLAC", "纪录片 4K",
 }
 
 func (rt *Runtime) seedHarvestTopics(ctx context.Context) {
@@ -44,7 +45,7 @@ func (rt *Runtime) refreshHarvestTopics(ctx context.Context, manual []string) {
 		ORDER BY count DESC, last_at DESC LIMIT 100 ON CONFLICT DO NOTHING`)
 	rows, err := rt.Pool.Query(ctx, `SELECT title FROM resources WHERE created_at > now() - interval '3 days' AND status='published'
 		AND origin_source NOT LIKE 'search-%' AND origin_source <> 'dht'
-		AND category IN (SELECT slug FROM categories WHERE slug='video' OR parent='video')
+		AND category IN (SELECT slug FROM categories WHERE coalesce(parent,slug) IN ('video','software','course','book','game','music','comic','dataset'))
 		ORDER BY created_at DESC LIMIT 300`)
 	if err != nil {
 		slog.Warn("harvest titles", "err", err)

@@ -7,7 +7,7 @@ package crawler
 // list is a starting point, not a limit. Sites that disappear are marked unreachable and
 // skipped automatically.
 var DefaultSeeds = concat(navSeeds, resourceNavSeeds, softwareSeeds, videoSeeds, bookSeeds, gameSeeds,
-	courseSeeds, musicSeeds, forumSeeds, searchSeeds, blogSeeds, designSeeds)
+	courseSeeds, musicSeeds, forumSeeds, searchSeeds, blogSeeds, designSeeds, discoverySeeds)
 
 // web directories (网址导航)
 var navSeeds = []string{
@@ -163,4 +163,45 @@ func concat(lists ...[]string) []string {
 		}
 	}
 	return out
+}
+
+// Public directories, release indexes and research archives. The crawler
+// still checks each site's policy and budgets before admitting detail pages.
+var discoverySeeds = []string{
+	"https://lemonto.top/", "https://www.melost.cn/doc/", "https://www.quarktv.com/",
+	"https://mikanani.me/", "https://www.torrentdownloads.pro/", "https://www.anirena.com/",
+	"https://fosstorrents.com/", "https://bt.etree.org/", "https://www.jamendo.com/start",
+	"https://libre.fm/", "https://archive.org/details/software", "https://archive.org/details/opensource_movies",
+	"https://archive.org/details/opensource_audio", "https://archive.org/details/opensource", "https://archive.org/details/etree",
+	"https://www.linuxtracker.org/", "https://www.oschina.net/project", "https://hellogithub.com/",
+	"https://www.ruanyifeng.com/blog/weekly/", "https://www.libhunt.com/", "https://opensource.com/",
+	"https://opensourcealternative.to/", "https://www.opensourceagenda.com/", "https://awesomeopensource.com/",
+	"https://awesome-selfhosted.net/", "https://selfh.st/apps/", "https://www.opensourceforu.com/",
+	"https://www.linux-apps.com/", "https://flathub.org/", "https://snapcraft.io/store",
+	"https://f-droid.org/packages/", "https://portableapps.com/apps", "https://apps.kde.org/",
+	"https://apps.gnome.org/", "https://www.freebsd.org/where/", "https://www.openbsd.org/ftp.html",
+	"https://www.netbsd.org/mirrors/", "https://alpinelinux.org/downloads/", "https://www.gentoo.org/downloads/",
+	"https://nixos.org/download/", "https://www.kali.org/get-kali/", "https://rockylinux.org/download",
+	"https://almalinux.org/get-almalinux/", "https://tails.net/install/", "https://www.qubes-os.org/downloads/",
+	"https://linuxmint.com/download_all.php", "https://torrent.fedoraproject.org/", "https://releases.ubuntu.com/",
+	"https://cdimage.debian.org/debian-cd/current/amd64/bt-cd/", "https://www.gnome.org/", "https://www.deepin.org/zh/download/",
+	"https://www.openkylin.top/download/", "https://mirrors.sjtug.sjtu.edu.cn/", "https://mirrors.bfsu.edu.cn/",
+	"https://mirrors.dotsrc.org/", "https://mirror.math.princeton.edu/pub/", "https://mirrors.edge.kernel.org/",
+	"https://data.europa.eu/", "https://data.gov.uk/", "https://data.nasa.gov/",
+	"https://dataverse.harvard.edu/", "https://data.mendeley.com/", "https://registry.opendata.aws/",
+	"https://archive.ics.uci.edu/datasets", "https://commoncrawl.org/get-started", "https://download.geofabrik.de/",
+	"https://planet.openstreetmap.org/", "https://datasetsearch.research.google.com/", "https://opendatalab.com/",
+	"https://www.modelscope.cn/datasets", "https://www.openml.org/", "https://www.cs.toronto.edu/~kriz/cifar.html",
+	"https://datahub.io/", "https://data.gov.tw/", "https://www.gutenberg.org/ebooks/",
+	"https://standardebooks.org/ebooks", "https://www.globalgreyebooks.com/", "https://www.openculture.com/freeaudiobooks",
+	"https://www.gutenberg.ca/", "https://www.aozora.gr.jp/", "https://www.gushiwen.cn/",
+	"https://www.digilibraries.com/", "https://openstax.org/subjects", "https://www.oapen.org/",
+	"https://www.doabooks.org/", "https://oli.cmu.edu/", "https://online.stanford.edu/free-courses",
+	"https://www.saylor.org/", "https://www.freecodecamp.org/news/", "https://open.umn.edu/opentextbooks/",
+	"https://www.kenney.nl/assets", "https://polyhaven.com/", "https://ambientcg.com/",
+	"https://www.fontshare.com/", "https://www.fontsquirrel.com/fonts/list/popular", "https://www.1001fonts.com/",
+	"https://www.theleagueofmoveabletype.com/", "https://www.freesound.org/", "https://www.soundhelix.com/audio-examples",
+	"https://www.chosic.com/free-music/all/", "https://freemidi.org/", "https://www.mutopiaproject.org/",
+	"https://www.blender.org/download/demo-files/", "https://www.blender.org/about/projects/", "https://studio.blender.org/films/",
+	"https://media.xiph.org/",
 }

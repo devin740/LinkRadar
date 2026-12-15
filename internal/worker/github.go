@@ -28,13 +28,16 @@ import (
 type githubAdapter struct{ rt *Runtime }
 
 type ghCursor struct {
-	Queue []string `json:"queue"`
-	Query string   `json:"query"`
-	Page  int      `json:"page"`
-	Cycle int      `json:"cycle"`
+	Queue       []string `json:"queue"`
+	Query       string   `json:"query"`
+	Page        int      `json:"page"`
+	Cycle       int      `json:"cycle"`
+	RefreshDay  string   `json:"refresh_day,omitempty"`
+	RefreshPage int      `json:"refresh_page,omitempty"`
 }
 
 type ghRepo struct {
+	Private     bool      `json:"private"`
 	ID          int64     `json:"id"`
 	FullName    string    `json:"full_name"`
 	Description string    `json:"description"`
@@ -55,12 +58,30 @@ type ghRepo struct {
 
 func (a *githubAdapter) Capabilities() []string { return []string{"incremental"} }
 
+// Reserve twelve searches a day within the existing request budget. A wide
+// star window can take days to walk. Keep that cursor intact while refreshing
+// the top 1,000 projects and 200 recent projects for the charts.
+func (c *ghCursor) dailyQuery(now time.Time) (string, int) {
+	day := now.UTC().Format("2006-01-02")
+	if c.RefreshDay != day {
+		c.RefreshDay = day
+		c.RefreshPage = 0
+	}
+	if c.RefreshPage < 0 || c.RefreshPage >= 12 {
+		return "", 0
+	}
+	if c.RefreshPage < 10 {
+		return "stars:>=100 fork:false", c.RefreshPage + 1
+	}
+	return "created:>=" + now.UTC().AddDate(0, 0, -90).Format("2006-01-02") + " archived:false fork:false stars:>=5", c.RefreshPage - 9
+}
+
 func ghInitialQueue() []string {
 	week := time.Now().UTC().AddDate(0, 0, -7).Format("2006-01-02")
 	day := time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02")
 	q := []string{
-		"created:>=" + week + " stars:>=5", // new projects
-		"pushed:>=" + day + " stars:>=200", // active projects
+		"created:" + week + ".." + time.Now().UTC().Format("2006-01-02") + " stars:5..1000000", // new projects
+		"pushed:>=" + day + " stars:200..1000000",                                              // active projects
 		"stars:20000..1000000",
 	}
 	for _, w := range [][2]int{{10000, 19999}, {5000, 9999}, {3000, 4999}, {2000, 2999}, {1000, 1999}, {700, 999}, {500, 699},
@@ -119,24 +140,35 @@ func (a *githubAdapter) Discover(ctx context.Context, env *sources.Env, mode str
 	var cur ghCursor
 	_ = json.Unmarshal(raw, &cur)
 	res := &sources.Result{}
-	saved, created, requests := 0, 0, 0
+	hdr := map[string][]string{"Accept": {"application/vnd.github+json"}, "X-GitHub-Api-Version": {"2022-11-28"}}
+	if token != "" {
+		hdr["Authorization"] = []string{"Bearer " + token}
+	}
+	opts := fetch.Options{Timeout: 30 * time.Second, RequestInterval: interval, MaxWait: 2 * time.Minute, MaxBytes: 16 << 20, Header: hdr, AllowedHosts: []string{"api.github.com"}}
+	saved, created, requests, err := a.discovered(ctx, opts, budget/8)
+	if err != nil {
+		return res, err
+	}
+	res.Notes = append(res.Notes, fmt.Sprintf("网页发现的公开仓库已核验 %d 个", saved))
+	defer func() { res.Stats.Requests = requests; res.Stats.Candidates = saved; res.Stats.NewItems = created }()
 	save := func() { res.Cursor, _ = json.Marshal(cur) }
 	for requests < budget && ctx.Err() == nil {
-		if cur.Query == "" {
+		query, pageNo := cur.dailyQuery(time.Now())
+		daily := query != ""
+		if !daily && cur.Query == "" {
 			if len(cur.Queue) == 0 {
 				cur.Queue = ghInitialQueue()
 				cur.Cycle++
 			}
 			cur.Query, cur.Queue, cur.Page = cur.Queue[0], cur.Queue[1:], 1
 		}
-		params := url.Values{"q": {cur.Query + " is:public"}, "sort": {"stars"}, "order": {"desc"}, "per_page": {"100"}, "page": {strconv.Itoa(cur.Page)}}
-		hdr := map[string][]string{"Accept": {"application/vnd.github+json"}, "X-GitHub-Api-Version": {"2022-11-28"}}
-		if token != "" {
-			hdr["Authorization"] = []string{"Bearer " + token}
+		if !daily {
+			query, pageNo = cur.Query, cur.Page
 		}
+		params := url.Values{"q": {query + " is:public"}, "sort": {"stars"}, "order": {"desc"}, "per_page": {"100"}, "page": {strconv.Itoa(pageNo)}}
 		requests++
 		resp, err := a.rt.Fetch.Do(ctx, "https://api.github.com/search/repositories?"+params.Encode(),
-			fetch.Options{Timeout: 30 * time.Second, RequestInterval: interval, MaxWait: 2 * time.Minute, MaxBytes: 16 << 20, Header: hdr})
+			opts)
 		if err != nil {
 			save()
 			var fe *fetch.Error
@@ -146,7 +178,12 @@ func (a *githubAdapter) Discover(ctx context.Context, env *sources.Env, mode str
 				return res, nil
 			}
 			if errors.As(err, &fe) && fe.Status == 422 { // invalid window: drop it
-				cur.Query = ""
+				if daily {
+					cur.RefreshPage++
+				} else {
+					cur.Query = ""
+				}
+				save()
 				continue
 			}
 			return res, err
@@ -159,7 +196,7 @@ func (a *githubAdapter) Discover(ctx context.Context, env *sources.Env, mode str
 			save()
 			return res, fmt.Errorf("github: %w", err)
 		}
-		if cur.Page == 1 && page.Total > 1000 {
+		if !daily && cur.Page == 1 && page.Total > 1000 {
 			if parts := splitQuery(cur.Query); len(parts) > 0 {
 				cur.Queue = append(parts, cur.Queue...)
 				cur.Query = ""
@@ -173,7 +210,9 @@ func (a *githubAdapter) Discover(ctx context.Context, env *sources.Env, mode str
 		}
 		saved += n
 		created += c
-		if cur.Query != "" {
+		if daily {
+			cur.RefreshPage++
+		} else if cur.Query != "" {
 			if len(page.Items) < 100 || cur.Page >= 10 {
 				cur.Query = ""
 			} else {
@@ -182,8 +221,6 @@ func (a *githubAdapter) Discover(ctx context.Context, env *sources.Env, mode str
 		}
 		save()
 	}
-	res.Stats.Candidates = saved
-	res.Stats.NewItems = created
 	res.Notes = append(res.Notes, fmt.Sprintf("请求 %d 次，更新项目 %d 个（新增 %d），重新分类 %d，第 %d 轮，剩余窗口 %d", requests, saved, created, reclassified, cur.Cycle, len(cur.Queue)))
 	if saved == 0 {
 		res.ZeroReason = sources.ZeroNoUpdates
@@ -203,6 +240,51 @@ func repoTSV(r ghRepo) (title, body []string) {
 	return
 }
 
+// Use a bounded fraction of the GitHub budget to verify repository links
+// found on web pages, including public projects below the star thresholds.
+func (a *githubAdapter) discovered(ctx context.Context, opts fetch.Options, limit int) (saved, created, requests int, err error) {
+	rows, err := a.rt.Pool.Query(ctx, `SELECT full_name FROM repo_discoveries WHERE next_at<=now() ORDER BY next_at LIMIT $1`, limit)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	for _, name := range names {
+		owner, repo, _ := strings.Cut(name, "/")
+		requests++
+		resp, e := a.rt.Fetch.Do(ctx, "https://api.github.com/repos/"+url.PathEscape(owner)+"/"+url.PathEscape(repo), opts)
+		var r ghRepo
+		if e == nil {
+			e = json.Unmarshal(resp.Body, &r)
+		}
+		if e != nil || r.Private || r.ID <= 0 || r.FullName == "" {
+			// Defer missing/private names. Throttles are shared with the search lane.
+			_, err = a.rt.Pool.Exec(ctx, `UPDATE repo_discoveries SET attempts=attempts+1,
+                next_at=now()+CASE WHEN $2 THEN interval '30 days' ELSE interval '6 hours' END WHERE full_name=$1`, name, r.Private || fetch.KindOf(e) == fetch.KindNotFound)
+			if err != nil {
+				return
+			}
+			if fetch.KindOf(e) == fetch.KindRateLimited || fetch.KindOf(e) == fetch.KindRestricted {
+				break
+			}
+			continue
+		}
+		n, c, e := a.store(ctx, []ghRepo{r})
+		if e != nil {
+			return saved, created, requests, e
+		}
+		saved += n
+		created += c
+		_, err = a.rt.Pool.Exec(ctx, "DELETE FROM repo_discoveries WHERE full_name=$1", name)
+		if err != nil {
+			return
+		}
+	}
+	return
+}
+
 // store upserts repositories with their classification and today's star count.
 func (a *githubAdapter) store(ctx context.Context, items []ghRepo) (saved, created int, err error) {
 	if len(items) == 0 {
@@ -211,6 +293,9 @@ func (a *githubAdapter) store(ctx context.Context, items []ghRepo) (saved, creat
 	err = pgx.BeginFunc(ctx, a.rt.Pool, func(tx pgx.Tx) error {
 		ids := make([]int64, 0, len(items))
 		for _, r := range items {
+			if r.Private || r.ID <= 0 || r.FullName == "" {
+				continue
+			}
 			cr := codecat.Classify(codecat.Repo{Name: r.FullName, Description: r.Description, Language: r.Language, Topics: r.Topics})
 			var path []string
 			for _, c := range codecat.Path(cr.Slug) {

@@ -95,6 +95,10 @@ func (rt *Runtime) recordEngineRun(e netsearch.Engine, kw string, started time.T
 			zero = sources.ZeroRateLimited
 		} else if strings.Contains(rep.Error, "access_restricted") {
 			zero = sources.ZeroRestricted
+		} else if strings.Contains(rep.Error, sources.ZeroStructureChanged) {
+			zero = sources.ZeroStructureChanged
+		} else if strings.Contains(rep.Error, sources.ZeroNoLinks) {
+			zero = sources.ZeroNoLinks
 		}
 	} else if cands == 0 {
 		status, zero = "no_updates", sources.ZeroNoUpdates
@@ -104,11 +108,11 @@ func (rt *Runtime) recordEngineRun(e netsearch.Engine, kw string, started time.T
 	_, _ = rt.Pool.Exec(bg, `INSERT INTO crawl_runs (source_id, mode, status, zero_reason, stats, error, started_at, finished_at)
 		VALUES ($1,'search',$2,$3,$4,$5,$6,now())`, src, status, zero, stats, rep.Error, started)
 	if status == "failed" {
-		// three failures in a row: the engine rests (doubling, up to a day) like any source
+		// Restrictions rest immediately. Other failures rest after three attempts: the engine rests (doubling, up to a day) like any source
 		_, _ = rt.Pool.Exec(bg, `UPDATE sources SET consecutive_failures=consecutive_failures+1, last_error=$2, last_error_kind=$3, last_run_at=now(),
-			status = CASE WHEN consecutive_failures+1 >= 3 THEN 'cooldown' ELSE 'degraded' END,
-			cooldown_until = CASE WHEN consecutive_failures+1 >= 3 THEN now() + least(cooldown_seconds * power(2, least(consecutive_failures-2, 6)), 86400) * interval '1 second' ELSE cooldown_until END,
-			updated_at=now() WHERE id=$1`, src, rep.Error, zero)
+			status = CASE WHEN $4 OR consecutive_failures+1 >= 3 THEN 'cooldown' ELSE 'degraded' END,
+			cooldown_until = CASE WHEN $4 OR consecutive_failures+1 >= 3 THEN now() + least(cooldown_seconds * power(2, greatest(0,least(consecutive_failures-2, 6))), 86400) * interval '1 second' ELSE cooldown_until END,
+			updated_at=now() WHERE id=$1`, src, rep.Error, zero, zero == sources.ZeroRestricted || zero == sources.ZeroRateLimited)
 		return
 	}
 	_, _ = rt.Pool.Exec(bg, `UPDATE sources SET status='ok', consecutive_failures=0, last_error='', last_error_kind='', last_run_at=now(), last_success_at=now(),
@@ -155,6 +159,10 @@ func (a *harvestAdapter) Discover(ctx context.Context, env *sources.Env, mode st
 		return res, nil
 	}
 	for _, kw := range topics {
+		engines = a.rt.enabledEngines(ctx)
+		if len(engines) == 0 {
+			break
+		}
 		if ctx.Err() != nil {
 			break
 		}

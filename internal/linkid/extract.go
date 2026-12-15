@@ -5,10 +5,13 @@ import (
 	"strings"
 
 	"github.com/PuerkitoBio/goquery"
+	"golang.org/x/net/html"
 )
 
 // Found is a link located in untrusted page text, with any nearby extraction code.
 type Found struct {
+	Row          int    `json:"-"` // page-local grouping only, never used as an item key
+	RowTitle     string `json:"row_title,omitempty"`
 	Link         Link   `json:"link"`
 	Code         string `json:"code,omitempty"`
 	CodeEvidence string `json:"code_evidence,omitempty"` // url_param | nearby_text | anchor_text | title_attr
@@ -28,13 +31,16 @@ var shareHosts = []string{
 	"*.z701.com", "z701.com", "*.590m.com", "590m.com", "*.u7e.com", "u7e.com", "*.t00y.com", "t00y.com", "*.707a.com", "707a.com", "2k8.cc",
 	"wenshushu.cn", "*.wenshushu.cn", "c.wss.ink", "cowtransfer.com", "*.cowtransfer.com", "feijipan.com", "*.feijipan.com", "feijix.com",
 	"feimaoyun.com", "*.feimaoyun.com", "jiemiyun.com", "pan.wo.cn", "1drv.ms", "onedrive.live.com", "drive.google.com", "mega.nz", "mega.co.nz",
-	"dropbox.com", "*.dropbox.com",
+	"dropbox.com", "*.dropbox.com", "docs.google.com",
 }
 
 // allLinks matches magnet URIs, ed2k file links and URLs on the share hosts (plus Lanzou's
 // many mirror domains: lanzou*.com). Built from shareHosts.
 var allLinks = func() *regexp.Regexp {
 	var hosts []string
+	for _, r := range routes {
+		hosts = append(hosts, regexp.QuoteMeta(r.host))
+	}
 	for _, h := range shareHosts {
 		q := regexp.QuoteMeta(strings.TrimPrefix(h, "*."))
 		if strings.HasPrefix(h, "*.") {
@@ -45,14 +51,14 @@ var allLinks = func() *regexp.Regexp {
 	hosts = append(hosts, `(?:[\w-]+\.)?lanzou[a-z]?\.com`)
 	host := `(?:www\.)?(?:` + strings.Join(hosts, "|") + `)`
 	return regexp.MustCompile(`(?i)` +
-		`magnet:\?[^\s'"<>]*xt=urn:bt(?:ih|mh):[a-z0-9]+[^\s'"<>]*` +
+		`magnet:\?[^\s'"<>，。]+` +
 		`|ed2k://\|file\|[^|\s]+\|[0-9]+\|[0-9a-f]{32}\|(?:[^\s'"<>]*?\|/)?` +
 		`|https?://` + host + `(?::[0-9]+)?(?:/[^\s'"<>()（）\[\]，。]*)?(?:（访问码[：:][a-z0-9]+）)?`)
 }()
 
 // nearbyCode reads an extraction code (4-6 letters/digits) written after a label such as
 // "提取码：" in the text following a link.
-var nearbyCode = regexp.MustCompile(`(?i)(?:提取码|访问码|提取密码|密码|pwd|code)\s*[：:=]?\s*([a-z0-9]{4,6})(?:[^a-z0-9]|$)`)
+var nearbyCode = regexp.MustCompile(`(?i)(?:提取码|访问码|提取密码|密码|pwd|code)\s*[：:=]?\s*([a-z0-9]{4,8})(?:[^a-z0-9]|$)`)
 
 // ExtractText finds share links in plain text and attaches codes found shortly after each link
 // (bounded by the next link, so a code is never borrowed from a later link).
@@ -119,13 +125,29 @@ func ExtractHTML(sel *goquery.Selection) []Found {
 		seen[key] = len(out)
 		out = append(out, f)
 	}
+	rows := make(map[*html.Node]int)
+	rowInfo := func(a *goquery.Selection) (int, string) {
+		row := a.Closest("tr,li,article,.search-item,.result-item,.list-group-item,.resource-item")
+		if row.Length() == 0 {
+			return 0, ""
+		}
+		n := row.Get(0)
+		if rows[n] == 0 {
+			rows[n] = len(rows) + 1
+		}
+		return rows[n], rowTitle(row)
+	}
 	sel.Find("a[href]").Each(func(_ int, a *goquery.Selection) {
 		href := strings.TrimSpace(a.AttrOr("href", ""))
+		if strings.HasPrefix(href, "//") {
+			href = "https:" + href
+		}
 		l, err := Parse(href)
 		if err != nil {
 			return
 		}
 		f := Found{Link: l, Evidence: "anchor_href", Label: clean(a.Text())}
+		f.Row, f.RowTitle = rowInfo(a)
 		switch {
 		case l.URLCode != "":
 			f.Code, f.CodeEvidence = l.URLCode, "url_param"
@@ -136,23 +158,29 @@ func ExtractHTML(sel *goquery.Selection) []Found {
 			} else if m := nearbyCode.FindStringSubmatch(a.Text()); m != nil {
 				f.Code, f.CodeEvidence = m[1], "anchor_text"
 			} else {
-				// text right after the anchor within its parent block
-				pt := a.Parent().Text()
-				at := a.Text()
-				if i := strings.Index(pt, at); i >= 0 && at != "" {
-					after := cutRunes(pt[i+len(at):], 40)
-					if m := nearbyCode.FindStringSubmatch(after); m != nil {
-						f.Code, f.CodeEvidence = m[1], "nearby_text"
+				// Stop at the next link, even when adjacent anchors have the same label.
+				var after strings.Builder
+				for n := a.Get(0).NextSibling; n != nil && after.Len() < 120; n = n.NextSibling {
+					part := goquery.NewDocumentFromNode(n).Selection
+					if part.Is("a[href], [data-url], [data-source-url], [data-href], [data-clipboard-text]") || part.Find("a[href], [data-url], [data-source-url], [data-href], [data-clipboard-text]").Length() > 0 || allLinks.MatchString(part.Text()) {
+						break
 					}
+					after.WriteString(part.Text())
+				}
+				if m := nearbyCode.FindStringSubmatch(cutRunes(after.String(), 40)); m != nil {
+					f.Code, f.CodeEvidence = m[1], "nearby_text"
 				}
 			}
 		}
 		add(f)
 	})
 	// Links carried in data attributes of buttons (e.g. data-source-url + data-source-password).
-	sel.Find("[data-source-url],[data-url],[data-href],[data-clipboard-text]").Each(func(_ int, s *goquery.Selection) {
-		for _, attr := range []string{"data-source-url", "data-url", "data-href", "data-clipboard-text"} {
+	sel.Find("[data-source-url],[data-url],[data-href],[data-clipboard-text],[data-magnet],[data-link],[data-copy],input[value]").Each(func(_ int, s *goquery.Selection) {
+		for _, attr := range []string{"data-source-url", "data-url", "data-href", "data-clipboard-text", "data-magnet", "data-link", "data-copy", "value"} {
 			v := strings.TrimSpace(s.AttrOr(attr, ""))
+			if strings.HasPrefix(v, "//") {
+				v = "https:" + v
+			}
 			if v == "" {
 				continue
 			}
@@ -161,6 +189,7 @@ func ExtractHTML(sel *goquery.Selection) []Found {
 				continue
 			}
 			f := Found{Link: l, Evidence: "data_attr", Label: clean(s.Text())}
+			f.Row, f.RowTitle = rowInfo(s)
 			if l.URLCode != "" {
 				f.Code, f.CodeEvidence = l.URLCode, "url_param"
 			} else {
@@ -174,7 +203,26 @@ func ExtractHTML(sel *goquery.Selection) []Found {
 			add(f)
 		}
 	})
-	for _, f := range ExtractText(sel.Text()) {
+	// Preserve text-node boundaries so adjacent blocks cannot concatenate
+	// two ids. Scripts, styles and comments are not visible content.
+	var visible strings.Builder
+	var visit func(*html.Node)
+	visit = func(n *html.Node) {
+		if n.Type == html.ElementNode && (n.Data == "script" || n.Data == "style" || n.Data == "noscript") {
+			return
+		}
+		if n.Type == html.TextNode {
+			visible.WriteString(n.Data)
+			visible.WriteByte(' ')
+		}
+		for child := n.FirstChild; child != nil; child = child.NextSibling {
+			visit(child)
+		}
+	}
+	for _, n := range sel.Nodes {
+		visit(n)
+	}
+	for _, f := range ExtractText(visible.String()) {
 		add(f)
 	}
 	return out
@@ -184,4 +232,19 @@ func clean(s string) string {
 	s = strings.ReplaceAll(s, " ", " ")
 	s = strings.Join(strings.Fields(s), " ")
 	return cutRunes(s, 200)
+}
+
+// Only associate headings within the closest row, never the entire listing.
+func rowTitle(row *goquery.Selection) string {
+	heading := row.Find("h1,h2,h3,h4,.title,.entry-title,.name,.subject,[itemprop=name],a[href*='/view/']:not([href*='#'])").First()
+	if heading.Length() > 0 {
+		return clean(heading.Text())
+	}
+	if row.Is("tr") {
+		cell := row.ChildrenFiltered("td").First()
+		if cell.Find("a[href^='magnet:']").Length() == 0 {
+			return clean(cell.Text())
+		}
+	}
+	return ""
 }

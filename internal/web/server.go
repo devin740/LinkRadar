@@ -47,6 +47,7 @@ type Server struct {
 	mu       sync.Mutex
 	cache    swrCache
 	bk       backupState
+	icons    *iconStore
 }
 
 type siteSettings struct {
@@ -63,7 +64,7 @@ type siteSettings struct {
 var _ embed.FS
 
 func New(pool *pgxpool.Pool, cfg *config.Config) (*Server, error) {
-	s := &Server{Pool: pool, Cfg: cfg, Pipeline: ingest.New(pool, ingest.Options{AutoPublish: cfg.AutoPublish, HideAdult: cfg.HideAdult}),
+	s := &Server{icons: newIconStore(pool), Pool: pool, Cfg: cfg, Pipeline: ingest.New(pool, ingest.Options{AutoPublish: cfg.AutoPublish, HideAdult: cfg.HideAdult}),
 		Settings: settings.NewStore(pool, cfg), Metrics: metrics.New(pool)}
 	if err := s.Pipeline.ReloadRules(context.Background()); err != nil {
 		return nil, err
@@ -75,10 +76,14 @@ func New(pool *pgxpool.Pool, cfg *config.Config) (*Server, error) {
 }
 
 var funcs = template.FuncMap{
-	"size":     humanSize,
-	"ago":      ago,
-	"date":     func(t any) string { return fmtTime(t, "2006-01-02") },
-	"datetime": func(t any) string { return fmtTime(t, "2006-01-02 15:04") },
+	"number": number, "shortNum": shortNum,
+	"perOptions":    perOptions,
+	"categoryIcon":  categoryIcon,
+	"languageColor": languageColor,
+	"size":          humanSize,
+	"ago":           ago,
+	"date":          func(t any) string { return fmtTime(t, "2006-01-02") },
+	"datetime":      func(t any) string { return fmtTime(t, "2006-01-02 15:04") },
 	"provider": func(p string) string {
 		if n, ok := linkid.ProviderNames[p]; ok {
 			return n
@@ -200,7 +205,7 @@ var funcs = template.FuncMap{
 				v.Set(kv[i], kv[i+1])
 			}
 		}
-		if e := v.Encode(); e != "" {
+		if e := v.Encode(); e != "" || len(kv) > 0 {
 			return "?" + e
 		}
 		return ""
@@ -423,6 +428,10 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, tit
 	switch path := r.URL.Path; {
 	case path == "/":
 		p.Nav = "home"
+	case path == "/search":
+		p.Nav = "search"
+	case path == "/code/rank":
+		p.Nav = "rank"
 	case strings.HasPrefix(path, "/code"):
 		p.Nav = "code"
 	case path == "/settings":
@@ -466,6 +475,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /sites", s.handleSites)
 	mux.HandleFunc("GET /sites/{id}", s.handleSite)
 	mux.HandleFunc("GET /code", s.handleCode)
+	mux.HandleFunc("GET /code/rank", s.handleCode)
+	mux.HandleFunc("GET /code/{owner}/{repo}", s.handleRepo)
+	mux.HandleFunc("GET /icon/{kind}/{id}", s.handleIcon)
 	mux.HandleFunc("GET /search", s.handleSearch)
 	mux.HandleFunc("GET /r/{id}", s.handleResource)
 	mux.HandleFunc("POST /api/search/online", s.handleOnlineSearchCreate)

@@ -31,6 +31,8 @@ type SitemapConfig struct {
 	CategoryHint    string   `json:"category_hint"`
 	OverlapHours    int      `json:"overlap_hours"`
 	Hosts           []string `json:"hosts"`
+	NewestLast      bool     `json:"newest_last"`
+	ChildPrefix     string   `json:"child_prefix"`
 }
 
 type sitemapAdapter struct {
@@ -108,7 +110,7 @@ type smEntry struct {
 	mod time.Time
 }
 
-func (a *sitemapAdapter) collect(ctx context.Context, env *Env, res *Result, limitChildren int) ([]string, map[string][]smEntry, error) {
+func (a *sitemapAdapter) collect(ctx context.Context, env *Env, res *Result, start, limitChildren int) ([]string, map[string][]smEntry, error) {
 	resp, err := env.Get(ctx, a.cfg.SitemapURL, "")
 	res.Stats.Requests++
 	if err != nil {
@@ -130,11 +132,30 @@ func (a *sitemapAdapter) collect(ctx context.Context, env *Env, res *Result, lim
 		return children, entries, nil
 	}
 	for _, s := range d.Sitemaps {
-		children = append(children, strings.TrimSpace(s.Loc))
+		loc := strings.TrimSpace(s.Loc)
+		if strings.HasPrefix(loc, a.cfg.ChildPrefix) {
+			children = append(children, loc)
+		}
 	}
 	sort.Strings(children) // stable order for the backfill cursor
+	if a.cfg.NewestLast {
+		// Numeric shard suffixes, e.g. disk-9.xml sorts before disk-10.xml.
+		sort.SliceStable(children, func(i, j int) bool {
+			if len(children[i]) != len(children[j]) {
+				return len(children[i]) < len(children[j])
+			}
+			return children[i] < children[j]
+		})
+		if start < 0 {
+			start = max(0, len(children)-limitChildren)
+		}
+	}
+	start = max(start, 0)
 	for i, ch := range children {
-		if limitChildren > 0 && i >= limitChildren {
+		if i < start {
+			continue
+		}
+		if limitChildren > 0 && i >= start+limitChildren {
 			break
 		}
 		r, err := env.Get(ctx, ch, "")
@@ -180,31 +201,36 @@ func (a *sitemapAdapter) Discover(ctx context.Context, env *Env, mode string, ra
 		res.Cursor, _ = json.Marshal(cur)
 		return res, nil
 	}
-	children, entries, err := a.collect(ctx, env, res, env.Source.PageBudget)
-	if err != nil && len(entries) == 0 {
+	start := -1
+	if mode == "backfill" {
+		start = max(0, cur.Child)
+		cur.Child = start
+		cur.Offset = max(cur.Offset, 0)
+	}
+	children, entries, err := a.collect(ctx, env, res, start, max(1, env.Source.PageBudget))
+	if err != nil {
 		res.ZeroReason = ZeroReasonFor(err)
 		res.Cursor = raw
 		return res, err
 	}
 	var work []smEntry
+	var checkpoints []sitemapCursor
 	if mode == "backfill" {
+		// Store a checkpoint for each staged candidate rather than advancing
+		// past unprocessed URLs when the detail budget runs out.
 		for cur.Child < len(children) && len(work) < itemBudget*3 {
-			list := entries[children[cur.Child]]
-			if list == nil && cur.Child >= env.Source.PageBudget && env.Source.PageBudget > 0 {
-				break // not loaded this run
-			}
-			for cur.Offset < len(list) && len(work) < itemBudget*3 {
-				work = append(work, list[cur.Offset])
-				cur.Offset++
+			list, loaded := entries[children[cur.Child]]
+			if !loaded {
+				break
 			}
 			if cur.Offset >= len(list) {
 				cur.Child++
 				cur.Offset = 0
+				continue
 			}
-		}
-		if cur.Child >= len(children) {
-			cur.Done = true
-			res.Done = true
+			checkpoints = append(checkpoints, cur)
+			work = append(work, list[cur.Offset])
+			cur.Offset++
 		}
 	} else {
 		cutoff := cur.MaxLastMod.Add(-time.Duration(a.cfg.OverlapHours) * time.Hour)
@@ -220,7 +246,8 @@ func (a *sitemapAdapter) Discover(ctx context.Context, env *Env, mode string, ra
 	res.Stats.ListItems = len(work)
 	processedAll := true
 	var maxMod time.Time
-	for _, e := range work {
+	var stopErr error
+	for i, e := range work {
 		key := e.loc
 		k, known := env.Known(ctx, key)
 		if known && k.FetchState != "failed" && (e.mod.IsZero() || !k.LastFetched.Before(e.mod)) {
@@ -230,7 +257,10 @@ func (a *sitemapAdapter) Discover(ctx context.Context, env *Env, mode string, ra
 			}
 			continue
 		}
-		if res.Stats.DetailPages >= itemBudget {
+		if res.Stats.DetailPages+res.Stats.DetailErrors >= itemBudget {
+			if mode == "backfill" {
+				cur = checkpoints[i]
+			}
 			processedAll = false
 			res.Partial = true
 			break
@@ -243,7 +273,11 @@ func (a *sitemapAdapter) Discover(ctx context.Context, env *Env, mode string, ra
 			res.Stats.DetailErrors++
 			res.Items = append(res.Items, ItemFetch{ItemKey: key, PageURL: e.loc, State: "failed", Error: err.Error()})
 			processedAll = false
-			if fetchStop(err) {
+			if fetchStop(err) || ctx.Err() != nil {
+				stopErr = err
+				if mode == "backfill" {
+					cur = checkpoints[i]
+				}
 				res.Partial = true
 				break
 			}
@@ -269,6 +303,10 @@ func (a *sitemapAdapter) Discover(ctx context.Context, env *Env, mode string, ra
 		res.Items = append(res.Items, ItemFetch{ItemKey: key, PageURL: e.loc, Title: d.Title, State: "ok"})
 		res.Stats.Links += len(c.Links)
 	}
+	if mode == "backfill" && cur.Child >= len(children) {
+		cur.Done = true
+		res.Done = true
+	}
 	if mode != "backfill" && processedAll && maxMod.After(cur.MaxLastMod) {
 		cur.MaxLastMod = maxMod
 	}
@@ -286,7 +324,10 @@ func (a *sitemapAdapter) Discover(ctx context.Context, env *Env, mode string, ra
 			res.ZeroReason = ZeroNoLinks
 		}
 	}
-	return res, nil
+	if stopErr != nil {
+		res.ZeroReason = ZeroReasonFor(stopErr)
+	}
+	return res, stopErr
 }
 
 func (a *sitemapAdapter) detail(ctx context.Context, env *Env, u string, res *Result) (Detail, error) {
@@ -401,10 +442,27 @@ func parseFeed(body []byte) ([]feedItem, error) {
 							}
 						}
 					}
+					if name == "attr" {
+						var k, v string
+						for _, attr := range t.Attr {
+							switch attr.Name.Local {
+							case "name":
+								k = strings.ToLower(attr.Value)
+							case "value":
+								v = attr.Value
+							}
+						}
+						switch k {
+						case "magneturl", "infohash", "seeders", "leechers", "size":
+							cur[k] = v
+						}
+					}
 					if name == "enclosure" {
 						for _, at := range t.Attr {
 							if at.Name.Local == "url" {
 								cur["enclosure"] = at.Value
+							} else if at.Name.Local == "length" {
+								cur["length"] = at.Value
 							}
 						}
 					}
@@ -445,6 +503,9 @@ type rssCursor struct {
 var reHumanSize = regexp.MustCompile(`(?i)^\s*([0-9.]+)\s*([KMGT]?i?B)\s*$`)
 
 func parseHumanSize(s string) int64 {
+	if n, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64); err == nil && n > 0 {
+		return n
+	}
 	m := reHumanSize.FindStringSubmatch(s)
 	if m == nil {
 		return 0
@@ -497,13 +558,17 @@ func (a *rssAdapter) Discover(ctx context.Context, env *Env, mode string, raw js
 		if guid == "" {
 			continue
 		}
+		if a.id == "mikan-rss" && it["link"] != "" {
+			guid = it["link"]
+		}
 		newGUIDs = append(newGUIDs, guid)
 		if seen[guid] {
 			res.Stats.Skipped++
 			continue
 		}
+		seen[guid] = true
 		res.Stats.NewItems++
-		c := ingest.Candidate{SourceID: a.id, ItemKey: guid, PageURL: firstNonEmpty(it["guid"], it["link"]), Title: it["title"],
+		c := ingest.Candidate{SourceID: a.id, ItemKey: guid, PageURL: firstNonEmpty(it["link"], it["guid"]), Title: it["title"],
 			SourceCategory: joinHints(firstNonEmpty(it["category"]), a.cfg.CategoryHint)}
 		if u, err := url.Parse(c.PageURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 			c.PageURL = a.cfg.FeedURL + "#" + guid
@@ -521,8 +586,25 @@ func (a *rssAdapter) Discover(ctx context.Context, env *Env, mode string, raw js
 				}
 			}
 		}
-		for _, k := range []string{"magnetURI", "magnetUri", "link", "enclosure"} {
-			if v := it[k]; strings.HasPrefix(strings.ToLower(v), "magnet:") {
+		// Mikan's episode path and enclosure agree on the BTIH. Never
+		// infer a magnet from an arbitrary 40-character URL on other hosts.
+		if a.id == "mikan-rss" {
+			if h, ok := linkid.NormalizeBTIH(strings.TrimPrefix(it["link"], "https://mikanani.me/Home/Episode/")); ok &&
+				strings.HasPrefix(it["enclosure"], "https://mikanani.me/Download/") && strings.HasSuffix(it["enclosure"], "/"+h+".torrent") {
+				it["infohash"] = h
+			}
+		}
+		if a.id == "academic-rss" {
+			switch it["category"] {
+			case "Course":
+				c.SourceCategory = "课程"
+			case "Dataset":
+				c.SourceCategory = "数据集"
+			}
+		}
+		for _, k := range []string{"magnetURI", "magnetUri", "magneturl", "link", "enclosure"} {
+			v := it[k]
+			if parsed, err := linkid.Parse(v); err == nil && !(parsed.Provider == linkid.Direct && (it["infohash"] != "" || it["infoHash"] != "")) {
 				c.Links = append(c.Links, ingest.CandidateLink{URI: v, Evidence: "rss_" + k})
 			}
 		}
@@ -531,7 +613,7 @@ func (a *rssAdapter) Discover(ctx context.Context, env *Env, mode string, raw js
 				c.Links = append(c.Links, ingest.CandidateLink{URI: "magnet:?xt=urn:btih:" + hx + "&dn=" + url.QueryEscape(it["title"]), Evidence: "rss_infohash"})
 			}
 		}
-		if sz := parseHumanSize(it["size"]); sz > 0 {
+		if sz := parseHumanSize(firstNonEmpty(it["size"], it["length"])); sz > 0 {
 			c.Meta.Size = sz
 		}
 		if s, err := strconv.Atoi(it["seeders"]); err == nil && it["seeders"] != "" {
@@ -557,7 +639,7 @@ func (a *rssAdapter) Discover(ctx context.Context, env *Env, mode string, raw js
 			newGUIDs = append(newGUIDs, g)
 		}
 	}
-	cur.GUIDs = newGUIDs
+	cur.GUIDs = newGUIDs[:min(len(newGUIDs), a.cfg.KeepGUIDs)]
 	cur.LastRunAt = time.Now().UTC()
 	res.Cursor, _ = json.Marshal(cur)
 	res.Stats.Candidates = len(res.Candidates)

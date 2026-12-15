@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/devin740/LinkRadar/internal/classify"
+	"github.com/devin740/LinkRadar/internal/linkid"
 	"strings"
 	"time"
 
@@ -113,6 +114,35 @@ func scanCards(rows interface {
 	return out, nil
 }
 
+// Exact link lookups use the unique provider/identity index. They are
+// deliberately local: share passwords and magnet trackers are not keywords.
+func linkQuery(q string) (linkid.Link, bool) {
+	q = strings.TrimSpace(q)
+	if hash, ok := linkid.NormalizeBTIH(q); ok {
+		q = "magnet:?xt=urn:btih:" + hash
+	}
+	low := strings.ToLower(q)
+	if strings.HasPrefix(low, "btih:") || strings.HasPrefix(low, "btmh:") {
+		q = "magnet:?xt=urn:" + q
+	}
+	l, err := linkid.Parse(q)
+	if err != nil && (strings.Contains(q, "://") || strings.Contains(low, "magnet:")) {
+		// A share copied from a post often has a heading and a password.
+		if links := linkid.ExtractText(q); len(links) == 1 {
+			return links[0].Link, true
+		}
+	}
+	return l, err == nil
+}
+
+func localOnly(q string) bool {
+	if _, ok := linkQuery(q); ok {
+		return true
+	}
+	l := strings.ToLower(strings.TrimSpace(q))
+	return strings.Contains(l, "://") || strings.Contains(l, "magnet:")
+}
+
 func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	if f.PerPage <= 0 || f.PerPage > 100 {
 		f.PerPage = 24
@@ -133,7 +163,9 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	where = append(where, "r.status = ANY("+arg(statuses)+")")
 	rank := "0"
 	res := &Listing{Filter: f, Page: f.Page}
-	if strings.TrimSpace(f.Query) != "" {
+	if l, ok := linkQuery(f.Query); ok {
+		where = append(where, "r.id IN (SELECT resource_id FROM resource_links WHERE status='active' AND provider="+arg(l.Provider)+" AND identity="+arg(l.Identity)+")")
+	} else if strings.TrimSpace(f.Query) != "" {
 		q := textsearch.ParseQuery(f.Query)
 		if q.Empty() {
 			res.Empty = true
@@ -181,7 +213,7 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		order = "r.content_updated_at DESC, r.id DESC"
 	case "relevance", "":
 		if rank != "0" {
-			order = rank + " DESC, r.content_updated_at DESC"
+			order = rank + " DESC, r.content_updated_at DESC, r.id DESC"
 		}
 	}
 	// Counting is capped so that broad queries stay fast.
@@ -193,8 +225,13 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		res.Total, res.Capped = capN, true
 	}
 	res.Pages = (res.Total + f.PerPage - 1) / f.PerPage
+	res.Page = min(res.Page, max(1, res.Pages))
+	if rank != "0" && (f.Sort == "" || f.Sort == "relevance") {
+		q := arg(strings.TrimSpace(f.Query))
+		order = "CASE WHEN lower(r.title)=lower(" + q + ") THEN 2 WHEN strpos(lower(r.title),lower(" + q + "))>0 THEN 1 ELSE 0 END DESC, " + order
+	}
 	rows, err := s.Pool.Query(ctx, `SELECT `+cardCols+` FROM resources r JOIN categories c ON c.slug=r.category WHERE `+w+
-		` ORDER BY `+order+fmt.Sprintf(" LIMIT %d OFFSET %d", f.PerPage, (f.Page-1)*f.PerPage), args...)
+		` ORDER BY `+order+fmt.Sprintf(" LIMIT %d OFFSET %d", f.PerPage, (res.Page-1)*f.PerPage), args...)
 	if err != nil {
 		return nil, err
 	}

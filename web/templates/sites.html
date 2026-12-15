@@ -1,13 +1,13 @@
 {{define "sites.html"}}{{template "top" .}}
 {{with .Data}}
-<section class="dir-hero">
+<section class="catalog-head">
   <div>
     <h1>{{t "网址"}}</h1>
     <p class="sub">{{tf "全网爬虫自动发现、读取并分类整理的网站：已收录 %d 个，其中 %d 个发现了资源链接；近 24 小时新发现 %d 个，抓取 %d 页" .Stats.Sites .Stats.ResourceSites .Stats.New24h .Stats.Crawled24h}}</p>
   </div>
-  <form class="dir-search" action="/sites" method="get" role="search">
+  <form class="catalog-search" action="/sites" method="get" role="search">
     <label class="sr" for="sq">{{t "搜索网站"}}</label>
-    <input id="sq" type="search" name="q" value="{{.Filter.Query}}" placeholder="{{t "搜索网站名称、域名、简介…"}}" maxlength="60">
+    {{template "icon-search"}}<input id="sq" type="search" name="q" value="{{.Filter.Query}}" placeholder="{{t "搜索网站名称、域名、简介…"}}" maxlength="60">
     {{if .Filter.Category}}<input type="hidden" name="cat" value="{{.Filter.Category}}">{{end}}
     <button class="primary" type="submit">{{t "搜索"}}</button>
   </form>
@@ -27,6 +27,7 @@
     <div class="dir-head">
       <h2>{{if .Filter.Query}}「{{.Filter.Query}}」{{else if .CatName}}{{.CatIcon}} {{t .CatName}}{{else if .Filter.Resource}}{{t "有资源链接的网站"}}{{else if .Filter.Tag}}#{{.Filter.Tag}}{{else}}{{t "全部网站"}}{{end}}
         <small>{{compact .Listing.Total}}{{if .Listing.Capped}}+{{end}}</small></h2>
+      {{template "pagesize" (dict "Q" $.Query "Size" .Listing.Filter.PerPage)}}
       <nav class="sort-tabs" aria-label="{{t "排序"}}">
         <a href="{{qs $.Query "sort" "" "page" ""}}" {{if not .Filter.Sort}}aria-current="true"{{end}}>{{if .Filter.Query}}{{t "相关度"}}{{else}}{{t "热门"}}{{end}}</a>
         <a href="{{qs $.Query "sort" "new" "page" ""}}" {{if eq .Filter.Sort "new"}}aria-current="true"{{end}}>{{t "最新收录"}}</a>
@@ -41,6 +42,7 @@
     {{template "sitecards" .Listing.Cards}}
     {{template "pager" (dict_pager .Listing $.Query)}}
   {{else}}
+    <div class="dir-head"><a href="/sites?sort=">{{t "全部网站"}} →</a>{{template "pagesize" (dict "Q" $.Query "Size" .Filter.PerPage)}}</div>
     {{if .Tags}}<section class="section" style="margin-top:0"><div class="section-head"><h2>{{t "热门标签"}}</h2></div>
       <div class="facet-chips tag-cloud">{{range .Tags}}<a href="/sites?tag={{.Value}}" class="chip">#{{.Value}} <small>{{.Count}}</small></a>{{end}}</div></section>{{end}}
     {{if .ResourceSites.Cards}}<section class="section"><div class="section-head"><h2>{{t "资源站点"}}</h2><span class="sub faint">{{t "页面上发现了网盘或磁力链接"}}</span><a class="more" href="/sites?resource=1&sort=resource">{{t "查看全部"}} →</a></div>

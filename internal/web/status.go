@@ -86,6 +86,8 @@ func (s *Server) handleStatusAPI(w http.ResponseWriter, r *http.Request) {
 			}
 			return agoIn(lang, *o.LastRun)
 		}(), "sources_ok": o.SourcesOK, "sources_enabled": o.SourcesTotal,
+		"discovered_sites": o.DiscoveredSites, "pending_sites": o.PendingSites, "web_sites": o.WebSites, "resource_sites": o.ResourceSites,
+		"crawl_queue": o.CrawlQueue, "pages_day": o.PagesDay, "pages_hour": o.PagesHour,
 		"workers_alive": o.WorkersAlive, "sources": srcs, "hourly": o.Hourly,
 	})
 }

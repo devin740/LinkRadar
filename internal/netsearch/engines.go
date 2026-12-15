@@ -23,6 +23,9 @@ import (
 // All returns every built-in engine.
 func All() []Engine {
 	return []Engine{
+		magnetSearch{"xcili", "ØMagnet xcili.net", "https://xcili.net/", "search?q=", 2 * time.Second},
+		magnetSearch{"lemonto", "磁力柠檬 lemonto.top", "https://lemonto.top/", "search?keyword=", 3 * time.Second},
+		magnetSearch{"nyaa", "Nyaa nyaa.si", "https://nyaa.si/", "?f=0&c=0_0&q=", 5 * time.Second},
 		&melost{}, &yunso{}, &meitizy{}, &xykmovie{}, &lou1{},
 		&listDetail{id: "dyyjpro", name: "电影云集 dyyjpro.com", home: "https://dyyjpro.com/", search: "https://dyyjpro.com/?cat=&s=%s",
 			item: "article.post-item", titleSel: "h2.entry-title a", catSel: "span.meta-cat-dot a", content: "article.post-content"},

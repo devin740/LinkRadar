@@ -538,7 +538,7 @@ func (s *Server) adminSample(w http.ResponseWriter, r *http.Request) {
 func (s *Server) adminResources(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	f := filterFromQuery(r.URL.Query())
-	f.PerPage = 50
+	f.PerPage = pageSize(r, 50)
 	st := r.URL.Query().Get("status")
 	switch st {
 	case "":

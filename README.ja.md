@@ -38,7 +38,7 @@
     <th width="33%">🔍 検索</th>
   </tr>
   <tr valign="top">
-    <td>425 のシードサイトから 24 時間 Web をクロールし、新しいサイトを自ら発見。sitemap とフィードを読み、JavaScript ページを描画し、GitHub も収集します。</td>
+    <td>503 のシード URLから 24 時間 Web をクロールし、新しいサイトを自ら発見。sitemap とフィードを読み、JavaScript ページを描画し、GitHub も収集します。</td>
     <td>25 以上のクラウドドライブ、マグネット、ed2k、直接ダウンロードのリンクを抽出し、共有 ID で重複排除。40 以上のカテゴリ（コードは 214）に分類し、リンクが生きているかを確認します。</td>
     <td>自前のインデックスからミリ秒で応答しつつ、ライブ Web 検索を並行実行。12 言語の Web UI、AI エージェント向け MCP サーバー、JSON API を備えます。</td>
   </tr>
@@ -46,7 +46,7 @@
 
 <div align="center">
 
-シードサイト **425** · リンク提供元 **25+** · カテゴリ **40+** · コードカテゴリ **214** · 対応言語 **12** · ページ応答 **10–40 ms** · インストールは **1** コマンド
+シード URL **503** · リンク提供元 **35+** · カテゴリ **40+** · コードカテゴリ **214** · 対応言語 **12** · ページ応答 **10–40 ms** · インストールは **1** コマンド
 
 </div>
 
@@ -54,7 +54,7 @@
 
 ### 🕷️ 眠らないクローラー
 
-- **24 時間止まらない Web クローラー**：特定のサイトに依存しません。425 の内蔵シードから新しいサイトを自ら発見し、robots.txt とサイトごとのアクセス間隔を守り、sitemap と RSS/Atom フィードを読み、リソースの多いサイトほど深く頻繁に巡回します。
+- **24 時間止まらない Web クローラー**：特定のサイトに依存しません。503 の内蔵シードから新しいサイトを自ら発見し、robots.txt とサイトごとのアクセス間隔を守り、sitemap と RSS/Atom フィードを読み、リソースの多いサイトほど深く頻繁に巡回します。
 - **あらゆるリンク形式**：25 以上のクラウドドライブ（Baidu、Quark、Aliyun、115、123、PikPak、OneDrive、Google Drive、MEGA、Dropbox など）、マグネット（BTIH v1/v2）、ed2k、そして通常の直接ダウンロード（アーカイブ、インストーラー、ISO、APK、電子書籍、音声・動画、`thunder://`）。
 - **オープンソースコードレーダー**：GitHub の公開リポジトリを継続的に収集（スター数と日付の範囲を分割して 1,000 件の上限を突破）し、214 カテゴリ・3 階層に整理。毎日スターを記録し、今週伸びているプロジェクトを可視化します。
 - **リアルタイム運用ビュー**：クロールのライブコンソール、48 時間の推移、ソースごとの健全性、CPU・メモリ・ディスク・ネットワーク・データベース使用量。公開ステータスページはいつでも無効化できます。
@@ -101,7 +101,7 @@ curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/ins
 | オプション | 既定値 | 説明 |
 | --- | --- | --- |
 | `LINKRADAR_DIR` | `~/linkradar` | インストール先 |
-| `LR_HTTP_PORT` | `8080` | Web ポート |
+| `LR_HTTP_PORT` | `7373` | Web ポート |
 | `LINKRADAR_REF` | `main` | インストールするブランチまたはタグ |
 | `LINKRADAR_BUILD` | `0` | `1` = ソースからビルド |
 
@@ -117,7 +117,7 @@ git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
 docker compose up -d     # --build を付けるとソースからビルド
 ```
 
-`http://<server>:8080` を開きます。管理画面は `/admin` です。初回ログインは **admin / linkradar** で、すぐに新しいパスワードの設定を求められます。
+`http://<server>:7373` を開きます。管理画面は `/admin` です。初回ログインは **admin / linkradar** で、すぐに新しいパスワードの設定を求められます。
 
 <details>
 <summary><b>アップグレード・バックアップ・アンインストール</b></summary>
@@ -139,7 +139,7 @@ docker compose down -v                                           # データを�
 ```mermaid
 flowchart LR
     subgraph Discover
-      A[Web crawler<br/>425 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      A[Web crawler<br/>503 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
       B[Live web search] --> S
       C[GitHub harvester] --> R[(Repos & stars)]
     end
@@ -162,7 +162,7 @@ Streamable HTTP で任意の MCP クライアント（Claude Desktop、Claude Co
 ```json
 {
   "mcpServers": {
-    "linkradar": { "url": "http://<server>:8080/mcp" }
+    "linkradar": { "url": "http://<server>:7373/mcp" }
   }
 }
 ```
@@ -170,9 +170,9 @@ Streamable HTTP で任意の MCP クライアント（Claude Desktop、Claude Co
 ツール：`search_resources`、`get_resource`、`list_categories`、`search_sites`。同じデータを JSON でも取得できます：
 
 ```bash
-curl "http://<server>:8080/api/v1/search?q=ubuntu&limit=10"
-curl "http://<server>:8080/api/v1/resources/123"
-curl "http://<server>:8080/api/v1/categories"
+curl "http://<server>:7373/api/v1/search?q=ubuntu&limit=10"
+curl "http://<server>:7373/api/v1/resources/123"
+curl "http://<server>:7373/api/v1/categories"
 ```
 
 アクセスは読み取り専用でクライアントごとにレート制限され、管理画面からアクセストークンを必須にできます。詳細はインスタンスの `/ai` ページを参照してください。

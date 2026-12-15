@@ -11,7 +11,9 @@ docker compose up -d --build      # 构建 linkradar 镜像，启动 postgres / 
 docker compose ps                 # migrate 应为 Exited (0)，web healthy
 ```
 
-访问 `http://<服务器>:8080/`，后台 `/admin`。另建管理员 / 重置口令：
+新安装的宿主机端口默认为 `7373`，容器内部仍监听 `8080`。安装脚本会保留已有 `.env` 的 `LR_HTTP_PORT`。若端口冲突，可把它改为本机空闲的端口，执行 `docker compose up -d web` 并同步调整反向代理、书签和 MCP 地址。直接运行二进制时用 `LR_LISTEN` 配置监听地址。
+
+访问 `http://<服务器>:7373/`，后台 `/admin`。另建管理员 / 重置口令：
 
 ```bash
 docker compose run --rm migrate admin create --username alice
@@ -28,7 +30,7 @@ docker compose run --rm migrate admin reset --username admin
 
 | 端口 | 服务 | 是否公开 |
 | --- | --- | --- |
-| 8080/tcp（`LR_HTTP_PORT`） | web | 是（建议放在 HTTPS 反向代理后，设置 `LR_PUBLIC_URL=https://...` 与 `LR_TRUST_PROXY=true`） |
+| 7373/tcp（`LR_HTTP_PORT`） | web | 是（建议放在 HTTPS 反向代理后，设置 `LR_PUBLIC_URL=https://...` 与 `LR_TRUST_PROXY=true`） |
 | 5432 PostgreSQL | 内部 | **否**，只在 compose 内部网络 |
 
 只想绑定本机（例如前面有 nginx）：`.env` 中 `LR_HTTP_BIND=127.0.0.1`。

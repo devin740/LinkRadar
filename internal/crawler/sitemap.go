@@ -83,12 +83,12 @@ func (c *Crawler) sitemapPages(ctx context.Context, home *url.URL, rb *Robots, i
 		sm := queue[0]
 		queue = queue[1:]
 		su, err := url.Parse(sm)
-		if err != nil || seen[sm] || HostKey(su) != hostKey {
+		if err != nil || seen[sm] || !strings.EqualFold(su.Host, home.Host) || !rb.Allowed(su.RequestURI()) {
 			continue
 		}
 		seen[sm] = true
 		files++
-		resp, err := c.Fetch.Do(ctx, sm, fetch.Options{Timeout: 20 * time.Second, RequestInterval: interval, MaxWait: 10 * time.Second, MaxBytes: 20 << 20})
+		resp, err := c.Fetch.Do(ctx, sm, fetch.Options{AllowedHosts: []string{home.Hostname()}, Timeout: 20 * time.Second, RequestInterval: interval, MaxWait: 10 * time.Second, MaxBytes: 20 << 20})
 		if err != nil || resp.Status != 200 {
 			continue
 		}
@@ -137,7 +137,11 @@ func (c *Crawler) feedPages(ctx context.Context, home *url.URL, feeds []string, 
 		if i >= 2 || len(out) >= limit || ctx.Err() != nil {
 			break
 		}
-		resp, err := c.Fetch.Do(ctx, f, fetch.Options{Timeout: 15 * time.Second, RequestInterval: interval, MaxWait: 10 * time.Second, MaxBytes: 5 << 20})
+		u, err := url.Parse(f)
+		if err != nil || u.Host != home.Host || !rb.Allowed(u.RequestURI()) {
+			continue
+		}
+		resp, err := c.Fetch.Do(ctx, f, fetch.Options{AllowedHosts: []string{home.Hostname()}, Timeout: 15 * time.Second, RequestInterval: interval, MaxWait: 10 * time.Second, MaxBytes: 5 << 20})
 		if err != nil || resp.Status != 200 {
 			continue
 		}
@@ -155,4 +159,19 @@ func (c *Crawler) feedPages(ctx context.Context, home *url.URL, feeds []string, 
 		}
 	}
 	return out
+}
+
+// Feed endpoints intentionally end in .xml or /feed/ and cannot go through
+// Normalize, which filters those paths from the HTML frontier.
+func feedURL(base *url.URL, href string) string {
+	href = strings.TrimSpace(href)
+	if href == "" || len(href) > 1000 {
+		return ""
+	}
+	u, err := base.Parse(href)
+	if err != nil || u.User != nil || u.Host != base.Host || (u.Scheme != "http" && u.Scheme != "https") {
+		return ""
+	}
+	u.Fragment = ""
+	return u.String()
 }

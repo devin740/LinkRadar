@@ -16,6 +16,7 @@ package sources
 import (
 	"context"
 	"encoding/json"
+	"net/url"
 	"time"
 
 	"github.com/devin740/LinkRadar/internal/fetch"
@@ -87,12 +88,13 @@ type KnownItem struct {
 
 // Env gives adapters access to the fetcher and crawl bookkeeping.
 type Env struct {
-	Fetch      *fetch.Fetcher
-	Source     Source
-	Lane       string // interactive | background
-	Known      func(ctx context.Context, itemKey string) (KnownItem, bool)
-	SaveSample func(url string, status int, body []byte, reason string)
-	Logf       func(format string, args ...any)
+	Fetch       *fetch.Fetcher
+	CheckRobots func(context.Context, *url.URL, time.Duration) (time.Duration, error)
+	Source      Source
+	Lane        string // interactive | background
+	Known       func(ctx context.Context, itemKey string) (KnownItem, bool)
+	SaveSample  func(url string, status int, body []byte, reason string)
+	Logf        func(format string, args ...any)
 	// Emit hands candidates to the caller as soon as they are produced (for progressive
 	// sources); may be nil, in which case adapters return them in Result.
 	Emit func(ctx context.Context, cands []ingest.Candidate) error
@@ -104,9 +106,20 @@ func (e *Env) Get(ctx context.Context, url string, referer string) (*fetch.Respo
 	if e.Lane == "interactive" {
 		maxWait = 20 * time.Second
 	}
+	interval := e.Source.RequestInterval()
+	if e.CheckRobots != nil {
+		u, err := e.Fetch.ValidateURL(url, allowedHosts(e.Source))
+		if err != nil {
+			return nil, err
+		}
+		interval, err = e.CheckRobots(ctx, u, interval)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return e.Fetch.Do(ctx, url, fetch.Options{
 		Timeout:         e.Source.Timeout(),
-		RequestInterval: e.Source.RequestInterval(),
+		RequestInterval: interval,
 		MaxWait:         maxWait,
 		AllowedHosts:    allowedHosts(e.Source),
 		Referer:         referer,

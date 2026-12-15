@@ -68,7 +68,8 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	recent, err := s.list(ctx, Filter{Sort: "new", PerPage: 40, Public: true})
+	per := pageSize(r, 20)
+	recent, err := s.list(ctx, Filter{Sort: "new", PerPage: min(100, per*2), Public: true})
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -78,7 +79,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	lang, _ := langOf(r)
 	o, _ := s.overview(ctx, st.CollectionPaused)
 	s.render(w, r, "home", "", map[string]any{
-		"Categories": cats, "Recent": distinctCards(recent.Cards, 18), "Updated": distinctCards(updated.Cards, 8), "Stats": s.libraryStats(ctx), "Providers": s.providers(ctx),
+		"Categories": cats, "PerPage": per, "Recent": distinctCards(recent.Cards, per), "Updated": distinctCards(updated.Cards, 8), "Stats": s.libraryStats(ctx), "Providers": s.providers(ctx),
 		"Overview": o, "Hot": s.hotSearches(ctx, 12), "PublicStatus": st.PublicStatus,
 		"Activity": s.activity(ctx).Localized(lang), "OnlineSearch": st.OnlineSearchEnabled, "Engines": s.engineCount(ctx), "Collect": s.collectStats(ctx),
 	})
@@ -149,7 +150,7 @@ func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := filterFromQuery(r.URL.Query())
-	f.PerPage = s.st(ctx).PageSize
+	f.PerPage = pageSize(r, s.st(ctx).PageSize)
 	f.Category = strings.Join(members, ",")
 	f.Public = true
 	f.Query = ""
@@ -194,10 +195,15 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	st := s.st(ctx)
 	f := filterFromQuery(r.URL.Query())
-	f.PerPage = st.PageSize
+	f.PerPage = pageSize(r, st.PageSize)
 	f.Public = true
-	if utf8.RuneCountInString(f.Query) > 60 {
-		f.Query = string([]rune(f.Query)[:60])
+	limit := 60
+	local := localOnly(f.Query)
+	if local {
+		limit = 4096
+	}
+	if utf8.RuneCountInString(f.Query) > limit {
+		f.Query = string([]rune(f.Query)[:limit])
 	}
 	// Live refreshes of the result list (sent by the page while its online search runs) only
 	// read the database: they never start upstream work and do not count as a search.
@@ -213,7 +219,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	// Online search runs by default for every keyword search: the page starts (or reuses) a
 	// durable search task and refreshes its list as the worker files new results.
 	var online onlineState
-	if f.Query != "" && !textsearch.ParseQuery(f.Query).Empty() && st.OnlineSearchEnabled {
+	if f.Query != "" && !local && !textsearch.ParseQuery(f.Query).Empty() && st.OnlineSearchEnabled {
 		online.Enabled = true
 		if partial || f.Page > 1 {
 			online.TaskID, online.Status = s.findOnlineTask(ctx, queryKey(f.Query))
@@ -229,7 +235,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if f.Query != "" && f.Page == 1 && !l.Empty && !partial {
+	if f.Query != "" && !local && f.Page == 1 && !l.Empty && !partial {
 		s.recordSearch(ctx, f.Query, l.Total)
 	}
 	cats, _ := s.publicCategories(ctx)
@@ -424,7 +430,7 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		q = strings.TrimSpace(body.Q)
 	}
-	if n := utf8.RuneCountInString(q); n == 0 || n > 40 || textsearch.ParseQuery(q).Empty() {
+	if n := utf8.RuneCountInString(q); n == 0 || n > 40 || localOnly(q) || textsearch.ParseQuery(q).Empty() {
 		writeJSON(w, 400, map[string]string{"error": "关键词无效（1-40 个字符）"})
 		return
 	}

@@ -208,7 +208,7 @@ body.site { font-size: 15px; }
 @media (max-width: 960px) {
   .home-grid, .detail-grid { grid-template-columns: 1fr; }
 }
-@media (max-width: 1220px) {
+@media (max-width: 1000px) {
   .nav-toggle { display: inline-flex; }
   .primary-nav { display: none; position: absolute; top: 60px; left: 0; right: 0; flex-direction: column; align-items: stretch; padding: 8px 12px 12px;
     background: var(--surface); border-bottom: 1px solid var(--line); box-shadow: var(--shadow-lg); }
@@ -307,7 +307,7 @@ body.site { font-size: 15px; }
 .mega-col a { color: var(--text-2); font-size: .86rem; padding: 3px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mega-col a:hover { color: var(--accent); text-decoration: none; }
 .mega-col .mega-h { color: var(--text); font-weight: 600; font-size: .9rem; margin-bottom: 2px; }
-@media (max-width: 1220px) {
+@media (max-width: 1000px) {
   .mega { display: none; }
   .nav-item { display: block; }
   .nav-item > a { display: block; padding: 10px 12px; }
@@ -316,7 +316,7 @@ body.site { font-size: 15px; }
 .primary-nav .mega a:hover { background: none; }
 .primary-nav .mega .mega-all { padding: 0; }
 .search-hint.left { justify-content: flex-start; margin-top: 10px; }
-@media (min-width: 1221px) { .primary-nav { overflow: visible; } }
+@media (min-width: 1001px) { .primary-nav { overflow: visible; } }
 tr.pinned td { background: color-mix(in srgb, var(--accent-weak) 45%, transparent); }
 
 /* compact live strip on the home page (full console is on /status) */

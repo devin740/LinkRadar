@@ -16,6 +16,6 @@
 {{range .Items}}<tr><td>{{.ID}}</td><td>{{.Title}}<br><small class="muted">{{.ItemKey}}</small></td><td>{{.State}}</td>
 <td>{{with .Result}}{{stat . "status"}}{{with stat . "resource_id"}}{{if ne (printf "%v" .) "0"}} → <a href="/admin/resources/{{.}}">资源 {{.}}</a>{{end}}{{end}}{{end}}</td><td class="small">{{.Error}}</td></tr>{{end}}
 </tbody></table>
-<p class="muted small">聚合搜索、全网爬虫、DHT 同步这类来源按页直接入库（先入库后推进游标），因此不经过暂存区，结果计入上方统计。</p>
+<p class="muted small">聚合搜索、全网爬虫和 GitHub 直接入库。站点、订阅、站点地图和 bitmagnet 同步会先暂存，再由后台任务入库。</p>
 {{end}}
 {{template "bottom" .}}{{end}}

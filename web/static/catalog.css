@@ -1,0 +1,330 @@
+/* Shared public navigation, library controls and project catalogue. */
+:root {
+  --bg:#f6f8fa; --surface-2:#f5f7f9; --line:#dfe5eb; --line-strong:#bcc8d3;
+  --text:#111b26; --text-2:#475568; --text-3:#667587; --accent:#007659;
+  --accent-weak:#dff9ee; --series-1:#009872; --ink-button:#006954; --marker:#06b483;
+  --shadow:0 3px 12px rgb(24 50 60 / 5%); --radius:13px;
+}
+@media (prefers-color-scheme:dark) {
+  :root:not([data-theme="light"]) {
+    --bg:#0e151a; --surface:#161f26; --surface-2:#202c34; --line:#2d3c47; --line-strong:#475864;
+    --text:#eff5f7; --text-2:#b6c4cf; --text-3:#92a7b7; --accent:#52ddba; --accent-weak:#123d35; --series-1:#31c299;
+  }
+}
+:root[data-theme="dark"] {
+  --bg:#0e151a; --surface:#161f26; --surface-2:#202c34; --line:#2d3c47; --line-strong:#475864;
+  --text:#eff5f7; --text-2:#b6c4cf; --text-3:#92a7b7; --accent:#52ddba; --accent-weak:#123d35; --series-1:#31c299;
+}
+body.site .wrap, .mega-inner { max-width:1380px }
+body.site .page { padding-top:30px }
+.site button.primary,.site a.btn.primary,.site .btn.primary { color:white; background:var(--ink-button); border-color:var(--ink-button) }
+.site button.primary:hover,.site .btn.primary:hover { background:#008063 }
+.topbar { background:var(--surface); box-shadow:0 1px 4px rgb(18 37 55 / 3%) }
+.topbar-row { gap:clamp(20px,5.2vw,80px); height:66px }
+.topbar .brand { font-size:1.47rem; font-weight:780; letter-spacing:-.65px; gap:11px }
+.topbar .brand .brand-mark, .topbar .brand .logo { width:38px; height:38px }
+.topbar .icon-btn { color:var(--text); border-radius:8px }
+.topbar .icon-btn svg { width:20px; height:20px }
+.topbar-tools .lang-menu { margin-right:6px; padding-right:9px; border-right:1px solid var(--line) }
+@media (min-width:1001px) {
+  .primary-nav { gap:clamp(3px,1vw,17px); align-items:stretch }
+  .primary-nav > a, .primary-nav .nav-item > a { display:flex; align-items:center; height:100%; color:var(--text); font-size:1.04rem; font-weight:500 }
+  .primary-nav > a:hover, .primary-nav .nav-item > a:hover { color:var(--accent); background:none }
+  .primary-nav a[aria-current=page] { font-weight:700 }
+  .primary-nav a[aria-current=page]::after, .primary-nav .nav-item > a[aria-current=page]::after { bottom:-1px; background:var(--marker); height:3px; left:6px; right:6px }
+  .mega { top:66px }
+}
+.glyph { flex:none; height:18px; width:18px; vertical-align:middle }
+.page-size, .page-size label { display:inline-flex; align-items:center; margin:0 }
+.page-size { flex:none; font-size:.9rem; white-space:nowrap }
+.page-size label { padding-left:10px; gap:4px; color:var(--text-2); border:1px solid var(--line); border-radius:7px; background:var(--surface) }
+.page-size select { width:auto; padding:3px 4px; font:inherit; font-variant-numeric:tabular-nums; background:none; border:none; height:32px; min-width:49px; color:var(--text); cursor:pointer }
+.page-size label:focus-within { outline:2px solid var(--marker) }
+.section-head,.dir-head,.panel-head { flex-wrap:wrap }
+.section-head,.dir-head { align-items:center }
+.result-head .page-size, .dir-head .page-size, .admin .page-size { margin-left:auto }
+.result-head .page-size + .view-toggle, .dir-head .page-size + .sort-tabs { margin-left:0 }
+.site .pager .pg.on { color:white; background:var(--ink-button); border-color:var(--ink-button) }
+.site .pager { flex-wrap:wrap }
+.lr-avatar {
+  display:inline-grid; place-items:center; flex:none; position:relative; overflow:hidden; width:48px; height:48px; border-radius:12px;
+  color:var(--accent); background:var(--accent-weak); font-size:1.3rem; font-weight:700; text-transform:uppercase;
+}
+.lr-avatar img { opacity:0; position:absolute; inset:0; width:100%; height:100%; object-fit:contain; background:#fff }
+.lr-avatar img.ready { opacity:1 }
+.lr-avatar::after { content:""; position:absolute; inset:0; border:1px solid rgb(95 117 134 / 15%); border-radius:inherit }
+.lr-avatar.site-ava { background:hsl(var(--h) 50% 91%); color:hsl(var(--h) 62% 29%); height:42px; width:42px; border-radius:10px }
+.site-ava img { padding:6px }
+.site-head .site-ava { width:64px; height:64px }
+.admin .site-ava { width:24px; height:24px; font-size:.85rem; vertical-align:middle; border-radius:6px }
+.admin .site-ava img { padding:2px }
+.catalog-head { display:flex; align-items:center; gap:24px; justify-content:space-between; margin:4px 2px 28px }
+.catalog-head h1 { font-size:clamp(1.9rem,2.7vw,2.55rem); font-weight:760; letter-spacing:-.025em; line-height:1.4 }
+.catalog-head p { margin:6px 0 0; color:var(--text-2); line-height:1.65; max-width:680px; font-size:1rem }
+.catalog-search { display:flex; flex:none; position:relative; align-items:center; width:min(47%,574px); gap:10px; margin:8px 0 0 }
+.catalog-search svg { width:21px; position:absolute; left:15px; color:var(--text-3) }
+.catalog-search input { flex:1; min-width:0; height:47px; background:var(--surface); border:1px solid var(--line-strong); padding:0 12px 0 47px; font:inherit; border-radius:8px }
+.catalog-search input:focus { border-color:var(--accent); outline:3px solid var(--accent-weak) }
+.catalog-search .primary { height:47px; padding:0 24px; border-radius:8px; font-size:1.04rem; font-weight:600 }
+.catalog,.site .dir-layout { display:grid; grid-template-columns:248px minmax(0,1fr); align-items:start; gap:18px }
+.catalog-body,.catalog-filters,.board-project > div,.project,.repo-overview header > div { min-width:0 }
+.catalog-filters { padding:0 12px }
+.catalog-filters summary { padding:13px 4px; font-weight:600; color:var(--text-2); cursor:pointer }
+.catalog-filters summary svg { margin-right:9px }
+@media (min-width:901px) { .catalog-filters summary { display:none } }
+.filter-section { padding:17px 0 12px }
+.filter-section + .filter-section { border-top:1px solid var(--line) }
+.filter-section h2 { font-size:1.04rem; margin:0 8px 10px }
+.filter-section a,.site .dir-cat { display:flex; align-items:center; gap:9px; padding:8px; color:var(--text); font-size:.94rem; line-height:1.42; border-radius:7px; overflow-wrap:anywhere }
+.filter-section a + a { margin-top:2px }
+.filter-section a:hover { text-decoration:none; background:var(--surface-2) }
+.filter-section .glyph { color:var(--accent) }
+.filter-section a small { color:var(--text-3); margin-left:auto; font-size:.82rem; font-weight:400; white-space:nowrap; font-variant-numeric:tabular-nums }
+.filter-section [aria-current=true],.filter-section a[aria-current=true]:hover,.site .dir-cat.active { background:var(--accent-weak); color:var(--accent); font-weight:650 }
+.filter-section .platforms { display:flex; flex-wrap:wrap; gap:6px; padding:0 4px 8px }
+.platforms a,.platforms a + a { border:1px solid var(--line); font-size:.82rem; margin:0; padding:5px 9px }
+.platforms a[aria-current] { border-color:transparent }
+.active-filters { padding:14px 16px; margin-bottom:14px }
+.active-filters .facet-chips + .facet-chips { margin-top:12px; padding-top:12px; border-top:1px solid var(--line) }
+.active-filters .facet-chips b { font-size:.95rem; margin-right:10px }
+.active-filters .reset { margin-left:auto; font-size:.9rem }
+.board { padding:0 16px 14px }
+.board-bar { display:flex; align-items:center; gap:12px; flex-wrap:wrap; border-bottom:1px solid var(--line); margin-bottom:18px; padding-right:4px }
+.board-bar .page-size,.board-bar .view-toggle { margin:0 0 0 auto }
+.board-bar .view-toggle + .page-size { margin-left:0 }
+.board-tabs { display:flex; align-self:stretch; gap:clamp(8px,1.3vw,24px); margin-bottom:-1px }
+.board-tabs a { color:var(--text); font-size:1.06rem; display:flex; align-items:center; justify-content:center; gap:9px; padding:19px 14px 16px; border-bottom:3px solid transparent; font-weight:530; line-height:1.7 }
+.board-tabs .glyph { height:20px; width:20px; color:var(--text-2) }
+.board-tabs a[aria-current],.board-tabs a:hover,.board-tabs a[aria-current] .glyph { text-decoration:none; color:var(--accent) }
+.board-tabs a[aria-current] { border-color:var(--marker); font-weight:700 }
+.board-info { color:var(--text-2); font-size:.9rem; margin:0 4px 14px }
+.rank-list { list-style:none; margin:0; padding:0 }
+.board-row {
+  display:grid; grid-template-columns:42px minmax(0,1fr) 12.5% 10% 9% 15%; align-items:center; font-size:.96rem;
+  gap:10px; border-bottom:1px solid var(--line); padding:17px 8px; font-variant-numeric:tabular-nums;
+}
+.board-label { border-radius:7px 7px 0 0; background:var(--surface-2); color:var(--text-2); font-size:.9rem; padding-block:10px }
+.board-label > :last-child { text-align:center }
+.place,.board-label > :first-child { text-align:center }
+.place { font-size:1.18rem; font-weight:600; color:var(--text-3) }
+.place-1,.place-2,.place-3 { font-size:1.44rem; font-weight:740 }
+.place-1 { color:#ce9200 }
+.place-2 { color:#8793a3 }
+.place-3 { color:#bf6323 }
+.rank-list li:hover { background:color-mix(in srgb,var(--accent-weak) 25%,transparent) }
+.board-project,.project header,.repo-overview header { display:flex; align-items:center; gap:16px }
+.board-project { padding-right:12px }
+.board-project .lr-avatar { width:56px; height:56px }
+.repo-name { display:flex; gap:9px; align-items:center; min-width:0; max-width:100% }
+.repo-name a:first-child { color:var(--text); font-size:1.14rem; line-height:1.45; font-weight:710; letter-spacing:-.018em; min-width:0; text-overflow:ellipsis; overflow:hidden; white-space:nowrap }
+.repo-name a:hover { color:var(--accent); text-decoration:none }
+.repo-out { display:inline-grid; place-items:center; flex:none; width:22px; height:23px; border-radius:5px }
+.repo-out:hover { background:var(--accent-weak) }
+.repo-out .glyph { width:16px; height:16px; stroke-width:2.1 }
+.board-project p,.project p { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; color:var(--text-2); line-height:1.5; font-size:.9rem; margin:4px 0 0 }
+.board-project p:empty { display:none }
+.repo-lang,.stars,.forks,.project footer span { display:inline-flex; align-items:center; gap:6px; min-width:0; overflow-wrap:anywhere }
+.repo-lang i { width:10px; height:10px; border-radius:50%; flex:none }
+.stars .glyph { color:#d79900 }
+.forks .glyph { color:var(--text-2) }
+.growth { display:flex; gap:8px; align-items:center; justify-content:center; font-weight:610; font-size:.93rem; color:var(--good-ink) }
+.growth small { display:block; font-size:.75rem; line-height:1.2; color:var(--text-3); font-weight:400; white-space:nowrap }
+.growth.flat { color:var(--text-3); font-weight:400 }
+.growth.loss,.history.loss { color:var(--critical-ink) }
+.star-trace { width:52%; height:30px; color:inherit }
+.board .pager { margin:22px auto 6px }
+
+
+.project-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr)); gap:14px }
+.project { display:flex; flex-direction:column; gap:12px; padding:18px; border:1px solid var(--line); border-radius:12px; background:var(--surface); position:relative }
+.project:hover,.site-card:hover,.res-card:hover { border-color:color-mix(in srgb,var(--marker) 45%,var(--line)); box-shadow:var(--shadow) }
+.project header { gap:12px }
+.project header .lr-avatar { width:40px; height:40px; border-radius:10px }
+.project .repo-name a:first-child { font-size:1.03rem; white-space:normal; overflow-wrap:anywhere }
+.project .repo-name { flex:1; justify-content:space-between }
+.project .repo-name a:first-child::after { content:""; position:absolute; inset:0 }
+.project .repo-out,.project-tags a { position:relative }
+.project p { margin:0; line-height:1.6; height:3.2em; font-size:.93rem }
+.project-tags { display:flex; flex-wrap:wrap; align-items:center; gap:6px }
+.project-tags a { padding:3px 8px; border-radius:6px; font-size:.8rem; background:var(--surface-2); color:var(--text-2); max-width:100%; text-overflow:ellipsis; overflow:hidden; white-space:nowrap }
+.project .project-tags { margin-top:auto; flex-wrap:nowrap }
+.project .project-tags a { max-width:50% }
+.project-tags a:first-child,.project-tags a:hover { color:var(--accent); background:var(--accent-weak); text-decoration:none }
+.project footer { padding-top:12px; border-top:1px solid var(--line); display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-size:.85rem; color:var(--text-2) }
+.project footer small { margin-left:auto; font-size:.8rem; color:var(--text-3) }
+.project footer .rise { color:var(--good-ink) }
+.project footer .glyph { width:15px; height:15px }
+.project-grid.is-list { display:block }
+.project-grid.is-list .project { border:0; border-bottom:1px solid var(--line); border-radius:0; padding:18px 8px; gap:8px }
+.project-grid.is-list .project p { height:auto }
+.project-grid.is-list footer { border-top:0; padding:0 }
+.repo-overview { padding:26px }
+.repo-overview .lr-avatar { width:76px; height:76px }
+.repo-overview h1 { font-size:clamp(1.35rem,2vw,2rem); line-height:1.32; overflow-wrap:anywhere }
+.repo-overview header p { color:var(--text-2); margin:8px 0 0; overflow-wrap:anywhere }
+.repo-overview .project-tags:not(:empty) { margin:18px 0 }
+.repo-actions,.repo-actions a.btn { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+.repo-actions { margin-top:20px }
+.repo-actions .glyph { height:15px; width:15px }
+.repo-detail { margin-top:18px; display:grid; grid-template-columns:minmax(0,1fr) minmax(310px,32%); gap:18px }
+.repo-facts,.repo-metrics,.history { margin:0; padding:20px 24px }
+.repo-facts div { display:flex; justify-content:space-between; align-items:baseline; padding:12px 0; font-size:.93rem; gap:10px }
+.repo-facts div + div { border-top:1px solid var(--line) }
+.repo-facts dt,.repo-metrics div,.history-axis { color:var(--text-2) }
+.repo-facts dd { margin:0; overflow-wrap:anywhere }
+.repo-metrics,.history-axis { display:flex; justify-content:space-between; gap:8px; font-size:.93rem }
+.repo-metrics { padding:20px 6%; border-bottom:1px solid var(--line) }
+.repo-metrics b { display:block; font-size:1.5rem; color:var(--text) }
+.repo-detail .panel-head { padding:18px 24px 0; border-bottom:none }
+.history { color:var(--accent) }
+.history .star-trace { display:block; width:100%; height:118px; margin:8px 0; background:linear-gradient(var(--line) 1px,transparent 1px) 0 0/100% 25% }
+.history-axis { flex-wrap:wrap }
+.history .table-view { color:var(--text-2) }
+
+/* The search entry point remains central on small and large displays. */
+.site .home-hero { padding:32px 18px; border-radius:18px; border:1px solid var(--line); background:radial-gradient(circle at 96% 130%,var(--accent-weak) 0,transparent 33%),radial-gradient(circle at 1% -45%,var(--accent-weak),transparent 38%),var(--surface) }
+.home-hero h1 { font-size:clamp(1.65rem,2.65vw,2.42rem); font-weight:750; margin-bottom:6px }
+.home-hero .hero-sub { margin:0 auto 23px; color:var(--text-2) }
+.site .search-box { border-radius:12px; box-shadow:0 3px 12px rgb(29 59 53 / 6%); max-width:780px }
+.site .search-box:focus-within { box-shadow:0 0 0 4px var(--accent-weak) }
+.site .stat-bar { margin-top:18px }
+.site .stat-value { letter-spacing:-.03em }
+.site .cat-tile { padding:16px 18px }
+.site .cat-tile-ico { background:var(--accent-weak); color:var(--accent) }
+.site .cat-tile-subs { line-height:1.9 }
+.site .section-head h2 { font-size:1.26rem }
+.site .dir-side { max-height:none }
+.site .site-name { font-size:1.04rem }
+.dir-main .dir-head { flex-wrap:wrap; margin:0 0 14px }
+.dir-main .dir-head h2 { overflow-wrap:anywhere }
+.site .site-card { gap:12px; border-radius:12px }
+.site .res-card { border-radius:12px }
+.site .facets,.site .catdir,.site .res-card,.site .site-card,.site .project { box-shadow:0 1px 2px rgb(10 50 55 / 2%) }
+@media (max-width:1200px) {
+  .catalog,.site .dir-layout { grid-template-columns:220px minmax(0,1fr); gap:14px }
+  .catalog-filters { padding:0 8px }
+  .filter-section a { font-size:.88rem; gap:6px }
+  .board { padding:0 12px 12px }
+  .board-tabs { gap:8px }
+  .board-tabs a { font-size:.98rem; padding-inline:8px; gap:6px }
+  .board-row { grid-template-columns:32px minmax(0,1fr) 12% 11% 10% 14%; gap:6px; font-size:.87rem; padding-inline:3px }
+  .board-project { gap:10px; padding-right:6px }
+  .board-project .lr-avatar { width:44px; height:44px }
+  .repo-name a:first-child { font-size:1rem }
+  .growth .star-trace { width:42% }
+  .growth { font-size:.86rem; gap:5px }
+  .site .cat-tile { padding:12px }
+}
+@media (max-width:1000px) {
+  .topbar-row { height:60px; gap:8px }
+  .topbar .brand { font-size:1.25rem; gap:7px }
+  .topbar .brand .brand-mark { width:32px; height:32px }
+  .catalog-search { width:43% }
+  .board-tabs .glyph { width:16px }
+  .board-tabs a { padding-inline:5px }
+  .board-tabs { gap:4px }
+  .site .cat-tiles { grid-template-columns:repeat(3,minmax(0,1fr)) }
+}
+@media (max-width:900px) {
+  .catalog,.site .dir-layout { grid-template-columns:minmax(0,1fr) }
+  .catalog-head { display:block; margin:0 0 16px }
+  .catalog-search { width:100%; margin-top:16px }
+  .catalog-filters { padding:0 12px }
+  .filter-section { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding-top:8px }
+  .filter-section h2,.filter-section .platforms { grid-column:1/-1 }
+  .filter-section a,.filter-section a + a { margin:0 }
+  .repo-detail { grid-template-columns:minmax(0,1fr) }
+  .site .dir-side { display:flex; flex-direction:row; overflow-x:auto; max-width:100%; padding:6px; gap:4px; flex-wrap:nowrap }
+  .site .dir-cat { flex:none; white-space:nowrap }
+}
+@media (max-width:760px) {
+  body.site .page { padding-top:18px }
+  .topbar-tools { gap:1px }
+  .topbar-tools .lang-menu { padding:0; border:0; margin:0 }
+  .topbar .icon-btn { width:32px }
+  .topbar .icon-btn svg { width:18px }
+  .catalog-head p { font-size:.9rem }
+  .catalog-search { gap:8px }
+  .catalog-search input,.catalog-search .primary { height:42px; font-size:.95rem }
+  .catalog-search .primary { padding-inline:16px }
+  .catalog-search input { padding-left:35px }
+  .catalog-search svg { width:18px; left:11px }
+  .board-bar { padding:0; gap:10px; margin-bottom:0; border:0 }
+  .board-tabs { width:100%; gap:0; border-bottom:1px solid var(--line); overflow:auto }
+  .board-tabs a { padding:14px 6px 12px; white-space:nowrap; flex:1; font-size:.91rem }
+  .board-tabs .glyph { display:none }
+  .board-bar .page-size { margin:0 0 0 auto }
+  .board-bar .view-toggle { margin:0 }
+  .board-bar .view-toggle + .page-size { margin-left:auto }
+  .board-info { margin-top:14px; font-size:.83rem }
+  .board-label { display:none }
+  .board-row:not(.board-label) { grid-template-columns:26px auto auto auto 1fr; gap:8px; padding:14px 0; font-size:.82rem }
+  .board-project { grid-column:2/-1; align-items:flex-start; padding-right:0 }
+  .board-project p { font-size:.84rem; margin:2px 0 }
+  .board-project .lr-avatar { width:36px; height:36px; border-radius:9px }
+  .board-row .place { font-size:1rem; align-self:start; line-height:2 }
+  .board-row .growth { justify-content:end; font-size:.8rem }
+  .growth .star-trace { display:none }
+  .growth small { display:inline; margin-left:4px }
+  .board-row .repo-lang { grid-column:2; max-width:100px }
+  .board-row .glyph { height:15px; width:15px }
+  .board-row .stars,.board-row .forks,.board-row .repo-lang { gap:4px }
+  .discovery .board-bar { margin-bottom:12px }
+  .project { padding:14px }
+  .project-grid { grid-template-columns:1fr }
+  .board.discovery { background:none; border:0; padding:0 }
+  .discovery .board-bar { padding:0 10px 10px; background:var(--surface); border:1px solid var(--line); border-radius:12px }
+  .repo-overview,.repo-metrics,.history,.repo-facts { padding:16px }
+  .repo-overview header { align-items:flex-start; gap:10px }
+  .repo-overview .lr-avatar { width:40px; height:40px }
+  .repo-metrics b { font-size:1.14rem }
+  .repo-metrics { font-size:.82rem }
+  .repo-actions .btn { font-size:.86rem; padding:6px 9px; gap:4px }
+  .site .cat-tiles { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
+  .site .home-hero { padding:23px 12px 18px }
+  .site .cat-tile-subs { gap:3px 7px }
+  .site .cat-tile-head { gap:5px }
+  .site .cat-tile-ico { width:28px; height:28px }
+  .site .section-head h2 { font-size:1.1rem }
+  .site .search-box.lg { padding:5px 5px 5px 34px }
+  .site .search-box.lg > svg { left:10px; width:17px }
+  .site .search-box.lg input { height:39px; font-size:.93rem }
+  .site .search-box.lg button { height:39px; padding:0 14px }
+}
+@media (max-width:500px) {
+  .site .wrap { padding-inline:12px }
+  .topbar-tools a[aria-label="GitHub"] { display:none }
+  .filter-section { grid-template-columns:1fr }
+  .catalog-filters summary { font-size:.9rem }
+  .page-size { font-size:.8rem }
+  .page-size label { padding-left:6px }
+  .page-size select { min-width:41px; padding:1px; height:29px }
+  .project footer { gap:8px }
+  .site .dir-head h2 { flex-basis:100% }
+  .site .dir-head .page-size { margin-left:0 }
+  .site .dir-head .sort-tabs { margin-left:auto }
+  .board-tabs a { font-size:.86rem; padding-inline:3px }
+  .board-row:not(.board-label) { gap:6px; grid-template-columns:20px minmax(0,auto) auto auto 1fr }
+  .board-project { gap:8px }
+  .board-row .repo-lang { max-width:76px }
+  .repo-name { gap:4px }
+  .repo-name a:first-child { font-size:.96rem }
+  .site .pager { gap:6px }
+  .site .cat-tile-name { font-size:.93rem }
+  .site .cat-tile-count { font-size:.78rem }
+  .site .hero-sub,.site .search-hint { font-size:.81rem }
+}
+
+
+.catalog-filters details { border:0; margin:0; padding:0 }
+.site .project .repo-name a:first-child { white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+.project .repo-name a:first-child span { display:block; text-overflow:ellipsis; overflow:hidden; font-size:.8rem; font-weight:450; letter-spacing:0; color:var(--text-3) }
+.lr-avatar.tiny { width:22px; height:22px; font-size:.8rem; border-radius:5px; vertical-align:middle }
+.lr-avatar.tiny img { padding:2px }
+.site .home-grid > *, .site .home-grid .panel,.site .home-grid .res-wrap { min-width:0 }
+.site .home-grid .section-head { flex-wrap:wrap }
+.site .topbar .lang-menu { background:transparent; border-radius:0 }
+.site .k-foot,.site .k-label { overflow-wrap:anywhere }
+.site .cat-tile-ico .glyph { width:21px; height:21px }
+@media(max-width:960px) { .site .home-grid { grid-template-columns:minmax(0,1fr) } }
+@media(max-width:580px) { .site .home-grid .res-wrap:not(.is-list) .res-grid { grid-template-columns:1fr } }

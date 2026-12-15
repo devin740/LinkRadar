@@ -44,9 +44,15 @@ var BuiltinParents = map[string]string{
 }
 
 // FeaturesVersion changes whenever features change, so stored classifications are redone.
-const FeaturesVersion = "features-v4"
+const FeaturesVersion = "features-v5"
 
 var features = []feature{
+	f("software", 1.5, "系统镜像", `\b(ubuntu|debian|fedora|archlinux|linuxmint|opensuse|kali[- ]linux|rocky[- ]linux|almalinux|centos|linux)\b.*(\.iso\b|\b(amd64|arm64|x86_64|livecd)\b)|\b(ubuntu|debian|fedora|linux)\b.*系统镜像`).unless(`教程|课程|入门|视频|\.pdf\b`),
+	f("dataset", 1.25, "数据集", `\bdatasets?\b|数据集|语料库|\.parquet\b|训练数据|openstreetmap.*\.pbf\b`).unless(`教程|课程|入门`),
+	f("anime", 0.95, "字幕组发布", `(字幕组|字幕組|字幕社|汉化组|漢化組|\[(subsplease|erai-raws|ani|lilith-raws|桜都字幕组)\]).*(web-?dl|b-?global|[0-9]{3,4}p|hevc|avc|\.mkv)`),
+	f("comic", 1, "漫画格式", `\.(cbz|cbr|cb7)\b`),
+	f("audiobook", 1.2, "有声书格式", `\.m4b\b|\baudiobooks?\b`),
+	f("course", 1.1, "系列课程", `\b(udemy|coursera|masterclass|pluralsight|lynda|tutorials?|bootcamp)\b|系列课程|教学视频|视频教程`),
 	// ---- video ----
 	f("video", 0.6, "片名(年份)", `^[^\d]{1,30}[（(]\s*(19[3-9]\d|20[0-4]\d)\s*[)）]\s*$`),
 	f("video", 0.75, "视频规格", `\b(4k|8k|1080p|2160p|720p|uhd|hdr10?|dolby\s*vision|web-?dl|blu-?ray|bdrip|remux|x26[45]|h\.?26[45]|hevc|avc|60fps)\b|杜比视界|杜比全景声|蓝光原盘|臻彩|中英双字|国语中字|中字|双语字幕|高清完整版|完整高清`),

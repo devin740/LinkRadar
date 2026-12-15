@@ -1,6 +1,6 @@
 {{define "admin_resources.html"}}{{template "top" .}}{{template "adminnav" .}}
 {{with .Data}}
-<h1>资源管理</h1>
+<div class="section-head"><h1>资源管理</h1>{{template "pagesize" (dict "Q" $.Query "Size" .Listing.Filter.PerPage)}}</div>
 <form class="filters" method="get" action="/admin/resources">
   <label>关键词 <input type="search" name="q" value="{{$.Query.Get "q"}}"></label>
   <label>状态 <select name="status">

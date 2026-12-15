@@ -38,15 +38,15 @@
     <th width="33%">🔍 搜索</th>
   </tr>
   <tr valign="top">
-    <td>从 425 个种子网站出发 7×24 小时全网爬取，自动发现新网站，读取 sitemap 与订阅源，渲染 JavaScript 页面，并持续采集 GitHub。</td>
-    <td>识别 25+ 网盘、磁力、ed2k 与直链，按分享 ID 精准去重，自动分入 40+ 分类（代码 214 类），并定期校验链接是否仍然有效。</td>
+    <td>从 503 个种子网址出发 7×24 小时全网爬取，自动发现新网站，读取 sitemap 与订阅源，渲染 JavaScript 页面，并持续采集 GitHub。</td>
+    <td>识别 35+ 网盘、磁力、ed2k 与直链，按分享 ID 精准去重，自动分入 40+ 分类（代码 214 类），并定期校验链接是否仍然有效。</td>
     <td>从自己的索引毫秒级返回结果，同时实时联网检索；提供 12 种语言的网页界面、面向 AI 智能体的 MCP 服务器与 JSON API。</td>
   </tr>
 </table>
 
 <div align="center">
 
-**425** 个种子网站 · **25+** 种链接来源 · **40+** 个分类 · **214** 个代码分类 · **12** 种语言 · **10–40 ms** 页面响应 · **1** 条命令安装
+**503** 个种子网址 · **35+** 种链接来源 · **40+** 个分类 · **214** 个代码分类 · **12** 种语言 · **10–40 ms** 页面响应 · **1** 条命令安装
 
 </div>
 
@@ -54,19 +54,22 @@
 
 ### 🕷️ 永不休眠的网络爬虫
 
-- **不依赖任何特定网站**：从 425 个内置种子（网址导航、资源博客、软件、影视、书籍、游戏、课程、音乐站等）出发，自己发现新网站，持续扩大对全网的覆盖。
-- **专业级抓取策略**：遵守 robots.txt，按各网站响应速度自动调节节奏（AutoThrottle），ETag / Last-Modified 跳过未变化页面，避开陷阱链接，读取 sitemap 与 RSS/Atom，找全每个详情页和新帖子。
+- **不依赖任何特定网站**：从 503 个内置种子（网址导航、资源博客、软件、影视、书籍、游戏、课程、音乐站等）出发，自己发现新网站，持续扩大对全网的覆盖。
+- **专业级抓取策略**：遵守 robots.txt，按各网站响应速度自动调节节奏（AutoThrottle），ETag / Last-Modified 跳过未变化页面，避开陷阱链接，读取 sitemap 与 RSS/Atom，追踪详情页、新帖子和连续分页。
 - **越跑越聪明**：发现过资源的网站会被抓得更深、更勤，其订阅源自动加入采集；无头 Chrome 渲染只靠 JavaScript 显示内容的页面。
-- **收集所有类型的链接**：25+ 网盘（百度、夸克、阿里、115、123、PikPak、OneDrive、Google Drive、MEGA、Dropbox 等）、磁力（BTIH v1/v2）、ed2k，以及直链下载（压缩包、安装包、镜像、APK、电子书、音视频、`thunder://`）。
+- **收集所有类型的链接**：35+ 网盘（百度、夸克、阿里、115、123、PikPak、OneDrive、Google Drive、MEGA、Dropbox 等）、磁力（BTIH v1、BTMH v2、混合）、ed2k，以及直链下载（压缩包、安装包、镜像、APK、电子书、音视频、`thunder://`）。
 - **同步采集开源世界**：持续收集 GitHub 公开仓库，按星标与日期区间分片突破 1000 条搜索上限，每天记录星标变化。
 - **工作过程全透明**：实时控制台显示此刻正在抓取的页面、每分钟页数、每小时新增、各来源健康度，以及 CPU、内存、磁盘、网络与数据库占用。
+
+[主动采集与分类实测](docs/DISCOVERY.md) 记录了 XCili、动漫花园、蜜柑、Academic Torrents 等来源的抓取结果，以及通过 `LR_BITMAGNET_URL` 连接自建 bitmagnet 的方法。
 
 ### 🔍 永远新鲜的搜索引擎
 
 - **秒出结果 + 实时联网**：每次搜索先从本地索引毫秒级返回，同时全网实时检索，新结果边搜边出现并自动入库。
 - **干净的结果**：按「平台 + 分享 ID」识别链接，磁力十六进制/Base32 统一归一，不同网站的同一作品自动合并，过滤副本后缀、广告与导航垃圾。
 - **好逛的分类**：数据库规则 + 标题结构特征（年份、片源规格、季集、版本号、年级、格式）+ 来源网站佐证，分入 10 大板块、40+ 子类，支持题材、地区、年份筛选。
-- **开源代码雷达**：214 个三级分类，可按星标、本周涨星、最近更新、新项目排序。
+- **开源项目**支持按领域、平台、语言和话题组合筛选，也可粘贴 GitHub 仓库网址。详情页展示分类依据、近期星标变化、许可证与同类项目。
+- **开源排行榜**提供星标、近 7 天涨星、Fork 和新秀四个榜单。项目头像和站点图标由本机缓存，列表支持选择每页条数。
 - **网址目录**：爬虫到达的每个网站都会被读取简介并分入 20+ 类。
 - **值得信赖的链接**：主流网盘有效性检查，直链单字节范围请求校验；从不因检查失败删除链接。
 
@@ -105,7 +108,7 @@ curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/ins
 | 选项 | 默认值 | 说明 |
 | --- | --- | --- |
 | `LINKRADAR_DIR` | `~/linkradar` | 安装目录 |
-| `LR_HTTP_PORT` | `8080` | 网页端口 |
+| `LR_HTTP_PORT` | `7373` | 网页端口 |
 | `LINKRADAR_REF` | `main` | 安装的分支或标签 |
 | `LINKRADAR_BUILD` | `0` | `1` = 从源码构建 |
 
@@ -121,7 +124,7 @@ git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
 docker compose up -d     # 加 --build 则从源码构建
 ```
 
-打开 `http://<服务器>:8080`，管理后台在 `/admin`。首次登录账号 **admin / linkradar**，登录后会要求立即修改密码。
+打开 `http://<服务器>:7373`，管理后台在 `/admin`。首次登录账号 **admin / linkradar**，登录后会要求立即修改密码。
 
 <details>
 <summary><b>升级、备份与卸载</b></summary>
@@ -143,7 +146,7 @@ docker compose down -v                                           # 彻底删除�
 ```mermaid
 flowchart LR
     subgraph 发现
-      A[全网爬虫<br/>425 种子 · sitemap · 订阅源] --> Q[(抓取队列)]
+      A[全网爬虫<br/>503 种子 · sitemap · 订阅源] --> Q[(抓取队列)]
       B[实时联网搜索] --> S
       C[GitHub 采集] --> R[(仓库与星标)]
     end
@@ -166,7 +169,7 @@ flowchart LR
 ```json
 {
   "mcpServers": {
-    "linkradar": { "url": "http://<服务器>:8080/mcp" }
+    "linkradar": { "url": "http://<服务器>:7373/mcp" }
   }
 }
 ```
@@ -174,9 +177,9 @@ flowchart LR
 提供工具：`search_resources`、`get_resource`、`list_categories`、`search_sites`。同样的数据也可以通过 JSON 获取：
 
 ```bash
-curl "http://<服务器>:8080/api/v1/search?q=ubuntu&limit=10"
-curl "http://<服务器>:8080/api/v1/resources/123"
-curl "http://<服务器>:8080/api/v1/categories"
+curl "http://<服务器>:7373/api/v1/search?q=ubuntu&limit=10"
+curl "http://<服务器>:7373/api/v1/resources/123"
+curl "http://<服务器>:7373/api/v1/categories"
 ```
 
 接口只读，按客户端限流，可在后台要求访问令牌。完整说明见你的实例上的 `/ai` 页面。

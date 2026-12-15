@@ -1,0 +1,56 @@
+{{define "glyph"}}<svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{{if eq . "star"}}<path d="m12 2 3 6.5 7 .9-5.1 5 .9 7.1L12 18l-6.1 3.5 1-7.1-5-5 7.1-.9z"/>
+{{else if eq . "fork"}}<circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="5" r="2.5"/><circle cx="12" cy="19" r="2.5"/><path d="M6 8v1q0 3 3 3h6q3 0 3-3V8M12 12v4"/>
+{{else if eq . "trend"}}<path d="m2 18 7-7 4 4 9-10m-6 0h6v6"/>
+{{else if eq . "sprout"}}<path d="M12 21v-7Q12 4 22 4q0 10-10 10ZM12 16Q3 16 2 7q9 0 10 9Z"/>
+{{else if eq . "external"}}<path d="M10 5H4v15h15v-6M14 3h7v7m0-7L10 14"/>
+{{else if eq . "clock"}}<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>
+{{else if eq . "cpu"}}<rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/>
+{{else if eq . "phone"}}<rect x="5" y="2" width="14" height="20" rx="3"/><path d="M11 18h2"/>
+{{else if eq . "code"}}<path d="m7 6-6 6 6 6m10-12 6 6-6 6M14 4l-4 16"/>
+{{else if eq . "tools"}}<path d="M14 6a5 5 0 0 0-6-4l3 4-4 4-4-3a5 5 0 0 0 6 6l8 8a3 3 0 0 0 4-4l-8-8zM5 17l-3 3 2 2 4-4M17 7l4-4"/>
+{{else if eq . "data"}}<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5M3 12a9 3 0 0 0 18 0"/>
+{{else if eq . "video"}}<rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-4v12l-6-4"/>
+{{else if eq . "game"}}<path d="M7 5h10c3 0 5 11 5 12q-1 5-6-1H8q-5 6-6 1C2 16 4 5 7 5Z M6 11h4M8 9v4M15 12h.5M18 9h.5"/>
+{{else if eq . "course"}}<path d="M2 9 12 4 22 9 12 14 2 9ZM6 11v6q6 5 12 0v-6m4-2v8"/>
+{{else if eq . "document"}}<path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h6"/>
+{{else if eq . "music"}}<path d="M9 17V6l12-3v12M9 10l12-3"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="18" cy="15" rx="3" ry="2.5"/>
+{{else if or (eq . "globe") (eq . "sites")}}<circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/>
+{{else if eq . "lock"}}<rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2"/>
+{{else if eq . "chart"}}<path d="M3 3v18h18M8 16v-5m5 5V5m5 11V8"/>
+{{else if eq . "book"}}<path d="M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15"/>
+{{else if eq . "terminal"}}<rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h5"/>
+{{else if or (eq . "folder") (eq . "files")}}<path d="M2 4h7l3 3h10v13H2z"/>
+{{else if eq . "image"}}<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.5"/><path d="m4 18 5-5 3 3 5-6 4 4"/>
+{{else if or (eq . "grid") (eq . "software")}}<path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>
+{{else if eq . "box"}}<path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/>
+{{else if eq . "filter"}}<path d="M2 6h4m4 0h12M2 17h12m4 0h4"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="17" r="2"/>
+{{else}}<path d="m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5"/>{{end}}</svg>{{end}}
+
+{{define "pagesize"}}
+<form class="page-size" method="get">
+  {{range $k,$vs := .Q}}{{if and (ne $k "page") (ne $k "per_page")}}{{range $vs}}<input type="hidden" name="{{$k}}" value="{{.}}">{{end}}{{end}}{{end}}
+  <label>{{t "每页"}} <select name="per_page" data-page-size>
+    {{range perOptions .Size}}<option value="{{.}}"{{if eq . $.Size}} selected{{end}}>{{.}}</option>{{end}}
+  </select></label><noscript><button>{{t "跳转"}}</button></noscript>
+</form>
+{{end}}
+
+{{define "avatar"}}<span class="lr-avatar" aria-hidden="true">{{printf "%.1s" .Owner}}<img alt="" loading="lazy" decoding="async" src="/icon/repo/{{.ID}}"></span>{{end}}
+{{define "site-avatar"}}<span class="lr-avatar site-ava" style="--h:{{.Hue}}" aria-hidden="true">{{.Initial}}{{if eq .Status "ok"}}<img alt="" loading="lazy" decoding="async" src="/icon/site/{{.ID}}">{{end}}</span>{{end}}
+{{define "repo-name"}}<div class="repo-name"><a href="/code/{{.Owner}}/{{.Name}}" title="{{.FullName}}">{{.FullName}}</a><a class="repo-out" href="https://github.com/{{.FullName}}" aria-label="GitHub · {{.FullName}}" target="_blank" rel="noopener noreferrer">{{template "glyph" "external"}}</a></div>{{end}}
+{{define "repo-lang"}}<span class="repo-lang">{{if .}}<i style="background:{{languageColor .}}"></i>{{.}}{{else}}—{{end}}</span>{{end}}
+{{define "star-trace"}}<svg class="star-trace" viewBox="-2 0 104 32" preserveAspectRatio="none" aria-hidden="true"><polyline points="{{.Line}}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>{{end}}
+{{define "growth"}}<span class="growth{{if lt .Delta 0}} loss{{else if eq .Delta 0}} flat{{end}}">
+  {{if .Days}}{{template "star-trace" .}}<span>{{if gt .Delta 0}}+{{end}}{{.Delta}}<small>{{tf "%d 天" .Days}}</small></span>{{else}}—{{end}}
+</span>{{end}}
+{{define "repo-grid"}}<div class="project-grid{{if eq .View "list"}} is-list{{end}}" data-view-target="list">
+{{range .Cards}}<article class="project">
+  <header>{{template "avatar" .}}<div class="repo-name"><a href="/code/{{.Owner}}/{{.Name}}" title="{{.FullName}}"><span>{{.Owner}} /</span>{{.Name}}</a><a class="repo-out" href="https://github.com/{{.FullName}}" aria-label="GitHub · {{.FullName}}" target="_blank" rel="noopener noreferrer">{{template "glyph" "external"}}</a></div></header>
+  <p>{{.Description}}</p>
+  <div class="project-tags">{{with .Path}}{{$c := index . (sub (len .) 1)}}<a href="/code?cat={{$c.Slug}}">{{if hasPrefix $.Locale "zh"}}{{$c.ZH}}{{else}}{{$c.EN}}{{end}}</a>{{end}}
+    {{range $i,$tag := .Topics}}{{if lt $i 2}}<a href="/code?topic={{$tag}}">#{{$tag}}</a>{{end}}{{end}}</div>
+  <footer>{{template "repo-lang" .Language}}<span class="stars" title="{{.Stars}}">{{template "glyph" "star"}}{{compact .Stars}}</span><span title="{{.Forks}}">{{template "glyph" "fork"}}{{compact .Forks}}</span>
+    {{if .Archived}}<small>{{t "已归档"}}</small>{{else if gt .Delta 0}}<small class="rise">+{{.Delta}} · {{tf "%d 天" .Days}}</small>{{else if .Pushed}}<small title="{{date .Pushed}}">{{ago .Pushed}}</small>{{end}}
+  </footer>
+</article>{{end}}</div>{{end}}

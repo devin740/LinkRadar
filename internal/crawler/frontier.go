@@ -1,0 +1,75 @@
+package crawler
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// A fixed share of turns goes to unseen domains and to old lower-priority
+// links. Unused slots immediately fall back to the priority queue.
+func (c *Crawler) claim(ctx context.Context, turn int64) (item, bool, error) {
+	var exclude []string
+	c.mu.Lock()
+	for host, until := range c.blocked {
+		if time.Now().Before(until) {
+			exclude = append(exclude, host)
+		} else {
+			delete(c.blocked, host)
+		}
+	}
+	c.mu.Unlock()
+	const start = `UPDATE crawl_frontier SET state='running', lease_until=now() + interval '5 minutes', attempts=attempts+1
+        WHERE url=(SELECT url FROM crawl_frontier WHERE state='queued' AND next_at<=now()
+        AND host NOT IN (SELECT host FROM crawl_frontier WHERE state='running')
+        AND host NOT IN (SELECT unnest($1::text[])) `
+	const end = ` LIMIT 1 FOR UPDATE SKIP LOCKED)
+        RETURNING url,host,coalesce(site_id,0),depth,priority,is_home,attempts`
+	const normal = " ORDER BY priority DESC,next_at"
+	lanes := []string{normal}
+	switch turn % 8 {
+	case 1, 5:
+		lanes = []string{" AND is_home AND fetched_at IS NULL" + normal, normal}
+	case 3:
+		lanes = []string{" AND NOT is_home AND priority<70 ORDER BY next_at", normal}
+	}
+	var it item
+	for _, lane := range lanes {
+		err := c.Pool.QueryRow(ctx, start+lane+end, exclude).Scan(&it.URL, &it.Host, &it.SiteID, &it.Depth, &it.Priority, &it.IsHome, &it.Attempts)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return it, false, err
+		}
+		c.queueSize.Add(-1)
+		return it, true, nil
+	}
+	return it, false, nil
+}
+
+// A pending site might have been discovered while the queue was full or
+// from a non-home seed. Supply a small, bounded backlog of missing home pages.
+func (c *Crawler) recoverHomes(ctx context.Context) error {
+	_, err := c.Pool.Exec(ctx, `INSERT INTO crawl_frontier (url,host,site_id,depth,priority,is_home)
+        SELECT s.url,s.host,s.id,0,least(85,58+s.inbound),true FROM sites s
+        WHERE s.status='pending' AND NOT EXISTS (SELECT 1 FROM crawl_frontier f WHERE f.url=s.url)
+        ORDER BY s.inbound DESC,s.first_seen_at
+        LIMIT greatest(0, $1 - (SELECT count(*) FROM crawl_frontier WHERE state='queued' AND is_home AND fetched_at IS NULL))
+        ON CONFLICT DO NOTHING`, min(1000, max(1, c.Cfg.QueueCap/20)))
+	return err
+}
+
+// Delay the host once in memory instead of rewriting every queued page
+// (sometimes tens of thousands of rows) each time its throttle is hit.
+func (c *Crawler) deferHost(ctx context.Context, it item, d time.Duration) {
+	d = max(d, time.Second)
+	c.mu.Lock()
+	c.blocked[it.Host] = time.Now().Add(d)
+	c.mu.Unlock()
+	_, _ = c.Pool.Exec(ctx, `UPDATE crawl_frontier SET state='queued', lease_until=NULL, attempts=greatest(attempts-1,0),
+        next_at=now()+$2*interval '1 millisecond' WHERE url=$1`, it.URL, d.Milliseconds())
+	c.queueSize.Add(1)
+}

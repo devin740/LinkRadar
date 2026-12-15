@@ -54,7 +54,7 @@ func (sc *SiteClassifier) Load(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 	trows.Close()
 	sc.mu.Lock()
-	sc.eng = classify.NewEngineWithTree(rules, tree)
+	sc.eng = classify.NewSiteEngine(rules, tree)
 	sc.mu.Unlock()
 	return nil
 }
@@ -231,13 +231,13 @@ func (c *Crawler) updateSite(ctx context.Context, s *siteInfo, it item, m pageMe
 	if dt == nil {
 		dt = []string{}
 	}
-	_, err := c.Pool.Exec(ctx, `UPDATE sites SET title=$2, description=$3, keywords=$4, lang=$5, tags=$13,
+	_, err := c.Pool.Exec(ctx, `UPDATE sites SET title=$2, description=$3, icon_url=$14, keywords=$4, lang=$5, tags=$13,
 			category = CASE WHEN 'category' = ANY(manual_locks) THEN category ELSE $6 END,
 			category_confidence = CASE WHEN 'category' = ANY(manual_locks) THEN category_confidence ELSE $7 END,
 			category_evidence = $8,
 			status = CASE WHEN 'status' = ANY(manual_locks) THEN status ELSE 'ok' END,
 			http_status=$9, error='', next_crawl_at = now() + $10 * interval '1 second', updated_at=now(),
 			search_tsv = setweight(array_to_tsvector($11::text[]), 'A') || setweight(array_to_tsvector($12::text[]), 'B')
-		WHERE id=$1`, s.ID, title, desc, cut(m.Keywords, 300), cut(m.Lang, 20), cat, conf, ev, status, int(recrawl.Seconds()), tt, dt, siteTags(m.Keywords, title))
+		WHERE id=$1`, s.ID, title, desc, cut(m.Keywords, 300), cut(m.Lang, 20), cat, conf, ev, status, int(recrawl.Seconds()), tt, dt, siteTags(m.Keywords, title), cut(m.Icon, 1000))
 	return err
 }
