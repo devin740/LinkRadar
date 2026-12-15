@@ -68,12 +68,12 @@ type SiteFilter struct {
 	PerPage  int
 	Statuses []string // default ok
 	Public   bool
+	preview  bool // first page of an unpaginated directory section
 }
 
 type SiteListing struct {
 	Cards       []SiteCard
 	Total       int
-	Capped      bool
 	Page, Pages int
 	Filter      SiteFilter
 }
@@ -137,15 +137,15 @@ func (s *Server) siteList(ctx context.Context, f SiteFilter) (*SiteListing, erro
 		order = "s.resource_links DESC, s.inbound DESC, s.id"
 	}
 	res := &SiteListing{Filter: f, Page: f.Page}
-	const capN = 5000
-	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM sites s WHERE `+w+fmt.Sprintf(" LIMIT %d) x", capN+1), args...).Scan(&res.Total); err != nil {
-		return nil, err
+	if f.preview {
+		res.Page = 1
+	} else {
+		if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM sites s WHERE `+w, args...).Scan(&res.Total); err != nil {
+			return nil, err
+		}
+		res.Pages = (res.Total + f.PerPage - 1) / f.PerPage
+		res.Page = min(res.Page, max(1, res.Pages))
 	}
-	if res.Total > capN {
-		res.Total, res.Capped = capN, true
-	}
-	res.Pages = (res.Total + f.PerPage - 1) / f.PerPage
-	res.Page = min(res.Page, max(1, res.Pages))
 	rows, err := s.Pool.Query(ctx, `SELECT `+siteCols+` FROM sites s JOIN site_categories c ON c.slug=s.category WHERE `+w+
 		` ORDER BY `+order+fmt.Sprintf(" LIMIT %d OFFSET %d", f.PerPage, (res.Page-1)*f.PerPage), args...)
 	if err != nil {
@@ -265,10 +265,22 @@ func (s *Server) handleSites(w http.ResponseWriter, r *http.Request) {
 		}
 		data["Tags"] = s.siteTagCounts(ctx, f.Category, 24)
 	} else {
-		pop, _ := s.siteList(ctx, SiteFilter{PerPage: 24, Public: true})
-		res, _ := s.siteList(ctx, SiteFilter{Resource: true, Sort: "resource", PerPage: 12, Public: true})
-		recent, _ := s.siteList(ctx, SiteFilter{Sort: "new", PerPage: 12, Public: true})
-		data["Popular"], data["ResourceSites"], data["Recent"] = pop, res, recent
+		for _, section := range []struct {
+			key    string
+			filter SiteFilter
+		}{
+			{"Popular", SiteFilter{PerPage: 24}},
+			{"ResourceSites", SiteFilter{Resource: true, Sort: "resource", PerPage: 12}},
+			{"Recent", SiteFilter{Sort: "new", PerPage: 12}},
+		} {
+			section.filter.Public, section.filter.preview = true, true
+			listing, err := s.siteList(ctx, section.filter)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			data[section.key] = listing.Cards
+		}
 		data["Tags"] = s.siteTagCounts(ctx, "", 30)
 	}
 	title := "网址"
@@ -316,7 +328,11 @@ func (s *Server) handleSite(w http.ResponseWriter, r *http.Request) {
 	if extra.From != "" && extra.From != "seed" {
 		_ = s.Pool.QueryRow(ctx, `SELECT id FROM sites WHERE host=$1`, extra.From).Scan(&fromID)
 	}
-	resources, _ := s.list(ctx, Filter{Public: true, Sort: "new", PerPage: 12, OriginSource: "web:" + site.Host})
+	resources, err := s.list(ctx, Filter{Public: true, Sort: "new", PerPage: 12, OriginSource: "web:" + site.Host})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	s.render(w, r, "site", site.Name(), map[string]any{
 		"S": site, "X": extra, "FromID": fromID,
 		"LinksIn":   related(`JOIN site_links l ON l.from_site=s.id WHERE l.to_site=$1`),

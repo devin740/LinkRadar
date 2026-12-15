@@ -26,7 +26,7 @@
   {{if .Listing}}
     <div class="dir-head">
       <h2>{{if .Filter.Query}}「{{.Filter.Query}}」{{else if .CatName}}{{.CatIcon}} {{t .CatName}}{{else if .Filter.Resource}}{{t "有资源链接的网站"}}{{else if .Filter.Tag}}#{{.Filter.Tag}}{{else}}{{t "全部网站"}}{{end}}
-        <small>{{compact .Listing.Total}}{{if .Listing.Capped}}+{{end}}</small></h2>
+        <small>{{compact .Listing.Total}}</small></h2>
       {{template "pagesize" (dict "Q" $.Query "Size" .Listing.Filter.PerPage)}}
       <nav class="sort-tabs" aria-label="{{t "排序"}}">
         <a href="{{qs $.Query "sort" "" "page" ""}}" {{if not .Filter.Sort}}aria-current="true"{{end}}>{{if .Filter.Query}}{{t "相关度"}}{{else}}{{t "热门"}}{{end}}</a>
@@ -44,12 +44,12 @@
   {{else}}
     {{if .Tags}}<section class="section" style="margin-top:0"><div class="section-head"><h2>{{t "热门标签"}}</h2></div>
       <div class="facet-chips tag-cloud">{{range .Tags}}<a href="/sites?tag={{.Value}}" class="chip">#{{.Value}} <small>{{.Count}}</small></a>{{end}}</div></section>{{end}}
-    {{if .ResourceSites.Cards}}<section class="section"><div class="section-head"><h2>{{t "资源站点"}}</h2><span class="sub faint">{{t "页面上发现了网盘或磁力链接"}}</span><a class="more" href="/sites?resource=1&sort=resource">{{t "查看全部"}} →</a></div>
-      {{template "sitecards" .ResourceSites.Cards}}</section>{{end}}
+    {{if .ResourceSites}}<section class="section"><div class="section-head"><h2>{{t "资源站点"}}</h2><span class="sub faint">{{t "页面上发现了网盘或磁力链接"}}</span><a class="more" href="/sites?resource=1&sort=resource">{{t "查看全部"}} →</a></div>
+      {{template "sitecards" .ResourceSites}}</section>{{end}}
     <section class="section"><div class="section-head"><h2>{{t "热门网站"}}</h2><span class="sub faint">{{t "按被其他网站链接的次数"}}</span><a class="more" href="/sites?sort=">{{t "查看全部"}} →</a></div>
-      {{template "sitecards" .Popular.Cards}}</section>
+      {{template "sitecards" .Popular}}</section>
     <section class="section"><div class="section-head"><h2>{{t "最新收录"}}</h2><a class="more" href="/sites?sort=new">{{t "查看全部"}} →</a></div>
-      {{template "sitecards" .Recent.Cards}}</section>
+      {{template "sitecards" .Recent}}</section>
   {{end}}
   </div>
 </div>

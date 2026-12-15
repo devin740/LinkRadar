@@ -148,3 +148,36 @@ INSERT INTO resource_links(resource_id,provider,identity,canonical_url,raw_uri,c
 		t.Fatal("link state and provider must match on the same active link")
 	}
 }
+
+func TestDirectoryCompletesBeyondFiveThousandSites(t *testing.T) {
+	pool := testdb.New(t)
+	_, err := pool.Exec(context.Background(), `INSERT INTO sites (host,url,status)
+	SELECT 'site-'||n||'.example.org','https://site-'||n||'.example.org/','ok'
+	FROM generate_series(1,5002) n ORDER BY n`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := web.New(pool, testConfig(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := s.Handler()
+	for _, path := range []string{"/sites", "/sites?sort=new&per_page=100&page=51"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK || !strings.Contains(body, "</html>") {
+			t.Fatalf("incomplete directory page %s, HTTP %d", path, rec.Code)
+		}
+		if path != "/sites" && (strings.Count(body, `class="site-card`) != 2 || !strings.Contains(body, "site-1.example.org")) {
+			t.Errorf("expected the last two websites on page 51, got %d", strings.Count(body, `class="site-card`))
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/sites", nil).WithContext(ctx))
+	if rec.Body.Len() != 0 {
+		t.Fatalf("rendered a cancelled directory request, HTTP %d", rec.Code)
+	}
+}

@@ -74,7 +74,11 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	updated, _ := s.list(ctx, Filter{Sort: "updated", PerPage: 8, Public: true})
+	updated, err := s.list(ctx, Filter{Sort: "updated", PerPage: 8, Public: true})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	st := s.st(ctx)
 	lang, _ := langOf(r)
 	o, _ := s.overview(ctx, st.CollectionPaused)

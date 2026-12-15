@@ -69,6 +69,9 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 		if resp.StatusCode != 200 {
 			t.Fatalf("%s: HTTP %d: %.400s", path, resp.StatusCode, body)
 		}
+		if strings.Contains(resp.Header.Get("Content-Type"), "text/html") && !strings.Contains(body, "</html>") {
+			t.Fatalf("%s: incomplete HTML response", path)
+		}
 		for _, bad := range []string{"ZgotmplZ", "<no value>", "template:"} {
 			if strings.Contains(body, bad) {
 				t.Fatalf("%s contains %q", path, bad)
