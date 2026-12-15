@@ -93,6 +93,8 @@ See the [collection report](docs/DISCOVERY.md) for tested public listings and fe
   </tr>
 </table>
 
+[View the project rankings screenshot](docs/images/rank-en.png)
+
 ## 🚀 Quick start
 
 **Requirements:** Linux or macOS with Docker 24+ and Docker Compose v2. 2 CPU cores and 4 GB RAM are recommended.

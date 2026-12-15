@@ -2,13 +2,16 @@ package crawler
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
+	"github.com/devin740/LinkRadar/internal/fetch"
 	"github.com/devin740/LinkRadar/internal/linkid"
+	"github.com/devin740/LinkRadar/internal/sources"
 	"github.com/devin740/LinkRadar/internal/testdb"
 )
 
@@ -118,5 +121,20 @@ func TestFrontierAdmitsBestNewPageAndPublicRepo(t *testing.T) {
 	err = pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM repo_discoveries WHERE full_name='example/example' AND (SELECT count(*) FROM repo_discoveries)=1),(SELECT count(*) FROM sites WHERE host='gofile.io'),(SELECT count(*) FROM crawl_frontier WHERE url='https://example.org/item')`).Scan(&repos, &sites, &pages)
 	if err != nil || repos != 1 || sites != 0 || pages != 1 {
 		t.Fatalf("repos %d sites %d pages %d err %v", repos, sites, pages, err)
+	}
+}
+
+func TestRobotsCachePreservesNetworkFailure(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.New(t)
+	if _, err := pool.Exec(ctx, `INSERT INTO robots_cache (host,status,body,fetched_at)
+        VALUES ('https://example.org',0,'',now()-interval '45 minutes')`); err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse("https://example.org/feed")
+	_, err := RobotsGate(pool, nil)(ctx, u, time.Second)
+	var fe *fetch.Error
+	if !errors.As(err, &fe) || sources.ZeroReasonFor(err) != sources.ZeroNetwork || fe.RetryAfter > 15*time.Minute || fe.RetryAfter < 14*time.Minute {
+		t.Fatalf("unexpected cached robots failure: %#v", err)
 	}
 }

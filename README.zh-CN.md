@@ -93,6 +93,8 @@
   </tr>
 </table>
 
+[查看开源排行榜截图](docs/images/rank.png)
+
 ## 🚀 快速开始
 
 **环境要求**：Linux 或 macOS，Docker 24+ 与 Docker Compose v2；推荐 2 核 CPU、4 GB 内存。

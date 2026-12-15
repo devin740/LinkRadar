@@ -150,8 +150,8 @@ body.site .page { padding-top:30px }
 .project .project-tags { margin-top:auto; flex-wrap:nowrap }
 .project .project-tags a { max-width:50% }
 .project-tags a:first-child,.project-tags a:hover { color:var(--accent); background:var(--accent-weak); text-decoration:none }
-.project footer { padding-top:12px; border-top:1px solid var(--line); display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-size:.85rem; color:var(--text-2) }
-.project footer small { margin-left:auto; font-size:.8rem; color:var(--text-3) }
+.project footer { padding-top:12px; border-top:1px solid var(--line); display:flex; align-items:center; gap:9px; flex-wrap:wrap; font-size:.85rem; color:var(--text-2) }
+.project footer small { margin-left:auto; font-size:.78rem; color:var(--text-3) }
 .project footer .rise { color:var(--good-ink) }
 .project footer .glyph { width:15px; height:15px }
 .project-grid.is-list { display:block }

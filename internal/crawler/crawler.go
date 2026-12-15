@@ -673,9 +673,14 @@ func (c *Crawler) robotsFor(ctx context.Context, u *url.URL, interval time.Durat
 	}
 	var status int
 	var body string
+	var retrySeconds int
 	err := pgx.ErrNoRows
 	if c.Pool != nil {
-		err = c.Pool.QueryRow(ctx, `SELECT status, body FROM robots_cache WHERE host=$1 AND fetched_at > now() - CASE WHEN status BETWEEN 200 AND 499 THEN interval '24 hours' ELSE interval '1 hour' END`, key).Scan(&status, &body)
+		err = c.Pool.QueryRow(ctx, `SELECT status, body,
+            greatest(1,ceil(extract(epoch FROM fetched_at + interval '1 hour' - now())))::int
+            FROM robots_cache WHERE host=$1 AND fetched_at > now() -
+              CASE WHEN status BETWEEN 200 AND 499 THEN interval '24 hours' ELSE interval '1 hour' END`,
+			key).Scan(&status, &body, &retrySeconds)
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		st.requests.Add(1)
@@ -711,7 +716,10 @@ func (c *Crawler) robotsFor(ctx context.Context, u *url.URL, interval time.Durat
 	}
 	switch {
 	case status == 0:
-		return nil, errors.New("host unreachable")
+		// An earlier network failure is not an HTML parse failure. Wait
+		// until this negative entry expires before trying the same host.
+		return nil, &fetch.Error{Kind: fetch.KindNetwork, RetryAfter: time.Duration(retrySeconds) * time.Second,
+			Err: errors.New("robots.txt host unreachable (cached)")}
 	case status >= 200 && status < 300:
 		if strings.Contains(strings.ToLower(body[:min(len(body), 512)]), "<html") {
 			r = AllowAll // an HTML page served as robots.txt

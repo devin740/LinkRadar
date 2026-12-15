@@ -6,7 +6,7 @@
   </div>
   <form class="catalog-search" method="get" role="search">
     <label class="sr" for="cq">{{t "搜索项目"}}</label>{{template "icon-search"}}
-    <input id="cq" type="search" name="q" value="{{.Q}}" placeholder="{{t "搜索项目"}} · GitHub / topic" maxlength="80">
+    <input id="cq" type="search" name="q" value="{{.Q}}" placeholder="{{t "搜索项目"}} · GitHub URL" maxlength="80">
     {{range $k := (list "cat" "platform" "lang" "topic" "sort" "per_page")}}{{if $.Query.Get $k}}<input type="hidden" name="{{$k}}" value="{{$.Query.Get $k}}">{{end}}{{end}}
     <button type="submit" class="primary">{{t "搜索"}}</button>
   </form>

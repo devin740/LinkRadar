@@ -163,6 +163,9 @@ func (s *Server) warm() {
 	s.hotSearches(ctx, 12)
 	s.directoryStats(ctx)
 	s.siteTagCounts(ctx, "", 30)
+	s.codeCounts(ctx)
+	s.codeLanguages(ctx, "")
+	_, _ = s.growthLeaders(ctx)
 	s.detail(ctx)
 }
 
