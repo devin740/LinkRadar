@@ -26,6 +26,7 @@
 
 <div class="result-head">
   <span class="count">{{tf "共 %s 个资源" (compact .Total)}}</span>
+  {{template "viewtoggle" (list "list" $.ViewList)}}
   <nav class="sort-tabs" aria-label="{{t "排序"}}">
     <a href="{{qs $.Query "sort" "" "page" ""}}" {{if not .Sort}}aria-current="true"{{end}}>{{t "星标最多"}}</a>
     <a href="{{qs $.Query "sort" "growth" "page" ""}}" {{if eq .Sort "growth"}}aria-current="true"{{end}}>{{t "本周涨星"}}</a>
@@ -34,20 +35,15 @@
   </nav>
 </div>
 
-{{if .Cards}}<ul class="res-grid repo-grid">
+{{if .Cards}}<div class="res-wrap{{if eq $.ViewList "list"}} is-list{{end}}" data-view-target="list"><ul class="res-grid repo-grid">
 {{range .Cards}}<li class="res-card repo-card">
   <a class="rc-link" href="https://github.com/{{.FullName}}" target="_blank" rel="noopener noreferrer" aria-label="{{.FullName}}"></a>
-  <div class="rc-top">
-    <span class="rc-ico" aria-hidden="true">📦</span>
-    {{with .Path}}{{$last := index . (sub (len .) 1)}}<a class="pill cat" href="/code?cat={{$last.Slug}}">{{if hasPrefix $.L "zh"}}{{$last.ZH}}{{else}}{{$last.EN}}{{end}}</a>{{end}}
-    <span class="repo-stars rc-chk">★ {{compact .Stars}}</span>
-  </div>
-  <h3 class="rc-title rc-one" title="{{.FullName}}">{{.FullName}}</h3>
-  <p class="rc-desc">{{.Description}}</p>
-  <div class="rc-meta">{{if .Language}}<span class="prov"><span class="dot lang-dot"></span>{{.Language}}</span>{{end}}{{range $i, $tp := .Topics}}{{if lt $i 3}}<span class="tag">{{$tp}}</span>{{end}}{{end}}</div>
-  <div class="rc-foot"><span>{{if gt .Stars7d 0}}<span class="ok">+{{compact .Stars7d}} {{t "本周"}}</span>{{else if .Archived}}{{t "已归档"}}{{else}}&nbsp;{{end}}</span>{{if .Pushed}}<time>{{ago .Pushed}}</time>{{end}}</div>
+  <h3 class="rc-title" title="{{.FullName}}"><span class="rc-ico" aria-hidden="true">📦</span>{{.FullName}}</h3>
+  {{if .Description}}<p class="rc-desc">{{.Description}}</p>{{end}}
+  <div class="rc-meta">{{if .Language}}<span class="prov"><span class="dot lang-dot"></span>{{.Language}}</span>{{end}}<span class="repo-stars">★ {{compact .Stars}}</span>{{if gt .Stars7d 0}}<span class="ok">+{{compact .Stars7d}} {{t "本周"}}</span>{{end}}{{if .Archived}}<span class="pill warn">{{t "已归档"}}</span>{{end}}</div>
+  <div class="rc-foot">{{with .Path}}{{$last := index . (sub (len .) 1)}}<a class="pill cat" href="/code?cat={{$last.Slug}}">{{if hasPrefix $.L "zh"}}{{$last.ZH}}{{else}}{{$last.EN}}{{end}}</a>{{end}}{{range $i, $tp := .Topics}}{{if lt $i 2}}<span class="tag">{{$tp}}</span>{{end}}{{end}}<span class="rc-time">{{if .Pushed}}<time>{{ago .Pushed}}</time>{{end}}</span></div>
 </li>{{end}}
-</ul>
+</ul></div>
 {{if gt .Pages 1}}<nav class="pager" aria-label="{{t "分页"}}">
   {{if gt .Page 1}}<a class="btn" href="{{qs $.Query "page" (printf "%d" (sub .Page 1))}}">← {{t "上一页"}}</a>{{end}}
   <span>{{tf "第 %d / %d 页" .Page .Pages}}</span>

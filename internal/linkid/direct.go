@@ -87,8 +87,18 @@ func FileName(l Link) string {
 // FileTitle turns a file name into a readable title: "joe-crotty-trust.mp3" -> "joe crotty trust".
 func FileTitle(l Link) string {
 	n := FileName(l)
-	if i := strings.LastIndexByte(n, '.'); i > 0 {
-		n = n[:i]
+	low := strings.ToLower(n)
+	for _, ext := range []string{".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst"} {
+		if strings.HasSuffix(low, ext) {
+			n = n[:len(n)-len(ext)]
+			low = ""
+			break
+		}
+	}
+	if low != "" {
+		if i := strings.LastIndexByte(n, '.'); i > 0 {
+			n = n[:i]
+		}
 	}
 	n = strings.NewReplacer("-", " ", "_", " ", "+", " ", ".", " ").Replace(n)
 	return strings.Join(strings.Fields(n), " ")

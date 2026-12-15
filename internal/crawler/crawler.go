@@ -543,6 +543,22 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 	_, _ = c.Pool.Exec(bg, `UPDATE sites SET pages_crawled=pages_crawled+1, last_crawled_at=now() WHERE id=$1`, it.SiteID)
 }
 
+var reSourceID = regexp.MustCompile(`[^a-z0-9]+`)
+
+// registerFeed makes a resource site's RSS/Atom feed a collection source of its own, so its
+// new posts are read every hour like a configured source (and the site shows in 数据来源).
+func (c *Crawler) registerFeed(ctx context.Context, host string, site siteInfo, feed string) {
+	id := "feed-" + strings.Trim(reSourceID.ReplaceAllString(strings.ToLower(host), "-"), "-")
+	if len(id) > 48 {
+		id = id[:48]
+	}
+	cfg, _ := json.Marshal(map[string]any{"feed_url": feed, "hosts": []string{host}, "category_hint": resourceHint[site.Category]})
+	_, _ = c.Pool.Exec(ctx, `INSERT INTO sources (id, kind, name, base_url, capabilities, config, enabled, interval_seconds,
+			request_interval_ms, page_budget, item_budget, timeout_seconds, cooldown_seconds)
+		VALUES ($1, 'rss', $2, $3, '{rss,latest}', $4, true, 3600, 3000, 5, 20, 30, 1800) ON CONFLICT (id) DO NOTHING`,
+		id, "订阅源 · "+host, "https://"+host, cfg)
+}
+
 // hostLatency is the smoothed response time of a host (Scrapy's AutoThrottle idea: wait
 // about as long between requests as the server takes to answer one).
 func (c *Crawler) hostLatency(host string) time.Duration {
@@ -569,6 +585,9 @@ func (c *Crawler) queueSitemap(ctx context.Context, it item, site siteInfo, home
 	room := min(pages-site.PagesQueued, 3000)
 	if room <= 0 {
 		return
+	}
+	if site.ResourcePages > 0 && len(feeds) > 0 {
+		c.registerFeed(ctx, it.Host, site, feeds[0])
 	}
 	// feed posts are the newest: highest priority; then the sitemap catalogue
 	urls := c.feedPages(ctx, home, feeds, rb, interval, min(room, 200))
@@ -778,11 +797,19 @@ func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, base
 		}
 		cands = append(cands, c)
 	} else {
-		// a list of many works: each link with a meaningful label becomes its own item
+		// a list of many works: each link with a meaningful label becomes its own item; links
+		// with the same label (one song as MP3 and WAV) stay one item
 		var rest []ingest.CandidateLink
+		byLabel := map[string]int{}
 		for i, f := range kept {
 			lbl := cleanLabel(f.Label)
-			if n := len([]rune(lbl)); n >= 4 && n <= 120 && !genericLabel[strings.ToLower(lbl)] && !strings.HasPrefix(lbl, "http") {
+			if n := len([]rune(lbl)); n >= 4 && n <= 120 && !genericLabel[strings.ToLower(lbl)] && !strings.HasPrefix(lbl, "http") && !reVersionOnly.MatchString(lbl) {
+				key := strings.ToLower(lbl)
+				if j, ok := byLabel[key]; ok {
+					cands[j].Links = append(cands[j].Links, link(f))
+					continue
+				}
+				byLabel[key] = len(cands)
 				cands = append(cands, ingest.Candidate{SourceID: srcID, ItemKey: fmt.Sprintf("%s#%d", it.URL, i), PageURL: it.URL, Title: lbl,
 					Description: title, SourceCategory: hint, Links: []ingest.CandidateLink{link(f)}})
 			} else {
@@ -845,7 +872,7 @@ func directLinks(base *url.URL, doc *goquery.Document, have []linkid.Found) []li
 			return true
 		}
 		label := strings.Join(strings.Fields(a.Text()), " ")
-		if n := len([]rune(label)); n < 4 || genericLabel[strings.ToLower(label)] || strings.Contains(label, "下载") && n < 8 || reFormatLabel.MatchString(label) {
+		if n := len([]rune(label)); n < 4 || genericLabel[strings.ToLower(label)] || strings.Contains(label, "下载") && n < 8 || reFormatLabel.MatchString(label) || reVersionOnly.MatchString(label) {
 			label = linkid.FileTitle(l)
 		}
 		out = append(out, linkid.Found{Link: l, Evidence: "anchor_href", Label: label})
@@ -856,6 +883,9 @@ func directLinks(base *url.URL, doc *goquery.Document, have []linkid.Found) []li
 
 // reFormatLabel: anchor texts that only name a format or quality ("MP3 (320 kbps)", "Download x64").
 var reFormatLabel = regexp.MustCompile(`(?i)^\s*(download|get|mirror|direct|free|下载|高速下载|本地下载|普通下载)?\s*(mp3|wav|flac|ape|m4a|aac|ogg|mp4|mkv|avi|zip|rar|7z|exe|msi|apk|dmg|iso|torrent|epub|mobi|azw3|x64|x86|32|64|win|mac|linux|android|ios)?(\s*[\(（]?[\d.]+\s*(kbps|khz|mb|gb|bit)[\)）]?)*\s*(版|位|bit)?\s*$`)
+
+// reVersionOnly: anchor texts that are just a version ("162.0.1", "v2.44").
+var reVersionOnly = regexp.MustCompile(`(?i)^\s*v?\d+(\.\d+)*[a-z0-9-]{0,8}\s*$`)
 
 // reJunkPage: page titles that are errors, empty states or account pages, never resources.
 var reJunkPage = regexp.MustCompile(`(?i)nothing here|is private|not found|404|page not found|access denied|reviews on|'s profile|sign in|log in|登录|注册|页面不存在|找不到页面|无权访问`)

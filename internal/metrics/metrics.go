@@ -302,10 +302,8 @@ func (c *Collector) compute(ctx context.Context, paused bool) (*Overview, error)
 		o.Level = Critical
 	case paused:
 		o.Level = Warning
-	case o.SourcesTotal > 0 && o.SourcesOK == 0:
-		o.Level = Serious
-	case o.SourcesOK < o.SourcesTotal:
-		o.Level = Warning
+	case o.SourcesTotal > 0 && o.SourcesOK*2 < o.SourcesTotal:
+		o.Level = Serious // most sources failing
 	default:
 		o.Level = Good
 	}
@@ -354,7 +352,7 @@ func (c *Collector) sources(ctx context.Context) ([]SourceHealth, error) {
 		count(r.id) FILTER (WHERE r.started_at > now() - interval '24 hours' AND r.status IN ('failed','timeout')),
 		coalesce(sum((r.stats->>'created')::int) FILTER (WHERE r.started_at > now() - interval '24 hours'),0)
 		FROM sources s LEFT JOIN crawl_runs r ON r.source_id=s.id GROUP BY s.id ORDER BY s.enabled DESC,
-			CASE s.kind WHEN 'webcrawl' THEN 0 WHEN 'netsearch' THEN 1 WHEN 'federation_pull' THEN 2 WHEN 'federation_push' THEN 3 WHEN 'search' THEN 4 ELSE 5 END, s.id`)
+			CASE s.kind WHEN 'webcrawl' THEN 0 WHEN 'netsearch' THEN 1 WHEN 'github' THEN 2 WHEN 'federation_pull' THEN 3 WHEN 'federation_push' THEN 4 WHEN 'search' THEN 5 WHEN 'site' THEN 6 ELSE 7 END, s.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -367,15 +365,50 @@ func (c *Collector) sources(ctx context.Context) ([]SourceHealth, error) {
 			return nil, err
 		}
 		s.Level = sourceLevel(s)
+		if s.Level == Warning { // occasional failures are normal for web sources; not shown as a state
+			s.Level = Good
+		}
 		s.LevelText = levelText[s.Level]
 		out = append(out, s)
 	}
 	rows.Close()
+	// per-source 7-day series and resource counts in two grouped queries (there can be hundreds
+	// of sources: feeds found by the crawler register themselves)
+	idx := map[string]int{}
 	for i := range out {
-		out[i].Daily7d = c.daily(ctx, `SELECT date_trunc('day', started_at) d, coalesce(sum((stats->>'created')::int),0) FROM crawl_runs
-			WHERE source_id=$1 AND started_at > now() - interval '7 days' GROUP BY 1`, out[i].ID, 7)
-		_ = c.pool.QueryRow(ctx, `SELECT count(DISTINCT l.resource_id) FROM link_occurrences o JOIN resource_links l ON l.id=o.link_id
-			WHERE o.source_id=$1 OR o.source_id LIKE $1 || ':%'`, out[i].ID).Scan(&out[i].Resources)
+		idx[out[i].ID] = i
+		out[i].Daily7d = make([]int, 7)
+	}
+	start := time.Now().In(time.Local).Truncate(24*time.Hour).AddDate(0, 0, -6)
+	if rows, err := c.pool.Query(ctx, `SELECT source_id, date_trunc('day', started_at) d, coalesce(sum((stats->>'created')::int),0) FROM crawl_runs
+		WHERE started_at > now() - interval '7 days' GROUP BY 1, 2`); err == nil {
+		for rows.Next() {
+			var id string
+			var d time.Time
+			var n int
+			if rows.Scan(&id, &d, &n) != nil {
+				continue
+			}
+			if i, ok := idx[id]; ok {
+				if k := int(d.Sub(start).Hours() / 24); k >= 0 && k < 7 {
+					out[i].Daily7d[k] += n
+				}
+			}
+		}
+		rows.Close()
+	}
+	if rows, err := c.pool.Query(ctx, `SELECT split_part(o.source_id, ':', 1), count(DISTINCT l.resource_id) FROM link_occurrences o
+		JOIN resource_links l ON l.id=o.link_id GROUP BY 1`); err == nil {
+		for rows.Next() {
+			var id string
+			var n int
+			if rows.Scan(&id, &n) == nil {
+				if i, ok := idx[id]; ok {
+					out[i].Resources += n
+				}
+			}
+		}
+		rows.Close()
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Enabled && !out[j].Enabled })
 	return out, nil

@@ -60,7 +60,7 @@ type Settings struct {
 // Defaults derives settings from environment configuration.
 func Defaults(c *config.Config) Settings {
 	return Settings{
-		SiteName: "LinkRadar", Tagline: "自动发现、整理与检索公开的网盘与磁力资源", Theme: "auto", PageSize: 24,
+		SiteName: "LinkRadar", Tagline: "全网资源雷达，一搜即达", Theme: "auto", PageSize: 24,
 		PublicStatus: true, ShowHotSearches: true,
 		AutoPublish: c.AutoPublish, HideAdult: c.HideAdult,
 		OnlineSearchEnabled: true, OnlineSearchPerMinute: c.OnlineSearchPerMinute, LocalSearchPerMinute: c.LocalSearchPerMinute,

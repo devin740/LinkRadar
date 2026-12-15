@@ -89,9 +89,9 @@
     var meter = function (key, pct, sub, lvl) {
       var m = $('[data-meter="' + key + '"]', con);
       if (!m || pct < 0) return;
-      m.className = "meter " + (lvl || level(pct));
-      $("[data-meter-val]", m).textContent = pct + "%";
-      $(".meter-bar span", m).style.width = Math.max(0, Math.min(100, pct)) + "%";
+      m.className = "gauge " + (lvl || level(pct));
+      $("[data-meter-val]", m).textContent = Math.min(100, pct) + "%";
+      m.style.setProperty("--p", Math.max(0, Math.min(100, pct)));
       var sm = $("[data-meter-sub]", m); if (sm && sub) sm.textContent = sub;
     };
     var setAct = function (k, v) { var el = $('[data-act="' + k + '"]', con); if (el) el.textContent = v; };
@@ -107,7 +107,8 @@
         setAct("pages_min", a.pages_min); setAct("new_hour", a.new_hour);
         var s = a.sys || {};
         setAct("db_size", fmtBytes(s.db_size));
-        setAct("net", "↓ " + fmtBytes(s.net_rx) + "/s · ↑ " + fmtBytes(s.net_tx) + "/s");
+        setAct("net_rx", fmtBytes(s.net_rx) + "/s");
+        setAct("net_tx", fmtBytes(s.net_tx) + "/s");
         meter("cpu", s.cpu_pct);
         meter("mem", s.mem_pct, fmtBytes(s.mem_used) + " / " + fmtBytes(s.mem_total));
         meter("disk", s.disk_pct, null, s.disk_level);
@@ -119,6 +120,19 @@
     setInterval(poll, 4000);
     document.addEventListener("visibilitychange", function () { if (!document.hidden) poll(); });
   }
+
+  // ---------- card layout switch (list / grid), remembered per page kind ----------
+  $$("[data-view-key]").forEach(function (box) {
+    var key = box.getAttribute("data-view-key");
+    $$("[data-view]", box).forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var v = btn.getAttribute("data-view");
+        document.cookie = "lr-view-" + key + "=" + v + "; path=/; max-age=31536000; samesite=lax";
+        $$('[data-view-target="' + key + '"]').forEach(function (w) { w.classList.toggle("is-list", v === "list"); });
+        $$("[data-view]", box).forEach(function (b) { b.classList.toggle("on", b === btn); });
+      });
+    });
+  });
 
   // ---------- toast ----------
   var toastTimer;
@@ -144,6 +158,40 @@
       try { localStorage.setItem("lr-theme", next); } catch (e) {}
       toast(T(next === "dark" ? "已切换到深色主题" : "已切换到浅色主题"));
     });
+  });
+
+  // ---------- theme choice on the settings page: follow system / light / dark ----------
+  var themeBox = $("[data-theme-choice]");
+  if (themeBox) {
+    var markTheme = function () {
+      var saved = null;
+      try { saved = localStorage.getItem("lr-theme"); } catch (e) {}
+      var cur = saved === "light" || saved === "dark" ? saved : "auto";
+      $$("[data-theme-set]", themeBox).forEach(function (b) {
+        b.classList.toggle("on", b.getAttribute("data-theme-set") === cur);
+      });
+    };
+    $$("[data-theme-set]", themeBox).forEach(function (b) {
+      b.addEventListener("click", function () {
+        var v = b.getAttribute("data-theme-set");
+        var root = document.documentElement;
+        try {
+          if (v === "auto") localStorage.setItem("lr-theme", "auto"); else localStorage.setItem("lr-theme", v);
+        } catch (e) {}
+        var def = root.getAttribute("data-default-theme");
+        if (v === "auto") {
+          if (def === "light" || def === "dark") root.setAttribute("data-theme", def);
+          else root.setAttribute("data-theme", window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+        } else root.setAttribute("data-theme", v);
+        markTheme();
+      });
+    });
+    markTheme();
+  }
+
+  // ---------- footer language selector ----------
+  $$("[data-lang-select]").forEach(function (sel) {
+    sel.addEventListener("change", function () { location.href = sel.value; });
   });
 
   // ---------- mobile nav ----------
@@ -284,7 +332,7 @@
     var elapsed = (Date.now() - new Date(t.created_at).getTime()) / 1000;
     lsBar.style.width = (done ? 100 : Math.min(95, Math.max(6, elapsed / budget * 100))) + "%";
     live.classList.toggle("is-done", done);
-    if (!done) lsText.textContent = engines.length ? T("正在联网搜索 %d 个网盘搜索引擎（已返回 %d 个）…", engines.length, reports.length) : T("正在联网搜索外部网盘来源…");
+    if (!done) lsText.textContent = T("正在实时检索全网…");
     else if (t.status === "failed") lsText.textContent = T("联网搜索失败，已显示本地结果");
     else lsText.textContent = T("联网搜索完成");
     var parts = [];

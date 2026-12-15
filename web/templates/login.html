@@ -3,6 +3,7 @@
   <div class="panel">
     <h1>{{t "管理员登录"}}</h1>
     {{if .Data.Error}}<p class="bad" role="alert">{{t .Data.Error}}</p>{{end}}
+    {{if .Data.Initial}}<div class="banner info">{{t "首次登录：账号"}} <code>{{.Data.DefaultUser}}</code> · {{t "密码"}} <code>{{.Data.DefaultPassword}}</code>。{{t "登录后需要立即修改密码。"}}</div>{{end}}
     {{if .Data.NoAdmin}}<div class="banner warn">{{t "尚未创建管理员。请在服务器上执行"}} <code>scripts/init.sh</code> · <code>docker compose run --rm migrate admin create --username admin</code></div>{{end}}
     <form method="post" action="/admin/login">
       <input type="hidden" name="next" value="{{.Data.Next}}">

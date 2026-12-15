@@ -189,6 +189,12 @@ func runMigrate(ctx context.Context, cfg *config.Config) error {
 		}
 		slog.Info("bootstrap admin", "user", cfg.BootstrapAdmin, "created", created)
 	}
+	// no admin at all (and none configured): admin / linkradar, to be changed at first login
+	if created, err := web.EnsureDefaultAdmin(ctx, pool); err != nil {
+		return fmt.Errorf("default admin: %w", err)
+	} else if created {
+		slog.Info("created the initial admin; log in at /admin and choose a new password", "user", web.DefaultAdminUser, "password", web.DefaultAdminPassword)
+	}
 	return nil
 }
 
@@ -205,6 +211,7 @@ func runAdmin(ctx context.Context, cfg *config.Config, args []string) error {
 	fs := flag.NewFlagSet("admin", flag.ExitOnError)
 	user := fs.String("username", "admin", "admin username")
 	pass := fs.String("password", "", "password (generated when empty)")
+	mustChange := fs.Bool("must-change", false, "the password must be changed at the next login")
 	_ = fs.Parse(args[1:])
 	pool, err := connect(ctx, cfg)
 	if err != nil {
@@ -215,6 +222,13 @@ func runAdmin(ctx context.Context, cfg *config.Config, args []string) error {
 	generated := p == ""
 	if generated {
 		p = genPassword()
+	}
+	if *mustChange {
+		if err := web.SetAdminPassword(ctx, pool, *user, p, true); err != nil {
+			return err
+		}
+		fmt.Printf("admin user %s saved; the password must be changed at the next login\n", *user)
+		return nil
 	}
 	created, err := web.EnsureAdmin(ctx, pool, *user, p, args[0] == "reset")
 	if err != nil {

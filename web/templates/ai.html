@@ -12,7 +12,7 @@
 <pre class="pre">{"mcpServers": {"linkradar": {"type": "http", "url": "{{.MCP}}"{{if .NeedToken}}, "headers": {"Authorization": "Bearer …"}{{end}}}}}</pre>
     <p class="small">{{t "可用工具：search_resources（搜索资源）、get_resource（获取链接与提取码）、list_categories（分类）、search_sites（网站目录）。"}}</p>
   </div></section>
-<section class="panel section"><div class="panel-head"><h2>JSON API</h2></div>
+<section class="panel section" id="api"><div class="panel-head"><h2>JSON API</h2></div>
   <div class="panel-body stack">
 <pre class="pre">GET {{.API}}?q=三体&amp;category=tv&amp;provider=quark&amp;limit=10
 GET /api/v1/resources/&lt;id&gt;

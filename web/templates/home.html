@@ -1,18 +1,18 @@
 {{define "home.html"}}{{template "top" .}}
 {{with .Data}}
 <section class="home-hero">
-  <h1>{{if $.Site.Tagline}}{{t $.Site.Tagline}}{{else}}{{t "自动发现、整理与检索公开的网盘与磁力资源"}}{{end}}</h1>
+  <h1>{{if $.Site.Tagline}}{{t $.Site.Tagline}}{{else}}{{t "全网资源雷达，一搜即达"}}{{end}}</h1>
+  <p class="hero-sub">{{t "影视、软件、游戏、课程、书籍、音乐，网盘与磁力、直链下载、开源代码与网址，自动发现、整理、校验"}}</p>
   <form class="search-box lg" action="/search" method="get" role="search">
     <label class="sr" for="bq">{{t "搜索"}}</label>
     {{template "icon-search"}}
     <input id="bq" type="search" name="q" placeholder="{{t "输入片名、软件名、课程名…"}}" maxlength="60" required autocomplete="off">
     <button type="submit" class="primary">{{t "搜索"}}</button>
   </form>
-  {{if .OnlineSearch}}<p class="search-hint"><span class="hint-live" aria-hidden="true"></span>{{tf "搜索时会同时实时联网搜索 %d 个网盘搜索引擎，新结果边搜边出现，不只是本站已收录的内容" .Engines}}</p>{{end}}
+  {{if .OnlineSearch}}<p class="search-hint"><span class="hint-live" aria-hidden="true"></span>{{t "搜索时同步实时检索全网，新结果边搜边出现，不只是本站已收录的内容"}}</p>{{end}}
   {{if .Hot}}<div class="hot"><span class="faint">{{t "热门搜索"}}</span>{{range .Hot}}<a class="chip" href="/search?q={{.}}">{{.}}</a>{{end}}</div>{{end}}
 </section>
 
-{{template "console-mini" .Activity}}
 
 {{with .Overview}}
 <section class="stat-bar" aria-label="{{t "运行概况"}}">
@@ -21,24 +21,28 @@
   <div class="stat"><span class="stat-label">{{t "已收录网站"}}</span><span class="stat-value">{{compact .WebSites}}</span><span class="faint small">{{tf "%d 个有资源" .ResourceSites}}</span></div>
   <div class="stat"><span class="stat-label">{{t "爬虫速度"}}</span><span class="stat-value">{{compact .PagesHour}}<small> {{t "页/时"}}</small></span><span class="faint small">{{t "队列"}} {{compact .CrawlQueue}}</span></div>
   <div class="stat stat-ring">{{ring .SourcesOK .SourcesTotal (t "来源在线")}}<div><span class="stat-label">{{t "来源在线"}}</span>{{statusBadge .Level .LevelText}}</div></div>
-  <div class="stat stat-ring">{{if ge .LinkValidPct 0}}{{ring .LinkValidPct 100 (t "链接有效率")}}{{else}}{{ring 0 0 (t "链接有效率")}}{{end}}<div><span class="stat-label">{{t "链接有效率"}}</span><span class="faint small">{{t "已检查的网盘链接"}}</span></div></div>
+  <div class="stat stat-ring">{{if ge .LinkValidPct 0}}{{ring .LinkValidPct 100 (t "链接有效率")}}{{else}}{{ring 0 0 (t "链接有效率")}}{{end}}
+
+<div><span class="stat-label">{{t "链接有效率"}}</span><span class="faint small">{{t "已检查的网盘链接"}}</span></div></div>
 </section>
 {{end}}
+
+{{template "console-mini" $.Data.Activity}}
 
 <section class="section" aria-labelledby="cat-h">
   <div class="section-head"><h2 id="cat-h">{{t "分类浏览"}}</h2></div>
   <ul class="cat-tiles">
-    {{range .Categories}}{{if .Count}}<li class="cat-tile">
-      <a class="cat-tile-head" href="/c/{{.Slug}}"><span class="cat-tile-ico" aria-hidden="true">{{catIcon .Slug}}</span><span class="cat-tile-name">{{t .Name}}</span><span class="cat-tile-count">{{compact .Count}}</span></a>
-      {{if .Children}}<div class="cat-tile-subs">{{range $i, $c := .Children}}{{if lt $i 6}}<a href="/c/{{$c.Slug}}">{{t $c.Name}}</a>{{end}}{{end}}</div>{{end}}
-    </li>{{end}}{{end}}
+    {{range $.Menu}}<li class="cat-tile">
+      <a class="cat-tile-head" href="{{.Href}}"><span class="cat-tile-ico" aria-hidden="true">{{catIcon .Key}}</span><span class="cat-tile-name">{{t .Name}}</span><span class="cat-tile-count">{{compact .Count}}</span></a>
+      {{if .Children}}<div class="cat-tile-subs">{{range $i, $c := .Children}}{{if lt $i 6}}<a href="{{$c.Href}}">{{template "mname" (list $.L $c.Name $c.NameEN)}}</a>{{end}}{{end}}</div>{{end}}
+    </li>{{end}}
   </ul>
 </section>
 
 <div class="home-grid section">
   <section aria-labelledby="new-h">
-    <div class="section-head"><h2 id="new-h">{{t "最近新增"}}</h2><a class="more" href="/search?sort=new">{{t "查看全部"}} →</a></div>
-    {{if .Recent}}{{template "cards" .Recent}}{{else}}
+    <div class="section-head"><h2 id="new-h">{{t "最近新增"}}</h2>{{template "viewtoggle" (list "home" $.ViewHome)}}<a class="more" href="/search?sort=new">{{t "查看全部"}} →</a></div>
+    {{if .Recent}}<div class="res-wrap{{if eq $.ViewHome "list"}} is-list{{end}}" data-view-target="home">{{template "cards" .Recent}}</div>{{else}}
     <div class="empty">{{t "资源库还是空的。后台采集会自动运行并产生条目，无需有人访问本页。"}}{{if .PublicStatus}} <a href="/status">{{t "运行状态"}}</a>{{end}}</div>{{end}}
   </section>
   <aside class="stack">

@@ -29,9 +29,9 @@
 
 <div class="result-head">
   <span class="count">{{tf "共 %s 个资源" (printf "%s%s" (compact .Listing.Total) (or (and .Listing.Capped "+") ""))}}</span>
-  {{template "sorttabs" (dict_sort $.Query false)}}
+  {{template "viewtoggle" (list "list" $.ViewList)}}{{template "sorttabs" (dict_sort $.Query false)}}
 </div>
-{{template "cards" .Listing.Cards}}
+<div class="res-wrap{{if eq $.ViewList "list"}} is-list{{end}}" data-view-target="list">{{template "cards" .Listing.Cards}}</div>
 {{template "pager" (dict_pager .Listing $.Query)}}
 {{end}}
 {{template "bottom" .}}{{end}}

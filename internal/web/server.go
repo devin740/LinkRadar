@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"github.com/devin740/LinkRadar/internal/crawler"
 	"github.com/devin740/LinkRadar/internal/i18n"
+	"github.com/devin740/LinkRadar/internal/version"
 	"html/template"
 	"io/fs"
 	"log/slog"
@@ -322,28 +323,30 @@ func (s *Server) statusStrip(ctx context.Context) *StatusStrip {
 }
 
 type page struct {
-	Status  *StatusStrip
-	Site    siteSettings
-	Title   string
-	Admin   *adminCtx
-	Demo    bool
-	Data    any
-	Flash   string
-	Query   url.Values
-	Path    string
-	Nav     string // top navigation section: home | <top category slug> | sites | status
-	Year    int
-	L       string // interface language
-	LangSet bool   // chosen explicitly (cookie) rather than from the browser
-	Langs   []i18n.Lang
-	JS      map[string]string // translations for strings that scripts display
-	Menu    []MenuItem
-	Repo    string
+	Status             *StatusStrip
+	Site               siteSettings
+	Title              string
+	Admin              *adminCtx
+	Demo               bool
+	Data               any
+	Flash              string
+	Query              url.Values
+	Path               string
+	Nav                string // top navigation section: home | <top category slug> | sites | status
+	Year               int
+	L                  string // interface language
+	LangSet            bool   // chosen explicitly (cookie) rather than from the browser
+	Langs              []i18n.Lang
+	JS                 map[string]string // translations for strings that scripts display
+	Menu               []MenuItem
+	Repo               string
+	ViewHome, ViewList string // card layout: list | grid
+	Version            string
 }
 
 // jsStrings are the texts app.js displays (translated per page into page.JS).
 var jsStrings = []string{"已切换到深色主题", "已切换到浅色主题", "已复制到剪贴板", "刚刚", "%d 分钟前", "%d 小时前", "数据更新于",
-	"正在联网搜索 %d 个网盘搜索引擎（已返回 %d 个）…", "正在联网搜索外部网盘来源…", "联网搜索失败，已显示本地结果", "联网搜索完成",
+	"正在实时检索全网…", "联网搜索失败，已显示本地结果", "联网搜索完成",
 	"合并 %d 个资源", "新增链接 %d 条", "已用 %d 秒"}
 
 // langOf picks the interface language: the visitor's choice (cookie), else the browser's
@@ -390,6 +393,14 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, tit
 		p.Menu = s.menu(r.Context())
 	}
 	p.Repo = RepoURL
+	p.Version = version.Version
+	p.ViewHome, p.ViewList = "list", "grid" // home reads best as a list, category pages as a grid
+	if c, err := r.Cookie("lr-view-home"); err == nil && (c.Value == "list" || c.Value == "grid") {
+		p.ViewHome = c.Value
+	}
+	if c, err := r.Cookie("lr-view-list"); err == nil && (c.Value == "list" || c.Value == "grid") {
+		p.ViewList = c.Value
+	}
 	w.Header().Set("Content-Language", lang)
 	w.Header().Add("Vary", "Accept-Language, Cookie")
 	if a, ok := r.Context().Value(adminKey{}).(*adminCtx); ok {
@@ -400,6 +411,8 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, tit
 		p.Nav = "home"
 	case strings.HasPrefix(path, "/code"):
 		p.Nav = "code"
+	case path == "/settings":
+		p.Nav = "settings"
 	case strings.HasPrefix(path, "/c/"):
 		p.Nav = strings.TrimPrefix(path, "/c/")
 		_ = s.Pool.QueryRow(r.Context(), `SELECT coalesce(parent, slug) FROM categories WHERE slug=$1`, p.Nav).Scan(&p.Nav)
@@ -452,6 +465,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/resources/{id}", s.apiResourceV1)
 	mux.HandleFunc("GET /api/v1/categories", s.apiCategoriesV1)
 	mux.HandleFunc("GET /ai", s.handleAIPage)
+	mux.HandleFunc("GET /settings", func(w http.ResponseWriter, r *http.Request) { s.render(w, r, "settings", "设置", nil) })
 	mux.HandleFunc("POST /api/federation/v1/push", s.fedPush)
 	mux.HandleFunc("GET /api/federation/v1/export", s.fedExport)
 	mux.HandleFunc("GET /feed.xml", s.handleFeed)
@@ -651,7 +665,7 @@ func catIcon(slug string) string {
 		"movie": "🎞️", "tv": "📺", "anime": "🧸", "variety": "🎤", "documentary": "🌍", "shortdrama": "📱",
 		"windows": "🪟", "macos": "🍎", "android": "🤖", "ios": "📲", "exam": "📝", "programming": "💻", "language": "🗣️",
 		"novel": "📖", "audiobook": "🎧", "lossless": "💿", "sourcecode": "🧩", "k12": "✏️", "skill": "🛠️",
-		"material": "🎨", "wallpaper": "🖼️", "template": "🧰", "font": "🔤",
+		"material": "🎨", "files": "🗂️", "sites": "🌐", "code": "🧑‍💻", "wallpaper": "🖼️", "template": "🧰", "font": "🔤",
 		"ppt": "📊", "paper": "📑", "office-doc": "🗂️", "literature": "📜", "techbook": "🧠", "ost": "🎼", "instrumental": "🎹", "kids-song": "🧸", "game-tools": "🔧", "pcgame": "🖥️", "consolegame": "🕹️", "mobilegame": "📱"}[slug]; ok {
 		return v
 	}

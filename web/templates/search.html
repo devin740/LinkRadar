@@ -8,7 +8,7 @@
     {{range $k := (list "cat" "provider" "check" "days" "sort")}}{{if $.Query.Get $k}}<input type="hidden" name="{{$k}}" value="{{$.Query.Get $k}}">{{end}}{{end}}
     <button type="submit" class="primary">{{t "搜索"}}</button>
   </form>
-  {{if .OnlineSearch}}<p class="search-hint left"><span class="hint-live" aria-hidden="true"></span>{{tf "每次搜索都会同时实时联网搜索 %d 个网盘搜索引擎，新结果会自动追加到下面的列表，不只是本站已收录的内容" .Engines}}</p>{{end}}
+  {{if .OnlineSearch}}<p class="search-hint left"><span class="hint-live" aria-hidden="true"></span>{{t "每次搜索都会同步实时检索全网，新结果会自动追加到下面的列表，不只是本站已收录的内容"}}</p>{{end}}
   {{if .Hot}}{{if not .Filter.Query}}<div class="hot"><span class="faint">{{t "热门搜索"}}</span>{{range .Hot}}<a class="chip" href="/search?q={{.}}">{{.}}</a>{{end}}</div>{{end}}{{end}}
 </header>
 
@@ -25,7 +25,7 @@
      {{if .Online.TaskID}}data-task="{{.Online.TaskID}}" data-status="{{.Online.Status}}"{{end}}>
   {{if .Online.TaskID}}
   <span class="ls-dot" aria-hidden="true"></span>
-  <span class="ls-text" id="ls-text">{{if or (eq .Online.Status "queued") (eq .Online.Status "running")}}{{t "正在联网搜索外部网盘来源…"}}{{else}}{{t "已合并联网搜索结果"}}{{end}}</span>
+  <span class="ls-text" id="ls-text">{{if or (eq .Online.Status "queued") (eq .Online.Status "running")}}{{t "正在实时检索全网…"}}{{else}}{{t "已合并联网搜索结果"}}{{end}}</span>
   <span class="ls-meta faint small" id="ls-meta"></span>
   <div class="progress" aria-hidden="true"><span id="ls-bar"></span></div>
   {{else}}<span class="ls-text faint">{{t .Online.Note}}</span>{{end}}
@@ -41,9 +41,9 @@
     <div class="result-head">
       <h2 id="local-h" class="sr">{{t "搜索结果"}}</h2>
       <span class="count">{{tf "共 %s 个资源" (printf "%s%s" (compact .Listing.Total) (or (and .Listing.Capped "+") ""))}}{{if .Filter.Query}} · 「{{.Filter.Query}}」{{end}}</span>
-      {{template "sorttabs" (dict_sort $.Query (ne .Filter.Query ""))}}
+      {{template "viewtoggle" (list "list" $.ViewList)}}{{template "sorttabs" (dict_sort $.Query (ne .Filter.Query ""))}}
     </div>
-    {{template "cards" .Listing.Cards}}
+    <div class="res-wrap{{if eq $.ViewList "list"}} is-list{{end}}" data-view-target="list">{{template "cards" .Listing.Cards}}</div>
     {{template "pager" (dict_pager .Listing $.Query)}}
     {{end}}
   {{else}}<div class="empty">{{t "输入关键词，或选择分类、平台等条件。"}}</div>{{end}}

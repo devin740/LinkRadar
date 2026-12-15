@@ -96,7 +96,7 @@
       <form class="quick-search" action="/search" method="get" role="search">
         <label class="sr" for="hq">{{t "搜索资源"}}</label>
         {{template "icon-search"}}
-        <input id="hq" type="search" name="q" value="{{.Query.Get "q"}}" placeholder="{{t "搜索资源（同时联网搜索）…"}}" maxlength="60" autocomplete="off">
+        <input id="hq" type="search" name="q" value="{{.Query.Get "q"}}" placeholder="{{t "搜索资源…"}}" maxlength="60" autocomplete="off">
       </form>
       <details class="menu lang-menu">
         <summary class="icon-btn" title="{{t "语言"}}" aria-label="{{t "语言"}}">{{template "icon-globe"}}</summary>
@@ -107,15 +107,7 @@
       </details>
       {{if .Site.PublicStatus}}<a class="icon-btn status-icon" href="/status" title="{{t "运行状态"}}" aria-label="{{t "运行状态"}}"{{if eq .Nav "status"}} aria-current="page"{{end}}>{{template "icon-pulse"}}{{with .Status}}<span class="dot {{.Level}}" aria-hidden="true"></span>{{end}}</a>{{end}}
       <a class="icon-btn" href="{{.Repo}}" target="_blank" rel="noopener" title="{{t "开源项目 · GitHub"}}" aria-label="GitHub">{{template "icon-github"}}</a>
-      <details class="menu settings-menu">
-        <summary class="icon-btn" title="{{t "设置"}}" aria-label="{{t "设置"}}">{{template "icon-gear"}}</summary>
-        <div class="menu-pop">
-          <button type="button" data-theme-toggle>{{template "icon-theme"}}{{t "深色 / 浅色主题"}}</button>
-          <a href="/admin">{{template "icon-gear"}}{{if .Admin}}{{t "管理后台"}}{{else}}{{t "后台登录"}}{{end}}</a>
-          <a href="/admin/settings#proxy">{{template "icon-globe"}}{{t "网络代理"}}</a>
-          <a href="/admin/backups">{{template "icon-gear"}}{{t "数据备份"}}</a>
-        </div>
-      </details>
+      <a class="icon-btn" href="/settings" title="{{t "设置"}}" aria-label="{{t "设置"}}"{{if eq .Nav "settings"}} aria-current="page"{{end}}>{{template "icon-gear"}}</a>
       <button class="icon-btn nav-toggle" type="button" aria-controls="main-nav" aria-expanded="false" data-nav-toggle aria-label="{{t "菜单"}}">{{template "icon-menu"}}</button>
     </div>
   </div>
@@ -146,14 +138,33 @@
 </div>
 {{else}}
 <footer class="footer">
-  <div class="wrap footer-grid">
-    <div>
-      <div class="brand">{{template "brandmark"}}<span>{{.Site.Name}}</span></div>
-      <p class="small faint" style="max-width:520px">{{if .Site.Footer}}{{.Site.Footer}}{{else}}{{t "本站仅索引公开页面上出现的分享链接与磁力链接，不存储任何文件；可用性以检查结果为准，“待检查”或“未知”不代表可下载。"}}{{end}}</p>
+  <div class="wrap">
+    <div class="footer-top">
+      <div class="footer-brand">
+        <a class="brand" href="/">{{template "brandmark"}}<span>{{.Site.Name}}</span></a>
+        <p class="footer-tagline">{{if .Site.Tagline}}{{t .Site.Tagline}}{{else}}{{t "全网资源雷达，一搜即达"}}{{end}}</p>
+        <div class="footer-badges">
+          {{with .Status}}<a class="fb-chip" href="/status"><span class="pulse {{.Level}}" aria-hidden="true"></span>{{t .Text}}</a>{{end}}
+          <a class="fb-chip" href="{{.Repo}}" target="_blank" rel="noopener">{{template "icon-github"}}{{t "开源项目 · GitHub"}}</a>
+        </div>
+      </div>
+      <nav class="footer-col" aria-label="{{t "资源"}}"><h4>{{t "资源"}}</h4>{{range navSections}}<a href="/c/{{.Slug}}">{{t .Name}}</a>{{end}}</nav>
+      <nav class="footer-col" aria-label="{{t "发现"}}"><h4>{{t "发现"}}</h4>
+        <a href="/search?sort=new">{{t "最近新增"}}</a><a href="/sites">{{t "网址"}}</a><a href="/code">{{t "代码"}}</a><a href="/feed.xml">{{t "RSS 订阅"}}</a></nav>
+      <nav class="footer-col" aria-label="{{t "开发者"}}"><h4>{{t "开发者"}}</h4>
+        <a href="/ai">{{t "AI 接入"}}</a><a href="/ai#api">JSON API</a><a href="/admin/federation">{{t "数据共享"}}</a><a href="{{.Repo}}" target="_blank" rel="noopener">GitHub</a></nav>
+      <nav class="footer-col" aria-label="{{t "帮助"}}"><h4>{{t "帮助"}}</h4>
+        {{if .Site.PublicStatus}}<a href="/status">{{t "运行状态"}}</a>{{end}}<a href="/settings">{{t "设置"}}</a><a href="/admin">{{t "管理后台"}}</a></nav>
     </div>
-    <nav aria-label="{{t "资源"}}"><h4>{{t "资源"}}</h4>{{range navSections}}<a href="/c/{{.Slug}}">{{t .Name}}</a>{{end}}</nav>
-    <nav aria-label="{{t "更多"}}"><h4>{{t "更多"}}</h4><a href="/sites">{{t "网址"}}</a>{{if .Site.PublicStatus}}<a href="/status">{{t "运行状态"}}</a>{{end}}<a href="/feed.xml">{{t "RSS 订阅"}}</a><a href="/ai">{{t "AI 接入"}}</a><a href="{{.Repo}}" target="_blank" rel="noopener">GitHub</a><a href="/admin">{{t "管理"}}</a></nav>
-    <nav aria-label="{{t "语言"}}" class="footer-langs"><h4>{{t "语言"}}</h4>{{range .Langs}}<a href="/lang?l={{.Code}}&amp;next={{$.Path}}" lang="{{.Code}}">{{.Name}}</a>{{end}}</nav>
+    <div class="footer-bottom">
+      <span>© {{.Year}} {{.Site.Name}} · v{{.Version}}</span>
+      <span class="footer-note">{{if .Site.Footer}}{{.Site.Footer}}{{else}}{{t "本站仅索引公开页面上出现的分享链接与磁力链接，不存储任何文件；可用性以检查结果为准，“待检查”或“未知”不代表可下载。"}}{{end}}</span>
+      <label class="footer-lang">{{template "icon-globe"}}<span class="sr">{{t "语言"}}</span>
+        <select data-lang-select aria-label="{{t "语言"}}">
+          <option value="/lang?l=auto&amp;next={{.Path}}" {{if not .LangSet}}selected{{end}}>{{t "跟随系统"}}</option>
+          {{range .Langs}}<option value="/lang?l={{.Code}}&amp;next={{$.Path}}" {{if and $.LangSet (eq .Code $.L)}}selected{{end}}>{{.Name}}</option>{{end}}
+        </select></label>
+    </div>
   </div>
 </footer>
 {{end}}
@@ -170,16 +181,15 @@
 {{range .}}
   <li class="res-card">
     <a class="rc-link" href="/r/{{.ID}}" aria-label="{{.Title}}"></a>
-    <div class="rc-top">
-      <span class="rc-ico" aria-hidden="true">{{catIcon .Category}}</span>
-      <a class="pill cat" href="/c/{{.Category}}">{{t .CategoryName}}</a>
-      {{if gt .Valid 0}}<span class="chk ok rc-chk">✓ {{t "有效"}}</span>{{else if gt .Invalid 0}}<span class="chk bad rc-chk">× {{t "已失效"}}</span>{{end}}
-    </div>
-    <h3 class="rc-title" title="{{.Title}}">{{.Title}}</h3>
-    <div class="rc-meta">{{range .Providers}}{{template "provbadge" .}}{{end}}{{range $i, $t := .Tags}}{{if lt $i 3}}<span class="tag">{{t $t}}</span>{{end}}{{end}}</div>
+    <h3 class="rc-title" title="{{.Title}}"><span class="rc-ico" aria-hidden="true">{{catIcon .Category}}</span>{{.Title}}</h3>
+    {{if .Summary}}<p class="rc-desc">{{.Summary}}</p>{{end}}
+    <div class="rc-meta">{{range .Providers}}{{template "provbadge" .}}{{end}}
+      {{if gt .Valid 0}}<span class="chk ok rc-chk">✓ {{t "有效"}}</span>{{else if gt .Invalid 0}}<span class="chk bad rc-chk">× {{t "已失效"}}</span>{{end}}</div>
     <div class="rc-foot">
-      <span>{{if gt .Size 0}}{{size .Size}}{{else if .IsTest}}{{t "测试数据"}}{{else}}&nbsp;{{end}}</span>
-      <time title="{{t "本站首次发现时间"}}">{{ago .FirstSeen}}</time>
+      <a class="pill cat" href="/c/{{.Category}}">{{t .CategoryName}}</a>
+      {{range $i, $t := .Tags}}{{if lt $i 2}}<span class="tag">{{t $t}}</span>{{end}}{{end}}
+      {{if .IsTest}}<span class="pill warn">{{t "测试数据"}}</span>{{end}}
+      <span class="rc-time">{{if gt .Size 0}}{{size .Size}} · {{end}}<time title="{{t "本站首次发现时间"}}">{{ago .FirstSeen}}</time></span>
     </div>
   </li>
 {{end}}
@@ -188,6 +198,11 @@
 <div class="empty">{{t "暂无内容。"}}</div>
 {{end}}
 {{end}}
+
+{{define "viewtoggle"}}{{$k := index . 0}}{{$v := index . 1}}<div class="view-toggle" role="group" aria-label="{{t "显示方式"}}" data-view-key="{{$k}}">
+  <button type="button" class="vt-btn{{if eq $v "list"}} on{{end}}" data-view="list" title="{{t "列表"}}" aria-label="{{t "列表"}}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+  <button type="button" class="vt-btn{{if ne $v "list"}} on{{end}}" data-view="grid" title="{{t "网格"}}" aria-label="{{t "网格"}}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></svg></button>
+</div>{{end}}
 
 {{define "pager"}}
 {{if gt .L.Pages 1}}
@@ -309,7 +324,7 @@
 </section>
 {{end}}{{end}}
 
-{{define "meter"}}<div class="meter {{.Level}}" data-meter="{{.Key}}"><div class="meter-top"><span>{{.Label}}</span><strong data-meter-val>{{.Value}}</strong></div><div class="meter-bar"><span style="width:{{.Pct}}%"></span></div>{{if .Sub}}<div class="meter-sub faint" data-meter-sub>{{.Sub}}</div>{{end}}</div>{{end}}
+{{define "meter"}}<div class="gauge {{.Level}}" data-meter="{{.Key}}" style="--p:{{.Pct}}"><div class="gauge-ring"><strong data-meter-val>{{.Value}}</strong></div><div class="gauge-label">{{.Label}}</div>{{if .Sub}}<div class="gauge-sub" data-meter-sub>{{.Sub}}</div>{{end}}</div>{{end}}
 
 {{define "console"}}{{$a := .}}
 <section class="console" data-activity aria-label="{{t "实时动态"}}">
@@ -335,12 +350,15 @@
   <aside class="console-side">
     <h3>{{t "服务器"}}{{if $a.Sys.Uptime}} <span class="faint small">· {{tf "已运行 %d 天" (days $a.Sys.Uptime)}}</span>{{end}}</h3>
     {{with $a.Sys}}
+    <div class="gauges-row">
     {{template "meter" (dict "Key" "cpu" "Label" (t "CPU") "Value" (printf "%d%%" .CPUPct) "Pct" (clampPct .CPUPct) "Level" (usageLevel .CPUPct) "Sub" (tf "%d 核" .CPUs))}}
     {{template "meter" (dict "Key" "mem" "Label" (t "内存") "Value" (printf "%d%%" .MemPct) "Pct" (clampPct .MemPct) "Level" (usageLevel .MemPct) "Sub" (printf "%s / %s" (size .MemUsed) (size .MemTotal)))}}
     {{template "meter" (dict "Key" "disk" "Label" (t "磁盘") "Value" (printf "%d%%" .DiskPct) "Pct" (clampPct .DiskPct) "Level" .DiskLevel "Sub" (printf "%s %s" (t "可用") (size .DiskFree)))}}
+    </div>
     <div class="side-facts">
-      <div><span>{{t "数据库"}}</span><strong data-act="db_size">{{size .DBSize}}</strong></div>
-      <div><span>{{t "网络"}}</span><strong data-act="net">↓ {{rate .NetRx}} · ↑ {{rate .NetTx}}</strong></div>
+      <div class="sf"><span class="sf-ico" aria-hidden="true">🗄️</span><span>{{t "数据库"}}</span><strong data-act="db_size">{{size .DBSize}}</strong></div>
+      <div class="sf"><span class="sf-ico" aria-hidden="true">⬇️</span><span>{{t "下载"}}</span><strong data-act="net_rx">{{rate .NetRx}}</strong></div>
+      <div class="sf"><span class="sf-ico" aria-hidden="true">⬆️</span><span>{{t "上传"}}</span><strong data-act="net_tx">{{rate .NetTx}}</strong></div>
     </div>
     {{if ne .DiskLevel "good"}}<div class="disk-alert {{.DiskLevel}}" role="alert">{{t "存储空间不足：请清理磁盘、扩容或在后台调低数据保留天数，并及时备份数据库。"}}</div>{{end}}
     {{end}}

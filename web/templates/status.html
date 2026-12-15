@@ -14,7 +14,6 @@
   </div>
 </div>
 
-{{template "console" .Activity}}
 
 <div class="kpis section" style="margin-top:16px">
   <div class="kpi"><div class="k-label">{{t "已收录资源"}}</div><div class="k-value">{{compact .Resources}}</div><div class="k-foot"><span class="small">{{t "30 天每日新增"}}</span>{{sparkline .Daily30 (t "近 30 天每日新增资源")}}</div></div>
@@ -29,6 +28,8 @@
   <div class="panel-body">{{hourlyChart .Hourly true}}
     <details class="table-view"><summary>{{t "查看数据表"}}</summary>{{hourlyTable .Hourly}}</details></div>
 </section>
+
+{{template "console" .Activity}}
 
 <section class="panel section">
   <div class="panel-head"><h2>{{t "数据来源"}}</h2><span class="sub">{{t "采集器与网盘搜索引擎 · 最近 24 小时运行 · 近 7 天每日新增（全网爬虫覆盖的网站见下方）"}}</span></div>

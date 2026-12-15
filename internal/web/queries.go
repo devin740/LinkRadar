@@ -1,6 +1,7 @@
 package web
 
 import (
+	"regexp"
 	"sort"
 	"strconv"
 
@@ -27,6 +28,23 @@ type Card struct {
 	Valid, Invalid  int
 	IsTest          bool
 	Status          string
+	Summary         string // first sentences of the description ("" when there is none)
+}
+
+var reSummaryNoise = regexp.MustCompile(`[◎●★☆■□◆◇▲△▼▽○【】\[\]「」『』]+|(?i)https?://\S+|(提取码|访问码|密码)\s*[:：]?\s*\w{4,8}`)
+
+// cardSummary is a one-paragraph description for cards: noise removed, at most ~120 runes,
+// empty when it would only repeat the title.
+func cardSummary(desc, title string) string {
+	d := reSummaryNoise.ReplaceAllString(desc, " ")
+	d = strings.Join(strings.Fields(d), " ")
+	if d == "" || strings.EqualFold(strings.TrimSpace(d), strings.TrimSpace(title)) || len([]rune(d)) < 6 {
+		return ""
+	}
+	if r := []rune(d); len(r) > 120 {
+		d = string(r[:120]) + "…"
+	}
+	return d
 }
 
 type Filter struct {
@@ -63,7 +81,7 @@ const cardCols = `r.id, r.title, r.category, c.name, r.tags, coalesce((r.meta->>
 	r.source_published_at, r.is_test_data, r.status,
 	coalesce((SELECT array_agg(DISTINCT provider ORDER BY provider) FROM resource_links WHERE resource_id=r.id AND status='active'), '{}'),
 	(SELECT count(*) FROM resource_links WHERE resource_id=r.id AND check_state='valid'),
-	(SELECT count(*) FROM resource_links WHERE resource_id=r.id AND check_state='invalid')`
+	(SELECT count(*) FROM resource_links WHERE resource_id=r.id AND check_state='invalid'), left(r.description, 400)`
 
 func scanCards(rows interface {
 	Next() bool
@@ -75,9 +93,10 @@ func scanCards(rows interface {
 	for rows.Next() {
 		var c Card
 		if err := rows.Scan(&c.ID, &c.Title, &c.Category, &c.CategoryName, &c.Tags, &c.Size, &c.FirstSeen, &c.Updated, &c.SourcePublished, &c.IsTest, &c.Status,
-			&c.Providers, &c.Valid, &c.Invalid); err != nil {
+			&c.Providers, &c.Valid, &c.Invalid, &c.Summary); err != nil {
 			return nil, err
 		}
+		c.Summary = cardSummary(c.Summary, c.Title)
 		out = append(out, c)
 	}
 	return out, nil

@@ -18,9 +18,43 @@ import (
 type adminKey struct{}
 
 type adminCtx struct {
-	UserID   int
-	Username string
-	CSRF     string
+	UserID     int
+	Username   string
+	CSRF       string
+	MustChange bool // still on the initial password: every admin page leads to /admin/password
+}
+
+// Default credentials of a fresh install; the first login must replace the password.
+const (
+	DefaultAdminUser     = "admin"
+	DefaultAdminPassword = "linkradar"
+)
+
+// SetAdminPassword creates or updates an admin. mustChange marks a password that has to be
+// replaced at the next login (the initial or a reset one), which is why it may be short.
+func SetAdminPassword(ctx context.Context, pool *pgxpool.Pool, username, password string, mustChange bool) error {
+	if !mustChange && len(password) < 8 {
+		return errors.New("password must be at least 8 characters")
+	}
+	h, err := bcrypt.GenerateFromPassword([]byte(password), 12)
+	if err != nil {
+		return err
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO admin_users (username, password_hash, must_change_password) VALUES ($1,$2,$3)
+		ON CONFLICT (username) DO UPDATE SET password_hash=$2, must_change_password=$3`, username, string(h), mustChange); err != nil {
+		return err
+	}
+	_, err = pool.Exec(ctx, `DELETE FROM sessions WHERE user_id IN (SELECT id FROM admin_users WHERE username=$1)`, username)
+	return err
+}
+
+// EnsureDefaultAdmin creates admin / linkradar (must change) when there is no admin at all.
+func EnsureDefaultAdmin(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM admin_users`).Scan(&n); err != nil || n > 0 {
+		return false, err
+	}
+	return true, SetAdminPassword(ctx, pool, DefaultAdminUser, DefaultAdminPassword, true)
 }
 
 const sessionCookie = "lr_admin"
@@ -61,8 +95,8 @@ func (s *Server) currentAdmin(r *http.Request) *adminCtx {
 		return nil
 	}
 	var a adminCtx
-	err = s.Pool.QueryRow(r.Context(), `SELECT u.id, u.username, s.csrf_token FROM sessions s JOIN admin_users u ON u.id=s.user_id
-		WHERE s.token_hash=$1 AND s.expires_at > now()`, hashToken(c.Value)).Scan(&a.UserID, &a.Username, &a.CSRF)
+	err = s.Pool.QueryRow(r.Context(), `SELECT u.id, u.username, s.csrf_token, u.must_change_password FROM sessions s JOIN admin_users u ON u.id=s.user_id
+		WHERE s.token_hash=$1 AND s.expires_at > now()`, hashToken(c.Value)).Scan(&a.UserID, &a.Username, &a.CSRF, &a.MustChange)
 	if err != nil {
 		return nil
 	}
@@ -88,6 +122,10 @@ func (s *Server) requireAdmin(h http.HandlerFunc) http.HandlerFunc {
 			}
 		}
 		w.Header().Set("Cache-Control", "no-store")
+		if a.MustChange && r.URL.Path != "/admin/password" && r.URL.Path != "/admin/logout" {
+			http.Redirect(w, r, "/admin/password", http.StatusSeeOther)
+			return
+		}
 		h(w, r.WithContext(context.WithValue(r.Context(), adminKey{}, a)))
 		if r.Method == http.MethodPost {
 			s.invalidate("") // admin changes show up immediately on public pages
@@ -98,7 +136,10 @@ func (s *Server) requireAdmin(h http.HandlerFunc) http.HandlerFunc {
 func (s *Server) handleLoginForm(w http.ResponseWriter, r *http.Request) {
 	var n int
 	_ = s.Pool.QueryRow(r.Context(), `SELECT count(*) FROM admin_users`).Scan(&n)
-	s.render(w, r, "login", "管理员登录", map[string]any{"NoAdmin": n == 0, "Next": r.URL.Query().Get("next")})
+	var initial bool
+	_ = s.Pool.QueryRow(r.Context(), `SELECT EXISTS (SELECT 1 FROM admin_users WHERE username=$1 AND must_change_password)`, DefaultAdminUser).Scan(&initial)
+	s.render(w, r, "login", "管理员登录", map[string]any{"NoAdmin": n == 0, "Next": r.URL.Query().Get("next"), "Initial": initial,
+		"DefaultUser": DefaultAdminUser, "DefaultPassword": DefaultAdminPassword})
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -147,4 +188,48 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true})
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// ---------------- change password ----------------
+
+func (s *Server) adminPasswordForm(w http.ResponseWriter, r *http.Request) {
+	a, _ := r.Context().Value(adminKey{}).(*adminCtx)
+	s.render(w, r, "admin_password", "修改密码", map[string]any{"MustChange": a != nil && a.MustChange})
+}
+
+func (s *Server) adminPasswordUpdate(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	a, _ := ctx.Value(adminKey{}).(*adminCtx)
+	fail := func(msg string) {
+		w.WriteHeader(http.StatusBadRequest)
+		s.render(w, r, "admin_password", "修改密码", map[string]any{"MustChange": a.MustChange, "Error": msg})
+	}
+	cur, next, again := r.FormValue("current"), r.FormValue("new"), r.FormValue("confirm")
+	var hash string
+	if err := s.Pool.QueryRow(ctx, `SELECT password_hash FROM admin_users WHERE id=$1`, a.UserID).Scan(&hash); err != nil ||
+		bcrypt.CompareHashAndPassword([]byte(hash), []byte(cur)) != nil {
+		fail("当前密码不正确")
+		return
+	}
+	switch {
+	case len(next) < 8:
+		fail("新密码至少 8 个字符")
+		return
+	case next != again:
+		fail("两次输入的新密码不一致")
+		return
+	case next == DefaultAdminPassword || next == cur:
+		fail("请使用与初始密码和当前密码不同的新密码")
+		return
+	}
+	h, err := bcrypt.GenerateFromPassword([]byte(next), 12)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if _, err := s.Pool.Exec(ctx, `UPDATE admin_users SET password_hash=$2, must_change_password=false WHERE id=$1`, a.UserID, string(h)); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	redirectFlash(w, r, "/admin", "密码已修改")
 }
