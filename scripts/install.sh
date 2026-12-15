@@ -103,7 +103,9 @@ for _ in $(seq 1 90); do
 done
 [ "${ready:-0}" = "1" ] || die "LinkRadar did not become ready in 3 minutes. See: cd $DIR && docker compose logs --tail 100 web migrate"
 
-ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+# hostname -I is unavailable on macOS. A display-only lookup must not abort
+# a successful installation under set -e and pipefail.
+ip="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
 [ -n "$ip" ] || ip="$(ipconfig getifaddr en0 2>/dev/null || true)"
 [ -n "$ip" ] || ip="localhost"
 
