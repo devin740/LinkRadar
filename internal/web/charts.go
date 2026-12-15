@@ -44,7 +44,8 @@ func compactIn(lang string, n int) string {
 		}
 		switch {
 		case n >= 100_000_000:
-			return fmt.Sprintf("%.1f亿", float64(n)/1e8)
+			largeUnit := map[string]string{"zh-CN": "亿", "zh-TW": "億", "ja": "億", "ko": "억"}[lang]
+			return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/1e8), ".0") + largeUnit
 		case n >= 10_000:
 			return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/1e4), ".0") + unit
 		}
@@ -72,7 +73,7 @@ func roundTopBar(x, y, w, h float64, class string) string {
 // hourlyChart: stacked bars (新增 at the baseline, 更新 on top) per hour, drawn in HTML so the
 // text stays crisp at any width, with a KPI row (totals, peak, average, last hour), day
 // separators and a hover tooltip (app.js). The table view below it carries the same data.
-func hourlyChart(tr func(string) string, points []metrics.HourPoint, showUpdated bool) template.HTML {
+func hourlyChart(tr func(string) string, formatCount func(int) string, points []metrics.HourPoint, showUpdated bool) template.HTML {
 	if len(points) == 0 {
 		return ""
 	}
@@ -114,16 +115,16 @@ func hourlyChart(tr func(string) string, points []metrics.HourPoint, showUpdated
 		b.WriteString(`</div>`)
 	}
 	b.WriteString(`<div class="hc-kpis">`)
-	kpi(tr("新增合计"), compact(sumC), fmt.Sprintf(tr("最近 %d 小时"), len(points)))
+	kpi(tr("新增合计"), formatCount(sumC), fmt.Sprintf(tr("最近 %d 小时"), len(points)))
 	if showUpdated {
-		kpi(tr("更新合计"), compact(sumU), "")
+		kpi(tr("更新合计"), formatCount(sumU), "")
 	}
-	kpi(tr("峰值"), compact(maxV), fmt.Sprintf("%s %02d:00", pk.Format("01-02"), pk.Hour()))
-	kpi(tr("平均每小时"), compact(avg), tr("有采集的时段"))
-	kpi(tr("最近一小时"), compact(last.Created), fmt.Sprintf("%02d:00", last.Start.In(cst).Hour()))
+	kpi(tr("峰值"), formatCount(maxV), fmt.Sprintf("%s %02d:00", pk.Format("01-02"), pk.Hour()))
+	kpi(tr("平均每小时"), formatCount(avg), tr("有采集的时段"))
+	kpi(tr("最近一小时"), formatCount(last.Created), fmt.Sprintf("%02d:00", last.Start.In(cst).Hour()))
 	b.WriteString(`</div><div class="hc-body"><div class="hc-y" aria-hidden="true">`)
 	for i := 0; i <= 4; i++ {
-		fmt.Fprintf(&b, `<span style="bottom:%d%%">%s</span>`, i*25, esc(compact(top*i/4)))
+		fmt.Fprintf(&b, `<span style="bottom:%d%%">%s</span>`, i*25, esc(formatCount(top*i/4)))
 	}
 	b.WriteString(`</div><div class="hc-plot">`)
 	for i := 1; i <= 4; i++ {
@@ -226,7 +227,7 @@ func joinInts(v []int) string {
 }
 
 // hbars: horizontal magnitude bars (one hue), value printed in text ink at the end.
-func hbars(tr func(string) string, items []metrics.NamedCount, limit int, linkPrefix string) template.HTML {
+func hbars(tr func(string) string, formatCount func(int) string, items []metrics.NamedCount, limit int, linkPrefix string) template.HTML {
 	if limit > 0 && len(items) > limit {
 		other := metrics.NamedCount{Key: "", Name: "其他", Count: 0}
 		for _, it := range items[limit-1:] {
@@ -248,7 +249,7 @@ func hbars(tr func(string) string, items []metrics.NamedCount, limit int, linkPr
 			name = fmt.Sprintf(`<a href="%s%s">%s</a>`, linkPrefix, esc(it.Key), name)
 		}
 		fmt.Fprintf(&b, `<li title="%s：%d"><span class="hb-label">%s</span><span class="hb-track"><span class="hb-fill" style="width:%.1f%%"></span></span><span class="hb-value">%s</span></li>`,
-			esc(label), it.Count, name, math.Max(w, 0.8), compact(it.Count))
+			esc(label), it.Count, name, math.Max(w, 0.8), formatCount(it.Count))
 	}
 	if len(items) == 0 {
 		fmt.Fprintf(&b, `<li class="muted">%s</li>`, tr("暂无数据"))
@@ -304,6 +305,13 @@ func since(t *time.Time) string {
 	return ago(*t)
 }
 
+func usageText(pct int) string {
+	if pct < 0 {
+		return "—"
+	}
+	return fmt.Sprintf("%d%%", min(100, pct))
+}
+
 // usageRing is a donut for a usage percentage (high is bad); pct < 0 means unknown.
 func usageRing(pct int, label string) template.HTML {
 	level := "good"
@@ -318,10 +326,7 @@ func usageRing(pct int, label string) template.HTML {
 	const r = 26.0
 	circ := 2 * 3.14159265 * r
 	p := float64(max(min(pct, 100), 0)) / 100
-	text := fmt.Sprintf("%d%%", pct)
-	if pct < 0 {
-		text = "—"
-	}
+	text := usageText(pct)
 	return template.HTML(fmt.Sprintf(`<svg class="ring ring-%s" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="%s：%s"><title>%s：%s</title>`+
 		`<circle cx="32" cy="32" r="%.0f" class="ring-bg"/><circle cx="32" cy="32" r="%.0f" class="ring-fg" stroke-dasharray="%.1f %.1f" transform="rotate(-90 32 32)"/>`+
 		`<text x="32" y="36" text-anchor="middle">%s</text></svg>`, level, esc(label), text, esc(label), text, r, r, circ*p, circ, text))

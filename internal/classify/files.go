@@ -14,6 +14,12 @@ var releaseFile = regexp.MustCompile("(?i)\\b(720p|1080p|2160p|web-?dl|bluray|re
 var lessonFile = regexp.MustCompile(`(?i)第\s*[0-9零一二三四五六七八九十百]{1,5}\s*[课讲]|\b(lesson|lecture|chapter)[- ._]*[0-9]+`)
 var seasonEpisode = regexp.MustCompile(`(?i)(^|/)season[- .]*[0-9]{1,2}/(episode|ep|e)[- .]*[0-9]{1,3}\b`)
 
+// A download link can have a generic label. Look through the container
+// extension for a recognizable payload, without treating ZIP itself as a type.
+var dataArchive = regexp.MustCompile(`(?i)(?:\.(?:sql|jsonl|ndjson|geojson|shp|gpkg|parquet|fasta|fastq|fits|hdf5|osm\.pbf)\.(?:gz|bz2|xz|zst|zip)|^ne_(?:10|50|110)m_[a-z0-9_-]+\.zip)$`)
+var imageArchive = regexp.MustCompile(`(?i)(?:^|[-_. ])(?:amd64|x86[_-]64|i[3-6]86|aarch64|arm64|riscv64|ppc64le)(?:[-_. ][a-z0-9_-]+)*\.(?:iso|img|qcow2|vhdx?|vmdk)(?:\.(?:gz|xz|zip|zst))?$`)
+var windowsArchive = regexp.MustCompile(`(?i)(?:^|[-_. ])(?:mingw(?:32|64|-w64\w*)|win(?:32|64|dows)[-_. ](?:amd64|x86[_-]64|x64|arm64|x86))(?:[-_. ][a-z0-9_.-]*)?\.(?:zip|7z|rar)$`)
+
 type fileSummary struct {
 	shares         map[string]float64
 	representative string
@@ -42,7 +48,8 @@ func analyzeFiles(files []File) fileSummary {
 		}
 		payload = append(payload, f)
 	}
-	var total, episodes, lessons, releases float64
+	var total, episodes, lessons, releases, videos float64
+	var datasets, images, windows float64
 	for _, f := range payload {
 		w := 1.0
 		if bySize {
@@ -52,12 +59,25 @@ func analyzeFiles(files []File) fileSummary {
 		e := ext(f.Path)
 		r.shares[e] += w
 		switch e {
-		case "mp4", "mkv", "avi", "m4v", "webm", "ts":
+		case "zip", "gz", "bz2", "xz", "zst", "7z", "rar", "iso", "img", "qcow2", "vhd", "vhdx", "vmdk":
+			name := path.Base(f.Path)
+			switch {
+			case dataArchive.MatchString(name):
+				datasets += w
+			case imageArchive.MatchString(name):
+				images += w
+			case windowsArchive.MatchString(name):
+				windows += w
+			}
+		case "mp4", "mkv", "avi", "m4v", "webm", "mov", "m2ts", "rmvb", "flv", "wmv", "mpg", "mpeg", "m2v", "ogv", "3gp", "ts":
 			n := strings.ReplaceAll(f.Path, "_", " ")
 			// A .ts source tree can use the same folder naming conventions.
 			// Demand a media marker before interpreting it as a transport stream.
 			if e == "ts" && !releaseFile.MatchString(n) {
 				continue
+			}
+			if len([]rune(strings.TrimSuffix(path.Base(n), path.Ext(n)))) >= 3 {
+				videos += w
 			}
 			if episodeFile.MatchString(path.Base(n)) || seasonEpisode.MatchString(n) {
 				episodes += w
@@ -79,10 +99,12 @@ func analyzeFiles(files []File) fileSummary {
 	add := func(cat, name string, weight float64) {
 		r.evidence = append(r.evidence, Evidence{cat, "files", name, round(weight)})
 	}
-	// A majority must agree across formats. Video containers alone never
-	// decide the topic: a course and a TV season can both consist of MP4s.
+	// A majority must agree across formats. A named video is a weak fallback.
+	// Structured episode and lesson numbers take priority.
 	for _, g := range []struct{ cat, name, exts string }{
 		{"lossless", "无损音频", "flac ape dsf dff alac"},
+		{"music", "音频文件", "mp3 wav ogg oga opus m4a aac wma aiff ac3"},
+		{"office-doc", "办公文件", "doc docx xls xlsx ods odt rtf pages numbers"},
 		{"audiobook", "有声书", "m4b"},
 		{"comic", "漫画包", "cbz cbr cb7"},
 		{"book", "电子书", "epub mobi azw3 djvu fb2"},
@@ -105,12 +127,20 @@ func analyzeFiles(files []File) fileSummary {
 		}
 	}
 	switch {
+	case datasets/total >= 0.65:
+		add("dataset", "压缩数据文件", 1.25)
+	case images/total >= 0.65:
+		add("software", "系统架构与镜像格式", 1.25)
+	case windows/total >= 0.65:
+		add("windows", "Windows 发行包", 1.25)
 	case lessons/total >= 0.6:
 		add("course", "课程文件编号", 1.2)
 	case episodes/total >= 0.6:
 		add("tv", "季集文件编号", 0.95)
 	case releases/total >= 0.6:
 		add("video", "视频发布规格", 0.8)
+	case videos/total >= 0.65:
+		add("video", "视频文件", 0.75)
 	}
 	return r
 }

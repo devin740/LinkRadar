@@ -12,7 +12,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/devin740/LinkRadar/internal/crawler"
 	"github.com/devin740/LinkRadar/internal/i18n"
 	"github.com/devin740/LinkRadar/internal/version"
 	"html/template"
@@ -121,7 +120,8 @@ var funcs = template.FuncMap{
 		}
 		return m
 	},
-	"clampPct": func(p int) int { return max(0, min(100, p)) },
+	"clampPct":  func(p int) int { return max(0, min(100, p)) },
+	"usageText": usageText,
 	"usageLevel": func(p int) string {
 		switch {
 		case p >= 90:
@@ -137,10 +137,9 @@ var funcs = template.FuncMap{
 		}
 		return humanSize(b) + "/s"
 	},
-	"days":               func(sec float64) int { return int(sec / 86400) },
-	"internationalSeeds": func() []string { return crawler.InternationalSeeds },
-	"resourceIcon":       resourceIcon,
-	"list":               func(v ...string) []string { return v },
+	"days":         func(sec float64) int { return int(sec / 86400) },
+	"resourceIcon": resourceIcon,
+	"list":         func(v ...string) []string { return v },
 	"siteStatus": func(st string) string {
 		return map[string]string{"ok": "正常", "pending": "待抓取", "unreachable": "无法访问", "blocked": "禁止抓取/受限", "hidden": "已隐藏"}[st]
 	},
@@ -247,11 +246,12 @@ func (s *Server) loadTemplates() error {
 // langFuncs are the template functions whose output is text in the interface language.
 func langFuncs(lang string) template.FuncMap {
 	tr := func(v string) string { return i18n.T(lang, v) }
+	formatCount := func(n int) string { return compactIn(lang, n) }
 	return template.FuncMap{
 		"t":       tr,
 		"tf":      func(f string, a ...any) string { return i18n.Tf(lang, f, a...) },
 		"lang":    func() string { return lang },
-		"compact": func(n int) string { return compactIn(lang, n) },
+		"compact": formatCount,
 		"ago":     func(t any) string { return agoIn(lang, t) },
 		"since": func(t *time.Time) string {
 			if t == nil {
@@ -273,10 +273,10 @@ func langFuncs(lang string) template.FuncMap {
 		},
 		"checkLabel":  func(k string) string { return tr(checkLabel(k)) },
 		"statusBadge": func(level, text string) template.HTML { return statusBadge(level, tr(text)) },
-		"hourlyChart": func(p []metrics.HourPoint, upd bool) template.HTML { return hourlyChart(tr, p, upd) },
+		"hourlyChart": func(p []metrics.HourPoint, upd bool) template.HTML { return hourlyChart(tr, formatCount, p, upd) },
 		"hourlyTable": func(p []metrics.HourPoint) template.HTML { return hourlyTable(tr, p) },
 		"hbars": func(items []metrics.NamedCount, n int, prefix string) template.HTML {
-			return hbars(tr, items, n, prefix)
+			return hbars(tr, formatCount, items, n, prefix)
 		},
 		"runBar":    func(ok, partial, failed int) template.HTML { return runBar(tr, ok, partial, failed) },
 		"deltaText": func(cur, prev int) template.HTML { return deltaText(tr, cur, prev) },
@@ -365,6 +365,7 @@ type page struct {
 // jsStrings are the texts app.js displays (translated per page into page.JS).
 var jsStrings = []string{"已切换到深色主题", "已切换到浅色主题", "已复制到剪贴板", "刚刚", "%d 分钟前", "%d 小时前", "数据更新于",
 	"正在实时检索全网…", "联网搜索失败，已显示本地结果", "联网搜索完成",
+	"%d/%d 个来源正常", "Worker %d 个在线", "可用", "正在工作",
 	"合并 %d 个资源", "新增链接 %d 条", "已用 %d 秒"}
 
 // langOf picks the interface language: the visitor's choice (cookie), else the browser's

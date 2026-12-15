@@ -28,7 +28,12 @@ type MenuGroup struct {
 
 // menu builds the top navigation from the live category trees (cached).
 func (s *Server) menu(ctx context.Context) []MenuItem {
-	return cached(s, "menu", 2*time.Minute, func(ctx context.Context) ([]MenuItem, error) {
+	hide := s.st(ctx).HideAdult
+	key := "menu"
+	if hide {
+		key = "menu:filtered"
+	}
+	return cached(s, key, 2*time.Minute, func(ctx context.Context) ([]MenuItem, error) {
 		cats, err := s.publicCategories(ctx)
 		if err != nil {
 			return nil, err
@@ -51,12 +56,12 @@ func (s *Server) menu(ctx context.Context) []MenuItem {
 					kids = []CategoryCount{top}
 				}
 				for _, ch := range kids {
-					if ch.Count > 0 {
+					if ch.Count > 0 || ch.Slug == "adult" {
 						it.Children = append(it.Children, MenuItem{Key: ch.Slug, Name: ch.Name, Href: "/c/" + ch.Slug, Count: ch.Count})
 					}
 				}
 			}
-			for _, g := range s.facetGroups(ctx, sectionFor(sec.Slug), sec.Cats) {
+			for _, g := range s.facetGroups(ctx, sectionFor(sec.Slug), publicMembers(sec.Cats, hide)) {
 				mg := MenuGroup{Label: g.Label}
 				for i, v := range g.Values {
 					if i >= 14 {
@@ -73,7 +78,7 @@ func (s *Server) menu(ctx context.Context) []MenuItem {
 		}
 		sites := MenuItem{Key: "sites", Name: "网址", Href: "/sites"}
 		for _, c := range s.siteCategories(ctx, true) {
-			if c.Count == 0 {
+			if c.Count == 0 && c.Slug != "adult" {
 				continue
 			}
 			col := MenuItem{Key: c.Slug, Name: c.Name, Href: "/sites?cat=" + url.QueryEscape(c.Slug), Count: c.Count}

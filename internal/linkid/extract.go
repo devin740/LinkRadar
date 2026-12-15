@@ -119,7 +119,7 @@ func ExtractHTML(sel *goquery.Selection) []Found {
 var listRow = goquery.Single("tr,li,article,.search-item,.result-item,.list-group-item,.resource-item,.download-item,[itemtype$='/ListItem']")
 var controls = goquery.Single(linkControl)
 
-const linkControl = "a[href],[data-url],[data-source-url],[data-href],[data-clipboard-text],[data-magnet],[data-link],[data-copy],input[value]"
+const linkControl = "a[href],[data-url],[data-source-url],[data-href],[data-clipboard-text],[data-magnet],[data-link],[data-copy],[data-download-url],[data-file-url],[data-share-url],input[value]"
 
 // ExtractPage also resolves relative file anchors when a trusted page base
 // is provided by the crawler. Row identities are shared across all methods.
@@ -203,8 +203,8 @@ func ExtractPage(sel *goquery.Selection, base *url.URL) []Found {
 		add(f)
 	})
 	// Links carried in data attributes of buttons (e.g. data-source-url + data-source-password).
-	sel.Find("[data-source-url],[data-url],[data-href],[data-clipboard-text],[data-magnet],[data-link],[data-copy],input[value]").Each(func(_ int, s *goquery.Selection) {
-		for _, attr := range []string{"data-source-url", "data-url", "data-href", "data-clipboard-text", "data-magnet", "data-link", "data-copy", "value"} {
+	sel.Find("[data-source-url],[data-url],[data-href],[data-clipboard-text],[data-magnet],[data-link],[data-copy],[data-download-url],[data-file-url],[data-share-url],input[value]").Each(func(_ int, s *goquery.Selection) {
+		for _, attr := range []string{"data-source-url", "data-url", "data-href", "data-clipboard-text", "data-magnet", "data-link", "data-copy", "data-download-url", "data-file-url", "data-share-url", "value"} {
 			v := strings.TrimSpace(s.AttrOr(attr, ""))
 			if strings.HasPrefix(v, "//") {
 				v = "https:" + v
@@ -222,6 +222,11 @@ func ExtractPage(sel *goquery.Selection, base *url.URL) []Found {
 				}
 				if len(parts) > 0 {
 					continue
+				}
+			}
+			if base != nil && (attr == "data-download-url" || attr == "data-file-url" || attr == "data-href" || attr == "data-url") && !strings.HasPrefix(v, "#") {
+				if ref, err := url.Parse(v); err == nil && !ref.IsAbs() {
+					v = base.ResolveReference(ref).String()
 				}
 			}
 			l, err := Parse(v)

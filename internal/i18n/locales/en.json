@@ -48,7 +48,7 @@
  "RSS 订阅": "RSS feed",
  "UC网盘": "UC Drive",
  "Windows 软件": "Windows Software",
- "Worker %d 个在线": "%d workers online",
+ "Worker %d 个在线": "Online workers: %d",
  "iOS 应用": "iOS Apps",
  "robots 缓存": "robots cache",
  "robots.txt 禁止": "Blocked by robots.txt",

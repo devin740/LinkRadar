@@ -1,0 +1,77 @@
+package linkcheck
+
+import (
+	"context"
+	"net/http"
+	"testing"
+
+	"github.com/devin740/LinkRadar/internal/fetch"
+)
+
+type fixture struct {
+	resp *fetch.Response
+	err  error
+}
+
+func (f fixture) Do(_ context.Context, u string, _ fetch.Options) (*fetch.Response, error) {
+	if u == "https://drive-h.quark.cn/1/clouddrive/share/sharepage/token?pr=ucpro&fr=pc" {
+		return &fetch.Response{Status: 200, Body: []byte(`{"code":0,"data":{"stoken":"test"}}`)}, nil
+	}
+	return f.resp, f.err
+}
+
+func TestProviderEvidence(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct{ kind, body, state string }{
+		{"123", `{}`, Uncertain}, {"123", `{"code":0,"data":{}}`, Uncertain},
+		{"123", `{"code":0,"data":{"HasPwd":true}}`, Locked}, {"123", `{"code":0,"data":{"HasPwd":false}}`, OK},
+		{"123", `{"code":321,"message":"分享已过期"}`, Bad}, {"123", `{"code":99,"message":"系统维护"}`, Uncertain},
+		{"quark", `{"code":0}`, Uncertain}, {"quark", `<html>login</html>`, Uncertain}, {"quark", `{"code":0,"data":{"list":[]}}`, Bad},
+		{"quark", `{"code":0,"data":{"list":[{}]}}`, OK}, {"baidu", `{}`, Uncertain}, {"baidu", `{"errno":0}`, Uncertain},
+		{"baidu", `{"errno":-7}`, Bad}, {"ali", `{"code":"ShareLink.PasswordRequired"}`, Locked}, {"ali", `{"code":"ShareLink.RateLimit"}`, Uncertain},
+		{"189", `<error><code>Busy</code></error>`, Uncertain}, {"189", `{"shareId":12,"needAccessCode":1}`, Locked},
+		{"uc", "欢迎使用分享服务", Uncertain},
+	} {
+		c := Checker{Fetch: fixture{resp: &fetch.Response{Status: 200, Body: []byte(tc.body)}}}
+		var got Result
+		switch tc.kind {
+		case "123":
+			got = c.pan123(ctx, "x")
+		case "quark":
+			got = c.quark(ctx, "x", "")
+		case "baidu":
+			got = c.baidu(ctx, "x", "")
+		case "ali":
+			got = c.aliyun(ctx, "x")
+		case "189":
+			got = c.tianyi(ctx, "x", "")
+		case "uc":
+			got = c.uc(ctx, "x")
+		}
+		if got.State != tc.state {
+			t.Errorf("%s %s => %+v", tc.kind, tc.body, got)
+		}
+	}
+	for _, status := range []int{200, 401, 403, 429, 503} {
+		c := Checker{Fetch: fixture{resp: &fetch.Response{Status: status, Body: []byte(`{"code":0,"data":{"HasPwd":false}}`)}, err: &fetch.Error{Status: status, Kind: fetch.KindRestricted}}}
+		if r := c.pan123(ctx, "x"); r.State != Uncertain || r.Status != status {
+			t.Fatal(r)
+		}
+	}
+}
+
+func TestDirectEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		status             int
+		body, ct, cr, want string
+	}{
+		{206, "x", "application/zip", "bytes 0-0/10", OK}, {206, "", "application/zip", "bytes 0-0/10", Uncertain},
+		{206, "x", "application/zip", "", Uncertain}, {200, "<html>login</html>", "application/octet-stream", "", Uncertain},
+		{200, "{}", "application/json", "", Uncertain}, {410, "", "", "", Bad},
+	} {
+		c := Checker{Fetch: fixture{resp: &fetch.Response{Status: tc.status, Body: []byte(tc.body), ContentType: tc.ct, Header: http.Header{"Content-Range": {tc.cr}}}}}
+		if got := c.direct(context.Background(), "file"); got.State != tc.want {
+			t.Errorf("%+v: %+v", tc, got)
+		}
+	}
+}

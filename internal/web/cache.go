@@ -130,7 +130,7 @@ func (s *Server) hotSearches(ctx context.Context, n int) []string {
 }
 
 func (s *Server) siteTagCounts(ctx context.Context, cat string, n int) []Facet {
-	return cached(s, "sitetags:"+cat+":"+strconv.Itoa(n), 2*time.Minute, func(ctx context.Context) ([]Facet, error) { return s.siteTagCountsDB(ctx, cat, n), nil })
+	return cached(s, "sitetags:"+strconv.FormatBool(s.st(ctx).HideAdult)+":"+cat+":"+strconv.Itoa(n), 2*time.Minute, func(ctx context.Context) ([]Facet, error) { return s.siteTagCountsDB(ctx, cat, n), nil })
 }
 
 func (s *Server) directoryStats(ctx context.Context) DirectoryStats {

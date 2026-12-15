@@ -100,7 +100,13 @@ func (c *Crawler) ensureSite(ctx context.Context, u *url.URL, from string) (int6
 
 func (c *Crawler) siteByID(ctx context.Context, id int64) (siteInfo, error) {
 	s := siteInfo{ID: id}
-	err := c.Pool.QueryRow(ctx, `SELECT category, resource_pages, pages_queued, manual_locks FROM sites WHERE id=$1`, id).
+	// sites.pages_queued is a lifetime statistic. Charge the current window for
+	// outstanding work and recently admitted URLs, including failed ones.
+	err := c.Pool.QueryRow(ctx, `SELECT category, resource_pages, (
+		SELECT count(*) FROM crawl_frontier f WHERE f.host=s.host AND f.site_id=s.id AND NOT f.is_home
+		AND (f.state IN ('queued','running') OR f.created_at>now() -
+			(CASE WHEN s.resource_pages>0 THEN $2::int ELSE $3::int END)::int * interval '1 hour')
+		), manual_locks FROM sites s WHERE id=$1`, id, max(c.Cfg.ResourceRecrawlHours, 1), max(c.Cfg.RecrawlHours, 1)).
 		Scan(&s.Category, &s.ResourcePages, &s.PagesQueued, &s.Locks)
 	return s, err
 }

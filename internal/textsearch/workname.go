@@ -68,11 +68,39 @@ func cleanTopic(t string) string {
 	return t
 }
 
-// NameKey is the comparison key of a title's work name ("" when none): normalized, spaces removed.
+var releaseSuffix = regexp.MustCompile(`(?i)(?:[ ._\[(\-]+(?:19\d{2}|20\d{2}|s\d{1,2}(?:e\d{1,3})?|(?:720|1080|2160)p|web[- .]?dl|blu[- .]?ray|remux|x26[45])\b|\.(?:mp[34]|m4[av]|flac|mkv|avi|mov|webm|epub|pdf|torrent)$)`)
+
+// NameKey is for same-work voting. WorkName may be just one word of an
+// English title, useful for search but unsafe as a cross-source identity.
 func NameKey(title string) string {
 	n := WorkName(title)
 	if n == "" {
 		return ""
+	}
+	if !reHasCJK.MatchString(n) && reLatinWord.MatchString(n) {
+		full := strings.TrimSpace(Normalize(title))
+		for {
+			tag := reLeadTag.FindString(full)
+			if tag == "" {
+				break
+			}
+			full = full[len(tag):]
+		}
+		if loc := releaseSuffix.FindStringIndex(full); loc != nil {
+			full = full[:loc[0]]
+		}
+		full = strings.Trim(full, " -_.:：、!！?？")
+		// Include word boundaries. A generic first word ("there", "the",
+		// "free", …) must never identify every title beginning with it.
+		words := strings.FieldsFunc(full, func(r rune) bool {
+			return r == '.' || r == '_' || r == ' ' || r == '\t' || r == '\n'
+		})
+		if len(words) > 1 {
+			if len([]rune(full)) > 100 {
+				return ""
+			}
+			return strings.Join(words, " ")
+		}
 	}
 	return strings.Join(strings.Fields(Normalize(n)), "")
 }

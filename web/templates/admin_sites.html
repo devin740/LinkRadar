@@ -47,7 +47,7 @@
     <section class="panel"><div class="panel-head"><h2>种子网址</h2></div>
       <div class="panel-body">
         <form method="post" action="/admin/sites">{{template "csrf" $}}<input type="hidden" name="action" value="seeds">
-          <label>爬虫的起点，每行一个（网址大全类网站、资源博客等链接多的页面效果最好）
+          <label>自定义种子网址（每行一个）
             <textarea name="seeds" rows="12" spellcheck="false">{{.Seeds}}</textarea></label>
           <label>排除的域名，每行一个（含其子域名）
             <textarea name="exclude" rows="4" spellcheck="false">{{.Exclude}}</textarea></label>

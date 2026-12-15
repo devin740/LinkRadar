@@ -37,6 +37,7 @@
       if (!choices.length) return;
       var selected = $(".active", box);
       if (selected) selected.setAttribute("aria-current", "true");
+      if (row.hasAttribute("data-show-all")) return;
       var button = document.createElement("button"), expanded = false, width = 0;
       box.id = "choices-" + i;
       button.type = "button";
@@ -150,13 +151,19 @@
       }
       ul.replaceChildren(frag);
     };
+    var usageText = function (v) { return Number.isFinite(v) && v >= 0 ? Math.min(100, v) + "%" : "—"; };
     var meter = function (key, pct, sub, lvl) {
       var m = $('[data-meter="' + key + '"]', con);
-      if (!m || pct < 0) return;
+      if (!m) return;
       m.className = "gauge " + (lvl || level(pct));
-      $("[data-meter-val]", m).textContent = Math.min(100, pct) + "%";
-      m.style.setProperty("--p", Math.max(0, Math.min(100, pct)));
-      var sm = $("[data-meter-sub]", m); if (sm && sub) sm.textContent = sub;
+      var valid = Number.isFinite(pct) && pct >= 0;
+      $("[data-meter-val]", m).textContent = usageText(pct);
+      m.style.setProperty("--p", valid ? Math.min(100, pct) : 0);
+      var sm = $("[data-meter-sub]", m);
+      if (sm) {
+        sm.hidden = !valid;
+        if (valid && sub) sm.textContent = sub;
+      }
     };
     var setAct = function (k, v) { var el = $('[data-act="' + k + '"]', con); if (el) el.textContent = v; };
     var idleUl = $('[data-feed="running"]', con);
@@ -175,8 +182,8 @@
         setAct("net_tx", fmtBytes(s.net_tx) + "/s");
         meter("cpu", s.cpu_pct);
         meter("mem", s.mem_pct, fmtBytes(s.mem_used) + " / " + fmtBytes(s.mem_total));
-        meter("disk", s.disk_pct, null, s.disk_level);
-        var mini = function (k, v) { var el = $('[data-mini="' + k + '"]', con); if (el && v >= 0) el.textContent = Math.min(100, v) + "%"; };
+        meter("disk", s.disk_pct, T("可用") + " " + fmtBytes(s.disk_free), s.disk_level);
+        var mini = function (k, v) { var el = $('[data-mini="' + k + '"]', con); if (el) el.textContent = usageText(v); };
         mini("cpu", s.cpu_pct); mini("mem", s.mem_pct); mini("disk", s.disk_pct);
         firstPoll = false;
       }).catch(function () {});
@@ -283,13 +290,27 @@
     var refreshStrip = function () {
       fetch("/api/status", { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
         if (!d) return;
-        var set = function (k, v) { var el = $('[data-live="' + k + '"]', strip); if (el) el.textContent = v; };
+        var set = function (k, v) {
+          $$('[data-live="' + k + '"]').forEach(function (el) { el.textContent = v; });
+        };
         set("level_text", d.level_text);
         set("last_run_ago", d.last_run_ago);
+        $$('[data-live="pulse"]').forEach(function (el) { el.className = "pulse " + d.level; });
+        var dot = $(".status-icon .dot");
+        if (dot) dot.className = "dot " + d.level;
+        var badge = $("[data-worker-badge]");
+        if (badge) {
+          badge.className = "live-badge " + d.level;
+          set("worker_state", d.level === "good" ? T("正在工作") : d.level_text);
+        }
+        var overall = $("[data-overall]");
+        if (overall) {
+          overall.className = "overall lvl-" + d.level;
+          set("sources", T("%d/%d 个来源正常", d.sources_ok, d.sources_enabled));
+          set("workers", T("Worker %d 个在线", d.workers_alive));
+          $("[data-paused]", overall).hidden = !d.paused;
+        }
         set("new_24h", d.new_24h);
-        set("sources", d.sources_ok + "/" + d.sources_enabled);
-        var p = $('[data-live="pulse"]', strip);
-        if (p) p.className = "pulse " + d.level;
       }).catch(function () {});
     };
     setInterval(function () { if (!document.hidden) refreshStrip(); }, 30000);

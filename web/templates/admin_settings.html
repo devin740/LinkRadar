@@ -15,8 +15,8 @@
       <label class="switch"><input type="checkbox" name="collection_paused" {{if $s.CollectionPaused}}checked{{end}} aria-label="暂停全部自动采集"><span></span></label></div>
     <div class="switch-row"><div class="sw-text"><div class="sw-title">新资源自动发布</div><div class="hint">关闭后新发现的资源进入“待审核”，需在资源页手动发布。</div></div>
       <label class="switch"><input type="checkbox" name="auto_publish" {{if $s.AutoPublish}}checked{{end}} aria-label="新资源自动发布"><span></span></label></div>
-    <div class="switch-row"><div class="sw-text"><div class="sw-title">隐藏成人内容</div><div class="hint">成人内容会归入「成人」分类（资源与网址库都是）。打开时前台不显示该分类；关闭后前台照常显示。随时可切换，数据不会删除。</div></div>
-      <label class="switch"><input type="checkbox" name="hide_adult" {{if $s.HideAdult}}checked{{end}} aria-label="隐藏成人内容"><span></span></label></div>
+    <div class="switch-row"><div class="sw-text"><div class="sw-title">显示成人内容</div><div class="hint">在影视和网址中显示成人分类。</div></div>
+      <label class="switch"><input type="checkbox" name="show_adult" {{if not $s.HideAdult}}checked{{end}} aria-label="显示成人内容"><span></span></label></div>
     <div style="margin-top:12px"><button type="submit" class="primary">保存</button></div>
   </form>
 </section>
@@ -62,7 +62,7 @@
         <span class="hint">支持 http、https、socks5，可带用户名密码（socks5://user:pass@host:port）。{{if .Data.EnvProxy}}未填写时使用环境变量 LR_FETCH_PROXY。{{end}}</span></label>
       <label>使用方式 <select name="proxy_mode">
         <option value="off" {{if eq .Data.S.ProxyMode "off"}}selected{{end}}>不使用代理</option>
-        <option value="fallback" {{if eq .Data.S.ProxyMode "fallback"}}selected{{end}}>直连失败时改走代理（推荐：国内网站直连，被墙网站走代理）</option>
+        <option value="fallback" {{if eq .Data.S.ProxyMode "fallback"}}selected{{end}}>直连失败时使用代理</option>
         <option value="all" {{if or (eq .Data.S.ProxyMode "all") (eq .Data.S.ProxyMode "")}}selected{{end}}>全部经代理</option>
       </select></label>
     </div>
@@ -120,7 +120,6 @@
       <div><dt>导入 API</dt><dd>{{if index .Env "internal_api"}}已启用{{else}}未启用{{end}}</dd></div>
       <div><dt>模型辅助分类</dt><dd>{{index .Env "llm"}}</dd></div>
       <div><dt>Worker 通道</dt><dd class="small">{{index .Env "workers"}}<br><span class="faint">后台/交互/检查/维护</span></dd></div>
-      <div><dt>公开地址</dt><dd class="small">{{with index .Env "public_url"}}{{.}}{{else}}未设置{{end}}</dd></div>
     </dl></div>
   </div>
   <div class="panel"><div class="panel-head"><h2>恢复默认</h2></div>

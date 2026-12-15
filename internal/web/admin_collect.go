@@ -46,7 +46,7 @@ func (s *Server) loadCollectSources(r *http.Request) (map[string]*collectSource,
 		case "search":
 			c.Name = strings.TrimPrefix(strings.TrimPrefix(c.Name, "网盘搜索 · "), "磁力搜索 · ")
 			engines = append(engines, c)
-		case "site", "sitemap", "rss", "bitmagnet":
+		case "site", "sitemap", "rss", "bitmagnet", "native_dht":
 			sites = append(sites, c)
 		}
 	}
@@ -75,7 +75,7 @@ func (s *Server) adminCollect(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.render(w, r, "admin_collect", "采集设置", map[string]any{
-		"Crawler": byID["webcrawl"], "CC": eff, "Seeds": strings.Join(cc.Seeds, "\n"), "Exclude": strings.Join(cc.ExcludeHosts, "\n"),
+		"Crawler": byID["webcrawl"], "CC": eff, "Seeds": strings.Join(cc.CustomSeeds(), "\n"), "Exclude": strings.Join(cc.ExcludeHosts, "\n"),
 		"Builtin": len(crawler.DefaultSeeds), "GitHub": byID["github"], "Harvest": byID["netsearch"], "Topics": topics, "Engines": engines, "Sites": sites,
 	})
 }
@@ -108,11 +108,11 @@ func (s *Server) adminCollectUpdate(w http.ResponseWriter, r *http.Request) {
 			"candidate_max_depth": num("candidate_max_depth", 3, 0, 20), "resource_max_depth": num("resource_max_depth", 8, 0, 50),
 			"new_hosts_per_page": num("new_hosts_per_page", 40, 0, 500), "recrawl_hours": num("recrawl_hours", 336, 1, 24*365),
 			"resource_recrawl_hours": num("resource_recrawl_hours", 6, 1, 24*30), "queue_cap": num("queue_cap", 400000, 1000, 50000000),
-			"run_minutes": num("run_minutes", 8, 1, 55), "no_render": !on("render"), "international": on("international"), "no_builtin_seeds": !on("builtin_seeds"),
+			"run_minutes": num("run_minutes", 8, 1, 55), "no_render": !on("render"), "no_builtin_seeds": !on("builtin_seeds"),
 		}
 		b, _ := json.Marshal(cfg)
 		_, err = s.Pool.Exec(ctx, `UPDATE sources SET enabled=$1, max_concurrency=$2, page_budget=$3, request_interval_ms=$4, interval_seconds=$5,
-			config = config || $6::jsonb, updated_at=now() WHERE id='webcrawl'`,
+			config = (config - 'international') || $6::jsonb, updated_at=now() WHERE id='webcrawl'`,
 			on("enabled"), num("concurrency", 32, 1, 64), num("pages_per_run", 3000, 50, 50000), num("host_interval_ms", 3000, 500, 60000),
 			num("run_interval", 60, 60, 3600), string(b))
 		if len(bad) > 0 {

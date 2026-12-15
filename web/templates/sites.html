@@ -17,7 +17,7 @@
   <aside class="dir-side panel" aria-label="{{t "网站分类"}}">
     <a href="/sites" class="dir-cat{{if not .Filter.Category}}{{if not .Filter.Resource}} active{{end}}{{end}}">{{t "全部网站"}} <small>{{.Stats.Sites}}</small></a>
     <a href="/sites?resource=1&sort=resource" class="dir-cat{{if .Filter.Resource}} active{{end}}">📦 {{t "有资源链接的网站"}} <small>{{.Stats.ResourceSites}}</small></a>
-    {{range .Categories}}{{if or .Count (eq .Slug $.Data.Filter.Category)}}
+    {{range .Categories}}{{if or .Count (eq .Slug "adult") (eq .Slug $.Data.Filter.Category)}}
     <a href="/sites?cat={{.Slug}}" class="dir-cat{{if eq .Slug $.Data.Filter.Category}} active{{end}}"><span aria-hidden="true">{{.Icon}}</span> {{t .Name}} <small>{{.Count}}</small></a>
     {{end}}{{end}}
   </aside>

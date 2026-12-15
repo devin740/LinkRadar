@@ -1,0 +1,77 @@
+package sources
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"time"
+
+	"github.com/devin740/LinkRadar/internal/dht"
+	"github.com/devin740/LinkRadar/internal/fetch"
+	"github.com/devin740/LinkRadar/internal/ingest"
+	"github.com/devin740/LinkRadar/internal/linkid"
+)
+
+type NativeDHT struct{}
+
+func NativeDHTEnabled() bool {
+	v, _ := strconv.ParseBool(os.Getenv("LR_NATIVE_DHT"))
+	return v
+}
+
+func (*NativeDHT) Capabilities() []string { return []string{CapLatest} }
+
+func (*NativeDHT) Discover(ctx context.Context, env *Env, mode string, raw json.RawMessage) (*Result, error) {
+	if !NativeDHTEnabled() || mode != "incremental" {
+		return nil, errors.New("native DHT is disabled or unsupported mode")
+	}
+	var cur dht.Cursor
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &cur); err != nil {
+			return nil, err
+		}
+	}
+	src := env.Source
+	items, stat, err := dht.Crawl(ctx, dht.Options{
+		Bootstrap: os.Getenv("LR_DHT_BOOTSTRAP"), Samples: src.PageBudget, Lookups: src.ItemBudget, Timeout: src.Timeout(), Spacing: src.RequestInterval(),
+		Known: func(ctx context.Context, h string) bool {
+			if env.Known == nil {
+				return false
+			}
+			k, ok := env.Known(ctx, "btih:"+h)
+			return ok && k.FetchState == "ok"
+		},
+	}, &cur)
+	if err != nil {
+		return nil, err
+	}
+	res := &Result{Stats: Stats{Requests: stat.Queries + stat.Connections, ListPages: stat.Samples, ListItems: stat.Hashes,
+		Skipped: stat.Known, NewItems: stat.Lookups, DetailPages: stat.Connections, DetailErrors: stat.Connections - stat.Verified,
+		Candidates: len(items), Links: len(items)}}
+	res.Notes = []string{fmt.Sprintf("DHT UDP=%d/%d replies=%d samples=%d hashes=%d queued=%d lookups=%d peers=%d connections=%d verified=%d", stat.Datagrams, stat.Queries, stat.Replies, stat.Samples, stat.Hashes, len(cur.Queue), stat.Lookups, stat.Peers, stat.Connections, stat.Verified)}
+	if len(items) == 0 {
+		res.ZeroReason = ZeroNoUpdates
+		if stat.Replies == 0 {
+			res.ZeroReason = ZeroNetwork
+			return res, &fetch.Error{Kind: fetch.KindNetwork, Err: fmt.Errorf("DHT bootstrap: no valid replies to %d UDP requests (%d datagrams received)", stat.Queries, stat.Datagrams)}
+		}
+	}
+	now := time.Now().UTC()
+	for _, t := range items {
+		c := nativeCandidate(src.ID, t, now)
+		res.Candidates = append(res.Candidates, c)
+		res.Items = append(res.Items, ItemFetch{ItemKey: c.ItemKey, PageURL: c.PageURL, Title: c.Title, State: "ok"})
+	}
+	res.Cursor, err = json.Marshal(cur)
+	return res, err
+}
+
+func nativeCandidate(id string, t dht.Metadata, now time.Time) ingest.Candidate {
+	m := linkid.MagnetInfo{BTIH: t.Hash, DisplayName: t.Name}
+	return ingest.Candidate{SourceID: id, ItemKey: "btih:" + t.Hash, PageURL: "dht:" + t.Hash, Title: t.Name, UpdateExisting: true,
+		Meta:  ingest.Meta{Upstream: "native-dht", Size: t.Size, FilesCount: t.FileCount, FilesStatus: t.Status, Files: t.Files, MetadataFetchedAt: &now},
+		Links: []ingest.CandidateLink{{URI: m.Canonical() + "&xl=" + strconv.FormatInt(t.Size, 10), Evidence: "dht_verified_info"}}}
+}

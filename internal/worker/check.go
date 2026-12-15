@@ -36,7 +36,7 @@ func MapCheckState(state, summary string) string {
 	switch {
 	case strings.Contains(s, "登录") || strings.Contains(s, "login"):
 		return "needs_login"
-	case strings.Contains(s, "403") || strings.Contains(s, "429") || strings.Contains(s, "频繁") || strings.Contains(s, "验证") || strings.Contains(s, "captcha") || strings.Contains(s, "限制"):
+	case strings.Contains(s, "受限") || strings.Contains(s, "403") || strings.Contains(s, "429") || strings.Contains(s, "频繁") || strings.Contains(s, "验证") || strings.Contains(s, "captcha") || strings.Contains(s, "限制"):
 		return "restricted"
 	}
 	return "unknown"
@@ -60,6 +60,7 @@ type dueLink struct {
 	url      string
 	raw      string
 	code     string
+	claim    time.Time
 }
 
 // handleCheckLinks checks a bounded batch of due share links. It has its own lane and
@@ -91,9 +92,12 @@ func (rt *Runtime) handleCheckLinks(ctx context.Context, j *jobs.Job) (Outcome, 
 			batch = append(batch, d)
 		}
 		rows.Close()
-		for _, d := range batch {
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for i, d := range batch {
 			// claim: push due time forward so a crash does not cause a tight retry loop
-			if _, err := tx.Exec(ctx, `UPDATE resource_links SET check_due_at = now() + interval '1 hour' WHERE id=$1`, d.id); err != nil {
+			if err := tx.QueryRow(ctx, `UPDATE resource_links SET check_due_at = now() + interval '1 hour' WHERE id=$1 RETURNING check_due_at`, d.id).Scan(&batch[i].claim); err != nil {
 				return err
 			}
 		}
@@ -120,55 +124,72 @@ func (rt *Runtime) handleCheckLinks(ctx context.Context, j *jobs.Job) (Outcome, 
 		}(i, d)
 	}
 	wg.Wait()
-	invalid := 0
-	healthy := map[string]bool{} // providers with evidence the checker works right now
-	for i, r := range results {
-		switch r.State {
-		case "bad":
-			invalid++
-		case "ok", "locked":
-			healthy[batch[i].provider] = true
-		}
-	}
-	anomaly := len(batch) >= 8 && float64(invalid)/float64(len(batch)) >= 0.8
-	if anomaly {
-		// Mostly "invalid": only trust it for providers whose checker is demonstrably working
-		// (a valid/needs-code result in this batch or within the last 24 hours).
-		for p := range checkable {
-			if healthy[p] {
-				continue
-			}
-			var recent int
-			_ = rt.Pool.QueryRow(ctx, `SELECT count(*) FROM check_records c JOIN resource_links l ON l.id=c.link_id
-				WHERE l.provider=$1 AND c.applied AND c.state IN ('valid','needs_code') AND c.checked_at > now() - interval '24 hours'`, p).Scan(&recent)
-			healthy[p] = recent > 0
-		}
-		held := 0
-		for i, r := range results {
-			if r.State == "bad" && !healthy[batch[i].provider] {
-				held++
-			}
-		}
-		if held > 0 {
-			rt.Event(ctx, "warn", "checker_anomaly", "", fmt.Sprintf("检查批次 %d/%d 判为失效；其中 %d 条所属平台近期没有成功检查记录，疑似检查器故障，暂不应用", invalid, len(batch), held), nil)
-		}
-	}
+	hold := suspiciousProviders(batch, results)
+	held := 0
 	counts := map[string]int{}
 	for i, r := range results {
 		d := batch[i]
 		state := MapCheckState(r.State, r.Summary)
-		applied := !(anomaly && state == "invalid" && !healthy[d.provider])
-		raw, _ := json.Marshal(r)
-		_, _ = rt.Pool.Exec(ctx, `INSERT INTO check_records (link_id, state, reason, checker, checker_version, raw, applied) VALUES ($1,$2,$3,'linkcheck',$4,$5,$6)`,
-			d.id, state, r.Summary, checkerVersion, raw, applied)
-		if !applied {
-			_, _ = rt.Pool.Exec(ctx, `UPDATE resource_links SET check_due_at = now() + interval '6 hours' WHERE id=$1`, d.id)
-			counts["not_applied"]++
-			continue
+		apply := !(state == "invalid" && hold[d.provider])
+		delay := nextCheckDelay(state, st.CheckInterval())
+		if !apply {
+			delay = 6 * time.Hour
 		}
-		counts[state]++
-		_, _ = rt.Pool.Exec(ctx, `UPDATE resource_links SET check_state=$2, check_reason=$3, checked_at=now(),
-			check_due_at = now() + $4 * interval '1 second', updated_at=now() WHERE id=$1`, d.id, state, r.Summary, int(nextCheckDelay(state, st.CheckInterval()).Seconds()))
+		matched, err := rt.applyCheck(ctx, d, r, state, delay, apply)
+		if err != nil {
+			return Outcome{}, &HandlerError{Err: err, Retryable: true}
+		}
+		switch {
+		case !matched:
+			counts["superseded"]++
+		case !apply:
+			counts["not_applied"]++
+			held++
+		default:
+			counts[state]++
+		}
+	}
+	if held > 0 {
+		rt.Event(ctx, "warn", "checker_anomaly", "", fmt.Sprintf("同一平台集中报告失效，暂缓更新 %d 条链接，6 小时后重试", held), nil)
 	}
 	return Outcome{State: "succeeded", Result: counts}, nil
+}
+
+// A healthy provider must not mask a simultaneous outage at another one.
+func suspiciousProviders(batch []dueLink, results []linkcheck.Result) map[string]bool {
+	total, bad := map[string]int{}, map[string]int{}
+	confirmed, hold := map[string]bool{}, map[string]bool{}
+	allBad := 0
+	for i, r := range results {
+		p := batch[i].provider
+		total[p]++
+		switch r.State {
+		case linkcheck.Bad:
+			bad[p]++
+			allBad++
+		case linkcheck.OK, linkcheck.Locked:
+			confirmed[p] = true
+		}
+	}
+	global := len(batch) >= 8 && allBad*5 >= len(batch)*4
+	for p, n := range total {
+		hold[p] = !confirmed[p] && (global || n >= 8 && bad[p]*5 >= n*4)
+	}
+	return hold
+}
+
+// Claim, address and code must still match. One statement commits the decision
+// and audit record together, or skips both if the target changed in flight.
+func (rt *Runtime) applyCheck(ctx context.Context, d dueLink, r linkcheck.Result, state string, delay time.Duration, apply bool) (bool, error) {
+	raw, _ := json.Marshal(r)
+	tag, err := rt.Pool.Exec(ctx, `WITH changed AS (
+	UPDATE resource_links SET
+		check_state=CASE WHEN $6 THEN $2 ELSE check_state END,
+		check_reason=CASE WHEN $6 THEN $3 ELSE check_reason END,
+		checked_at=CASE WHEN $6 THEN now() ELSE checked_at END,
+		check_due_at=now()+$7::int*interval '1 second',updated_at=now()
+	WHERE id=$1 AND status='active' AND check_due_at=$8 AND canonical_url=$9 AND share_code=$10 RETURNING id)
+	INSERT INTO check_records(link_id,state,reason,checker,checker_version,raw,applied)
+	SELECT id,$2,$3,'linkcheck',$4,$5,$6 FROM changed`, d.id, state, r.Summary, checkerVersion, raw, apply, int(delay.Seconds()), d.claim, d.url, d.code)
+	return tag.RowsAffected() > 0, err
 }

@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://linkradar.net"><img src="docs/images/banner.svg" alt="LinkRadar" width="100%"></a>
+<a href="https://linkradar.net"><img src="docs/images/banner.webp" alt="LinkRadar" width="100%"></a>
 
 <h3>Мощный веб-краулер и поисковая система в одном самостоятельно размещаемом решении.</h3>
 
@@ -8,14 +8,14 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · **Русский** · [Português](README.pt-BR.md)
 
-<a href="https://github.com/devin740/LinkRadar/stargazers"><img src="https://img.shields.io/github/stars/devin740/LinkRadar?style=flat-square&logo=github&label=stars&color=2f81f7" alt="stars"></a>
+<a href="https://github.com/devin740/LinkRadar/stargazers"><img src="https://img.shields.io/github/stars/devin740/LinkRadar?style=flat-square&logo=github&label=stars&color=ce2236" alt="stars"></a>
 <a href="https://github.com/devin740/LinkRadar/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/devin740/LinkRadar/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
-<img src="https://img.shields.io/badge/version-v1.1.0-2f81f7?style=flat-square" alt="version">
-<a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-0aa37f?style=flat-square" alt="license"></a>
-<img src="https://img.shields.io/badge/Go-1.25-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go">
-<img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL">
-<a href="https://github.com/devin740/LinkRadar/pkgs/container/linkradar"><img src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker"></a>
-<img src="https://img.shields.io/badge/MCP-ready-8b5cf6?style=flat-square" alt="MCP">
+<img src="https://img.shields.io/badge/version-v1.1.0-ce2236?style=flat-square" alt="version">
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-242427?style=flat-square" alt="license"></a>
+<img src="https://img.shields.io/badge/Go-1.25-242427?style=flat-square&logo=go&logoColor=white" alt="Go">
+<img src="https://img.shields.io/badge/PostgreSQL-16-242427?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL">
+<a href="https://github.com/devin740/LinkRadar/pkgs/container/linkradar"><img src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-242427?style=flat-square&logo=docker&logoColor=white" alt="Docker"></a>
+<img src="https://img.shields.io/badge/MCP-ready-242427?style=flat-square" alt="MCP">
 
 [**Сайт**](https://linkradar.net) · [**Быстрый старт**](#-быстрый-старт) · [**Коротко**](#-коротко) · [**Возможности**](#-возможности) · [**ИИ и API**](#-ии-mcp-и-api) · [**Документация**](docs/ARCHITECTURE.md)
 
@@ -38,15 +38,15 @@
     <th width="33%">🔍 Поиск</th>
   </tr>
   <tr valign="top">
-    <td>Круглосуточно обходит открытый веб, начиная с 655 стартовых адресов, сам находит новые сайты, читает sitemap и ленты, отрисовывает JavaScript-страницы и собирает GitHub.</td>
-    <td>Извлекает ссылки более чем 25 облачных хранилищ, magnet, ed2k и прямые загрузки, устраняет дубли по ID раздачи, раскладывает по 40+ категориям (214 для кода) и проверяет, работают ли ссылки.</td>
+    <td>Круглосуточно обходит открытый веб, начиная с 778 стартовых адресов, сам находит новые сайты, читает sitemap и ленты, отрисовывает JavaScript-страницы и собирает GitHub.</td>
+    <td>Извлекает ссылки более чем 35 облачных хранилищ, magnet, ed2k и прямые загрузки, устраняет дубли по ID раздачи, раскладывает по 40+ категориям (214 для кода) и проверяет, работают ли ссылки.</td>
     <td>Отвечает за миллисекунды из собственного индекса, параллельно выполняя живой поиск по вебу. Веб-интерфейс на 12 языках, MCP-сервер для ИИ-агентов и JSON API.</td>
   </tr>
 </table>
 
 <div align="center">
 
-**655** стартовых адресов · **35+** источников ссылок · **40+** категорий · **214** категорий кода · **12** языков · **1** команда для установки
+**778** стартовых адресов · **35+** источников ссылок · **40+** категорий · **214** категорий кода · **12** языков · **1** команда для установки
 
 </div>
 
@@ -54,8 +54,9 @@
 
 ### 🕷️ Краулер, который никогда не спит
 
-- **Неутомимый веб-краулер**, не привязанный к конкретным сайтам. Начиная с 655 встроенных стартовых адресов, он сам находит новые сайты, соблюдает robots.txt и интервалы доступа к каждому сайту, читает sitemap и ленты RSS/Atom и глубже и чаще обходит продуктивные сайты.
-- **Любые типы ссылок**: более 25 облачных хранилищ (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox и другие), magnet (BTIH v1 и v2), ed2k и обычные прямые загрузки (архивы, установщики, ISO, APK, электронные книги, аудио и видео, `thunder://`).
+- [**DHT**](docs/DISCOVERY.md) · `LR_NATIVE_DHT=true` · При включении DHT узлам виден внешний IP сервера. После проверки хеша индексируются имена и размеры файлов без передачи их содержимого.
+- **Неутомимый веб-краулер**, не привязанный к конкретным сайтам. Начиная с 778 встроенных стартовых адресов, он сам находит новые сайты, соблюдает robots.txt и интервалы доступа к каждому сайту, читает sitemap и ленты RSS/Atom и глубже и чаще обходит продуктивные сайты.
+- **Любые типы ссылок**: более 35 облачных хранилищ (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox и другие), magnet (BTIH v1 и v2), ed2k и обычные прямые загрузки (архивы, установщики, ISO, APK, электронные книги, аудио и видео, `thunder://`).
 - **Радар открытого кода**: непрерывно собирает публичные репозитории GitHub (окнами по звёздам и датам, обходя лимит в 1000 результатов), раскладывает их по трёхуровневой таксономии из 214 категорий и ежедневно отслеживает звёзды, показывая тренды недели.
 - **Мониторинг в реальном времени**: живая консоль обхода, активность за 48 часов, состояние каждого источника, загрузка CPU, памяти, диска, сети и базы данных на публичной странице статуса, которую можно отключить.
 
@@ -139,7 +140,8 @@ docker compose down -v                                           # удалит�
 ```mermaid
 flowchart LR
     subgraph Discover
-      A[Web crawler<br/>655 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      A[Web crawler<br/>778 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      DHT[Optional native DHT<br/>BEP 51 · BEP 9] --> S
       B[Live web search] --> S
       C[GitHub harvester] --> R[(Repos & stars)]
     end

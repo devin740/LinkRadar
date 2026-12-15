@@ -121,9 +121,9 @@ func (c *Collector) Detail(ctx context.Context) *Detail {
 		rows.Close()
 	}
 	if rows, err := p.Query(ctx, `SELECT date_trunc('day', created_at),
-		count(*) FILTER (WHERE origin_source NOT LIKE 'web:%' AND origin_source NOT LIKE 'search-%' AND origin_source NOT IN ('import','dht')),
+		count(*) FILTER (WHERE origin_source NOT LIKE 'web:%' AND origin_source NOT LIKE 'search-%' AND origin_source NOT IN ('import','dht','native-dht')),
 		count(*) FILTER (WHERE origin_source LIKE 'web:%'), count(*) FILTER (WHERE origin_source LIKE 'search-%'),
-		count(*) FILTER (WHERE origin_source IN ('import','dht'))
+		count(*) FILTER (WHERE origin_source IN ('import','dht','native-dht'))
 		FROM resources WHERE created_at > now() - interval '14 days' GROUP BY 1 ORDER BY 1 DESC`); err == nil {
 		for rows.Next() {
 			var o OriginDay

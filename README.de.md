@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://linkradar.net"><img src="docs/images/banner.svg" alt="LinkRadar" width="100%"></a>
+<a href="https://linkradar.net"><img src="docs/images/banner.webp" alt="LinkRadar" width="100%"></a>
 
 <h3>Ein leistungsstarker Web-Crawler und eine Suchmaschine in einem selbst gehosteten Paket.</h3>
 
@@ -8,14 +8,14 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **Deutsch** · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt-BR.md)
 
-<a href="https://github.com/devin740/LinkRadar/stargazers"><img src="https://img.shields.io/github/stars/devin740/LinkRadar?style=flat-square&logo=github&label=stars&color=2f81f7" alt="stars"></a>
+<a href="https://github.com/devin740/LinkRadar/stargazers"><img src="https://img.shields.io/github/stars/devin740/LinkRadar?style=flat-square&logo=github&label=stars&color=ce2236" alt="stars"></a>
 <a href="https://github.com/devin740/LinkRadar/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/devin740/LinkRadar/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
-<img src="https://img.shields.io/badge/version-v1.1.0-2f81f7?style=flat-square" alt="version">
-<a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-0aa37f?style=flat-square" alt="license"></a>
-<img src="https://img.shields.io/badge/Go-1.25-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go">
-<img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL">
-<a href="https://github.com/devin740/LinkRadar/pkgs/container/linkradar"><img src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker"></a>
-<img src="https://img.shields.io/badge/MCP-ready-8b5cf6?style=flat-square" alt="MCP">
+<img src="https://img.shields.io/badge/version-v1.1.0-ce2236?style=flat-square" alt="version">
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-242427?style=flat-square" alt="license"></a>
+<img src="https://img.shields.io/badge/Go-1.25-242427?style=flat-square&logo=go&logoColor=white" alt="Go">
+<img src="https://img.shields.io/badge/PostgreSQL-16-242427?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL">
+<a href="https://github.com/devin740/LinkRadar/pkgs/container/linkradar"><img src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-242427?style=flat-square&logo=docker&logoColor=white" alt="Docker"></a>
+<img src="https://img.shields.io/badge/MCP-ready-242427?style=flat-square" alt="MCP">
 
 [**Website**](https://linkradar.net) · [**Schnellstart**](#-schnellstart) · [**Auf einen Blick**](#-auf-einen-blick) · [**Funktionen**](#-funktionen) · [**KI & API**](#-ki-mcp--api) · [**Doku**](docs/ARCHITECTURE.md)
 
@@ -38,15 +38,15 @@
     <th width="33%">🔍 Suchen</th>
   </tr>
   <tr valign="top">
-    <td>Crawlt das offene Web rund um die Uhr ab 655 Start-URLs, entdeckt selbst neue Websites, liest Sitemaps und Feeds, rendert JavaScript-Seiten und sammelt GitHub.</td>
-    <td>Extrahiert Links für über 25 Cloud-Speicher, Magnet, ed2k und Direktdownloads, dedupliziert sie per Freigabe-ID, ordnet sie in über 40 Kategorien (214 für Code) und prüft, ob sie noch funktionieren.</td>
+    <td>Crawlt das offene Web rund um die Uhr ab 778 Start-URLs, entdeckt selbst neue Websites, liest Sitemaps und Feeds, rendert JavaScript-Seiten und sammelt GitHub.</td>
+    <td>Extrahiert Links für über 35 Cloud-Speicher, Magnet, ed2k und Direktdownloads, dedupliziert sie per Freigabe-ID, ordnet sie in über 40 Kategorien (214 für Code) und prüft, ob sie noch funktionieren.</td>
     <td>Antwortet in Millisekunden aus dem eigenen Index, während parallel live im Web gesucht wird. Mit Web-Oberfläche in 12 Sprachen, MCP-Server für KI-Agenten und JSON-API.</td>
   </tr>
 </table>
 
 <div align="center">
 
-**655** Start-URLs · **35+** Link-Anbieter · **40+** Kategorien · **214** Code-Kategorien · **12** Sprachen · **1** Befehl zur Installation
+**778** Start-URLs · **35+** Link-Anbieter · **40+** Kategorien · **214** Code-Kategorien · **12** Sprachen · **1** Befehl zur Installation
 
 </div>
 
@@ -54,8 +54,9 @@
 
 ### 🕷️ Ein Crawler, der nie schläft
 
-- **Ein Web-Crawler, der nie ruht** und an keine bestimmte Website gebunden ist. Ausgehend von 655 eingebauten Seeds entdeckt er selbstständig neue Websites, beachtet robots.txt und Zugriffsintervalle pro Site, liest Sitemaps und RSS/Atom-Feeds und crawlt ergiebige Sites tiefer und häufiger.
-- **Jeder Link-Typ**: über 25 Cloud-Speicher (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox und mehr), Magnet (BTIH v1 und v2), ed2k sowie gewöhnliche Direktdownloads (Archive, Installer, ISOs, APKs, E-Books, Audio und Video, `thunder://`).
+- [**DHT**](docs/DISCOVERY.md) · `LR_NATIVE_DHT=true` · Die optionale DHT-Suche prüft den Hash und indexiert Dateinamen und Größen. Peers sehen die IP-Adresse des Servers. Dateiinhalte werden nicht übertragen.
+- **Ein Web-Crawler, der nie ruht** und an keine bestimmte Website gebunden ist. Ausgehend von 778 eingebauten Seeds entdeckt er selbstständig neue Websites, beachtet robots.txt und Zugriffsintervalle pro Site, liest Sitemaps und RSS/Atom-Feeds und crawlt ergiebige Sites tiefer und häufiger.
+- **Jeder Link-Typ**: über 35 Cloud-Speicher (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox und mehr), Magnet (BTIH v1 und v2), ed2k sowie gewöhnliche Direktdownloads (Archive, Installer, ISOs, APKs, E-Books, Audio und Video, `thunder://`).
 - **Open-Source-Code-Radar**: sammelt fortlaufend öffentliche GitHub-Repositories (in Stern- und Datumsfenstern, um die 1.000-Treffer-Grenze zu umgehen), ordnet sie in eine dreistufige Taxonomie mit 214 Kategorien ein und erfasst täglich die Sterne, um die Trends der Woche zu zeigen.
 - **Live-Betriebsansicht**: Echtzeit-Crawl-Konsole, 48-Stunden-Verlauf, Zustand je Quelle, CPU-, Speicher-, Festplatten-, Netzwerk- und Datenbanknutzung, auf einer öffentlichen Statusseite, die sich abschalten lässt.
 
@@ -139,7 +140,8 @@ Backups lassen sich auch unter **Admin → Datensicherung** erstellen, herunterl
 ```mermaid
 flowchart LR
     subgraph Discover
-      A[Web crawler<br/>655 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      A[Web crawler<br/>778 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      DHT[Optional native DHT<br/>BEP 51 · BEP 9] --> S
       B[Live web search] --> S
       C[GitHub harvester] --> R[(Repos & stars)]
     end

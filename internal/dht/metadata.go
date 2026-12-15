@@ -1,0 +1,227 @@
+package dht
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha1"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"io"
+	"math"
+	"net"
+	"net/netip"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/devin740/LinkRadar/internal/classify"
+)
+
+const (
+	blockSize   = 16 << 10
+	maxMetadata = 2 << 20
+)
+
+var errMetadata = errors.New("invalid or unavailable torrent metadata")
+
+type Metadata struct {
+	Hash, Name, Status string
+	Size               int64
+	FileCount          int
+	Files              []classify.File
+}
+
+func component(raw any) (string, bool) {
+	s, ok := raw.(string)
+	if !ok || len(s) > 1024 || !utf8.ValidString(s) || strings.ContainsAny(s, "/\\") ||
+		strings.IndexFunc(s, unicode.IsControl) >= 0 {
+		return "", false
+	}
+	s = strings.TrimSpace(s)
+	return s, s != "" && s != "." && s != ".."
+}
+
+func parseInfo(raw []byte, hash string) (Metadata, error) {
+	var out Metadata
+	fail := func() (Metadata, error) { return Metadata{}, errMetadata }
+	if len(raw) == 0 || len(raw) > maxMetadata {
+		return fail()
+	}
+	// SHA-1 is mandated by the v1 wire format. Never hash re-encoded data.
+	sum := sha1.Sum(raw)
+	if string(sum[:]) != hash {
+		return fail()
+	}
+	info, tail, err := decode(raw)
+	if err != nil || len(tail) != 0 {
+		return fail()
+	}
+	if private, ok := info["private"]; ok && private != int64(0) {
+		return fail()
+	}
+	name, ok := component(info["name"])
+	if !ok {
+		return fail()
+	}
+	if alias, valid := component(info["name.utf-8"]); valid {
+		name = alias
+	}
+	out.Name = name
+	out.Hash = hex.EncodeToString(sum[:])
+	if val, multi := info["files"]; multi {
+		files, ok := val.([]any)
+		if !ok || len(files) == 0 || info["length"] != nil {
+			return fail()
+		}
+		out.FileCount = len(files)
+		out.Status = "multi"
+		for _, v := range files {
+			file, _ := v.(dict)
+			size, ok := file["length"].(int64)
+			if !ok || size < 0 || size > math.MaxInt64-out.Size {
+				return fail()
+			}
+			out.Size += size
+			path, _ := file["path"].([]any)
+			if len(path) == 0 || len(path) > 64 {
+				return fail()
+			}
+			var p strings.Builder
+			for i, seg := range path {
+				part, ok := component(seg)
+				if !ok {
+					return fail()
+				}
+				if i > 0 {
+					p.WriteByte('/')
+				}
+				p.WriteString(part)
+				if p.Len() > 4096 {
+					return fail()
+				}
+			}
+			if len(out.Files) < 100 {
+				out.Files = append(out.Files, classify.File{Path: p.String(), Size: size})
+			}
+		}
+	} else {
+		out.Size, _ = info["length"].(int64)
+		out.Status = "single"
+		out.FileCount = 1
+		out.Files = []classify.File{{Path: name, Size: out.Size}}
+	}
+	pl, _ := info["piece length"].(int64)
+	pieces, _ := info["pieces"].(string)
+	if out.Size <= 0 || pl <= 0 || len(pieces)%20 != 0 || int64(len(pieces)/20) != 1+(out.Size-1)/pl {
+		return fail()
+	}
+	return out, nil
+}
+
+func sendExtension(w io.Writer, id byte, header dict) error {
+	b := encode(header)
+	packet := binary.BigEndian.AppendUint32(nil, uint32(len(b)+2))
+	packet = append(packet, 20, id)
+	_, err := w.Write(append(packet, b...))
+	return err
+}
+
+// Fetch only ut_metadata. Extension IDs in the two directions are independent.
+func (c *client) metadata(ctx context.Context, peer netip.AddrPort, hash string) (Metadata, error) {
+	if !c.allow(peer) || len(hash) != 20 {
+		return Metadata{}, errMetadata
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	conn, err := (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "tcp4", peer.String())
+	if err != nil {
+		return Metadata{}, err
+	}
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+	deadline, _ := ctx.Deadline()
+	conn.SetDeadline(deadline)
+	h := make([]byte, 68)
+	copy(h, "\x13BitTorrent protocol")
+	h[25] = 0x10
+	copy(h[28:48], hash)
+	copy(h[48:], random(20))
+	if _, err = conn.Write(h); err != nil {
+		return Metadata{}, err
+	}
+	r := bufio.NewReader(conn)
+	var reply [68]byte
+	if _, err = io.ReadFull(r, reply[:]); err != nil || !bytes.Equal(reply[:20], h[:20]) || reply[25]&0x10 == 0 ||
+		string(reply[28:48]) != hash {
+		return Metadata{}, errMetadata
+	}
+	if err = sendExtension(conn, 0, dict{"m": dict{"ut_metadata": 1}}); err != nil {
+		return Metadata{}, err
+	}
+	var id byte
+	var total, next, requested int
+	var data []byte
+	var got []bool
+	// Limit both unrelated protocol messages and in-flight metadata blocks.
+	for frames := 0; frames < maxMetadata/blockSize+32; frames++ {
+		var size uint32
+		if err = binary.Read(r, binary.BigEndian, &size); err != nil {
+			return Metadata{}, err
+		}
+		if size > 64<<10 {
+			return Metadata{}, errMetadata
+		}
+		msg := make([]byte, size)
+		if _, err = io.ReadFull(r, msg); err != nil {
+			return Metadata{}, err
+		}
+		if len(msg) < 2 || msg[0] != 20 || msg[1] > 1 {
+			continue
+		}
+		m, block, err := decode(msg[2:])
+		if err != nil {
+			return Metadata{}, err
+		}
+		if msg[1] == 0 {
+			if data != nil {
+				continue
+			}
+			extensions, _ := m["m"].(dict)
+			code, _ := extensions["ut_metadata"].(int64)
+			n, _ := m["metadata_size"].(int64)
+			if code < 1 || code > 255 || n < 1 || n > maxMetadata || len(block) != 0 {
+				return Metadata{}, errMetadata
+			}
+			total, id = int(n), byte(code)
+			data = make([]byte, total)
+			got = make([]bool, (total+blockSize-1)/blockSize)
+		} else {
+			i, ok := m["piece"].(int64)
+			if !ok || m["msg_type"] != int64(1) || m["total_size"] != int64(total) || i < 0 || i >= int64(requested) || got[i] {
+				return Metadata{}, errMetadata
+			}
+			off := int(i) * blockSize
+			if len(block) != min(blockSize, total-off) {
+				return Metadata{}, errMetadata
+			}
+			copy(data[off:], block)
+			got[i] = true
+			next++
+			if next == len(got) {
+				return parseInfo(data, hash)
+			}
+		}
+		for requested < len(got) && requested-next < 4 {
+			err = sendExtension(conn, id, dict{"msg_type": 0, "piece": requested})
+			if err != nil {
+				return Metadata{}, err
+			}
+			requested++
+		}
+	}
+	return Metadata{}, errMetadata
+}

@@ -2,6 +2,7 @@ package web
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 
@@ -142,7 +143,7 @@ func localOnly(q string) bool {
 		return true
 	}
 	l := strings.ToLower(strings.TrimSpace(q))
-	return strings.Contains(l, "://") || strings.Contains(l, "magnet:")
+	return strings.Contains(l, "://") || strings.Contains(l, "magnet:") || textsearch.ParseFilters(q).Advanced()
 }
 
 func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
@@ -164,28 +165,43 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		where = append(where, "r.status = ANY("+arg(f.Statuses)+")")
 	}
 	rank := "0"
+	queryTitle := strings.TrimSpace(f.Query)
 	res := &Listing{Filter: f, Page: f.Page}
 	if l, ok := linkQuery(f.Query); ok {
 		where = append(where, "r.id IN (SELECT resource_id FROM resource_links WHERE status='active' AND provider="+arg(l.Provider)+" AND identity="+arg(l.Identity)+")")
 	} else if strings.TrimSpace(f.Query) != "" {
-		q := textsearch.ParseQuery(f.Query)
+		filters := textsearch.ParseFilters(f.Query)
+		queryTitle = filters.Keywords
+		q := textsearch.ParseQuery(queryTitle)
 		if q.Empty() {
 			res.Empty = true
 			return res, nil
 		}
 		p := arg(q.TSQuery())
-		if f.TaskID != "" {
+		if f.TaskID != "" && !filters.Advanced() {
 			// results the online search linked to this query may not repeat the keyword verbatim
 			// a UNION keeps both sides on their indexes (an OR would scan every resource)
 			where = append(where, "r.id IN (SELECT id FROM resources WHERE search_tsv @@ "+p+"::tsquery UNION SELECT resource_id FROM search_task_results WHERE task_id="+arg(f.TaskID)+"::uuid)")
 		} else {
 			where = append(where, "r.search_tsv @@ "+p+"::tsquery")
 		}
+		// Apply literal title filters to the full-text shortlist. strpos makes
+		// %, _ and punctuation literal and all user input stays parameterized.
+		const normalizedTitle = "lower(normalize(r.title, NFKC))"
+		for _, phrase := range filters.Phrases {
+			where = append(where, "strpos("+normalizedTitle+","+arg(phrase)+")>0")
+		}
+		for _, omit := range filters.Exclude {
+			where = append(where, "strpos("+normalizedTitle+","+arg(omit)+")=0")
+		}
 		rank = "ts_rank(r.search_tsv, " + p + "::tsquery)"
 	}
 	if f.Category != "" {
 		// a top-level category includes its subcategories; a section lists several
 		cats := strings.Split(f.Category, ",")
+		if f.Public {
+			cats = publicMembers(cats, s.st(ctx).HideAdult)
+		}
 		where = append(where, "r.category IN (SELECT slug FROM categories WHERE slug = ANY("+arg(cats)+") OR parent = ANY($"+fmt.Sprint(len(args))+"))")
 	}
 	if f.OriginSource != "" {
@@ -238,8 +254,8 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	res.Pages = (res.Total + f.PerPage - 1) / f.PerPage
 	res.Page = min(res.Page, max(1, res.Pages))
 	if rank != "0" && (f.Sort == "" || f.Sort == "relevance") {
-		q := arg(strings.TrimSpace(f.Query))
-		order = "CASE WHEN lower(r.title)=lower(" + q + ") THEN 2 WHEN strpos(lower(r.title),lower(" + q + "))>0 THEN 1 ELSE 0 END DESC, " + order
+		q := arg(queryTitle)
+		order = "CASE WHEN lower(r.title)=lower(" + q + ") THEN 2 WHEN strpos(lower(r.title),lower(" + q + "))=1 THEN 1.5 WHEN strpos(lower(r.title),lower(" + q + "))>0 THEN 1 ELSE 0 END DESC, " + order
 	}
 	window := ` ORDER BY ` + order + fmt.Sprintf(" LIMIT %d OFFSET %d", f.PerPage, (res.Page-1)*f.PerPage)
 	cardsSQL := `SELECT ` + cardCols + ` FROM resources r JOIN categories c ON c.slug=r.category `
@@ -305,21 +321,40 @@ func (s *Server) categoryCountsDB(ctx context.Context) ([]CategoryCount, error) 
 	return out, nil
 }
 
-// publicCategories is categoryCounts for visitors: the 成人 category is left out while adult
-// content is hidden.
+// Adult remains an independent rule and moderation category. Only the
+// visitor tree nests it under Video. Do not mutate shared cached slices.
 func (s *Server) publicCategories(ctx context.Context) ([]CategoryCount, error) {
 	cats, err := s.categoryCounts(ctx)
-	if err != nil || !s.st(ctx).HideAdult {
-		return cats, err
+	if err != nil {
+		return nil, err
 	}
-	// Keep the shared cache immutable when filtering a visitor response.
+	hide := s.st(ctx).HideAdult
 	out := make([]CategoryCount, 0, len(cats))
+	var adult CategoryCount
 	for _, c := range cats {
-		if c.Slug != "adult" {
-			out = append(out, c)
+		if c.Slug == "adult" {
+			adult = c
+			continue
+		}
+		out = append(out, c)
+	}
+	if !hide && adult.Slug != "" {
+		if video, _ := findCategory(out, "video"); video != nil {
+			adult.Parent = "video"
+			video.Children = append(slices.Clone(video.Children), adult)
+			video.Count += adult.Count
 		}
 	}
 	return out, nil
+}
+
+// Keep the member list in the facet cache key and use it for RSS, search
+// and the UI, so counts match the actual publicly visible result set.
+func publicMembers(slugs []string, hide bool) []string {
+	if !hide && slices.Contains(slugs, "video") && !slices.Contains(slugs, "adult") {
+		return append(slices.Clone(slugs), "adult")
+	}
+	return slugs
 }
 
 // Facet is one value of a facet with its count in the current category.
@@ -336,6 +371,9 @@ type FacetGroup struct {
 
 // sectionFor is the vocabulary section of a category page (virtual 文件 uses 素材's).
 func sectionFor(slug string) string {
+	if slug == "adult" {
+		return "video"
+	}
 	if slug == "files" {
 		return "material"
 	}

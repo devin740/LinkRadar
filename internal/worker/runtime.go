@@ -311,7 +311,7 @@ type periodic struct {
 func (rt *Runtime) periodics() []periodic {
 	always := func() bool { return true }
 	return []periodic{
-		{"ingest_staged", time.Minute, jobs.Spec{Kind: "ingest_staged", Lane: jobs.LaneBackground, Priority: 5, DedupeKey: "ingest_staged"}, always},
+		{"ingest_staged", time.Minute, jobs.Spec{Kind: "ingest_staged", Lane: jobs.LaneBackground, Priority: stagingPriority, DedupeKey: "ingest_staged"}, always},
 		{"check_links", 10 * time.Minute, jobs.Spec{Kind: "check_links", Lane: jobs.LaneCheck, DedupeKey: "check_links", MaxAttempts: 2}, always},
 		{"retention", time.Hour, jobs.Spec{Kind: "retention", Lane: jobs.LaneMaintenance, DedupeKey: "retention", MaxAttempts: 2}, always},
 		{"backup", 15 * time.Minute, jobs.Spec{Kind: "backup", Lane: jobs.LaneMaintenance, DedupeKey: "backup", MaxAttempts: 1}, always},
@@ -335,6 +335,10 @@ func (rt *Runtime) applySettings(ctx context.Context) settings.Settings {
 	return s
 }
 
+// Drain collected data ahead of newly due discovery jobs. A broad feed
+// backlog must not leave verified metadata waiting behind another crawl.
+const stagingPriority = 20
+
 func (rt *Runtime) scheduleTick(ctx context.Context) error {
 	st := rt.applySettings(ctx)
 	if n, err := jobs.Reap(ctx, rt.Pool); err == nil && n > 0 {
@@ -346,7 +350,7 @@ func (rt *Runtime) scheduleTick(ctx context.Context) error {
 			return err
 		}
 		// Due sources -> discover jobs (dedupe prevents double dispatch). Paused globally -> none.
-		rows, err := tx.Query(ctx, `SELECT id, interval_seconds, backfill_enabled AND NOT backfill_done AND next_backfill_at <= now(),
+		rows, err := tx.Query(ctx, `SELECT id, kind, interval_seconds, backfill_enabled AND NOT backfill_done AND next_backfill_at <= now(),
 				next_run_at <= now(), backfill_interval_seconds
 			FROM sources WHERE enabled AND kind <> 'search' AND NOT $1 AND (cooldown_until IS NULL OR cooldown_until <= now())
 			AND (next_run_at <= now() OR (backfill_enabled AND NOT backfill_done AND next_backfill_at <= now()))`, st.CollectionPaused)
@@ -354,14 +358,14 @@ func (rt *Runtime) scheduleTick(ctx context.Context) error {
 			return err
 		}
 		type due struct {
-			id                    string
+			id, kind              string
 			interval, bfInterval  int
 			backfill, incremental bool
 		}
 		var dues []due
 		for rows.Next() {
 			var d due
-			if err := rows.Scan(&d.id, &d.interval, &d.backfill, &d.incremental, &d.bfInterval); err != nil {
+			if err := rows.Scan(&d.id, &d.kind, &d.interval, &d.backfill, &d.incremental, &d.bfInterval); err != nil {
 				rows.Close()
 				return err
 			}
@@ -370,7 +374,13 @@ func (rt *Runtime) scheduleTick(ctx context.Context) error {
 		rows.Close()
 		for _, d := range dues {
 			if d.incremental {
-				if _, _, err := jobs.Enqueue(ctx, tx, jobs.Spec{Kind: "discover", Lane: jobs.LaneBackground, Priority: 10,
+				priority := 10
+				// DHT samples have a short useful lifetime. Keep the same
+				// per-source intervals, dedupe, cooldown and manual priority.
+				if d.kind == "native_dht" {
+					priority = 15
+				}
+				if _, _, err := jobs.Enqueue(ctx, tx, jobs.Spec{Kind: "discover", Lane: jobs.LaneBackground, Priority: priority,
 					Payload: map[string]string{"source_id": d.id, "mode": "incremental"}, DedupeKey: "discover:" + d.id + ":incremental", MaxAttempts: 4}); err != nil {
 					return err
 				}
@@ -401,6 +411,17 @@ func (rt *Runtime) scheduleTick(ctx context.Context) error {
 				return err
 			}
 			if tag.RowsAffected() > 0 {
+				// Normal discovery enqueues ingestion in its own transaction.
+				// This periodic job only recovers leftover staged items.
+				if p.name == "ingest_staged" {
+					var pending bool
+					if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM staged_items WHERE state='pending')`).Scan(&pending); err != nil {
+						return err
+					}
+					if !pending {
+						continue
+					}
+				}
 				if _, _, err := jobs.Enqueue(ctx, tx, p.spec); err != nil {
 					return err
 				}

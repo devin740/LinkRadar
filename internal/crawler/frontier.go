@@ -50,6 +50,17 @@ func (c *Crawler) claim(ctx context.Context, turn int64) (item, bool, error) {
 	return it, false, nil
 }
 
+// Reserve a small share for new home pages and productive sites when the
+// frontier is nearly full. Low-yield navigation can otherwise consume every
+// slot just freed by a worker.
+func (c *Crawler) freeSlots(priority bool) int {
+	limit := c.Cfg.QueueCap
+	if !priority {
+		limit -= min(limit/20, 1000)
+	}
+	return max(0, limit-int(c.queueSize.Load()))
+}
+
 // A pending site might have been discovered while the queue was full or
 // from a non-home seed. Supply a small, bounded backlog of missing home pages.
 func (c *Crawler) recoverHomes(ctx context.Context) error {

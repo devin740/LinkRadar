@@ -89,7 +89,7 @@ func (s *Server) adminSettings(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "admin_settings", "系统设置", map[string]any{"S": s.Settings.Get(r.Context()), "D": s.Settings.Defaults(), "EnvProxy": s.Cfg.FetchProxy != "",
 		"Env": map[string]any{"llm": s.Cfg.LLMProvider, "internal_api": s.Cfg.InternalToken != "",
 			"workers": fmt.Sprintf("%d / %d / %d / %d", s.Cfg.WorkersBackground, s.Cfg.WorkersInteractive, s.Cfg.WorkersCheck, s.Cfg.WorkersMaintenance),
-			"proxy":   s.Cfg.FetchProxy != "", "public_url": s.Cfg.PublicURL}})
+			"proxy":   s.Cfg.FetchProxy != ""}})
 }
 
 func (s *Server) adminSettingsUpdate(w http.ResponseWriter, r *http.Request) {
@@ -114,8 +114,10 @@ func (s *Server) adminSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 			redirectFlash(w, r, "/admin/settings", "Logo 只支持 /static/ 下的路径")
 			return
 		}
+	case "pause":
+		next.CollectionPaused = on("collection_paused")
 	case "collection":
-		next.CollectionPaused, next.AutoPublish, next.HideAdult = on("collection_paused"), on("auto_publish"), on("hide_adult")
+		next.CollectionPaused, next.AutoPublish, next.HideAdult = on("collection_paused"), on("auto_publish"), !on("show_adult")
 	case "search":
 		next.OnlineSearchEnabled = on("online_search_enabled")
 		next.OnlineSearchPerMinute, next.LocalSearchPerMinute = n("online_search_per_minute", cur.OnlineSearchPerMinute), n("local_search_per_minute", cur.LocalSearchPerMinute)
@@ -157,7 +159,7 @@ func (s *Server) adminSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	msg := "已保存，所有进程将在 10 秒内生效"
-	if section == "collection" && saved.CollectionPaused != cur.CollectionPaused {
+	if (section == "collection" || section == "pause") && saved.CollectionPaused != cur.CollectionPaused {
 		if saved.CollectionPaused {
 			msg = "已暂停全部自动采集（手动“立即运行”仍可执行）"
 		} else {
@@ -170,7 +172,7 @@ func (s *Server) adminSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func sectionName(s string) string {
-	return map[string]string{"site": "站点与外观", "collection": "采集与发布", "search": "搜索", "check": "链接检查", "retention": "数据保留", "reset": "恢复默认"}[s]
+	return map[string]string{"site": "站点与外观", "collection": "采集与发布", "pause": "自动采集", "search": "搜索", "check": "链接检查", "retention": "数据保留", "reset": "恢复默认"}[s]
 }
 
 // ---------------- create source ----------------

@@ -2,6 +2,7 @@ package linkid
 
 import (
 	"github.com/PuerkitoBio/goquery"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -49,5 +50,16 @@ func TestConflictingHashAndSize(t *testing.T) {
 	}
 	if x, err := ParseMagnet(m + "&xl=999999999999999999999999"); err != nil || x.ExactLength != 0 {
 		t.Errorf("%+v %v", x, err)
+	}
+}
+
+func TestLazyDownloadControls(t *testing.T) {
+	doc, _ := goquery.NewDocumentFromReader(strings.NewReader(`<main><button data-download-url="/download/linux.iso">File</button>
+	<button data-file-url="../download/linux.iso">File</button><button data-share-url="https://pan.quark.cn/s/0a1b2c3d4e5f">Share</button>
+	<button data-href="javascript:alert(1)">ignored</button></main>`))
+	base, _ := url.Parse("https://example.org/page/1")
+	got := ExtractPage(doc.Find("body"), base)
+	if len(got) != 2 || got[0].Link.Canonical != "https://example.org/download/linux.iso" || got[1].Link.Provider != Quark {
+		t.Fatalf("%+v", got)
 	}
 }

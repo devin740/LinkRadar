@@ -1,21 +1,21 @@
 <div align="center">
 
-<a href="https://linkradar.net"><img src="docs/images/banner.svg" alt="LinkRadar" width="100%"></a>
+<a href="https://linkradar.net"><img src="docs/images/banner.webp" alt="LinkRadar" width="100%"></a>
 
-<h3>强大的网络爬虫 + 搜索引擎，一套部署，全部拥有。</h3>
+<h3>自托管的全网资源爬虫与搜索引擎</h3>
 
-<p>LinkRadar 7×24 小时全网爬取，自动收集网盘分享、磁力、ed2k、直链下载、GitHub 开源项目与网站；<br>再统一去重、分类、校验有效性。每次搜索都先从自己的索引中毫秒级响应，同时实时联网补全最新结果。</p>
+<p>LinkRadar 持续发现网盘分享、磁力链接、直链、网站和 GitHub 项目，自动去重、分类和校验。<br>搜索时先查本地索引，再联网补充结果。还可开启原生 DHT，独立发现种子元数据。</p>
 
 [English](README.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt-BR.md)
 
-<a href="https://github.com/devin740/LinkRadar/stargazers"><img src="https://img.shields.io/github/stars/devin740/LinkRadar?style=flat-square&logo=github&label=stars&color=2f81f7" alt="stars"></a>
+<a href="https://github.com/devin740/LinkRadar/stargazers"><img src="https://img.shields.io/github/stars/devin740/LinkRadar?style=flat-square&logo=github&label=stars&color=ce2236" alt="stars"></a>
 <a href="https://github.com/devin740/LinkRadar/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/devin740/LinkRadar/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
-<img src="https://img.shields.io/badge/version-v1.1.0-2f81f7?style=flat-square" alt="version">
-<a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-0aa37f?style=flat-square" alt="license"></a>
-<img src="https://img.shields.io/badge/Go-1.25-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go">
-<img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL">
-<a href="https://github.com/devin740/LinkRadar/pkgs/container/linkradar"><img src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker"></a>
-<img src="https://img.shields.io/badge/MCP-ready-8b5cf6?style=flat-square" alt="MCP">
+<img src="https://img.shields.io/badge/version-v1.1.0-ce2236?style=flat-square" alt="version">
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-242427?style=flat-square" alt="license"></a>
+<img src="https://img.shields.io/badge/Go-1.25-242427?style=flat-square&logo=go&logoColor=white" alt="Go">
+<img src="https://img.shields.io/badge/PostgreSQL-16-242427?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL">
+<a href="https://github.com/devin740/LinkRadar/pkgs/container/linkradar"><img src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-242427?style=flat-square&logo=docker&logoColor=white" alt="Docker"></a>
+<img src="https://img.shields.io/badge/MCP-ready-242427?style=flat-square" alt="MCP">
 
 [**官网**](https://linkradar.net) · [**快速开始**](#-快速开始) · [**一图看懂**](#-一图看懂) · [**功能**](#-功能亮点) · [**AI 与 API**](#-ai-接入mcp-与-api) · [**文档**](docs/ARCHITECTURE.md)
 
@@ -38,7 +38,7 @@
     <th width="33%">🔍 搜索</th>
   </tr>
   <tr valign="top">
-    <td>从 655 个种子网址出发 7×24 小时全网爬取，自动发现新网站，读取 sitemap 与订阅源，渲染 JavaScript 页面，并持续采集 GitHub。</td>
+    <td>从 778 个种子网址出发 7×24 小时全网爬取，自动发现新网站，读取 sitemap 与订阅源，渲染 JavaScript 页面，并持续采集 GitHub。</td>
     <td>识别 35+ 网盘、磁力、ed2k 与直链，按分享 ID 精准去重，自动分入 40+ 分类（代码 214 类），并定期校验链接是否仍然有效。</td>
     <td>从自己的索引毫秒级返回结果，同时实时联网检索；提供 12 种语言的网页界面、面向 AI 智能体的 MCP 服务器与 JSON API。</td>
   </tr>
@@ -46,7 +46,7 @@
 
 <div align="center">
 
-**655** 个种子网址 · **35+** 种链接来源 · **40+** 个分类 · **214** 个代码分类 · **12** 种语言 · **1** 条命令安装
+**778** 个种子网址 · **35+** 种链接来源 · **40+** 个分类 · **214** 个代码分类 · **12** 种语言 · **1** 条命令安装
 
 </div>
 
@@ -54,20 +54,20 @@
 
 ### 🕷️ 永不休眠的网络爬虫
 
-- **不依赖任何特定网站**：从 655 个内置种子（网址导航、资源博客、软件、影视、书籍、游戏、课程、音乐站等）出发，自己发现新网站，持续扩大对全网的覆盖。
+- **不依赖任何特定网站**：从 778 个内置种子（网址导航、资源博客、软件、影视、书籍、游戏、课程、音乐站等）出发，自己发现新网站，持续扩大对全网的覆盖。
 - **专业级抓取策略**：遵守 robots.txt，按各网站响应速度自动调节节奏（AutoThrottle），ETag / Last-Modified 跳过未变化页面，避开陷阱链接，读取 sitemap 与 RSS/Atom，追踪详情页、新帖子和连续分页。
 - **越跑越聪明**：发现过资源的网站会被抓得更深、更勤，其订阅源自动加入采集；无头 Chrome 渲染只靠 JavaScript 显示内容的页面。
 - **收集所有类型的链接**：35+ 网盘（百度、夸克、阿里、115、123、PikPak、OneDrive、Google Drive、MEGA、Dropbox 等）、磁力（BTIH v1、BTMH v2、混合）、ed2k，以及直链下载（压缩包、安装包、镜像、APK、电子书、音视频、`thunder://`）。
 - **同步采集开源世界**：持续收集 GitHub 公开仓库，按星标与日期区间分片突破 1000 条搜索上限，每天记录星标变化。
 - **工作过程全透明**：实时控制台显示此刻正在抓取的页面、每分钟页数、每小时新增、各来源健康度，以及 CPU、内存、磁盘、网络与数据库占用。
 
-[主动采集与分类实测](docs/DISCOVERY.md) 记录了 XCili、动漫花园、蜜柑、Academic Torrents 等来源的抓取结果，以及通过 `LR_BITMAGNET_URL` 连接自建 bitmagnet 的方法。
+[主动采集与分类实测](docs/DISCOVERY.md) 记录了 XCili、动漫花园、蜜柑、Academic Torrents 等来源的抓取结果。可选的原生 DHT 采集默认关闭。需要时在 `.env` 设置 `LR_NATIVE_DHT=true`，保持数据库运行，依次执行 `docker compose run --rm --no-deps migrate` 和 `docker compose up -d --no-deps worker`。公网节点和对端可见出口 IP。采集器只请求种子元数据，核对哈希后索引文件名与大小，不下载或上传资源分块。另可通过 `LR_BITMAGNET_URL` 同步自建 bitmagnet。
 
 ### 🔍 永远新鲜的搜索引擎
 
-- **秒出结果 + 实时联网**：每次搜索先从本地索引毫秒级返回，同时全网实时检索，新结果边搜边出现并自动入库。
+- **本地与联网搜索**。普通关键词可同步检索外部来源。输入 `"Open Data" -预告` 可指定标题短语并排除含“预告”的标题。带这些条件的查询、分享链接和磁力哈希仅在本地检索。
 - **干净的结果**：按「平台 + 分享 ID」识别链接，磁力十六进制/Base32 统一归一，不同网站的同一作品自动合并，过滤副本后缀、广告与导航垃圾。
-- **好逛的分类**：数据库规则 + 标题结构特征（年份、片源规格、季集、版本号、年级、格式）+ 来源网站佐证，分入 10 大板块、40+ 子类，支持题材、地区、年份筛选。
+- **自动分类**结合标题、文件后缀、大小占比和来源线索，区分影视、课程、音乐、软件及数据集等资源。证据不足时保留为未分类。系统设置中的「显示成人内容」控制影视和网址中的成人分类。
 - **开源项目**支持按领域、平台、语言和话题组合筛选，也可粘贴 GitHub 仓库网址。详情页展示分类依据、近期星标变化、许可证与同类项目。
 - **开源排行榜**提供星标、近 7 天涨星、Fork 和新秀四个榜单。项目头像和站点图标由本机缓存，列表支持选择每页条数。
 - **网址目录**：爬虫到达的每个网站都会被读取简介并分入 20+ 类。
@@ -148,7 +148,8 @@ docker compose down -v                                           # 彻底删除�
 ```mermaid
 flowchart LR
     subgraph 发现
-      A[全网爬虫<br/>655 种子 · sitemap · 订阅源] --> Q[(抓取队列)]
+      A[全网爬虫<br/>778 种子 · sitemap · 订阅源] --> Q[(抓取队列)]
+      DHT[可选原生 DHT<br/>哈希采样与元数据校验] --> S
       B[实时联网搜索] --> S
       C[GitHub 采集] --> R[(仓库与星标)]
     end

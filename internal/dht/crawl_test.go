@@ -1,0 +1,211 @@
+package dht
+
+import (
+	"context"
+	"crypto/sha1"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/netip"
+	"strings"
+	"testing"
+	"time"
+)
+
+func fakePeer(l net.Listener, hash string, raw []byte) error {
+	conn, err := l.Accept()
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(3 * time.Second))
+	h := make([]byte, 68)
+	if _, err = io.ReadFull(conn, h); err != nil || string(h[28:48]) != hash {
+		return fmt.Errorf("handshake: %v", err)
+	}
+	copy(h[48:], strings.Repeat("p", 20))
+	if _, err = conn.Write(h); err != nil {
+		return err
+	}
+	if err = sendExtension(conn, 0, dict{"metadata_size": len(raw), "m": dict{"ut_metadata": 7}}); err != nil {
+		return err
+	}
+	for i := -1; i < 2; i++ {
+		var n uint32
+		if err = binary.Read(conn, binary.BigEndian, &n); err != nil || n > 1024 || n < 2 {
+			return fmt.Errorf("frame size %d: %v", n, err)
+		}
+		b := make([]byte, n)
+		if _, err = io.ReadFull(conn, b); err != nil {
+			return err
+		}
+		m, tail, err := decode(b[2:])
+		if err != nil || len(tail) > 0 || b[0] != 20 {
+			return fmt.Errorf("extension: %v", err)
+		}
+		if i == -1 {
+			if b[1] != 0 || m["m"].(dict)["ut_metadata"] != int64(1) {
+				return errMetadata
+			}
+		} else if b[1] != 7 || m["msg_type"] != int64(0) || m["piece"] != int64(i) {
+			return errMetadata
+		}
+	}
+	for _, i := range []int{1, 0} {
+		hdr := encode(dict{"msg_type": 1, "total_size": len(raw), "piece": i})
+		packet := append([]byte{20, 1}, hdr...)
+		packet = append(packet, raw[i*blockSize:min(len(raw), (i+1)*blockSize)]...)
+		if err = binary.Write(conn, binary.BigEndian, uint32(len(packet))); err != nil {
+			return err
+		}
+		if _, err = conn.Write(packet); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func TestLoopbackDiscoveryAndResume(t *testing.T) {
+	raw := encode(dict{"name": "Open Dataset", "piece length": 1024, "pieces": strings.Repeat("x", 20), "padding": strings.Repeat("x", blockSize),
+		"files": []any{dict{"length": 21, "path": []any{"docs", "说明.pdf"}}, dict{"length": 100, "path": []any{"data.csv"}}}})
+	sum := sha1.Sum(raw)
+	hash := string(sum[:])
+	tcp, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tcp.Close()
+	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer udp.Close()
+	peer := tcp.Addr().(*net.TCPAddr).AddrPort()
+	root := udp.LocalAddr().(*net.UDPAddr).AddrPort()
+	errs := make(chan error, 1)
+	go func() { errs <- fakePeer(tcp, hash, raw) }()
+	go func() {
+		var b [1024]byte
+		for {
+			n, from, err := udp.ReadFromUDPAddrPort(b[:])
+			if err != nil {
+				return
+			}
+			m, _, err := decode(b[:n])
+			if err != nil || m["ro"] != int64(1) {
+				return
+			}
+			r := dict{"id": strings.Repeat("x", 20)}
+			switch m["q"] {
+			case "find_node":
+				r["nodes"] = strings.Repeat("a", 20) + "\x0a\x00\x00\x01\x1a\xe1"
+			case "sample_infohashes":
+				r["interval"] = 3600
+				r["samples"] = hash + hash + strings.Repeat("k", 20)
+			case "get_peers":
+				if m["a"].(dict)["info_hash"] != hash {
+					return
+				}
+				r["values"] = []any{string(binary.BigEndian.AppendUint16([]byte{127, 0, 0, 1}, peer.Port()))}
+			default:
+				return
+			}
+			udp.WriteToUDPAddrPort(encode(dict{"t": "wrong", "y": "r", "r": r}), from)
+			udp.WriteToUDPAddrPort(encode(dict{"t": m["t"], "y": "r", "r": r}), from)
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	run := func(cur *Cursor) ([]Metadata, Stats, error) {
+		opts := Options{Timeout: 5 * time.Second, Lookups: 1, Samples: 4, Known: func(_ context.Context, h string) bool { return h == strings.Repeat("6b", 20) }}
+		return crawl(ctx, opts, cur, func(a netip.AddrPort) bool { return a == peer || a == root }, func(context.Context) []node { return []node{{addr: root}} }, 200*time.Millisecond)
+	}
+	cur := Cursor{}
+	out, st, err := run(&cur)
+	if err != nil || st.Verified != 1 || st.Hashes != 2 || len(out) != 1 || out[0].Hash != hex.EncodeToString(sum[:]) || out[0].Size != 121 || out[0].Files[0].Path != "docs/说明.pdf" || len(cur.Queue) != 1 {
+		t.Fatalf("%+v %+v %v", out, st, err)
+	}
+	if err = <-errs; err != nil {
+		t.Fatal(err)
+	}
+	buf, _ := json.Marshal(cur)
+	var resumed Cursor
+	if err = json.Unmarshal(buf, &resumed); err != nil {
+		t.Fatal(err)
+	}
+	_, st, err = run(&resumed)
+	if err != nil || st.Samples != 0 || st.Known != 1 || st.Connections != 0 || len(resumed.Queue) != 0 {
+		t.Fatalf("resume %+v %v", st, err)
+	}
+}
+
+func TestRejectUntrustedData(t *testing.T) {
+	for _, s := range []string{"127.0.0.1:6881", "10.1.0.2:6881", "169.254.169.254:1234", "1.1.1.1:22", "[::1]:8000", "224.0.0.1:9999"} {
+		if public(netip.MustParseAddrPort(s)) {
+			t.Error(s)
+		}
+	}
+	for _, s := range []string{"d1:ai1e1:ai2ee", "di1ei1ee", "d1:a999999999:ee", "d1:ai01ee", "d1:ai-0ee", strings.Repeat("d1:a", 100)} {
+		if _, _, err := decode([]byte(s)); err == nil {
+			t.Errorf("accepted %q", s)
+		}
+	}
+	m := dict{"name": "Science.pdf", "pieces": strings.Repeat("p", 20), "piece length": 16384, "length": 115}
+	if _, err := parseInfo(encode(m), random(20)); err == nil {
+		t.Fatal("hash mismatch")
+	}
+	for _, k := range []string{"ok", "private", "traversal", "sizes", "malformed"} {
+		switch k {
+		case "private":
+			m["private"] = 1
+		case "traversal":
+			delete(m, "private")
+			m["name"] = "../escape"
+		case "sizes":
+			m["name"] = "a"
+			m["length"] = 16500
+		case "malformed":
+			m["length"] = -1
+		}
+		raw := encode(m)
+		sum := sha1.Sum(raw)
+		if _, err := parseInfo(raw, string(sum[:])); (err == nil) != (k == "ok") {
+			t.Errorf("%s: %v", k, err)
+		}
+	}
+}
+func TestStalledFirstPeerDoesNotBlockMetadata(t *testing.T) {
+	raw := encode(dict{"name": "Open Dataset", "piece length": 1024, "pieces": strings.Repeat("x", 20), "padding": strings.Repeat("x", blockSize), "length": 90})
+	sum := sha1.Sum(raw)
+	hash := string(sum[:])
+	listen := func() net.Listener {
+		l, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { l.Close() })
+		return l
+	}
+	stalled, responding := listen(), listen()
+	done := make(chan error, 1)
+	go func() { done <- fakePeer(responding, hash, raw) }()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	stats := Stats{}
+	c := client{allow: func(a netip.AddrPort) bool { return a.Addr().IsLoopback() }, stats: &stats}
+	peers := []netip.AddrPort{stalled.Addr().(*net.TCPAddr).AddrPort(), responding.Addr().(*net.TCPAddr).AddrPort()}
+	m, ok := c.fetchFromPeers(ctx, peers, hash)
+	if !ok || m.Hash != hex.EncodeToString(sum[:]) || stats.Connections != 2 {
+		t.Fatalf("%+v %+v", m, stats)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	if _, ok := c.fetchFromPeers(ctx, peers, hash); ok || stats.Connections != 2 {
+		t.Fatal("attempted connection after cancellation")
+	}
+}

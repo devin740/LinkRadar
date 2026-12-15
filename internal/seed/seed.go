@@ -8,7 +8,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/devin740/LinkRadar/internal/crawler"
 	"github.com/devin740/LinkRadar/internal/netsearch"
 	"github.com/devin740/LinkRadar/internal/sources"
 
@@ -45,8 +44,12 @@ func defaults() []src {
 			Config: map[string]any{"topics": []string{}, "topics_per_run": 6}, Enabled: true, Interval: 900, ReqMS: 1000, Pages: 1, Items: 0, Timeout: 60, Cooldown: 1800},
 		// whole-web crawler: per-host spacing 3 s, 16 parallel workers, 3000 pages per run
 		{ID: "webcrawl", Kind: "webcrawl", Name: "全网爬虫（网站发现 + 资源链接）", BaseURL: "", Caps: []string{"crawl", "discover", "detail", "directory"},
-			Config: map[string]any{"seeds": crawler.DefaultSeeds, "exclude_hosts": []string{}}, Enabled: true, Interval: 60, ReqMS: 3000,
+			Config: map[string]any{"seeds": []string{}, "exclude_hosts": []string{}}, Enabled: true, Interval: 60, ReqMS: 3000,
 			Pages: 3000, Items: 0, Timeout: 15, Cooldown: 300, Concurrency: 32},
+	}
+	if sources.NativeDHTEnabled() {
+		out = append(out, src{ID: "native-dht", Kind: "native_dht", Name: "BitTorrent DHT · 原生元数据", Caps: []string{"latest"}, Config: map[string]any{},
+			Enabled: true, Interval: 60, ReqMS: 125, Pages: 12, Items: 4, Timeout: 50, Cooldown: 300, Concurrency: 1})
 	}
 	// The optional local service is never inferred from a crawled URL.
 	if strings.TrimSpace(os.Getenv("LR_BITMAGNET_URL")) != "" {

@@ -265,3 +265,26 @@ func TestShippedRulesOnRealTitles(t *testing.T) {
 		}
 	}
 }
+
+func TestRepeatedPromoDoesNotPublishEmptyResource(t *testing.T) {
+	p, pool := setup(t)
+	ctx := context.Background()
+	var id int64
+	for i := 0; i < 8; i++ {
+		c := Candidate{SourceID: "web:example.org", ItemKey: fmt.Sprint(i), PageURL: fmt.Sprintf("https://example.org/%d", i), Title: "News",
+			Links: []CandidateLink{{URI: "https://pan.quark.cn/s/0a1b2c3d4e5f"}}}
+		if i == 7 {
+			c.Links = append(c.Links, CandidateLink{URI: "https://gofile.io/d/hello"})
+		}
+		r, err := p.Ingest(ctx, c)
+		if i == 0 {
+			id = r.ResourceID
+		}
+		if err != nil || i < 7 && r.ResourceID != id || i == 7 && r.ResourceID == id {
+			t.Fatalf("item %d %+v %v", i, r, err)
+		}
+	}
+	if count(t, pool, "SELECT count(*) FROM resources") != 2 || count(t, pool, "SELECT count(*) FROM link_occurrences") != 9 {
+		t.Fatal("missing evidence or dangling resource")
+	}
+}

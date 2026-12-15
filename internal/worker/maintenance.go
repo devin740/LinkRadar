@@ -199,27 +199,28 @@ func (rt *Runtime) handleReclassify(ctx context.Context, j *jobs.Job) (Outcome, 
 	return Outcome{State: "succeeded", Result: map[string]int{"processed": changed}}, nil
 }
 
-// backfillNameKeys fills resources.name_key where it is missing.
+// backfillNameKeys refreshes missing and obsolete work keys before voting.
 func (rt *Runtime) backfillNameKeys(ctx context.Context) error {
 	var after int64
 	for {
-		rows, err := rt.Pool.Query(ctx, `SELECT id, title FROM resources WHERE id > $1 AND name_key='' ORDER BY id LIMIT 1000`, after)
+		rows, err := rt.Pool.Query(ctx, `SELECT id, title, name_key FROM resources WHERE id > $1 AND status <> 'merged' ORDER BY id LIMIT 1000`, after)
 		if err != nil {
 			return err
 		}
 		n := 0
 		var ids []int64
-		var keys []string
+		var keys, titles []string
 		for rows.Next() {
 			var id int64
-			var title string
-			if err := rows.Scan(&id, &title); err != nil {
+			var title, oldKey string
+			if err := rows.Scan(&id, &title, &oldKey); err != nil {
 				rows.Close()
 				return err
 			}
 			n++
 			after = id
-			if k := textsearch.NameKey(title); k != "" {
+			if k := textsearch.NameKey(title); k != oldKey {
+				titles = append(titles, title)
 				ids = append(ids, id)
 				keys = append(keys, k)
 			}
@@ -229,7 +230,7 @@ func (rt *Runtime) backfillNameKeys(ctx context.Context) error {
 			return err
 		}
 		if len(ids) > 0 {
-			if _, err := rt.Pool.Exec(ctx, `UPDATE resources r SET name_key=v.k FROM unnest($1::bigint[], $2::text[]) v(id, k) WHERE r.id=v.id AND r.name_key=''`, ids, keys); err != nil {
+			if _, err := rt.Pool.Exec(ctx, `UPDATE resources r SET name_key=v.k FROM unnest($1::bigint[], $2::text[], $3::text[]) v(id, k, title) WHERE r.id=v.id AND r.title=v.title AND r.name_key<>v.k`, ids, keys, titles); err != nil {
 				return err
 			}
 		}

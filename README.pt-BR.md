@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://linkradar.net"><img src="docs/images/banner.svg" alt="LinkRadar" width="100%"></a>
+<a href="https://linkradar.net"><img src="docs/images/banner.webp" alt="LinkRadar" width="100%"></a>
 
 <h3>Um poderoso rastreador web e um mecanismo de busca, em uma única solução auto-hospedada.</h3>
 
@@ -8,14 +8,14 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · **Português**
 
-<a href="https://github.com/devin740/LinkRadar/stargazers"><img src="https://img.shields.io/github/stars/devin740/LinkRadar?style=flat-square&logo=github&label=stars&color=2f81f7" alt="stars"></a>
+<a href="https://github.com/devin740/LinkRadar/stargazers"><img src="https://img.shields.io/github/stars/devin740/LinkRadar?style=flat-square&logo=github&label=stars&color=ce2236" alt="stars"></a>
 <a href="https://github.com/devin740/LinkRadar/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/devin740/LinkRadar/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
-<img src="https://img.shields.io/badge/version-v1.1.0-2f81f7?style=flat-square" alt="version">
-<a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-0aa37f?style=flat-square" alt="license"></a>
-<img src="https://img.shields.io/badge/Go-1.25-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go">
-<img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL">
-<a href="https://github.com/devin740/LinkRadar/pkgs/container/linkradar"><img src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker"></a>
-<img src="https://img.shields.io/badge/MCP-ready-8b5cf6?style=flat-square" alt="MCP">
+<img src="https://img.shields.io/badge/version-v1.1.0-ce2236?style=flat-square" alt="version">
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-242427?style=flat-square" alt="license"></a>
+<img src="https://img.shields.io/badge/Go-1.25-242427?style=flat-square&logo=go&logoColor=white" alt="Go">
+<img src="https://img.shields.io/badge/PostgreSQL-16-242427?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL">
+<a href="https://github.com/devin740/LinkRadar/pkgs/container/linkradar"><img src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-242427?style=flat-square&logo=docker&logoColor=white" alt="Docker"></a>
+<img src="https://img.shields.io/badge/MCP-ready-242427?style=flat-square" alt="MCP">
 
 [**Site oficial**](https://linkradar.net) · [**Início rápido**](#-início-rápido) · [**Em resumo**](#-em-resumo) · [**Recursos**](#-recursos) · [**IA e API**](#-ia-mcp-e-api) · [**Docs**](docs/ARCHITECTURE.md)
 
@@ -38,15 +38,15 @@
     <th width="33%">🔍 Buscar</th>
   </tr>
   <tr valign="top">
-    <td>Rastreia a web aberta sem parar a partir de 655 URLs semente, descobre novos sites sozinho, lê sitemaps e feeds, renderiza páginas JavaScript e coleta o GitHub.</td>
-    <td>Extrai links de mais de 25 nuvens, magnet, ed2k e downloads diretos, deduplica por ID de compartilhamento, organiza em mais de 40 categorias (214 para código) e verifica se ainda funcionam.</td>
+    <td>Rastreia a web aberta sem parar a partir de 778 URLs semente, descobre novos sites sozinho, lê sitemaps e feeds, renderiza páginas JavaScript e coleta o GitHub.</td>
+    <td>Extrai links de mais de 35 nuvens, magnet, ed2k e downloads diretos, deduplica por ID de compartilhamento, organiza em mais de 40 categorias (214 para código) e verifica se ainda funcionam.</td>
     <td>Responde em milissegundos a partir do seu índice enquanto uma busca web ao vivo roda em paralelo. Interface web em 12 idiomas, servidor MCP para agentes de IA e API JSON.</td>
   </tr>
 </table>
 
 <div align="center">
 
-**655** URLs semente · **35+** provedores de links · **40+** categorias · **214** categorias de código · **12** idiomas · **1** comando para instalar
+**778** URLs semente · **35+** provedores de links · **40+** categorias · **214** categorias de código · **12** idiomas · **1** comando para instalar
 
 </div>
 
@@ -54,8 +54,9 @@
 
 ### 🕷️ Um rastreador que nunca dorme
 
-- **Um rastreador web incansável**, sem depender de nenhum site específico. A partir de 655 sementes embutidas, descobre novos sites sozinho, respeita o robots.txt e o intervalo de acesso de cada site, lê sitemaps e feeds RSS/Atom, e rastreia com mais profundidade e frequência os sites produtivos.
-- **Todos os tipos de link**: mais de 25 nuvens (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox e outras), magnet (BTIH v1 e v2), ed2k e downloads diretos comuns (arquivos compactados, instaladores, ISOs, APKs, e-books, áudio e vídeo, `thunder://`).
+- [**DHT**](docs/DISCOVERY.md) · `LR_NATIVE_DHT=true` · A coleta DHT opcional verifica o hash e indexa nomes e tamanhos dos arquivos sem transferir seu conteúdo. Os pares veem o IP público do servidor.
+- **Um rastreador web incansável**, sem depender de nenhum site específico. A partir de 778 sementes embutidas, descobre novos sites sozinho, respeita o robots.txt e o intervalo de acesso de cada site, lê sitemaps e feeds RSS/Atom, e rastreia com mais profundidade e frequência os sites produtivos.
+- **Todos os tipos de link**: mais de 35 nuvens (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox e outras), magnet (BTIH v1 e v2), ed2k e downloads diretos comuns (arquivos compactados, instaladores, ISOs, APKs, e-books, áudio e vídeo, `thunder://`).
 - **Radar de código aberto**: coleta continuamente repositórios públicos do GitHub (em janelas de estrelas e datas para superar o limite de 1.000 resultados), organiza-os em uma taxonomia de 3 níveis com 214 categorias e acompanha as estrelas diariamente para mostrar as tendências da semana.
 - **Operação em tempo real**: console de rastreamento ao vivo, atividade de 48 horas, saúde de cada fonte e uso de CPU, memória, disco, rede e banco de dados, em uma página de status pública que pode ser desativada.
 
@@ -139,7 +140,8 @@ Backups também podem ser criados, baixados e agendados em **Admin → Backups**
 ```mermaid
 flowchart LR
     subgraph Discover
-      A[Web crawler<br/>655 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      A[Web crawler<br/>778 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      DHT[Optional native DHT<br/>BEP 51 · BEP 9] --> S
       B[Live web search] --> S
       C[GitHub harvester] --> R[(Repos & stars)]
     end

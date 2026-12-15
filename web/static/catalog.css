@@ -35,7 +35,7 @@
 .board-tabs a { color:var(--text); font-size:1rem; display:flex; align-items:center; justify-content:center; gap:9px; padding:16px 10px 13px; border-bottom:3px solid transparent; font-weight:530; line-height:1.7 }
 .board-tabs .glyph { height:20px; width:20px; color:var(--text-2) }
 .board-tabs a[aria-current],.board-tabs a:hover,.board-tabs a[aria-current] .glyph { text-decoration:none; color:var(--accent) }
-.board-tabs a[aria-current] { border-color:var(--accent); font-weight:700 }
+.board-tabs a[aria-current] { border-color:var(--signal); font-weight:700 }
 .board-info { color:var(--text-2); font-size:.9rem; margin:0 4px 14px }
 .rank-list { list-style:none; margin:0; padding:0 }
 .board-row {
@@ -76,7 +76,7 @@
 
 .project-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr)); gap:14px }
 .project { display:flex; flex-direction:column; gap:12px; padding:18px; border:1px solid var(--line); border-radius:12px; background:var(--surface); position:relative }
-.project:hover { border-color:color-mix(in srgb,var(--accent) 45%,var(--line)); box-shadow:var(--shadow) }
+.project:hover { border-color:var(--hover-line); box-shadow:var(--shadow) }
 .project header { gap:12px }
 .project header .lr-avatar { width:40px; height:40px; border-radius:10px }
 .project .repo-name a:first-child { font-size:1.03rem; white-space:normal; overflow-wrap:anywhere }

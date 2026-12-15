@@ -196,9 +196,9 @@ func (s *Server) siteCategories(ctx context.Context, public bool) []SiteCategory
 
 // siteTagCounts returns the most used website tags (optionally within a category).
 func (s *Server) siteTagCountsDB(ctx context.Context, cat string, n int) []Facet {
-	rows, err := s.Pool.Query(ctx, `SELECT t, count(*) FROM (SELECT unnest(tags) t FROM sites WHERE status='ok'
+	rows, err := s.Pool.Query(ctx, `SELECT t, count(*) FROM (SELECT unnest(tags) t FROM sites WHERE status='ok' AND NOT ($3 AND category='adult')
 		AND ($1='' OR category IN (SELECT slug FROM site_categories WHERE slug=$1 OR parent=$1))) x
-		GROUP BY t HAVING count(*) > 1 ORDER BY 2 DESC LIMIT $2`, cat, n)
+		GROUP BY t HAVING count(*) > 1 ORDER BY 2 DESC LIMIT $2`, cat, n, s.st(ctx).HideAdult)
 	if err != nil {
 		return nil
 	}

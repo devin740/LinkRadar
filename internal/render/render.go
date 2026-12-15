@@ -19,6 +19,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+
+	"golang.org/x/net/html"
 
 	"github.com/chromedp/chromedp"
 )
@@ -68,12 +71,15 @@ func (r *Renderer) Render(ctx context.Context, pageURL string, timeout time.Dura
 	err = chromedp.Run(tctx,
 		chromedp.Navigate(pageURL),
 		chromedp.WaitReady("body", chromedp.ByQuery),
-		chromedp.Sleep(1500*time.Millisecond), // let client-side rendering and XHR settle
+		chromedp.ActionFunc(settle),
 		chromedp.Location(&final),
-		chromedp.OuterHTML("html", &html, chromedp.ByQuery),
+		chromedp.Evaluate(`(() => {const s=document.documentElement.outerHTML; return s.length<=3145728 ? s : ""})()`, &html),
 	)
 	if err != nil {
 		return "", "", fmt.Errorf("render: %w", err)
+	}
+	if len(html) == 0 || len(html) > 3<<20 {
+		return "", "", errors.New("empty or oversized rendered page")
 	}
 	return html, final, nil
 }
@@ -117,44 +123,112 @@ func (r *Renderer) Healthy(ctx context.Context) error {
 	return nil
 }
 
-// LooksLikeShell reports whether static HTML is probably an empty client-rendered shell
-// (little visible text, scripts present, an empty app root), so rendering is worth it.
-func LooksLikeShell(body []byte) bool {
-	low := bytes.ToLower(body)
-	if bytes.Count(low, []byte("<script")) == 0 {
-		return false
+// Poll actual content, not network-idle (long polling is common). Limit lazy
+// loading to two scrolls and one six-second window, even on infinite feeds.
+func settle(ctx context.Context) error {
+	type state struct {
+		Text, Links, Height int
+		More, Busy          bool
 	}
-	text := visibleTextLen(low)
-	if text > 400 {
-		return false
-	}
-	for _, m := range []string{`id="app"></div>`, `id="root"></div>`, `id="__nuxt"`, `id="app"`, `id="root"`, "window.__initial_state__", "noscript>you need to enable javascript", "请开启javascript", "请启用javascript"} {
-		if bytes.Contains(low, []byte(m)) {
-			return true
+	var prev state
+	start := time.Now()
+	changed := start
+	scrolls := 0
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var current state
+		if err := chromedp.Evaluate(`(() => {
+			const d=document, b=d.body, h=d.documentElement.scrollHeight;
+			return {Text:b ? b.innerText.trim().length : 0,
+			 Links:d.querySelectorAll('a[href],[data-url],[data-href],[data-magnet],[data-download-url],[data-clipboard-text],[data-file-url],[data-share-url]').length,
+			 Height:h,More:h>innerHeight+scrollY+10,Busy:!!d.querySelector('[aria-busy="true"],[role=progressbar]')};
+		})()`, &current).Do(ctx); err != nil {
+			return err
+		}
+		if current != prev {
+			changed = time.Now()
+			prev = current
+		}
+		if time.Since(start) >= 6*time.Second {
+			return nil
+		}
+		if !current.Busy && time.Since(changed) >= 750*time.Millisecond && (current.Text >= 120 || current.Links > 0 || current.More && scrolls < 2) {
+			if current.More && scrolls < 2 {
+				if err := chromedp.Evaluate(`window.scrollTo(0,document.documentElement.scrollHeight)`, nil).Do(ctx); err != nil {
+					return err
+				}
+				scrolls++
+				changed = time.Now()
+			} else if time.Since(start) >= 1500*time.Millisecond {
+				return nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
 		}
 	}
-	return text < 120
 }
 
-// visibleTextLen approximates the length of text outside tags, scripts and styles.
-func visibleTextLen(low []byte) int {
-	n := 0
-	inTag, skip := false, false
-	for i := 0; i < len(low); i++ {
-		c := low[i]
-		switch {
-		case c == '<':
-			inTag = true
-			if bytes.HasPrefix(low[i:], []byte("<script")) || bytes.HasPrefix(low[i:], []byte("<style")) {
-				skip = true
-			} else if bytes.HasPrefix(low[i:], []byte("</script")) || bytes.HasPrefix(low[i:], []byte("</style")) {
-				skip = false
+// LooksLikeShell counts visible characters, not bytes of script bundles,
+// styles, disabled-JS fallback text or hidden templates.
+func LooksLikeShell(body []byte) bool {
+	if !bytes.Contains(bytes.ToLower(body), []byte("<script")) {
+		return false
+	}
+	z := html.NewTokenizer(bytes.NewReader(body))
+	hidden := ""
+	script, root := false, false
+	n, links := 0, 0
+	for {
+		switch z.Next() {
+		case html.ErrorToken:
+			return script && links < 6 && (n < 120 || root && n <= 400)
+		case html.StartTagToken, html.SelfClosingTagToken:
+			tag, attrs := z.TagName()
+			if hidden != "" {
+				continue
 			}
-		case c == '>':
-			inTag = false
-		case !inTag && !skip && c > ' ':
-			n++
+			switch string(tag) {
+			case "script":
+				script = true
+				hidden = "script"
+			case "style", "template", "noscript", "title", "svg":
+				hidden = string(tag)
+			default:
+				for attrs {
+					k, v, more := z.TagAttr()
+					attrs = more
+					if string(k) == "id" {
+						switch strings.ToLower(string(v)) {
+						case "root", "app", "__nuxt", "__next", "svelte", "app-root":
+							root = true
+						}
+					}
+					if string(tag) == "a" && string(k) == "href" && len(v) > 1 {
+						links++
+					}
+				}
+			}
+		case html.EndTagToken:
+			tag, _ := z.TagName()
+			if string(tag) == hidden {
+				hidden = ""
+			}
+		case html.TextToken:
+			if hidden != "" {
+				continue
+			}
+			for _, r := range string(z.Text()) {
+				if !unicode.IsSpace(r) {
+					n++
+				}
+				if n > 400 {
+					return false
+				}
+			}
 		}
 	}
-	return n
 }

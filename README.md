@@ -1,21 +1,21 @@
 <div align="center">
 
-<a href="https://linkradar.net"><img src="docs/images/banner.svg" alt="LinkRadar" width="100%"></a>
+<a href="https://linkradar.net"><img src="docs/images/banner.webp" alt="LinkRadar" width="100%"></a>
 
-<h3>A powerful web crawler and a search engine, in one self-hosted box.</h3>
+<h3>A self-hosted crawler and search engine for shared resources.</h3>
 
-<p>LinkRadar crawls the web 24/7 and harvests every cloud-drive share, magnet, ed2k link, direct download, GitHub repository and website it finds.<br>It deduplicates, classifies and health-checks all of it, so every search answers instantly from your own index, and goes live to the web for anything new.</p>
+<p>LinkRadar discovers cloud shares, magnets, direct downloads, websites and GitHub projects around the clock.<br>Search your local index, stream fresh web results and optionally discover torrent metadata directly over DHT.</p>
 
 **English** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt-BR.md)
 
-<a href="https://github.com/devin740/LinkRadar/stargazers"><img src="https://img.shields.io/github/stars/devin740/LinkRadar?style=flat-square&logo=github&label=stars&color=2f81f7" alt="stars"></a>
+<a href="https://github.com/devin740/LinkRadar/stargazers"><img src="https://img.shields.io/github/stars/devin740/LinkRadar?style=flat-square&logo=github&label=stars&color=ce2236" alt="stars"></a>
 <a href="https://github.com/devin740/LinkRadar/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/devin740/LinkRadar/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
-<img src="https://img.shields.io/badge/version-v1.1.0-2f81f7?style=flat-square" alt="version">
-<a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-0aa37f?style=flat-square" alt="license"></a>
-<img src="https://img.shields.io/badge/Go-1.25-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go">
-<img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL">
-<a href="https://github.com/devin740/LinkRadar/pkgs/container/linkradar"><img src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker"></a>
-<img src="https://img.shields.io/badge/MCP-ready-8b5cf6?style=flat-square" alt="MCP">
+<img src="https://img.shields.io/badge/version-v1.1.0-ce2236?style=flat-square" alt="version">
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-242427?style=flat-square" alt="license"></a>
+<img src="https://img.shields.io/badge/Go-1.25-242427?style=flat-square&logo=go&logoColor=white" alt="Go">
+<img src="https://img.shields.io/badge/PostgreSQL-16-242427?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL">
+<a href="https://github.com/devin740/LinkRadar/pkgs/container/linkradar"><img src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-242427?style=flat-square&logo=docker&logoColor=white" alt="Docker"></a>
+<img src="https://img.shields.io/badge/MCP-ready-242427?style=flat-square" alt="MCP">
 
 [**Website**](https://linkradar.net) · [**Quick start**](#-quick-start) · [**At a glance**](#-at-a-glance) · [**Features**](#-features) · [**AI & API**](#-ai-mcp--api) · [**Docs**](docs/ARCHITECTURE.md)
 
@@ -38,7 +38,7 @@
     <th width="33%">🔍 Search</th>
   </tr>
   <tr valign="top">
-    <td>Crawls the open web around the clock from 655 seed URLs, discovers new sites on its own, reads sitemaps and feeds, renders JavaScript pages and harvests GitHub.</td>
+    <td>Crawls the open web around the clock from 778 seed URLs, discovers new sites on its own, reads sitemaps and feeds, renders JavaScript pages and harvests GitHub.</td>
     <td>Extracts links for 35+ cloud drives, magnet, ed2k and direct downloads, deduplicates them by share ID, sorts them into 40+ categories (214 for code) and checks that they still work.</td>
     <td>Answers from your own index in milliseconds while a live web search runs alongside. Comes with a web UI in 12 languages, an MCP server for AI agents and a JSON API.</td>
   </tr>
@@ -46,7 +46,7 @@
 
 <div align="center">
 
-**655** seed URLs · **35+** link providers · **40+** categories · **214** code categories · **12** languages · **1** command to install
+**778** seed URLs · **35+** link providers · **40+** categories · **214** code categories · **12** languages · **1** command to install
 
 </div>
 
@@ -54,9 +54,11 @@
 
 ### 🕷️ A crawler that never sleeps
 
-See the [collection report](docs/DISCOVERY.md) for tested public listings and feeds, source limitations and the optional `LR_BITMAGNET_URL` integration.
+See the [collection report](docs/DISCOVERY.md) for tested listings, feeds and source limitations.
 
-- **Not tied to any site.** Starting from 655 built-in seeds (directories, resource blogs, software, film, book, game, course and music sites), it discovers new websites by itself and keeps expanding its map of the web.
+- **Optional native DHT discovery.** Set `LR_NATIVE_DHT=true` in `.env`, run `docker compose run --rm --no-deps migrate` with the database running, then `docker compose up -d --no-deps worker`. The worker uses outbound IPv4 UDP and TCP. Public nodes and peers can see your egress IP. It checks v1 info hashes against the metadata, skips private torrents and indexes file names and sizes. It never downloads or serves content pieces. No published P2P port is needed. You can still sync a separate bitmagnet index with `LR_BITMAGNET_URL`.
+
+- **Not tied to any site.** Starting from 778 built-in seeds (directories, resource blogs, software, film, book, game, course and music sites), it discovers new websites by itself and keeps expanding its map of the web.
 - **Crawls like a professional.** It follows robots.txt, adapts its speed to each site (AutoThrottle), skips unchanged pages (ETag and Last-Modified), avoids trap URLs, and reads sitemaps and RSS/Atom feeds to find every detail page and new post.
 - **Gets smarter as it runs.** Sites that yield resources are crawled deeper and more often, and their feeds are subscribed automatically. Headless Chrome renders JavaScript-only pages.
 - **Collects every kind of link**: 35+ cloud drives (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox and more), magnet (BTIH v1, BTMH v2 and hybrid), ed2k, and direct downloads (archives, installers, ISOs, APKs, e-books, audio, video, `thunder://`).
@@ -65,9 +67,9 @@ See the [collection report](docs/DISCOVERY.md) for tested public listings and fe
 
 ### 🔍 A search engine that is always fresh
 
-- **Instant and live at once.** Every query answers from the local index in milliseconds, then searches the web live; new hits stream into the page and into the library as they arrive.
+- **Local and live search.** Keyword searches use the local index and can stream new results from online sources. Use `"Open Data" -preview` to require a title phrase and exclude a word. These filters, pasted share links and magnet hashes stay local.
 - **Clean results.** Links are keyed by platform and share ID, magnets are normalised (hex and Base32), the same work from different sites is merged, and copy suffixes, adverts and navigation junk are filtered out.
-- **Organised for browsing.** Database rules, structural title features (years, release specs, seasons, versions, grades, formats) and evidence from the source site sort everything into 10 sections and 40+ subcategories, with genre, region and year facets.
+- **Organised for browsing.** LinkRadar weighs titles, file extensions, file sizes and source labels to distinguish series, courses, music, software and datasets. Browse by genre, region and year. Uncertain matches stay unclassified. Enable adult categories in Settings to show them in Video and Sites.
 - **Project discovery** combines three levels of categories with language, platform, and topic filters. Search by GitHub URL or keyword. Project details show classification signals, licenses, observed star history and related projects.
 - **Rankings** cover stars, seven-day gains, forks and rising projects. Choose the page size on each list. LinkRadar caches site icons and GitHub owner avatars locally.
 - **A website directory**: every site the crawler reaches is profiled and filed into 20+ categories.
@@ -148,7 +150,8 @@ Backups can also be made, downloaded and scheduled from **Admin → Backups**.
 ```mermaid
 flowchart LR
     subgraph Discover
-      A[Web crawler<br/>655 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      A[Web crawler<br/>778 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      DHT[Optional native DHT<br/>BEP 51 · BEP 9] --> S
       B[Live web search] --> S
       C[GitHub harvester] --> R[(Repos & stars)]
     end

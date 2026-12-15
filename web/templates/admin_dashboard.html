@@ -8,14 +8,13 @@
 </div>
 
 <div class="overall lvl-{{$o.Level}}">
-  {{statusBadge $o.Level $o.LevelText}}
+  <span class="overall-symbol">{{template "icon-pulse"}}</span>
   <div>
     <div class="o-title">{{$o.LevelText}}</div>
     <div class="o-sub">Worker {{$o.WorkersAlive}} 个在线 · 来源 {{$o.SourcesOK}}/{{$o.SourcesTotal}} 正常 · 上次采集 {{since $o.LastRun}} · 队列待执行 {{index $o.Queue "queued"}} / 运行中 {{index $o.Queue "running"}}</div>
   </div>
   <span class="spacer"></span>
-  <form method="post" action="/admin/settings">{{template "csrf" $}}<input type="hidden" name="section" value="collection">
-    {{if .Settings.AutoPublish}}<input type="hidden" name="auto_publish" value="on">{{end}}{{if .Settings.HideAdult}}<input type="hidden" name="hide_adult" value="on">{{end}}
+  <form method="post" action="/admin/settings">{{template "csrf" $}}<input type="hidden" name="section" value="pause">
     {{if $o.Paused}}<button class="primary" type="submit">恢复自动采集</button>
     {{else}}<input type="hidden" name="collection_paused" value="on"><button type="submit" data-confirm="暂停后所有来源停止自动采集（手动立即运行仍可执行）。确定？">暂停全部采集</button>{{end}}
   </form>

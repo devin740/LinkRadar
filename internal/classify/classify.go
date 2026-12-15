@@ -210,6 +210,12 @@ func ext(p string) string {
 	return e
 }
 
+var (
+	educationExam    = regexp.MustCompile(`成人\s*(?:高考|自考|自学考试|本科|专科|大专|專科|大專|学历|學歷|文凭|文憑|专升本|函授|学位)`)
+	educationContext = regexp.MustCompile(`(?i)成人\s*(?:继续教育|繼續教育|教育|培训|培訓|英语|英語|学习|學習|课程|課程)|\b(?:adult|sex)[ -](?:education|learning|literacy|training|courses?)\b`)
+	adultMedia       = regexp.MustCompile(`(?i)成人\s*(?:视频|視頻|影片|电影|電影|影视|影視|色情|无码|無碼|写真|寫真|动漫|動漫|漫画|漫畫|网站|網站|直播|内容|內容)|色情(?:片|视频|網站|网站)|アダルト(?:動画|ビデオ)|成人向け|吃瓜\s*91\s*(?:视频|視頻)|91porn|(?:18禁|里番|福利姬)(?:视频|動畫|动画|合集|影片)|国产自拍|无码(?:视频|影片)|(?:性爱|性交)(?:视频|录像)|\b(?:nsfw|pornhub|xvideos|onlyfans|adult[- .]+(?:videos?|movies?|films?|content|porn)|porn(?:ographic)?|hentai|xxx[- .]+(?:videos?|movies?))\b`)
+)
+
 // Classify runs the rules. It never forces a category: below threshold or without a clear
 // lead the result is 未分类 with the best guess kept as evidence.
 func (e *Engine) Classify(in Input) Result {
@@ -221,6 +227,19 @@ func (e *Engine) Classify(in Input) Result {
 	scores := map[string]float64{}
 	var ev []Evidence
 	files := analyzeFiles(in.Files)
+	// Cloud shares often have only a display name. A real payload list wins
+	// over a misleading label and is never counted twice.
+	if !e.site && len(in.Files) == 0 {
+		name := strings.TrimSuffix(strings.TrimSpace(title), ".torrent")
+		if ext(name) != "" {
+			files = analyzeFiles([]File{{Path: name}})
+		}
+	}
+	education := educationContext.MatchString(title) || educationExam.MatchString(title)
+	ageLabel := adultMedia.MatchString(strings.ReplaceAll(title, "_", " "))
+	if !e.site && files.representative != "" {
+		ageLabel = ageLabel || adultMedia.MatchString(strings.ReplaceAll(files.representative, "_", " "))
+	}
 	extShare := files.shares
 	hints := map[string]bool{}
 	for _, h := range in.SourceHints {
@@ -232,6 +251,9 @@ func (e *Engine) Classify(in Input) Result {
 		var s float64
 		switch r.Kind {
 		case "keyword":
+			if r.Category == "adult" && (r.Pattern == "成人" || r.Pattern == "sex") && (education || educationContext.MatchString(desc) || educationExam.MatchString(desc)) {
+				continue
+			}
 			if r.re != nil {
 				if r.re.MatchString(title) {
 					s = r.Weight
@@ -250,6 +272,9 @@ func (e *Engine) Classify(in Input) Result {
 				}
 			}
 		case "source_hint":
+			if education && r.Category == "adult" && r.Pattern == "成人" {
+				continue
+			}
 			if hints[r.Pattern] {
 				s = r.Weight
 			}
@@ -267,9 +292,27 @@ func (e *Engine) Classify(in Input) Result {
 			ev = append(ev, Evidence{Category: r.Category, Kind: r.Kind, Pattern: r.Pattern, Score: round(s)})
 		}
 	}
+	if education {
+		cat := "course"
+		if e.site {
+			cat = "education"
+		}
+		if educationExam.MatchString(title) {
+			cat = "exam"
+			if e.site {
+				cat = "edu-exam"
+			}
+		}
+		scores[cat] += 1.25
+		ev = append(ev, Evidence{cat, "context", "学历与继续教育", 1.25})
+	}
 	if !e.site {
 		ev = append(ev, featureScores(in, scores)...)
 		for _, v := range files.evidence {
+			// A container describes the medium, not the subject of a lesson or audiobook.
+			if (v.Category == "music" || v.Category == "video") && (scores["course"] >= Threshold || scores["audiobook"] >= Threshold) {
+				continue
+			}
 			scores[v.Category] += v.Score
 			ev = append(ev, v)
 		}
@@ -343,15 +386,26 @@ func (e *Engine) Classify(in Input) Result {
 			res.Confidence = round(conf * 0.5)
 		}
 	}
+	// Explicit age labels outrank general site, anime and codec clues.
+	// A site-derived hint may be stale after a directory correction.
+	ageReason := ""
+	switch {
+	case !e.site && (strings.EqualFold(in.UpstreamType, "xxx") || strings.EqualFold(in.UpstreamType, "adult")):
+		ageReason = "上游成人分类"
+	case ageLabel:
+		ageReason = "成人内容标识"
+	case !e.site && (hints["成人"] || hints["成人内容"] || hints["Adult"] || hints["adult"] || hints["XXX"]) && !education:
+		ageReason = "来源成人分类"
+	}
+	if ageReason != "" {
+		res.Category, res.BestGuess, res.Confidence = "adult", "adult", 1
+		res.Evidence = append(res.Evidence, Evidence{"adult", "explicit", ageReason, 1})
+		res.Scores["adult"] = round(res.Scores["adult"] + 1)
+	}
+	res.Adult = res.Category == "adult"
 	if e.site {
 		return res
 	}
-	// Explicit upstream age labels must survive stronger codec/format clues.
-	if strings.EqualFold(in.UpstreamType, "xxx") || hints["成人"] {
-		res.Category, res.BestGuess, res.Confidence = "adult", "adult", 1
-		res.Evidence = append(res.Evidence, Evidence{"adult", "explicit", "上游成人分类", 1})
-	}
-	res.Adult = res.Category == "adult"
 	sec := res.Category
 	if p := e.parent[sec]; p != "" {
 		sec = p

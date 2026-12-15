@@ -1,7 +1,17 @@
 {{define "home.html"}}{{template "top" .}}
 {{with .Data}}
 <section class="home-hero">
-  <h1>{{if $.Site.Tagline}}{{t $.Site.Tagline}}{{else}}{{t "全网资源雷达，一搜即达"}}{{end}}</h1>
+  <div class="hero-art" aria-hidden="true">
+    <picture>
+      <source media="(min-width: 900px)" srcset="{{asset "signal.webp"}}">
+      <img class="hero-web" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" alt="" draggable="false">
+    </picture>
+    <picture>
+      <source media="(min-width: 1060px)" srcset="{{asset "crawler.webp"}}">
+      <img class="hero-crawler" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" alt="" draggable="false">
+    </picture>
+  </div>
+  <h1{{if or (not $.Site.Tagline) (eq $.Site.Tagline "全网资源雷达，一搜即达")}} class="tagline"{{end}}>{{if $.Site.Tagline}}{{t $.Site.Tagline}}{{else}}{{t "全网资源雷达，一搜即达"}}{{end}}</h1>
   <p class="hero-sub">{{t "影视、软件、游戏、课程、书籍、音乐，网盘与磁力、直链下载、开源代码与网址，自动发现、整理、校验"}}</p>
   <form class="search-box lg" action="/search" method="get" role="search">
     <label class="sr" for="bq">{{t "搜索"}}</label>
@@ -27,7 +37,7 @@
 </section>
 {{end}}
 
-{{template "console-mini" $.Data.Activity}}
+{{template "console-mini" $}}
 
 <section class="section" aria-labelledby="cat-h">
   <div class="section-head"><h2 id="cat-h">{{t "分类浏览"}}</h2></div>

@@ -58,20 +58,16 @@ type Config struct {
 	RunMinutes           int      `json:"run_minutes"`            // length of one run (default 8)
 	IdleSeconds          int      `json:"idle_seconds"`           // a worker stops after this long without due pages (default 30)
 	NoRender             bool     `json:"no_render"`              // never use the headless browser
-	International        bool     `json:"international"`          // also start from InternationalSeeds
 	NoBuiltinSeeds       bool     `json:"no_builtin_seeds"`       // only the configured seeds, not DefaultSeeds
 }
 
-// AllSeeds is the configured seeds plus the built-in and (optionally) international ones.
+// AllSeeds includes reachable starting points without a regional opt-in.
+// Ignore the legacy international flag, including previously saved false values.
 func (c Config) AllSeeds() []string {
-	lists := [][]string{c.Seeds}
-	if !c.NoBuiltinSeeds {
-		lists = append(lists, DefaultSeeds)
+	if c.NoBuiltinSeeds {
+		return concat(c.Seeds)
 	}
-	if c.International {
-		lists = append(lists, InternationalSeeds)
-	}
-	return concat(lists...)
+	return concat(c.CustomSeeds(), DefaultSeeds)
 }
 
 // Defaults fills unset values.
@@ -105,7 +101,7 @@ var candidateCategories = map[string]bool{"resource": true, "video": true, "anim
 	"education": true, "edu-course": true, "edu-exam": true, "design-asset": true, "design-font": true, "design-wallpaper": true, "tech-oss": true, "comm-forum": true}
 
 // resourceHint maps a website category to the category label a resource page gets as a hint.
-var resourceHint = map[string]string{"video": "影视", "anime": "动漫", "music": "音乐", "reading": "书籍", "game": "游戏", "education": "课程", "edu-course": "课程", "res-soft": "软件", "game-download": "游戏", "read-novel": "书籍", "read-ebook": "书籍", "video-online": "影视", "adult": "成人"}
+var resourceHint = map[string]string{"video": "影视", "anime": "动漫", "music": "音乐", "reading": "书籍", "game": "游戏", "education": "课程", "edu-course": "课程", "edu-exam": "课程", "res-soft": "软件", "game-download": "游戏", "read-novel": "书籍", "read-ebook": "书籍", "video-online": "影视", "adult": "成人"}
 
 type Crawler struct {
 	Pool     *pgxpool.Pool
@@ -450,11 +446,15 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 	hdr := map[string][]string{"Accept": {"text/html,application/xhtml+xml;q=0.9,*/*;q=0.3"}}
 	var etag, lastMod string
 	_ = c.Pool.QueryRow(ctx, `SELECT etag, last_modified FROM crawl_frontier WHERE url=$1`, it.URL).Scan(&etag, &lastMod)
-	if etag != "" {
-		hdr["If-None-Match"] = []string{etag}
-	}
-	if lastMod != "" {
-		hdr["If-Modified-Since"] = []string{lastMod}
+	// Periodically re-read old cached pages. A previously stored validator
+	// may describe an empty app shell that never changes when its API changes.
+	if it.Attempts == 0 || it.Attempts%8 != 0 {
+		if etag != "" {
+			hdr["If-None-Match"] = []string{etag}
+		}
+		if lastMod != "" {
+			hdr["If-Modified-Since"] = []string{lastMod}
+		}
 	}
 	st.requests.Add(1)
 	t0 := time.Now()
@@ -470,10 +470,6 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 		c.finish(bg, it, "done", resp.Status, 0, "")
 		_, _ = c.Pool.Exec(bg, `UPDATE sites SET last_crawled_at=now() WHERE id=$1`, it.SiteID)
 		return
-	}
-	if err == nil && (resp.Header.Get("ETag") != "" || resp.Header.Get("Last-Modified") != "") {
-		_, _ = c.Pool.Exec(bg, `UPDATE crawl_frontier SET etag=$2, last_modified=$3 WHERE url=$1`, it.URL,
-			cut(resp.Header.Get("ETag"), 200), cut(resp.Header.Get("Last-Modified"), 100))
 	}
 	if err != nil {
 		if ctx.Err() != nil {
@@ -503,10 +499,23 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 		return
 	}
 	body, final := resp.Body, resp.FinalURL
-	if c.Render != nil && !c.Cfg.NoRender && render.LooksLikeShell(body) {
-		if html, fin, rerr := c.Render.Render(ctx, it.URL, 25*time.Second); rerr == nil && len(html) > len(body)/2 {
-			body, final = []byte(html), fin
-			st.rendered.Add(1)
+	shell := render.LooksLikeShell(body)
+	renderFailed := false
+	if shell && c.Render != nil && !c.Cfg.NoRender {
+		// Validate the static redirect target and its robots rules before running JS.
+		if target, e := c.Fetch.ValidateURL(final, nil); e == nil && HostKey(target) == it.Host {
+			policy, e := c.robotsFor(ctx, target, iv, st)
+			if e == nil && policy.Allowed(target.RequestURI()) {
+				html, fin, rerr := c.Render.Render(ctx, final, 25*time.Second)
+				renderFailed = rerr != nil
+				if rerr == nil && len(html) > 0 && len(html) <= 3<<20 {
+					if dest, err := c.Fetch.ValidateURL(fin, nil); err == nil && dest.Scheme == target.Scheme &&
+						dest.Host == target.Host && policy.Allowed(dest.RequestURI()) {
+						body, final = []byte(html), fin
+						st.rendered.Add(1)
+					}
+				}
+			}
 		}
 	}
 	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
@@ -549,6 +558,13 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 		c.fail(bg, it, resp.Status, "ingest failed", "ingest_error", st)
 		return
 	}
+	if renderFailed && nLinks == 0 && doc.Find("a[href], [data-href], [data-url]").Length() == 0 {
+		// Browser downtime must not turn a JS-only detail page into a
+		// permanently completed empty page, or mark the site unreachable.
+		_, _ = c.Pool.Exec(bg, "UPDATE crawl_frontier SET etag='', last_modified='' WHERE url=$1", it.URL)
+		c.fail(bg, it, resp.Status, "browser render failed", "render_error", st)
+		return
+	}
 	if nLinks > 0 {
 		site.ResourcePages++
 	}
@@ -564,6 +580,15 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 				c.queueSitemap(ctx, it, site, base, rb, announcedFeeds(base, doc, rb), iv, st)
 			}
 		}
+	}
+	// Validators describe the static shell, not its changing API results.
+	// Publish them only after a successful harvest.
+	newTag, newMod := "", ""
+	if !shell {
+		newTag, newMod = cut(resp.Header.Get("ETag"), 200), cut(resp.Header.Get("Last-Modified"), 100)
+	}
+	if newTag != etag || newMod != lastMod {
+		_, _ = c.Pool.Exec(bg, `UPDATE crawl_frontier SET etag=$2,last_modified=$3 WHERE url=$1`, it.URL, newTag, newMod)
 	}
 	c.finish(bg, it, "done", resp.Status, nLinks, "")
 	_, _ = c.Pool.Exec(bg, `UPDATE sites SET pages_crawled=pages_crawled+1, last_crawled_at=now() WHERE id=$1`, it.SiteID)
@@ -608,46 +633,41 @@ func (c *Crawler) observeLatency(host string, d time.Duration) {
 // links but do not start new link-following chains.
 func (c *Crawler) queueSitemap(ctx context.Context, it item, site siteInfo, home *url.URL, rb *Robots, feeds []string, interval time.Duration, st *runStats) {
 	pages, maxDepth, prio := site.tier(c.Cfg)
-	room := min(pages-site.PagesQueued, 3000, int(int64(c.Cfg.QueueCap)-c.queueSize.Load()))
+	room := min(pages-site.PagesQueued, 3000, c.freeSlots(site.ResourcePages > 0))
 	// A full HTML frontier must not prevent a resource site from becoming
 	// a subscription. Check the feed without adding pages beyond the cap.
 	if room <= 0 && (site.ResourcePages == 0 || len(feeds) == 0) {
 		return
 	}
-	urls, verified := c.feedPages(ctx, home, feeds, rb, interval, max(1, min(room, 200)))
+	urls, verified := c.feedPages(ctx, home, feeds, rb, interval, max(1, min(room+64, 200)))
 	if site.ResourcePages > 0 && verified != "" {
 		c.registerFeed(ctx, it.Host, home, site, verified)
 	}
 	if room <= 0 {
 		return
 	}
-	var pr []int32
-	for range urls {
-		pr = append(pr, int32(prio(1)+8))
+	// Over-read a bounded number of entries so an already known prefix of a
+	// sitemap cannot consume the last remaining slots. queueTargets filters
+	// admitted URLs before applying the limit, and counts additions atomically.
+	var targets []pageTarget
+	seen := map[string]bool{}
+	add := func(urls []string, priority int) {
+		for _, u := range urls {
+			if !seen[u] && u != it.URL {
+				seen[u] = true
+				targets = append(targets, pageTarget{u, maxDepth, priority})
+			}
+		}
 	}
-	for _, u := range c.sitemapPages(ctx, home, rb, interval, room-len(urls)) {
-		urls = append(urls, u)
-		pr = append(pr, int32(prio(1)+2))
-	}
-	if len(urls) == 0 {
-		return
-	}
-	var added int
-	err := c.Pool.QueryRow(context.Background(), `WITH ins AS (INSERT INTO crawl_frontier (url, host, site_id, depth, priority)
-		SELECT u, $2, $3, $4, p FROM unnest($1::text[], $5::int[]) AS t(u, p) ON CONFLICT (url) DO NOTHING RETURNING 1)
-		SELECT count(*) FROM ins`, urls, it.Host, site.ID, maxDepth, pr).Scan(&added)
-	if err == nil && added > 0 {
-		_, _ = c.Pool.Exec(context.Background(), `UPDATE sites SET pages_queued=pages_queued+$2 WHERE id=$1`, site.ID, added)
-		st.newPages.Add(int64(added))
-		st.sitemapPages.Add(int64(added))
-		c.queueSize.Add(int64(added))
-	}
+	add(urls, prio(1)+8)
+	add(c.sitemapPages(ctx, home, rb, interval, min(3000, room+128)), prio(1)+2)
+	st.sitemapPages.Add(int64(c.queueTargets(ctx, it, targets, room, st)))
 }
 
 func (c *Crawler) fail(ctx context.Context, it item, status int, errText, siteStatus string, st *runStats) {
 	st.failed.Add(1)
 	state := "failed"
-	if it.Attempts < 2 && status != 404 && status != 410 && (siteStatus == "unreachable" || siteStatus == "ingest_error") {
+	if it.Attempts < 2 && status != 404 && status != 410 && (siteStatus == "unreachable" || siteStatus == "ingest_error" || siteStatus == "render_error") {
 		// one retry later for transient errors
 		tag, err := c.Pool.Exec(ctx, `UPDATE crawl_frontier SET state='queued', lease_until=NULL, next_at=now() + interval '3 hours', error=$2, http_status=$3 WHERE url=$1 AND state='running'`,
 			it.URL, cut(errText, 300), status)
@@ -657,7 +677,7 @@ func (c *Crawler) fail(ctx context.Context, it item, status int, errText, siteSt
 	} else {
 		c.finish(ctx, it, state, status, 0, errText)
 	}
-	if it.IsHome && siteStatus != "ingest_error" {
+	if it.IsHome && siteStatus != "ingest_error" && siteStatus != "render_error" {
 		_, _ = c.Pool.Exec(ctx, `UPDATE sites SET status=CASE WHEN 'status' = ANY(manual_locks) OR status='ok' AND $3='unreachable' AND pages_crawled > 0 THEN status ELSE $3 END,
 			http_status=$2, error=$4, next_crawl_at=now() + interval '3 days', updated_at=now() WHERE id=$1`, it.SiteID, status, siteStatus, cut(errText, 300))
 	}
@@ -857,6 +877,7 @@ func workTitle0(m pageMeta) string {
 }
 
 var genericLabel = map[string]bool{
+	"zip archive": true, "7-zip archive": true, "7z archive": true, "tar archive": true,
 	"download now": true, "download": true, "free download": true, "click here": true, "click to download": true, "get file": true, "download file": true, "direct download": true, "立即获取": true,
 	"下载": true, "下载地址": true, "点击下载": true, "网盘": true, "网盘下载": true, "链接": true, "点击": true,
 	"百度网盘": true, "夸克网盘": true, "阿里云盘": true, "迅雷网盘": true, "uc网盘": true, "磁力链接": true, "立即下载": true, "本地下载": true}
@@ -920,6 +941,8 @@ func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, base
 	return count
 }
 
+var compressedLog = regexp.MustCompile(`(?i)\.log\.(?:gz|bz2|xz|zst)$`)
+
 // Keep direct downloads in their original table rows and retain the limit
 // for large mirror directories. An action button is not a resource title.
 func pageLinks(base *url.URL, doc *goquery.Document) []linkid.Found {
@@ -928,7 +951,7 @@ func pageLinks(base *url.URL, doc *goquery.Document) []linkid.Found {
 	direct := 0
 	for _, f := range found {
 		if f.Link.Provider == linkid.Direct {
-			if direct >= 60 {
+			if direct >= 60 || compressedLog.MatchString(linkid.FileName(f.Link)) {
 				continue
 			}
 			direct++
@@ -1002,7 +1025,7 @@ var resourceURLHints = []string{"download", "down", "/s/", "pan", "share", "reso
 // home pages of websites not seen before.
 func (c *Crawler) followLinks(ctx context.Context, it item, site siteInfo, base *url.URL, doc *goquery.Document, st *runStats) int {
 	pages, maxDepth, prio := site.tier(c.Cfg)
-	room := min(pages-site.PagesQueued, int(int64(c.Cfg.QueueCap)-c.queueSize.Load()))
+	room := min(pages-site.PagesQueued, c.freeSlots(site.ResourcePages > 0))
 	var targets []pageTarget
 	var repos []string
 	inSeen := map[string]int{}
@@ -1015,13 +1038,13 @@ func (c *Crawler) followLinks(ctx context.Context, it item, site siteInfo, base 
 	repoSeen := map[string]bool{}
 	// Include pagination described only in the document head and semantic
 	// JS links. Never run handlers or treat arbitrary data attributes as URLs.
-	doc.Find(`a[href],head link[rel~="next"][href],a[data-href],[role="link"][data-href]`).EachWithBreak(func(i int, a *goquery.Selection) bool {
+	doc.Find(`a[href],head link[rel~="next"][href],a[data-href],[role="link"][data-href],a[data-url],[role="link"][data-url],area[href]`).EachWithBreak(func(i int, a *goquery.Selection) bool {
 		if i >= 2000 {
 			return false
 		}
 		href := strings.TrimSpace(a.AttrOr("href", ""))
 		if href == "" || href == "#" {
-			href = a.AttrOr("data-href", "")
+			href = a.AttrOr("data-href", a.AttrOr("data-url", ""))
 		}
 		n := Normalize(base, href)
 		if n == "" {
@@ -1116,7 +1139,7 @@ func (c *Crawler) followLinks(ctx context.Context, it item, site siteInfo, base 
 		} else if candidateCategories[site.Category] {
 			hp = 62
 		}
-		if slots := min(int(int64(c.Cfg.QueueCap)-c.queueSize.Load()), len(newHomes)); slots > 0 {
+		if slots := min(c.freeSlots(true), len(newHomes)); slots > 0 {
 			newHomes = newHomes[:slots]
 			newHosts := make([]string, len(newHomes))
 			for i, h := range newHomes {

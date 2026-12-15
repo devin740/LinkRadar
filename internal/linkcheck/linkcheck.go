@@ -34,7 +34,7 @@ const (
 )
 
 // Version identifies the checker logic in check records.
-const Version = "linkcheck-1"
+const Version = "linkcheck-2"
 
 // Supported lists the providers this package can check.
 var Supported = map[string]bool{linkid.Baidu: true, linkid.Quark: true, linkid.Aliyun: true, linkid.UC: true, linkid.Tianyi: true, linkid.P123: true, linkid.Direct: true}
@@ -46,7 +46,9 @@ type Result struct {
 }
 
 type Checker struct {
-	Fetch *fetch.Fetcher
+	Fetch interface {
+		Do(context.Context, string, fetch.Options) (*fetch.Response, error)
+	}
 }
 
 func (c *Checker) do(ctx context.Context, method, u string, body []byte, hdr map[string]string) (*fetch.Response, error) {
@@ -56,8 +58,17 @@ func (c *Checker) do(ctx context.Context, method, u string, body []byte, hdr map
 	for k, v := range hdr {
 		h.Set(k, v)
 	}
-	return c.Fetch.Do(ctx, u, fetch.Options{Method: method, Body: body, Header: h, Timeout: 12 * time.Second,
+	resp, err := c.Fetch.Do(ctx, u, fetch.Options{Method: method, Body: body, Header: h, Timeout: 12 * time.Second,
 		RequestInterval: 700 * time.Millisecond, MaxWait: 30 * time.Second, MaxBytes: 1 << 20})
+	// Fetcher also returns the body on HTTP errors and on challenge pages.
+	// These are not authoritative share metadata.
+	if err != nil {
+		return nil, err
+	}
+	if resp.Status < 200 || resp.Status >= 300 {
+		return nil, &fetch.Error{Kind: fetch.KindRestricted, Status: resp.Status}
+	}
+	return resp, nil
 }
 
 // Check checks one share link (raw or canonical URL) with an optional extraction code.
@@ -102,9 +113,24 @@ func has(s string, words ...string) bool {
 func transportResult(err error) Result {
 	var fe *fetch.Error
 	if errors.As(err, &fe) {
-		return Result{State: Uncertain, Summary: fmt.Sprintf("请求受限或失败（%s）", fe.Kind), Status: fe.Status}
+		reason := "请求失败"
+		switch fe.Kind {
+		case fetch.KindLoginRequired:
+			reason = "需要登录"
+		case fetch.KindRestricted, fetch.KindRateLimited, fetch.KindThrottled:
+			reason = "访问受限，稍后重试"
+		}
+		return Result{State: Uncertain, Summary: fmt.Sprintf("%s（HTTP %d, %s）", reason, fe.Status, fe.Kind), Status: fe.Status}
 	}
 	return Result{State: Uncertain, Summary: "请求失败"}
+}
+
+func unreadable(r *fetch.Response) Result {
+	return Result{State: Uncertain, Summary: "响应格式异常，稍后重试", Status: r.Status}
+}
+
+func expired(s string) bool {
+	return has(s, "sharenotfound", "shareinfonotfound", "filenotfound", "shareexpirederror", "shareauditnotpass", "分享不存在", "分享已失效", "分享已取消", "分享已过期", "链接已失效", "链接不存在", "文件已删除")
 }
 
 // ---------------- Aliyun Drive ----------------
@@ -123,9 +149,13 @@ func (c *Checker) aliyun(ctx context.Context, id string) Result {
 		FileCount  *int   `json:"file_count"`
 		ShareState string `json:"share_status"`
 	}
-	_ = json.Unmarshal(resp.Body, &r)
+	if json.Unmarshal(resp.Body, &r) != nil {
+		return unreadable(resp)
+	}
 	switch {
-	case r.Code != "" && has(r.Code, "sharelink", "notfound", "cancel", "forbidden", "expired"):
+	case has(r.Code, "password", "sharepwd", "passcode") || has(r.Message, "提取码", "访问码"):
+		return Result{State: Locked, Summary: "需要提取码"}
+	case r.Code != "" && (has(r.Code, "notfound.sharelink", "sharelinknotfound", "sharelink.cancel", "sharelink.expired", "sharelinkexpired") || expired(r.Message)):
 		return Result{State: Bad, Summary: firstNonEmpty(r.Message, r.Code)}
 	case r.Code != "":
 		return Result{State: Uncertain, Summary: firstNonEmpty(r.Message, r.Code)}
@@ -156,7 +186,9 @@ func (c *Checker) quark(ctx context.Context, id, code string) Result {
 			Stoken string `json:"stoken"`
 		} `json:"data"`
 	}
-	_ = json.Unmarshal(resp.Body, &tok)
+	if json.Unmarshal(resp.Body, &tok) != nil {
+		return unreadable(resp)
+	}
 	switch {
 	case tok.Code == 41008 || tok.Code != 0 && has(tok.Message, "提取码", "密码"):
 		return Result{State: Locked, Summary: "需要提取码"}
@@ -185,7 +217,9 @@ func (c *Checker) quark(ctx context.Context, id, code string) Result {
 			IsExpire bool `json:"is_expire"`
 		} `json:"data"`
 	}
-	_ = json.Unmarshal(resp.Body, &det)
+	if json.Unmarshal(resp.Body, &det) != nil {
+		return unreadable(resp)
+	}
 	sh := det.Data.Share
 	switch {
 	case det.Code != 0 && has(det.Message, "提取码", "密码"):
@@ -194,6 +228,8 @@ func (c *Checker) quark(ctx context.Context, id, code string) Result {
 		return Result{State: Bad, Summary: det.Message}
 	case det.Code != 0:
 		return Result{State: Uncertain, Summary: det.Message}
+	case det.Data.List == nil && !det.Data.IsExpire:
+		return unreadable(resp)
 	case len(det.Data.List) == 0 || det.Data.IsExpire:
 		return Result{State: Bad, Summary: "分享已失效或文件列表为空"}
 	case sh.Status == 3 && sh.PartialViolation:
@@ -215,11 +251,11 @@ func (c *Checker) uc(ctx context.Context, canonical string) Result {
 	}
 	t := string(resp.Body)
 	switch {
-	case resp.Status == http.StatusNotFound || has(t, "失效", "不存在", "违规", "已删除", "已过期", "被取消"):
+	case expired(t):
 		return Result{State: Bad, Summary: "分享已失效"}
 	case has(t, "提取码", "访问码", "请输入密码"):
 		return Result{State: Locked, Summary: "需要提取码"}
-	case err == nil && has(t, "drive.uc.cn", "分享"):
+	case has(t, "文件大小", "保存到网盘", "转存到网盘") && has(t, "分享", "下载"):
 		return Result{State: OK, Summary: "链接有效"}
 	}
 	return Result{State: Uncertain, Summary: "无法确认链接状态", Status: resp.Status}
@@ -239,23 +275,28 @@ func (c *Checker) baidu(ctx context.Context, id, code string) Result {
 			return transportResult(err)
 		}
 		var v struct {
-			Errno  int    `json:"errno"`
+			Errno  *int   `json:"errno"`
 			Errmsg string `json:"errmsg"`
 			Randsk string `json:"randsk"`
 		}
-		_ = json.Unmarshal(resp.Body, &v)
-		switch v.Errno {
+		if json.Unmarshal(resp.Body, &v) != nil || v.Errno == nil {
+			return unreadable(resp)
+		}
+		switch *v.Errno {
 		case 0:
+			if v.Randsk == "" {
+				return unreadable(resp)
+			}
 			hdr["Cookie"] = "BDCLND=" + v.Randsk
 		case -9, -12:
 			return Result{State: Locked, Summary: "提取码错误或缺失"}
 		case -62:
 			return Result{State: Uncertain, Summary: "需要验证码（请求过多）"}
 		default:
-			if v.Errno == 105 || v.Errno == -7 {
+			if *v.Errno == 105 || *v.Errno == -7 {
 				return Result{State: Bad, Summary: "分享已失效"}
 			}
-			return Result{State: Uncertain, Summary: firstNonEmpty(v.Errmsg, fmt.Sprintf("errno %d", v.Errno))}
+			return Result{State: Uncertain, Summary: firstNonEmpty(v.Errmsg, fmt.Sprintf("errno %d", *v.Errno))}
 		}
 	}
 	resp, err := c.do(ctx, http.MethodGet, "https://pan.baidu.com/share/list?web=1&page=1&num=20&order=time&desc=1&showempty=0&root=1&clienttype=0&shorturl="+url.QueryEscape(short), nil, hdr)
@@ -263,13 +304,18 @@ func (c *Checker) baidu(ctx context.Context, id, code string) Result {
 		return transportResult(err)
 	}
 	var r struct {
-		Errno  int               `json:"errno"`
+		Errno  *int              `json:"errno"`
 		Errmsg string            `json:"errmsg"`
 		List   []json.RawMessage `json:"list"`
 	}
-	_ = json.Unmarshal(resp.Body, &r)
-	switch r.Errno {
+	if json.Unmarshal(resp.Body, &r) != nil || r.Errno == nil {
+		return unreadable(resp)
+	}
+	switch *r.Errno {
 	case 0:
+		if r.List == nil {
+			return unreadable(resp)
+		}
 		if len(r.List) > 0 {
 			return Result{State: OK, Summary: "链接有效"}
 		}
@@ -279,7 +325,7 @@ func (c *Checker) baidu(ctx context.Context, id, code string) Result {
 	case -7, 105, 115, 117, 145:
 		return Result{State: Bad, Summary: "分享已失效"}
 	}
-	return Result{State: Uncertain, Summary: firstNonEmpty(r.Errmsg, fmt.Sprintf("errno %d", r.Errno))}
+	return Result{State: Uncertain, Summary: firstNonEmpty(r.Errmsg, fmt.Sprintf("errno %d", *r.Errno))}
 }
 
 // ---------------- Tianyi (China Telecom) ----------------
@@ -304,14 +350,16 @@ func (c *Checker) tianyi(ctx context.Context, id, code string) Result {
 		NeedCode   int    `json:"needAccessCode"`
 		ShareID    int64  `json:"shareId"`
 	}
-	if json.Unmarshal(resp.Body, &j) == nil && (j.ShareID > 0 || j.FileName != "" || j.ErrorCode != "" || j.ResMessage != "") {
+	if json.Unmarshal(resp.Body, &j) == nil && (j.ShareID > 0 || j.FileName != "" || j.ErrorCode != "" || j.ResMessage != "" || j.NeedCode == 1) {
 		switch {
-		case j.ShareID > 0 || j.FileName != "" || j.NeedCode == 1:
-			return Result{State: OK, Summary: "链接有效"}
-		case has(j.ResMessage+j.ErrorCode, "accesscode", "访问码", "提取码", "密码"):
+		case j.NeedCode == 1 || has(j.ResMessage+j.ErrorCode, "accesscode", "访问码", "提取码", "密码"):
 			return Result{State: Locked, Summary: "需要访问码"}
-		case j.ErrorCode != "" || has(j.ResMessage, "不存在", "失效", "取消", "过期"):
+		case expired(j.ResMessage + j.ErrorCode):
 			return Result{State: Bad, Summary: firstNonEmpty(j.ResMessage, j.ErrorCode)}
+		case j.ErrorCode != "" || j.ResCode != 0:
+			return Result{State: Uncertain, Summary: firstNonEmpty(j.ResMessage, j.ErrorCode)}
+		case j.ShareID > 0 || j.FileName != "":
+			return Result{State: OK, Summary: "链接有效"}
 		}
 	}
 	var x struct {
@@ -324,15 +372,17 @@ func (c *Checker) tianyi(ctx context.Context, id, code string) Result {
 	}
 	if xml.Unmarshal(resp.Body, &x) == nil {
 		switch {
-		case x.XMLName.Local == "shareVO" && (x.ShareID > 0 || x.FileName != "" || x.NeedCode == 1):
+		case x.XMLName.Local == "shareVO" && x.NeedCode == 1:
+			return Result{State: Locked, Summary: "需要访问码"}
+		case x.XMLName.Local == "shareVO" && (x.ShareID > 0 || x.FileName != ""):
 			return Result{State: OK, Summary: "链接有效"}
 		case x.XMLName.Local == "error" && has(x.Code+x.Message, "accesscode", "访问码", "提取码"):
 			return Result{State: Locked, Summary: "需要访问码"}
-		case x.XMLName.Local == "error":
+		case x.XMLName.Local == "error" && expired(x.Code+x.Message):
 			return Result{State: Bad, Summary: firstNonEmpty(x.Message, x.Code)}
 		}
 	}
-	if has(body, "sharenotfound", "shareinfonotfound", "filenotfound", "shareexpirederror", "shareauditnotpass", "不存在", "失效") {
+	if len(body) < 1024 && !strings.Contains(body, "<") && expired(body) {
 		return Result{State: Bad, Summary: "分享已失效"}
 	}
 	return Result{State: Uncertain, Summary: "无法确认链接状态", Status: resp.Status}
@@ -345,26 +395,26 @@ func (c *Checker) pan123(ctx context.Context, key string) Result {
 	if resp == nil {
 		return transportResult(err)
 	}
-	if resp.Status == http.StatusForbidden {
-		return Result{State: OK, Summary: "链接有效（需在网页端访问）"}
-	}
 	var r struct {
-		Code int `json:"code"`
+		Code *int `json:"code"`
 		Data struct {
-			HasPwd bool `json:"HasPwd"`
+			HasPwd    *bool  `json:"HasPwd"`
+			ShareName string `json:"ShareName"`
 		} `json:"data"`
 		Message string `json:"message"`
 	}
-	if json.Unmarshal(resp.Body, &r) != nil {
-		return Result{State: Uncertain, Summary: "响应无法解析", Status: resp.Status}
+	if json.Unmarshal(resp.Body, &r) != nil || r.Code == nil {
+		return unreadable(resp)
 	}
 	switch {
-	case r.Code == 0:
-		return Result{State: OK, Summary: "链接有效"}
-	case r.Data.HasPwd:
+	case *r.Code != 0 && expired(r.Message):
+		return Result{State: Bad, Summary: r.Message}
+	case has(r.Message, "提取码", "访问码") || *r.Code == 0 && r.Data.HasPwd != nil && *r.Data.HasPwd:
 		return Result{State: Locked, Summary: "需要提取码"}
+	case *r.Code == 0 && (r.Data.HasPwd != nil || r.Data.ShareName != ""):
+		return Result{State: OK, Summary: "链接有效"}
 	}
-	return Result{State: Bad, Summary: firstNonEmpty(r.Message, "分享已失效")}
+	return Result{State: Uncertain, Summary: firstNonEmpty(r.Message, "无法确认分享状态"), Status: resp.Status}
 }
 
 func firstNonEmpty(v ...string) string {
@@ -380,18 +430,22 @@ func firstNonEmpty(v ...string) string {
 func (c *Checker) direct(ctx context.Context, u string) Result {
 	resp, err := c.Fetch.Do(ctx, u, fetch.Options{Timeout: 20 * time.Second, MaxBytes: 64 << 10, RequestInterval: 2 * time.Second,
 		Header: map[string][]string{"Range": {"bytes=0-0"}, "Accept": {"*/*"}}})
-	status := 0
-	if resp != nil {
-		status = resp.Status
+	if resp != nil && (resp.Status == 404 || resp.Status == 410) {
+		return Result{State: Bad, Summary: "文件不存在", Status: resp.Status}
 	}
-	switch {
-	case err == nil && (status == 200 || status == 206):
-		if ct := strings.ToLower(resp.ContentType); strings.Contains(ct, "text/html") {
-			return Result{State: Uncertain, Summary: "返回网页而不是文件（可能需要登录或已跳转）", Status: status}
-		}
-		return Result{State: OK, Summary: "文件可下载", Status: status}
-	case status == 404 || status == 410:
-		return Result{State: Bad, Summary: "文件不存在", Status: status}
+	if err != nil {
+		return transportResult(err)
 	}
-	return Result{State: Uncertain, Summary: "暂时无法确认", Status: status}
+	if resp == nil {
+		return transportResult(nil)
+	}
+	ct := strings.ToLower(resp.ContentType)
+	sniff := strings.ToLower(http.DetectContentType(resp.Body))
+	if len(resp.Body) == 0 || (resp.Status != 200 && resp.Status != 206) || has(ct, "html", "json", "xml") || has(sniff, "html", "xml") {
+		return Result{State: Uncertain, Summary: "未收到可确认的文件内容", Status: resp.Status}
+	}
+	if resp.Status == 206 && !strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Range")), "bytes 0-") {
+		return unreadable(resp)
+	}
+	return Result{State: OK, Summary: "文件可读取", Status: resp.Status}
 }

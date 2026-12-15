@@ -247,6 +247,17 @@ func (p *Pipeline) ingestTx(ctx context.Context, tx pgx.Tx, eng *classify.Engine
 		sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 		if len(ids) > 0 {
 			resourceID = ids[0]
+		} else if len(known) > 0 && len(known) == len(links) {
+			// A page containing only repeated boilerplate adds occurrences, but
+			// owns no new links. Do not publish an empty resource or import its hints.
+			for _, e := range known {
+				if resourceID == 0 || e.resourceID < resourceID {
+					resourceID = e.resourceID
+				}
+			}
+			c.Meta = Meta{}
+			c.SourceCategory = ""
+			c.PublishedAt = nil
 		}
 	}
 	if resourceID != 0 {
@@ -380,7 +391,7 @@ func (p *Pipeline) ingestTx(ctx context.Context, tx pgx.Tx, eng *classify.Engine
 				ts["leechers"] = c.Meta.Leechers
 			}
 			tsj, _ := json.Marshal(ts)
-			if _, err := tx.Exec(ctx, `UPDATE resource_links SET torrent_state=$2, updated_at=now() WHERE id=$1`, linkID, tsj); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE resource_links SET torrent_state=coalesce(torrent_state,'{}'::jsonb) || $2::jsonb, updated_at=now() WHERE id=$1`, linkID, tsj); err != nil {
 				return false, err
 			}
 		}
@@ -495,6 +506,20 @@ func uniq(s []string) []string {
 
 // mergeMeta fills unknown fields; authoritative (own page + UpdateExisting) replaces them.
 func mergeMeta(cur, in Meta, authoritative bool) Meta {
+	// The advertised size and display name on a web page are only hints. Keep
+	// hash-verified file evidence across subsequent page refreshes.
+	verified := func(m Meta) bool {
+		return m.Upstream == "native-dht" && m.MetadataFetchedAt != nil && len(m.Files) > 0
+	}
+	useFiles := func(dst *Meta, src Meta) {
+		dst.Files, dst.FilesCount, dst.FilesStatus, dst.Size = src.Files, src.FilesCount, src.FilesStatus, src.Size
+		dst.Upstream, dst.MetadataFetchedAt = src.Upstream, src.MetadataFetchedAt
+	}
+	if verified(in) {
+		useFiles(&cur, in)
+	} else if authoritative && verified(cur) {
+		useFiles(&in, cur)
+	}
 	if authoritative {
 		out := in
 		if out.Cover == "" {
@@ -578,7 +603,7 @@ func ApplyClassification(ctx context.Context, tx pgx.Tx, eng *classify.Engine, r
 			// Keep the partial index predicate explicit: a generic PostgreSQL
 			// plan cannot infer a nonempty name_key from a bound parameter.
 			err := tx.QueryRow(ctx, `SELECT category FROM (SELECT category, count(*) n, sum(count(*)) OVER () total FROM resources WHERE name_key=$1 AND name_key<>'' AND id<>$2 AND status='published'
-				AND category NOT IN ('uncategorized','adult','other') AND origin_source NOT LIKE 'search-%' AND origin_source<>'dht'
+				AND category NOT IN ('uncategorized','adult','other') AND origin_source NOT LIKE 'search-%' AND origin_source NOT IN ('dht','native-dht')
                 GROUP BY category) votes WHERE 2*n > total`, key, resourceID).Scan(&in.LibraryCategory)
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return false, err

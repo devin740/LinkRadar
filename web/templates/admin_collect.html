@@ -16,9 +16,7 @@
       <label class="switch"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}} aria-label="启用全网爬虫"><span></span></label></div>
     <div class="switch-row"><div class="sw-text"><div class="sw-title">动态页面渲染</div><div class="hint">静态 HTML 是空壳（内容靠 JavaScript 生成）时，用无头浏览器打开后再读取。较耗内存。</div></div>
       <label class="switch"><input type="checkbox" name="render" {{if not $cc.NoRender}}checked{{end}} aria-label="动态页面渲染"><span></span></label></div>
-    <div class="switch-row"><div class="sw-text"><div class="sw-title">国际资源</div><div class="hint">额外从境外网址导航、开源软件与 Linux 发行版下载站、公有领域书籍影音和科研数据集等站点出发（{{len internationalSeeds}} 个），沿链接发现更多境外资源站。服务器需能访问境外网站（例如部署在香港）。</div></div>
-      <label class="switch"><input type="checkbox" name="international" {{if $cc.International}}checked{{end}} aria-label="国际资源"><span></span></label></div>
-    <div class="switch-row"><div class="sw-text"><div class="sw-title">使用内置种子（{{$.Data.Builtin}} 个）</div><div class="hint">网址导航、资源导航、软件下载站、影视/书籍/游戏/课程资源站、论坛等，随版本更新；与下面自定义的种子一起使用。</div></div>
+    <div class="switch-row"><div class="sw-text"><div class="sw-title">使用内置种子（{{$.Data.Builtin}} 个）</div><div class="hint">自动发现可访问的资源网站，也可在下方补充网址。</div></div>
       <label class="switch"><input type="checkbox" name="builtin_seeds" {{if not $cc.NoBuiltinSeeds}}checked{{end}} aria-label="使用内置种子"><span></span></label></div>
     <h3 class="sub-h">速度</h3>
     <div class="form-grid">
@@ -43,7 +41,7 @@
     </div>
     <h3 class="sub-h">种子与排除</h3>
     <div class="form-grid two">
-      <label>种子网址（每行一个） <textarea name="seeds" rows="10" spellcheck="false">{{$.Data.Seeds}}</textarea><span class="hint">链接很多的页面效果最好：网址大全、资源博客、论坛版块</span></label>
+      <label>自定义种子网址（每行一个） <textarea name="seeds" rows="10" spellcheck="false">{{$.Data.Seeds}}</textarea><span class="hint">链接很多的页面效果最好：网址大全、资源博客、论坛版块</span></label>
       <label>排除的域名（每行一个，含子域名） <textarea name="exclude" rows="10" spellcheck="false">{{$.Data.Exclude}}</textarea></label>
     </div>
     <button type="submit" class="primary">保存全网爬虫设置</button>

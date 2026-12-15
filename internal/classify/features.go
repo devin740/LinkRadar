@@ -44,11 +44,32 @@ var BuiltinParents = map[string]string{
 }
 
 // FeaturesVersion changes whenever features change, so stored classifications are redone.
-const FeaturesVersion = "features-v6"
+const FeaturesVersion = "features-v10"
 
 // A title can describe the packaged work directly. These signals should not
 // fire on a footer or a recommendation list copied into the description.
 var titleFeatures = []feature{
+	f("k12", 1.3, "中高考学科资料", `(?:中考|高考)(?:语文|数学|英语|物理|化学|生物|历史|地理|政治).{0,45}(?:题型|教材|复习|试卷|真题|练习|考点)`).unless(`成人高考`),
+	f("software", 1.25, "发行版名称", `^(?:[a-z0-9][a-z0-9+.-]{1,20} linux|raspberry pi os|tuxedo os|elementary os|linux mint)(?: [0-9.]+)?$`).unless(`^(?:learn|install|using|mastering|learning|teach|understanding|exploring|for|with|to) `),
+	f("pcgame", 1.1, "游戏引擎发行包", `\b(?:[a-z0-9+.-]+ engine game|freeware (?:cd|floppy) version)\b`).unless(`\b(?:development|tutorial|guide|course|book)\b`),
+	f("sourcecode", 1.2, "版本化源码包", `^[a-z][\w+.-]{1,64}[-_]v?\d+(?:\.\d+){1,4}(?:[-.]?(?:rc|beta|alpha|p)\d*)?(?:[-_.](?:src|source))?\.tar\.(?:gz|bz2|xz|zst)$`).unless(`(?:amd64|arm64|x86|linux|windows|macos|dataset)`),
+	f("software", 1, "软件版本与构建", `^[a-z][\w+ .-]{1,50}\s+(?:(?:version|release)\s+v?\d+(?:\.\d+){1,3}(?:(?:p|beta|rc)\d+)?|v?\d+\.\d+\.\d+(?:\.\d+)?|(?:editor|player|browser|installer|client)\s+v?\d+\.\d+)$`).unless(`\b(?:episode|season|vol|chapter|lecture|lesson|part)\b`),
+	f("software", 1.2, "系统与虚拟机镜像", `(?:^|[-_. ])(?:[a-z0-9]*linux|dietpi|ubuntu|[a-z]*bsd|solaris|linuxmint|arch|alpine|proxmox|android|debian|fedora)[-_ .].*\.(?:iso|img|vhdx?|vmdk|qcow2|ova)(?:\.(?:gz|xz|zip|torrent))?$`),
+	f("dataset", 1.25, "科学数据格式", `\.(?:fasta|fastq|vcf|fits|netcdf|hdf5|parquet|osm\.pbf)(?:\.(?:gz|bz2|xz|zst|torrent))?$`).unless(`\.vcf$`),
+	f("ppt", 0.95, "演示幻灯", `^(?:lecture |workshop |conference )?slides?(?:\s*[-:]\s*.+|\s*\d+|\.(?:pptx?|pdf))?$`).unless(`templates?`),
+	f("template", 0.9, "设计模板", `\b(?:poster|presentation|resume|flyer|design|banner|powerpoint|keynote|canva) templates?\b`),
+	f("tv", 1.1, "多季合集", `\d{1,2}\s*[-~至]\s*\d{1,2}\s*季`).unless(`综艺|动画|纪录片|动漫|漫画|广播剧`),
+	f("movie", 1.05, "电影信息", `(?:高分电影|院线电影|电影合集|系列电影|电影版|主演[:：]).{0,60}[(（\[](?:19|20)\d{2}(?:[-–](?:19|20)\d{2})?[\])）]`).unless(`电视剧|第.{1,4}[季集]|短剧|动漫|纪录片|原声`),
+
+	f("software", 1.45, "应用发布", `(?:浏览器|下载器|客户端|输入法|压缩工具|驱动程序|播放器)(?:最新|官方|稳定|免费|便携|中文)?(?:版|下载|安装包|$)|^[\w+.-][\w+ .-]{1,55}\s*[•·]\s*v?\d{1,4}\.\d+(?:\.\d+)*(?:[-+.]\w+)*$`).unless(`教程|教学|如何|开发|源码|插件|\.pdf\b`),
+	f("course", 1.55, "分课编号", `\b(?:lesson|lecture|unit|module)[\s.-]*\d{1,3}\b|第\s*[\d一二三四五六七八九十百]{1,4}\s*[课讲]`).unless(`小说|有声书|\.m4b\b`),
+	f("course", 1.45, "操作教学", `(?:^|^\d{1,3}\.\s*|[:：]\s*)how to (?:use|insert|build|install|configure|create|make|import|export)\b`).unless(`\.(?:epub|pdf|mobi)\b`),
+	f("language", 1, "语言课", `\blesson\s*\d+.{0,65}(?:句型|疑问|否定|单词|语法|英语|口语|时态|发音|there be\b)`),
+	f("movie", 1.25, "片名年份与题材或评分", `[\[【(（](?:19|20)\d{2}[\]】)）]\s*(?:[\[【](?:剧情|悬疑|爱情|喜剧|惊悚|动作|奇幻|科幻|恐怖|传记|犯罪|战争|冒险|家庭|历史)|[|｜· ]*\s*\d(?:\.\d)?分)`).unless(`电视剧|第.{1,4}[季集]|\.s\d+e\d+|短剧|原声|动漫|纪录片`),
+	f("movie", 0.85, "中外文片名与方括号年份", `^\p{Han}[^0-9]{0,32}\s+[a-z][a-z .’'-]{3,80}\s*\[(?:19|20)\d{2}\]\s*$`).unless(`教程|课程|教材|原声|专辑|游戏|动画|动漫|电视剧|纪录片|第.{1,4}[季集]|短剧|电子书`),
+	f("movie", 0.95, "双语片名或影片文件", `(?:^\p{Han}.{0,35}\s[a-z][a-z .’'-]{24,90}[(（](?:19|20)\d{2}[)）]\s*$|[(（](?:19|20)\d{2}[)）]\s*\.(?:mp4|mkv|avi|mov|m4v|webm)$)`).unless(`教程|课程|教材|原声|专辑|游戏|动画|电视剧|纪录片|第.{1,4}[季集]|短剧|版次|电子书`),
+	f("tv", 0.95, "单集编号", `第\s*[\d零一二三四五六七八九十百]{1,5}\s*集`).unless(`有声|广播剧|评书|小说|漫画|短剧|课程|教程|动画|动漫|纪录片|综艺|\.m4[ab]\b`),
+
 	f("software", 1.2, "发行版镜像", `\b(xfce|kde|gnome|lxqt|cinnamon|mate|netinst|livecd|freebsd|freenas)\b.*\.iso\b`),
 	f("macos", 1.8, "Mac App Store 版本", `\b\d+(\.\d+){1,3}\s+mas\b`),
 	f("video", 0.95, "影视合集", `影视(剧)?大?(合集|合辑|全集)|电影大?(合集|合辑)|[0-9]+\s*部.{0,8}(蓝光|影片|高清|电影).{0,5}(合集|套装|合辑)|\bfilm collection\b`).unless(`原声|配乐|主题曲|教程|下载器|剪辑|源码|推荐|学英语|\.(apk|pdf|epub)\b`),
@@ -77,7 +98,7 @@ var features = []feature{
 	f("video", 0.9, "IMDb 编号", `\btt\d{7,8}\b`),
 	f("tv", 0.9, "剧集", `第\s*[一二三四五六七八九十\d]+\s*季|全\s*\d+\s*集|\d+\s*集全|更新至\s*第?\s*\d+\s*集|\bs\d{1,2}e\d{1,3}\b|\bep?\d{2,3}\b.*\b(1080p|720p)\b`).unless(`有声|广播剧|评书|小说|漫画|短剧`),
 	f("movie", 0.5, "电影规格", `\b(19[3-9]\d|20[0-4]\d)\b.*\b(1080p|2160p|4k|bluray|web-?dl)\b|院线|导演剪辑版|加长版`),
-	f("anime", 0.7, "动画", `剧场版|新番|番剧|bdrip.*\[|\[(简繁|简日|繁日|chs|cht)\]|ova\b|oad\b`),
+	f("anime", 0.7, "动画", `剧场版|新番|番剧|bdrip.*\[|\[(简繁|简日|繁日|chs|cht)\]|\b(?:ova|oad)\b`),
 	f("shortdrama", 0.95, "短剧", `短剧|微短剧|\bai短剧|[（(]\s*\d{2,3}\s*集\s*[)）]|竖屏剧|爽剧`),
 	f("documentary", 0.8, "纪录片", `纪录片|国家地理|discovery|bbc\s*地球|cctv\s*纪录`),
 	f("variety", 0.8, "综艺", `综艺|真人秀|脱口秀|晚会|第\s*\d+\s*期`),
@@ -101,7 +122,7 @@ var features = []feature{
 	f("game", 0.8, "游戏发行", `\bbuild\.?\d{6,}\b|免安装中文版|官方中文版|学习版|豪华版|游戏专区|\bdlc\b|\bsteam\b|switch|\bnsp\b|\bxci\b|模拟器|\bfitgirl\b|\bdodi\b|\bgog\b`),
 	f("pcgame", 0.8, "《》中文版", `《[^》]{1,30}》\s*(简体)?(中文版|汉化版|中文硬盘版|豪华版|完整版)`).unless(`小说|电子书|书籍|\.pdf|epub|漫画|字幕|剧|电影|动画`),
 	f("pcgame", 0.6, "硬盘版", `硬盘版|简体中文完美版|绿色中文版|免安装绿色版.*游戏|游戏.*免安装`),
-	f("game", 0.6, "游戏词", `游戏|\brpg\b|\bavg\b|\bslg\b|galgame|街机|掌机|batocera|retroarch|模拟器合集`).unless(`游戏(本|鼠标|键盘|耳机|手柄|显示器)|加速器|开发|教程|课程|源码|引擎|直播|攻略书|原声|\bost\b|主题曲|电影|动画|剧`),
+	f("game", 0.6, "游戏词", `游戏|\brpg\b|\bavg\b|\bslg\b|galgame|街机|掌机|batocera|retroarch|模拟器合集`).unless(`游戏(浏览器|本|鼠标|键盘|耳机|手柄|显示器)|加速器|开发|教程|课程|源码|引擎|直播|攻略书|原声|\bost\b|主题曲|电影|动画|剧`),
 	f("game", 0.7, "游戏作品", `最终幻想|仙剑奇侠|轩辕剑|金庸群侠|三国志\s*\d|大富翁\s*\d|生化危机|使命召唤|刺客信条|侠盗猎车|\bgta\s*\d|塞尔达|超级马里奥|怪物猎人|艾尔登法环|只狼|黑神话|原神|英雄联盟|魔兽争霸|魔兽世界|暗黑破坏神|星际争霸|红色警戒|帝国时代|文明\s*[ivx\d]|模拟人生|我的世界|minecraft|泰拉瑞亚|饥荒|鬼泣|荒野大镖客|赛博朋克\s*2077|巫师\s*3|上古卷轴|辐射\s*\d|求生之路|半条命|拳皇|街头霸王|真三国无双|恶魔城|洛克人|魂斗罗|合金弹头|俄罗斯方块|植物大战僵尸|传奇私服|cs\s*1\.6|反恐精英`).unless(`电影|剧|小说|漫画|动画|原声|\bost\b|音轨|字幕|1080p|2160p|\b4k\b|remux|蓝光|课`),
 	f("pcgame", 0.5, "PC 游戏", `免安装中文版|官方中文版|\bsteam\b|pc\s*版|单机`),
 	f("consolegame", 0.7, "主机游戏", `switch|\bns\b|\bnsp\b|\bxci\b|ps[345]|xbox|\bpkg\b.*(ps4|ps5)`).unless(`pc\s*(版|移植)|steam|免安装`),
@@ -145,6 +166,11 @@ var features = []feature{
 	f("font", 0.95, "字体", `字体|\.ttf\b|\.otf\b|font\b`),
 }
 
+var (
+	filmCredits = regexp.MustCompile(`(?i)(?:导演|導演|director|directed by)\s*[:：].{0,250}(?:主演|編劇|编剧|starring|cast)\s*[:：]`)
+	stockMusic  = regexp.MustCompile(`(?i)\broyalty[ -]free\b.{0,90}\b(?:chill(?:out)?|jazz|beats?|lounge|lo-?fi|melody|groove|ambient|piano|edm|soundtrack|pop|hip[ -]?hop|instrumental|guitar|vibes?|synthwave|acoustic|orchestral|funk|rock)\b`)
+)
+
 // featureScores adds the structural features of in to scores (raw title, full weight;
 // description, half weight) and returns the evidence.
 func featureScores(in Input, scores map[string]float64) []Evidence {
@@ -157,6 +183,18 @@ func featureScores(in Input, scores map[string]float64) []Evidence {
 		desc = string([]rune(desc)[:1500])
 	}
 	var ev []Evidence
+	if filmCredits.MatchString(strings.Join(strings.Fields(desc), " ")) {
+		cat := "movie"
+		if episodeFile.MatchString(title) || strings.Contains(title, "季") || strings.Contains(title, "电视剧") {
+			cat = "video"
+		}
+		scores[cat] += 1.1
+		ev = append(ev, Evidence{cat, "feature", "导演与演职员", 1.1})
+	}
+	if stockMusic.MatchString(desc) {
+		scores["music"] += 1.45
+		ev = append(ev, Evidence{"music", "feature", "授权音乐风格", 1.45})
+	}
 	for _, ft := range titleFeatures {
 		if ft.re.MatchString(title) && (ft.not == nil || !ft.not.MatchString(title)) {
 			scores[ft.cat] += ft.weight

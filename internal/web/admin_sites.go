@@ -67,7 +67,7 @@ func (s *Server) adminSites(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, "admin_sites", "网址库", map[string]any{
 		"Stats": s.crawlerStats(r), "Listing": l, "Filter": f, "Categories": s.siteCategories(ctx, false),
-		"Seeds": strings.Join(cfg.Seeds, "\n"), "Exclude": strings.Join(cfg.ExcludeHosts, "\n"), "Enabled": enabled, "RecentHosts": recent,
+		"Seeds": strings.Join(cfg.CustomSeeds(), "\n"), "Exclude": strings.Join(cfg.ExcludeHosts, "\n"), "Enabled": enabled, "RecentHosts": recent,
 	})
 }
 

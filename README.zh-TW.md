@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://linkradar.net"><img src="docs/images/banner.svg" alt="LinkRadar" width="100%"></a>
+<a href="https://linkradar.net"><img src="docs/images/banner.webp" alt="LinkRadar" width="100%"></a>
 
 <h3>強大的網路爬蟲 + 搜尋引擎，一套部署，全部擁有。</h3>
 
@@ -8,14 +8,14 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt-BR.md)
 
-<a href="https://github.com/devin740/LinkRadar/stargazers"><img src="https://img.shields.io/github/stars/devin740/LinkRadar?style=flat-square&logo=github&label=stars&color=2f81f7" alt="stars"></a>
+<a href="https://github.com/devin740/LinkRadar/stargazers"><img src="https://img.shields.io/github/stars/devin740/LinkRadar?style=flat-square&logo=github&label=stars&color=ce2236" alt="stars"></a>
 <a href="https://github.com/devin740/LinkRadar/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/devin740/LinkRadar/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
-<img src="https://img.shields.io/badge/version-v1.1.0-2f81f7?style=flat-square" alt="version">
-<a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-0aa37f?style=flat-square" alt="license"></a>
-<img src="https://img.shields.io/badge/Go-1.25-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go">
-<img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL">
-<a href="https://github.com/devin740/LinkRadar/pkgs/container/linkradar"><img src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker"></a>
-<img src="https://img.shields.io/badge/MCP-ready-8b5cf6?style=flat-square" alt="MCP">
+<img src="https://img.shields.io/badge/version-v1.1.0-ce2236?style=flat-square" alt="version">
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-242427?style=flat-square" alt="license"></a>
+<img src="https://img.shields.io/badge/Go-1.25-242427?style=flat-square&logo=go&logoColor=white" alt="Go">
+<img src="https://img.shields.io/badge/PostgreSQL-16-242427?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL">
+<a href="https://github.com/devin740/LinkRadar/pkgs/container/linkradar"><img src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-242427?style=flat-square&logo=docker&logoColor=white" alt="Docker"></a>
+<img src="https://img.shields.io/badge/MCP-ready-242427?style=flat-square" alt="MCP">
 
 [**官網**](https://linkradar.net) · [**快速開始**](#-快速開始) · [**一圖看懂**](#-一圖看懂) · [**功能**](#-功能亮點) · [**AI 與 API**](#-ai-接入mcp-與-api) · [**文件**](docs/ARCHITECTURE.md)
 
@@ -38,7 +38,7 @@
     <th width="33%">🔍 搜尋</th>
   </tr>
   <tr valign="top">
-    <td>從 655 個種子網址出發 7×24 小時全網爬取，自動發現新網站，讀取 sitemap 與訂閱源，渲染 JavaScript 頁面，並持續採集 GitHub。</td>
+    <td>從 778 個種子網址出發 7×24 小時全網爬取，自動發現新網站，讀取 sitemap 與訂閱源，渲染 JavaScript 頁面，並持續採集 GitHub。</td>
     <td>識別 35+ 網盤、磁力、ed2k 與直連，依分享 ID 精準去重，自動分入 40+ 分類（程式碼 214 類），並定期校驗連結是否仍然有效。</td>
     <td>從自己的索引毫秒級回傳結果，同時即時聯網檢索；提供 12 種語言的網頁介面、面向 AI 智慧體的 MCP 伺服器與 JSON API。</td>
   </tr>
@@ -46,7 +46,7 @@
 
 <div align="center">
 
-**655** 個種子網址 · **35+** 種連結來源 · **40+** 個分類 · **214** 個程式碼分類 · **12** 種語言 · **1** 行指令安裝
+**778** 個種子網址 · **35+** 種連結來源 · **40+** 個分類 · **214** 個程式碼分類 · **12** 種語言 · **1** 行指令安裝
 
 </div>
 
@@ -54,8 +54,9 @@
 
 ### 🕷️ 永不休眠的網路爬蟲
 
-- **全天候全網爬蟲**：不綁定任何特定網站。從 655 個內建種子出發自動發現新網站，遵守 robots.txt 與每站存取間隔，讀取 sitemap 與 RSS/Atom 訂閱，越有資源的網站抓得越深、越勤。
-- **涵蓋所有連結類型**：35+ 網盤（百度、夸克、阿里、115、123、PikPak、OneDrive、Google Drive、MEGA、Dropbox 等）、磁力（BTIH v1/v2）、ed2k，以及一般直連下載（壓縮檔、安裝檔、映像檔、APK、電子書、影音、`thunder://`）。
+- [**DHT**](docs/DISCOVERY.md) · `LR_NATIVE_DHT=true` · 原生 DHT 可獨立探索磁力資源。公開節點可見出口 IP。系統核對雜湊後索引檔名與大小，不傳輸檔案內容。
+- **全天候全網爬蟲**：不綁定任何特定網站。從 778 個內建種子出發自動發現新網站，遵守 robots.txt 與每站存取間隔，讀取 sitemap 與 RSS/Atom 訂閱，越有資源的網站抓得越深、越勤。
+- **涵蓋所有連結類型**：35+ 網盤（百度、夸克、阿里、115、123、PikPak、OneDrive、Google Drive、MEGA、Dropbox 等）、磁力（BTIH v1 / BTMH v2）、ed2k，以及一般直連下載（壓縮檔、安裝檔、映像檔、APK、電子書、影音、`thunder://`）。
 - **開源程式碼雷達**：持續採集 GitHub 公開儲存庫（依星標與日期區間切片，突破 1000 筆搜尋上限），歸入 214 個三層分類，每日記錄星標，呈現本週漲星最快的專案。
 - **即時維運面板**：即時抓取主控台、48 小時趨勢、各來源健康度、CPU/記憶體/磁碟/網路/資料庫用量，前台「運行狀態」頁可隨時關閉。
 
@@ -139,7 +140,8 @@ docker compose down -v                                           # 完全移除�
 ```mermaid
 flowchart LR
     subgraph Discover
-      A[Web crawler<br/>655 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      A[Web crawler<br/>778 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      DHT[Optional native DHT<br/>BEP 51 · BEP 9] --> S
       B[Live web search] --> S
       C[GitHub harvester] --> R[(Repos & stars)]
     end

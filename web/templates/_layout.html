@@ -1,4 +1,14 @@
-{{define "brandmark"}}<svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lrg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#338ced"/><stop offset="1" stop-color="#00a888"/></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#lrg)"/><circle cx="16" cy="16" r="9.5" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.6"/><circle cx="16" cy="16" r="5" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="1.6"/><path d="M16 16 L24.5 9.5" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><circle cx="16" cy="16" r="1.9" fill="#fff"/><circle cx="21.5" cy="20.5" r="1.6" fill="#fff"/></svg>{{end}}
+{{define "brandmark"}}<svg class="brand-mark" viewBox="0 0 36 36" aria-hidden="true">
+<g fill="none" stroke="currentColor" stroke-width="2.6">
+  <circle cx="18" cy="18" r="14.3"/>
+  <circle cx="18" cy="18" r="8.3"/>
+  <path d="M18 0v5.5M18 30.5V36M0 18h5.5M30.5 18H36"/>
+</g>
+<g fill="#ff5919">
+  <path d="M16.6 16.6 31.8 3.4a1.15 1.15 0 0 1 1.6 1.6L19.4 19.4Z"/>
+  <circle cx="18" cy="18" r="3.65"/>
+</g>
+</svg>{{end}}
 
 {{define "icon-search"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>{{end}}
 {{define "icon-theme"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>{{end}}
@@ -156,7 +166,7 @@
         <a class="brand" href="/">{{template "brandmark"}}<span>{{.Site.Name}}</span></a>
         <p class="footer-tagline">{{if .Site.Tagline}}{{t .Site.Tagline}}{{else}}{{t "全网资源雷达，一搜即达"}}{{end}}</p>
         <div class="footer-badges">
-          {{with .Status}}<a class="fb-chip" href="/status"><span class="pulse {{.Level}}" aria-hidden="true"></span>{{t .Text}}</a>{{end}}
+          {{with .Status}}<a class="fb-chip" href="/status"><span class="pulse {{.Level}}" data-live="pulse" aria-hidden="true"></span><span data-live="level_text">{{t .Text}}</span></a>{{end}}
           <a class="fb-chip" href="{{.Repo}}" target="_blank" rel="noopener">{{template "icon-github"}}{{t "开源项目 · GitHub"}}</a>
         </div>
       </div>
@@ -343,13 +353,17 @@
 </section>
 {{end}}{{end}}
 
-{{define "meter"}}<div class="gauge {{.Level}}" data-meter="{{.Key}}" style="--p:{{.Pct}}"><div class="gauge-ring"><strong data-meter-val>{{.Value}}</strong></div><div class="gauge-label">{{.Label}}</div>{{if .Sub}}<div class="gauge-sub" data-meter-sub>{{.Sub}}</div>{{end}}</div>{{end}}
+{{define "meter"}}<div class="gauge {{.Level}}" data-meter="{{.Key}}" style="--p:{{.Pct}}"><div class="gauge-ring"><strong data-meter-val>{{.Value}}</strong></div><div class="gauge-label">{{.Label}}</div>{{if .Sub}}<div class="gauge-sub" data-meter-sub>{{if ne .Value "—"}}{{.Sub}}{{end}}</div>{{end}}</div>{{end}}
 
-{{define "console"}}{{$a := .}}
+{{define "collector-badge"}}{{with .}}
+<span class="live-badge {{.Level}}" data-worker-badge><span class="live-dot-anim" aria-hidden="true"></span><span data-live="worker_state">{{if eq .Level "good"}}{{t "正在工作"}}{{else}}{{t .Text}}{{end}}</span></span>
+{{end}}{{end}}
+
+{{define "console"}}{{$a := .Data.Activity}}
 <section class="console" data-activity aria-label="{{t "实时动态"}}">
   <div class="console-main">
     <div class="console-head">
-      <span class="live-badge"><span class="live-dot-anim" aria-hidden="true"></span>{{t "正在工作"}}</span>
+      {{template "collector-badge" .Status}}
       <h2>{{t "实时动态"}}</h2>
       <span class="console-rate"><strong data-act="pages_min">{{$a.PagesMin}}</strong> {{t "页/分钟"}} · <strong data-act="new_hour">{{$a.NewHour}}</strong> {{t "条新资源/小时"}}</span>
     </div>
@@ -370,9 +384,9 @@
     <h3>{{t "服务器"}}{{if $a.Sys.Uptime}} <span class="faint small">· {{tf "已运行 %d 天" (days $a.Sys.Uptime)}}</span>{{end}}</h3>
     {{with $a.Sys}}
     <div class="gauges-row">
-    {{template "meter" (dict "Key" "cpu" "Label" (t "CPU") "Value" (printf "%d%%" .CPUPct) "Pct" (clampPct .CPUPct) "Level" (usageLevel .CPUPct) "Sub" (tf "%d 核" .CPUs))}}
-    {{template "meter" (dict "Key" "mem" "Label" (t "内存") "Value" (printf "%d%%" .MemPct) "Pct" (clampPct .MemPct) "Level" (usageLevel .MemPct) "Sub" (printf "%s / %s" (size .MemUsed) (size .MemTotal)))}}
-    {{template "meter" (dict "Key" "disk" "Label" (t "磁盘") "Value" (printf "%d%%" .DiskPct) "Pct" (clampPct .DiskPct) "Level" .DiskLevel "Sub" (printf "%s %s" (t "可用") (size .DiskFree)))}}
+    {{template "meter" (dict "Key" "cpu" "Label" (t "CPU") "Value" (usageText .CPUPct) "Pct" (clampPct .CPUPct) "Level" (usageLevel .CPUPct) "Sub" (tf "%d 核" .CPUs))}}
+    {{template "meter" (dict "Key" "mem" "Label" (t "内存") "Value" (usageText .MemPct) "Pct" (clampPct .MemPct) "Level" (usageLevel .MemPct) "Sub" (printf "%s / %s" (size .MemUsed) (size .MemTotal)))}}
+    {{template "meter" (dict "Key" "disk" "Label" (t "磁盘") "Value" (usageText .DiskPct) "Pct" (clampPct .DiskPct) "Level" .DiskLevel "Sub" (printf "%s %s" (t "可用") (size .DiskFree)))}}
     </div>
     <div class="side-facts">
       <div class="sf"><span class="sf-ico" aria-hidden="true">🗄️</span><span>{{t "数据库"}}</span><strong data-act="db_size">{{size .DBSize}}</strong></div>
@@ -385,15 +399,15 @@
 </section>
 {{end}}
 
-{{define "console-mini"}}{{$a := .}}
+{{define "console-mini"}}{{$a := .Data.Activity}}
 <section class="console-mini" data-activity aria-label="{{t "实时动态"}}">
   <div class="cm-head">
-    <span class="live-badge"><span class="live-dot-anim" aria-hidden="true"></span>{{t "正在工作"}}</span>
+    {{template "collector-badge" .Status}}
     <span class="console-rate"><strong data-act="pages_min">{{$a.PagesMin}}</strong> {{t "页/分钟"}} · <strong data-act="new_hour">{{$a.NewHour}}</strong> {{t "条新资源/小时"}}</span>
     {{with $a.Sys}}<span class="cm-sys">
-      <span>CPU <strong data-mini="cpu">{{clampPct .CPUPct}}%</strong></span>
-      <span>{{t "内存"}} <strong data-mini="mem">{{.MemPct}}%</strong></span>
-      <span class="{{.DiskLevel}}">{{t "磁盘"}} <strong data-mini="disk">{{.DiskPct}}%</strong></span>
+      <span>CPU <strong data-mini="cpu">{{usageText .CPUPct}}</strong></span>
+      <span>{{t "内存"}} <strong data-mini="mem">{{usageText .MemPct}}</strong></span>
+      <span class="{{.DiskLevel}}">{{t "磁盘"}} <strong data-mini="disk">{{usageText .DiskPct}}</strong></span>
       <span>{{t "数据库"}} <strong data-act="db_size">{{size .DBSize}}</strong></span>
     </span>{{end}}
     <a class="cm-more" href="/status">{{t "查看运行详情"}} →</a>

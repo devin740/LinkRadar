@@ -2,11 +2,13 @@ package crawler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -235,7 +237,7 @@ func TestDirectoryPreservesHeadingsAcrossLinkTypes(t *testing.T) {
 
 func TestResourceDirectories(t *testing.T) {
 	seen := map[string]bool{}
-	for _, raw := range resourceDirectories {
+	for _, raw := range concat(resourceDirectories, globalDirectories) {
 		n := Normalize(nil, raw)
 		u, err := url.Parse(n)
 		if n == "" || err != nil || !Crawlable(u) || seen[n] {
@@ -246,7 +248,23 @@ func TestResourceDirectories(t *testing.T) {
 	if len((Config{NoBuiltinSeeds: true}).AllSeeds()) != 0 {
 		t.Fatal("disabling built-in seeds should exclude directories too")
 	}
-	t.Logf("default %d, expanded %d", len((Config{}).AllSeeds()), len((Config{International: true}).AllSeeds()))
+	t.Logf("default %d, new %d", len(DefaultSeeds), len(globalDirectories))
+	var old Config
+	if err := json.Unmarshal([]byte(`{"international":false,"seeds":["https://example.net/"]}`), &old); err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []string{"https://example.net/", "https://academictorrents.com/collections.php", "https://curlie.org/", "https://www.hao123.com/"} {
+		if !slices.Contains(old.AllSeeds(), u) {
+			t.Error("missing seed", u)
+		}
+	}
+	old.NoBuiltinSeeds = true
+	if !slices.Equal(old.AllSeeds(), old.Seeds) {
+		t.Fatal("custom-only config ignored")
+	}
+	if len((Config{Seeds: originalSeeds}).CustomSeeds()) != 0 {
+		t.Fatal("duplicated legacy seeds")
+	}
 }
 
 func TestAnnouncedFeeds(t *testing.T) {
@@ -335,5 +353,63 @@ func TestFullFrontierStillVerifiesSubscriptions(t *testing.T) {
 	var registered, queued bool
 	if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sources WHERE kind='rss' AND config->>'feed_url'=$1),EXISTS(SELECT 1 FROM crawl_frontier WHERE url=$2)`, srv.URL+"/news.xml", srv.URL+"/post").Scan(&registered, &queued); err != nil || !registered || queued {
 		t.Fatalf("registered=%v queued=%v err=%v", registered, queued, err)
+	}
+}
+
+func TestSiteAllowanceRenewsAndBacklogCounts(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	c := Crawler{Pool: pool}
+	c.Cfg.Defaults()
+	c.Cfg.SitePages = 3
+	home, _ := url.Parse("https://example.org/")
+	id, _, err := c.ensureSite(ctx, home, "seed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `UPDATE sites SET pages_queued=10000 WHERE id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	_, err = pool.Exec(ctx, `INSERT INTO crawl_frontier(url,host,site_id,state,created_at) VALUES
+	('https://example.org/known','example.org',$1,'done',now()-interval '30 days'),
+	('https://example.org/queued','example.org',$1,'queued',now()-interval '30 days'),
+	('https://example.org/fresh','example.org',$1,'done',now())`, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site, err := c.siteByID(ctx, id)
+	if err != nil || site.PagesQueued != 2 {
+		t.Fatalf("%+v %v", site, err)
+	}
+	doc, _ := goquery.NewDocumentFromReader(strings.NewReader(`<a href="/known">下载</a><div role="link" data-url="/late">下载</div><a href="/other">other</a>`))
+	if n := c.followLinks(ctx, item{Host: "example.org", SiteID: id, URL: home.String()}, site, home, doc, &runStats{}); n != 1 {
+		t.Fatalf("admitted %d", n)
+	}
+	site, err = c.siteByID(ctx, id)
+	if err != nil || site.PagesQueued != 3 {
+		t.Fatalf("%+v %v", site, err)
+	}
+}
+
+func TestReserveAtQueueCapacity(t *testing.T) {
+	c := Crawler{Cfg: Config{QueueCap: 100}}
+	c.queueSize.Store(98)
+	if c.freeSlots(false) != 0 || c.freeSlots(true) != 2 {
+		t.Fatal("missing reserved queue space")
+	}
+	c.queueSize.Store(105)
+	if c.freeSlots(true) != 0 {
+		t.Fatal("over capacity")
+	}
+}
+
+func TestArchiveListingFiltersBuildArtifacts(t *testing.T) {
+	base, _ := url.Parse("https://example.org/packages/")
+	doc, _ := goquery.NewDocumentFromReader(strings.NewReader(`<a href="myapp_1.LOG.gz?mirror=1">构建日志</a>
+		<a href="myapp_1.apk">应用下载</a><a href="compiler-tools.7z">7-Zip archive</a>
+		<a href="environment.tar.gz">Zip archive</a>`))
+	found := pageLinks(base, doc)
+	if len(found) != 3 || found[1].Label != "compiler tools" || found[2].Label != "environment" {
+		t.Fatalf("unexpected archive listing %+v", found)
 	}
 }

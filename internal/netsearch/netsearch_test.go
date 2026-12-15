@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devin740/LinkRadar/internal/classify"
 	"github.com/devin740/LinkRadar/internal/fetch"
 	"github.com/devin740/LinkRadar/internal/ingest"
 )
@@ -62,5 +63,18 @@ func TestListDetailEngine(t *testing.T) {
 	cands := Candidates("t", got)
 	if len(cands) != 1 || cands[0].SourceID != "search-t" || cands[0].PageURL != srv.URL+"/p/1" {
 		t.Fatalf("%+v", cands)
+	}
+}
+
+func TestRelevantReleaseAndFileRanking(t *testing.T) {
+	l := []ingest.CandidateLink{{URI: "https://example.org/book.zip"}}
+	hits := []Hit{
+		{Title: "Article", Content: "Data Studio", Links: l},
+		{Title: "Bundle", Meta: ingest.Meta{Files: []classify.File{{Path: "data/studio.pdf"}}}, Links: l},
+		{Title: "Data_Studio", Links: l}, {Title: "Studio", Links: l},
+	}
+	got := Relevant(hits, "ＤＡＴＡ.Studio")
+	if len(got) != 3 || got[0].Title != "Data_Studio" || got[1].Title != "Bundle" {
+		t.Fatalf("%+v", got)
 	}
 }

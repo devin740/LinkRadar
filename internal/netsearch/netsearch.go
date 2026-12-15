@@ -19,6 +19,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -164,26 +165,69 @@ func hashKey(parts ...string) string {
 	return hex.EncodeToString(h[:8])
 }
 
-// Relevant keeps hits whose title or content contains every term of the keyword, so a site
-// that answers with unrelated "recommended" items does not pollute the library.
+// Normalize common torrent/file separators without flattening language
+// identifiers such as C++ or C#. Keep each term mandatory, even across fields.
+var releaseSeparators = strings.NewReplacer(".", " ", "_", " ", "-", " ", "/", " ", "·", " ", "—", " ", "[", " ", "]", " ", "(", " ", ")", " ")
+
 func Relevant(hits []Hit, kw string) []Hit {
-	terms := strings.Fields(textsearch.Normalize(kw))
+	query := textsearch.Normalize(kw)
+	terms := strings.Fields(releaseSeparators.Replace(query))
 	if len(terms) == 0 {
-		return hits
+		return nil
 	}
-	out := hits[:0]
+	type ranked struct {
+		hit   Hit
+		score int
+	}
+	results := make([]ranked, 0, len(hits))
 	for _, h := range hits {
-		text := textsearch.Normalize(h.Title + " " + h.Content)
-		ok := true
-		for _, t := range terms {
-			if !strings.Contains(text, t) {
-				ok = false
+		if len(h.Links) == 0 || strings.TrimSpace(h.Title) == "" {
+			continue
+		}
+		title := textsearch.Normalize(h.Title)
+		body := textsearch.Normalize(cut(h.Content, 4000))
+		var filenames strings.Builder
+		for _, f := range h.Meta.Files[:min(100, len(h.Meta.Files))] {
+			if filenames.Len() >= 12000 {
+				break
+			}
+			filenames.WriteString(cut(f.Path, 200))
+			filenames.WriteByte(' ')
+		}
+		files := textsearch.Normalize(filenames.String())
+		score := 0
+		for _, term := range terms {
+			switch {
+			case strings.Contains(title, term):
+				score += 4
+			case strings.Contains(files, term):
+				score += 2
+			case strings.Contains(body, term):
+				score++
+			default:
+				score = -1
+			}
+			if score < 0 {
 				break
 			}
 		}
-		if ok && len(h.Links) > 0 {
-			out = append(out, h)
+		if score < 0 {
+			continue
 		}
+		switch {
+		case title == query:
+			score += 12
+		case strings.HasPrefix(title, query):
+			score += 6
+		case strings.Contains(title, query):
+			score += 3
+		}
+		results = append(results, ranked{h, score})
+	}
+	sort.SliceStable(results, func(i, j int) bool { return results[i].score > results[j].score })
+	out := hits[:0]
+	for _, r := range results {
+		out = append(out, r.hit)
 	}
 	return out
 }

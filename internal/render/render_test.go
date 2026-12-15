@@ -1,6 +1,15 @@
 package render
 
-import "testing"
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
 
 func TestLooksLikeShell(t *testing.T) {
 	cases := map[string]bool{
@@ -25,4 +34,32 @@ func longText() string {
 		s += "正文内容段落。"
 	}
 	return s
+}
+
+func TestShellUnicodeAndPopulatedList(t *testing.T) {
+	js := `<script src="app.js"></script>`
+	if !LooksLikeShell([]byte("<main id='__next'>" + strings.Repeat("页面加载中", 35) + "<noscript>" + longText() + "</noscript></main>" + js)) {
+		t.Error("CJK SPA not detected")
+	}
+	if LooksLikeShell([]byte(strings.Repeat(`<a href="/page">item</a>`, 10) + js)) {
+		t.Error("populated list should stay static")
+	}
+}
+
+func TestRemoteLazyPage(t *testing.T) {
+	endpoint := os.Getenv("LR_TEST_BROWSER")
+	if endpoint == "" {
+		t.Skip("start disposable headless Chrome and set LR_TEST_BROWSER")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<html><body><main id="app" aria-busy="true">loading</main>
+<script>setTimeout(()=>{const x=document.querySelector("main");x.style.height="300vh";
+x.innerHTML='<a href="/page">item</a>';x.removeAttribute("aria-busy");
+window.addEventListener('scroll',()=>{const b=document.createElement('button'); b.dataset.downloadUrl='/late.zip';x.append(b)},{once:true})},1800)</script></body></html>`)
+	}))
+	defer srv.Close()
+	page, _, err := New(endpoint, 1).Render(context.Background(), srv.URL, 12*time.Second)
+	if err != nil || !strings.Contains(page, `data-download-url="/late.zip"`) {
+		t.Fatalf("late item missing: %v, %s", err, page)
+	}
 }

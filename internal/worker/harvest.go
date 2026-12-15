@@ -44,7 +44,7 @@ func (rt *Runtime) refreshHarvestTopics(ctx context.Context, manual []string) {
 		SELECT query_key, keyword, 'hot' FROM search_queries WHERE last_at > now() - interval '7 days' AND char_length(keyword) BETWEEN 2 AND 30
 		ORDER BY count DESC, last_at DESC LIMIT 100 ON CONFLICT DO NOTHING`)
 	rows, err := rt.Pool.Query(ctx, `SELECT title FROM resources WHERE created_at > now() - interval '3 days' AND status='published'
-		AND origin_source NOT LIKE 'search-%' AND origin_source <> 'dht'
+		AND origin_source NOT LIKE 'search-%' AND origin_source NOT IN ('dht','native-dht')
 		AND category IN (SELECT slug FROM categories WHERE coalesce(parent,slug) IN ('video','software','course','book','game','music','comic','dataset'))
 		ORDER BY created_at DESC LIMIT 300`)
 	if err != nil {

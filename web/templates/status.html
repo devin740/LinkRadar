@@ -3,14 +3,18 @@
 <div class="page-head row">
   <div><h1>{{t "运行状态"}}</h1><p class="sub">{{t "自动采集由后台独立运行，本页数据来自数据库中的真实运行记录。"}}</p></div>
   <span class="spacer"></span>
-  <span class="live-dot"><span class="pulse {{.Level}}" aria-hidden="true"></span><span data-live-age data-ts="{{.GeneratedAt.Unix}}">{{t "数据更新于"}} {{datetime .GeneratedAt}}</span></span>
+  <span class="live-dot"><span class="pulse {{.Level}}" data-live="pulse" aria-hidden="true"></span><span data-live-age data-ts="{{.GeneratedAt.Unix}}">{{t "数据更新于"}} {{datetime .GeneratedAt}}</span></span>
 </div>
 
-<div class="overall lvl-{{.Level}}">
-  {{statusBadge .Level .LevelText}}
+<div class="overall lvl-{{.Level}}" data-overall>
+  <span class="overall-symbol">{{template "icon-pulse"}}</span>
   <div>
-    <div class="o-title">{{t .LevelText}}</div>
-    <div class="o-sub">{{tf "%d/%d 个来源正常" .SourcesOK .SourcesTotal}} · {{t "上次采集"}} {{since .LastRun}} · {{tf "Worker %d 个在线" .WorkersAlive}}{{if .Paused}} · {{t "管理员已暂停自动采集"}}{{end}}</div>
+    <div class="o-title" data-live="level_text">{{t .LevelText}}</div>
+    <div class="o-sub">
+      <span data-live="sources">{{tf "%d/%d 个来源正常" .SourcesOK .SourcesTotal}}</span> ·
+      {{t "上次采集"}} <span data-live="last_run_ago">{{since .LastRun}}</span> ·
+      <span data-live="workers">{{tf "Worker %d 个在线" .WorkersAlive}}</span><span data-paused{{if not .Paused}} hidden{{end}}> · {{t "管理员已暂停自动采集"}}</span>
+    </div>
   </div>
 </div>
 
@@ -29,7 +33,7 @@
     <details class="table-view"><summary>{{t "查看数据表"}}</summary>{{hourlyTable .Hourly}}</details></div>
 </section>
 
-{{template "console" .Activity}}
+{{template "console" $}}
 
 <section class="panel section">
   <div class="panel-head"><h2>{{t "数据来源"}}</h2><span class="sub">{{t "采集器与网盘搜索引擎 · 最近 24 小时运行 · 近 7 天每日新增（全网爬虫覆盖的网站见下方）"}}</span></div>

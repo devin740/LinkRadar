@@ -112,6 +112,9 @@ var sections = []section{
 
 // sectionOf returns the section a top-level category belongs to.
 func sectionOf(top string) string {
+	if top == "adult" {
+		return "video"
+	}
 	for _, sec := range sections {
 		for _, c := range sec.Cats {
 			if c == top {
@@ -179,6 +182,7 @@ func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 	if top != nil {
 		section = sectionFor(top.Slug)
 	}
+	members = publicMembers(members, s.st(ctx).HideAdult)
 	groups, tags := categoryOptions(s.facetGroups(ctx, section, members), otherTags(section, s.topTags(ctx, members)), section, r.URL.Query())
 	filtered := f.Tag != "" || f.Genre != "" || f.Region != "" || f.Year != "" || f.Format != "" ||
 		f.Provider != "" || f.Check != "" || f.Days > 0 || (top != nil && top.Slug != slug)
@@ -237,7 +241,10 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	limit := 60
 	local := localOnly(f.Query)
 	if local {
-		limit = 4096
+		limit = 160
+		if strings.Contains(f.Query, "://") || strings.Contains(strings.ToLower(f.Query), "magnet:") {
+			limit = 4096
+		}
 	}
 	if utf8.RuneCountInString(f.Query) > limit {
 		f.Query = string([]rune(f.Query)[:limit])

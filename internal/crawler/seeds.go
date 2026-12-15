@@ -1,13 +1,27 @@
 package crawler
 
+import "slices"
+
 // DefaultSeeds are the crawler's built-in starting points. Every run also includes the seeds
 // configured in 管理后台 → 采集设置 (unless 不使用内置种子 is set). They are pages that link to
 // very many websites (web directories, resource navigation sites) and websites that publish
 // netdisk/magnet links; the crawler follows their links to find more such websites, so this
 // list is a starting point, not a limit. Sites that disappear are marked unreachable and
 // skipped automatically.
-var DefaultSeeds = concat(navSeeds, resourceNavSeeds, softwareSeeds, videoSeeds, bookSeeds, gameSeeds,
+// Keep previous installations' generated list recognizable. Custom entries
+// stay separate from built-ins, including when the latter are switched off.
+var originalSeeds = concat(navSeeds, resourceNavSeeds, softwareSeeds, videoSeeds, bookSeeds, gameSeeds,
 	courseSeeds, musicSeeds, forumSeeds, searchSeeds, blogSeeds, designSeeds, discoverySeeds, resourceDirectories)
+
+var DefaultSeeds = concat(globalDirectories, originalSeeds, directoryHubs)
+
+// CustomSeeds strips only the exact legacy default list, never edited lists.
+func (c Config) CustomSeeds() []string {
+	if !c.NoBuiltinSeeds && slices.Equal(c.Seeds, originalSeeds) {
+		return nil
+	}
+	return c.Seeds
+}
 
 // web directories (网址导航)
 var navSeeds = []string{
@@ -140,9 +154,8 @@ var designSeeds = []string{
 	"https://zenodo.org/", "https://figshare.com/", "https://huggingface.co/datasets", "https://www.tianchi.aliyun.com/dataset", "https://opendata.sz.gov.cn/",
 }
 
-// InternationalSeeds are extra starting points outside mainland China, used when 国际资源 is
-// enabled (servers that can reach them directly or through the configured proxy).
-var InternationalSeeds = []string{
+// Multilingual discovery hubs and directories.
+var directoryHubs = []string{
 	"https://curlie.org/", "https://www.dmoz-odp.org/", "https://alternativeto.net/", "https://www.producthunt.com/", "https://github.com/sindresorhus/awesome",
 	"https://www.commonsense.org/", "https://www.wikipedia.org/", "https://commons.wikimedia.org/", "https://www.mediafire.com/", "https://mega.io/",
 	"https://www.4shared.com/", "https://www.reddit.com/r/Piracy/wiki/megathread/", "https://www.reddit.com/r/opensource/", "https://www.reddit.com/r/linux/",
@@ -274,4 +287,110 @@ var resourceDirectories = []string{
 	"https://www.openpeeps.com/", "https://www.rijksmuseum.nl/en/collection", "https://www.100font.com/",
 	"https://www.maoken.com/", "https://www.fonts.net.cn/commercial-free-32767/fonts-zh-1.html", "https://lucide.dev/icons/",
 	"https://tabler.io/icons", "https://iconoir.com/",
+}
+
+// Additional entry points across regions. Discovery follows links and feeds
+// using the same per-host budgets and robots checks as other sites.
+var globalDirectories = []string{
+	// Distribution, package and mirror indexes
+	"https://www.netbsd.org/mirrors/torrents/",
+	"https://endeavouros.com/download/",
+	"https://cdimage.debian.org/debian-cd/current/amd64/bt-dvd/",
+	"https://releases.ubuntu.com/noble/",
+	"https://cdimage.ubuntu.com/kubuntu/releases/",
+	"https://archlinux.org/mirrors/",
+	"https://www.archlinux32.org/download/",
+	"https://get.opensuse.org/tumbleweed/",
+	"https://torrents.artixlinux.org/",
+	"https://ubuntubudgie.org/downloads/",
+	"https://kubuntu.org/getkubuntu/",
+	"https://www.parrotsec.org/download/",
+	"https://www.bodhilinux.com/download/",
+	"https://www.linuxfromscratch.org/mirrors.html",
+	"https://download.rockylinux.org/pub/rocky/",
+	"https://mirrors.almalinux.org/",
+	"https://mirrors.kernel.org/",
+	"https://ftp.jaist.ac.jp/pub/",
+	"https://ftp.tsukuba.wide.ad.jp/Linux/",
+	"https://ftp.kaist.ac.kr/",
+	"https://mirror.aarnet.edu.au/",
+	"https://mirror.kumi.systems/",
+	"https://mirror.csclub.uwaterloo.ca/",
+	"https://mirrorservice.org/",
+	"https://ftp.fau.de/",
+	"https://ftp.nluug.nl/",
+	// Open collections, geographic and scientific data
+	"https://academictorrents.com/collections.php",
+	"https://planet.openstreetmap.org/pbf/",
+	"https://dumps.wikimedia.org/backup-index.html",
+	"https://dumps.wikimedia.org/other/",
+	"https://data.europa.eu/en",
+	"https://www.data.gov.uk/",
+	"https://data.gov.au/",
+	"https://www.e-stat.go.jp/",
+	"https://www.ebi.ac.uk/ena/browser/home",
+	"https://www.ncei.noaa.gov/access",
+	"https://opendata.cern.ch/",
+	"https://openalex.org/",
+	// Libraries, textbooks and education
+	"https://www.ndl.go.jp/dlib/standards/opendataset",
+	"https://www.nijl.ac.jp/",
+	"https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project",
+	"https://www.ebooksgratuits.com/",
+	"https://wolnelektury.pl/",
+	"https://www.dbnl.org/",
+	"https://www.cervantesvirtual.com/",
+	"https://www.gutenberg.net.au/",
+	"https://www.childrenslibrary.org/",
+	"https://library.oapen.org/",
+	"https://www.wikibooks.org/",
+	"https://ocw.mit.edu/resource_collections/open-textbooks/",
+	"https://openstax.org/higher-education",
+	"https://pressbooks.directory/",
+	// Film, music and art
+	"https://orange.blender.org/download/",
+	"https://peach.blender.org/download/",
+	"https://durian.blender.org/download/",
+	"https://mango.blender.org/download/",
+	"https://download.blender.org/demo/movies/",
+	"https://www.loc.gov/free-to-use/public-domain-films-from-the-national-film-registry/",
+	"https://www.filmpreservation.org/preserved-films/screening-room",
+	"https://www.nfb.ca/",
+	"https://www.europeanfilmgateway.eu/",
+	"https://images.nasa.gov/",
+	"https://incompetech.com/music/royalty-free/music.html",
+	"https://www.jamendo.com/explore",
+	"https://archive.org/details/audio_bookspoetry",
+	"https://archive.org/details/feature_films",
+	"https://archive.org/details/softwarelibrary",
+	"https://www.artic.edu/collection",
+	"https://www.getty.edu/art/collection/",
+	// Games, tools, source and assets
+	"https://osgameclones.com/",
+	"https://www.supertuxkart.net/Download",
+	"https://www.supertux.org/download",
+	"https://www.scummvm.org/games/",
+	"https://www.luanti.org/downloads/",
+	"https://www.hedgewars.org/download.html",
+	"https://xonotic.org/download/",
+	"https://www.freecol.org/download.html",
+	"https://opengameart.org/art-search-advanced",
+	"https://polyhaven.com/models",
+	"https://polyhaven.com/hdris",
+	"https://ambientcg.com/list",
+	"https://fonts.google.com/noto",
+	"https://www.gnu.org/software/software.html",
+	"https://download.kde.org/stable/",
+	"https://download.gnome.org/sources/",
+	"https://download.documentfoundation.org/libreoffice/stable/",
+	"https://download.videolan.org/pub/",
+	"https://archive.mozilla.org/pub/",
+	"https://www.freshports.org/",
+	"https://packages.debian.org/stable/",
+	"https://packages.ubuntu.com/",
+	"https://f-droid.org/en/packages/",
+	"https://formulae.brew.sh/formula/",
+	"https://codeberg.org/explore/repos",
+	"https://www.gnu.org/prep/ftp.html",
+	"https://projects.apache.org/projects.html",
 }

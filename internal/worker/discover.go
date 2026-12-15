@@ -68,6 +68,8 @@ func (rt *Runtime) addRunStats(ctx context.Context, runID int64, agg map[string]
 // BuildAdapter constructs the adapter for a source.
 func (rt *Runtime) BuildAdapter(src sources.Source, runID int64) (sources.Adapter, error) {
 	switch src.Kind {
+	case "native_dht":
+		return &sources.NativeDHT{}, nil
 	case "bitmagnet":
 		return sources.NewBitmagnet(os.Getenv("LR_BITMAGNET_URL"))
 	case "site":
@@ -136,6 +138,9 @@ func (rt *Runtime) handleDiscover(ctx context.Context, j *jobs.Job) (Outcome, er
 	src, err := rt.LoadSource(ctx, p.SourceID)
 	if err != nil {
 		return Outcome{}, &HandlerError{Err: fmt.Errorf("load source: %w", err)}
+	}
+	if src.Kind == "native_dht" && !sources.NativeDHTEnabled() {
+		return Outcome{State: "succeeded", Result: map[string]string{"skipped": "native DHT disabled"}}, nil
 	}
 	if !src.Enabled && j.Priority < 50 { // manual "run now" uses priority 50 and may run paused sources
 		return Outcome{State: "succeeded", Result: map[string]string{"skipped": "source disabled"}}, nil
@@ -243,7 +248,7 @@ func (rt *Runtime) handleDiscover(ctx context.Context, j *jobs.Job) (Outcome, er
 			}
 		}
 		if staged > 0 {
-			if _, _, err := jobs.Enqueue(ctx, tx, jobs.Spec{Kind: "ingest_staged", Lane: jobs.LaneBackground, Priority: 5, DedupeKey: "ingest_staged"}); err != nil {
+			if _, _, err := jobs.Enqueue(ctx, tx, jobs.Spec{Kind: "ingest_staged", Lane: jobs.LaneBackground, Priority: stagingPriority, DedupeKey: "ingest_staged"}); err != nil {
 				return err
 			}
 		}
@@ -270,7 +275,7 @@ func (rt *Runtime) handleDiscover(ctx context.Context, j *jobs.Job) (Outcome, er
 		if len(res.Candidates) > 0 {
 			return Outcome{State: "partial", Result: map[string]any{"run_id": runID, "error": derr.Error(), "staged": staged}}, nil
 		}
-		return Outcome{}, &HandlerError{Err: derr, Retryable: retry && src.Kind != "netsearch", RetryAfter: retryAfter}
+		return Outcome{}, &HandlerError{Err: derr, Retryable: retry && src.Kind != "netsearch" && src.Kind != "native_dht", RetryAfter: retryAfter}
 	}
 	state := "succeeded"
 	if res.Partial {
