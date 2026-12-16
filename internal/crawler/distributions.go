@@ -11,7 +11,7 @@ import (
 
 // Some open data and software catalogues expose the actual files only in
 // schema.org JSON-LD. Never execute scripts, fetch contexts or follow @id.
-func addDistributions(found []linkid.Found, base *url.URL, doc *goquery.Document) []linkid.Found {
+func addDistributions(found []linkid.Found, base *url.URL, doc *goquery.Document, probes ...attachmentProbe) []linkid.Found {
 	scripts := doc.Find("script[type='application/ld+json']")
 	if scripts.Length() == 0 || base == nil {
 		return found
@@ -49,7 +49,14 @@ func addDistributions(found []linkid.Found, base *url.URL, doc *goquery.Document
 				if err != nil || u.User != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
 					continue
 				}
+				evidence := "jsonld_distribution"
 				l, err := linkid.Parse(u.String())
+				if err != nil && len(probes) > 0 {
+					if att, ok := verifiedAttachment(base, u, title, probes[0]); ok {
+						l, err = att, nil
+						evidence = "verified_distribution"
+					}
+				}
 				if err != nil {
 					continue
 				}
@@ -59,7 +66,7 @@ func addDistributions(found []linkid.Found, base *url.URL, doc *goquery.Document
 				}
 				seen[id] = true
 				added++
-				found = append(found, linkid.Found{Link: l, Row: -added, RowTitle: title, Label: title, Evidence: "jsonld_distribution"})
+				found = append(found, linkid.Found{Link: l, Row: -added, RowTitle: title, Label: title, Evidence: evidence})
 			}
 			for _, key := range []string{"@graph", "mainEntity", "distribution", "encoding", "associatedMedia", "hasPart", "itemListElement", "item"} {
 				if child, ok := x[key]; ok {

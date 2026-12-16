@@ -2,6 +2,8 @@ package sources
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,5 +52,33 @@ func TestNativeDHTGatesAndIngest(t *testing.T) {
 	FROM resources r JOIN resource_links l ON r.id=l.resource_id WHERE r.id=$1`, r.ResourceID).Scan(&ok)
 	if err != nil || !ok {
 		t.Fatalf("metadata not searchable or confused with availability: %v", err)
+	}
+}
+
+func TestFullFileProfileSurvivesRefresh(t *testing.T) {
+	ctx := t.Context()
+	pool := testdb.New(t)
+	p := ingest.New(pool, ingest.Options{AutoPublish: true})
+	if err := p.ReloadRules(ctx); err != nil {
+		t.Fatal(err)
+	}
+	preview := make([]classify.File, 100)
+	for i := range preview {
+		preview[i] = classify.File{Path: fmt.Sprintf("note-%d.docx", i), Size: 1}
+	}
+	data := append(preview, classify.File{Path: "Zoology.epub", Size: 900})
+	m := dht.Metadata{Hash: strings.Repeat("3", 40), Name: "Archive", Size: 1000, FileCount: 101, SubtitleLanguages: []string{"ja"}, Status: "multi", Files: preview, Profile: classify.VerifiedFiles(data)}
+	c := nativeCandidate("native-dht", m, time.Now().UTC())
+	r, err := p.Ingest(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	web := ingest.Candidate{SourceID: "website", ItemKey: "abc", PageURL: "https://example.org/abc", Title: "Collection", Links: c.Links, UpdateExisting: true}
+	if next, err := p.Ingest(ctx, web); err != nil || next.ResourceID != r.ResourceID {
+		t.Fatal(next, err)
+	}
+	var ok bool
+	if err = pool.QueryRow(ctx, `SELECT category='book' AND meta->'languages' @> '[{"aspect":"subtitle","language":"ja","source":"subtitle_filename"}]' AND NOT (meta->'languages' @> '[{"aspect":"resource"}]') AND meta->'file_profile' ->>'representative'='Zoology.epub' AND search_tsv @@ 'zoology'::tsquery FROM resources WHERE id=$1`, r.ResourceID).Scan(&ok); err != nil || !ok {
+		t.Fatal("stored file evidence", r, err)
 	}
 }

@@ -174,14 +174,7 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _
 	c.blocked = make(map[string]time.Time)
 	c.exclude = nil
 	c.boiler = map[string]map[string]int{}
-	for _, h := range c.Cfg.ExcludeHosts {
-		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
-			if ascii, err := idna.Lookup.ToASCII(h); err == nil {
-				h = ascii
-			}
-			c.exclude = append(c.exclude, strings.TrimSuffix(strings.TrimPrefix(h, "www."), "."))
-		}
-	}
+	c.exclude = ExcludedHosts(c.Cfg.ExcludeHosts)
 	if c.Classify != nil {
 		if err := c.Classify.Load(ctx, c.Pool); err != nil {
 			return res, err
@@ -465,7 +458,7 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 	}
 	hdr := map[string][]string{"Accept": {"text/html,application/xhtml+xml;q=0.9,*/*;q=0.3"}}
 	var etag, lastMod string
-	_ = c.Pool.QueryRow(ctx, `SELECT etag, last_modified FROM crawl_frontier WHERE url=$1`, it.URL).Scan(&etag, &lastMod)
+	_ = c.Pool.QueryRow(ctx, `SELECT etag, last_modified FROM crawl_frontier WHERE url=$1 AND validator_profile='neutral-v1'`, it.URL).Scan(&etag, &lastMod)
 	// Periodically re-read old cached pages. A previously stored validator
 	// may describe an empty app shell that never changes when its API changes.
 	if it.Attempts == 0 || it.Attempts%8 != 0 {
@@ -571,7 +564,13 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 			return
 		}
 	}
-	nLinks := c.harvestLinks(bg, it, site, base, doc, page, st)
+	nLinks := c.harvestLinks(bg, it, site, base, doc, page, st, c.attachmentProbe(ctx, iv, st))
+	if nLinks >= 0 {
+		if err := c.indexOrigin(bg, it, page); err != nil {
+			c.fail(bg, it, resp.Status, "origin index failed", "ingest_error", st)
+			return
+		}
+	}
 	if nLinks < 0 {
 		// Keep the page retryable even when it has ETag/Last-Modified.
 		_, _ = c.Pool.Exec(bg, "UPDATE crawl_frontier SET etag='', last_modified='' WHERE url=$1", it.URL)
@@ -608,7 +607,7 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 		newTag, newMod = cut(resp.Header.Get("ETag"), 200), cut(resp.Header.Get("Last-Modified"), 100)
 	}
 	if newTag != etag || newMod != lastMod {
-		_, _ = c.Pool.Exec(bg, `UPDATE crawl_frontier SET etag=$2,last_modified=$3 WHERE url=$1`, it.URL, newTag, newMod)
+		_, _ = c.Pool.Exec(bg, `UPDATE crawl_frontier SET etag=$2,last_modified=$3,validator_profile='neutral-v1' WHERE url=$1`, it.URL, newTag, newMod)
 	}
 	c.finish(bg, it, "done", resp.Status, nLinks, "")
 	_, _ = c.Pool.Exec(bg, `UPDATE sites SET pages_crawled=pages_crawled+1, last_crawled_at=now() WHERE id=$1`, it.SiteID)
@@ -904,11 +903,11 @@ var genericLabel = map[string]bool{
 	"百度网盘": true, "夸克网盘": true, "阿里云盘": true, "迅雷网盘": true, "uc网盘": true, "磁力链接": true, "立即下载": true, "本地下载": true}
 
 // harvestLinks extracts netdisk/magnet links from the page into the resource library.
-func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, base *url.URL, doc *goquery.Document, m pageMeta, st *runStats) int {
+func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, base *url.URL, doc *goquery.Document, m pageMeta, st *runStats, probe attachmentProbe) int {
 	if reJunkPage.MatchString(m.Title) {
 		return 0
 	}
-	found := pageLinks(base, doc)
+	found := pageLinks(base, doc, probe)
 	if len(found) == 0 {
 		return 0
 	}
@@ -966,8 +965,8 @@ var compressedLog = regexp.MustCompile(`(?i)\.log\.(?:gz|bz2|xz|zst)$`)
 
 // Keep direct downloads in their original table rows and retain the limit
 // for large mirror directories. An action button is not a resource title.
-func pageLinks(base *url.URL, doc *goquery.Document) []linkid.Found {
-	found := addDistributions(linkid.ExtractPage(doc.Find("body"), base), base, doc)
+func pageLinks(base *url.URL, doc *goquery.Document, probes ...attachmentProbe) []linkid.Found {
+	found := addDistributions(linkid.ExtractPage(doc.Find("body"), base), base, doc, probes...)
 	out := found[:0]
 	direct := 0
 	for _, f := range found {
@@ -987,7 +986,7 @@ func pageLinks(base *url.URL, doc *goquery.Document) []linkid.Found {
 }
 
 // reFormatLabel: anchor texts that only name a format or quality ("MP3 (320 kbps)", "Download x64").
-var reFormatLabel = regexp.MustCompile(`(?i)^\s*(download|get|mirror|direct|free|下载|高速下载|本地下载|普通下载)?\s*(mp3|wav|flac|ape|m4a|aac|ogg|mp4|mkv|avi|zip|rar|7z|exe|msi|apk|dmg|iso|torrent|epub|mobi|azw3|x64|x86|32|64|win|mac|linux|android|ios|amd64|arm64|aarch64|armhf|armel|i386|i686|x86_64|s390x|ppc64el|ppc64le|mips64el|riscv64|loong64|universal)?(\s*[\(（]?[\d.]+\s*(kbps|khz|mb|gb|bit)[\)）]?)*\s*(版|位|bit)?\s*$`)
+var reFormatLabel = regexp.MustCompile(`(?i)^\s*(download|get|mirror|direct|free|下载|高速下载|本地下载|普通下载)?\s*\.?(pdf|djvu|fb2|cbz|cbr|mp3|wav|flac|ape|m4a|aac|ogg|mp4|mkv|avi|zip|rar|7z|exe|msi|apk|dmg|iso|torrent|epub|mobi|azw3|x64|x86|32|64|win|mac|linux|android|ios|amd64|arm64|aarch64|armhf|armel|i386|i686|x86_64|s390x|ppc64el|ppc64le|mips64el|riscv64|loong64|universal)?(\s*[\(（]?[\d.]+\s*(kbps|khz|mb|gb|bit)[\)）]?)*\s*(版|位|bit)?\s*$`)
 
 // reListingPath: pages that list many works (a developer's games, a tag, a category, a
 // search or archive page) rather than describing one.
@@ -1193,4 +1192,18 @@ func (c *Crawler) followLinks(ctx context.Context, it item, site siteInfo, base 
 		upd AS (UPDATE sites s SET inbound = inbound + 1 FROM ins WHERE s.id = ins.to_site RETURNING s.id)
 		UPDATE crawl_frontier f SET priority = least(f.priority + 2, 95) FROM upd WHERE f.site_id = upd.id AND f.is_home AND f.state='queued' AND f.priority < 95`, site.ID, hosts)
 	return added
+}
+
+func ExcludedHosts(input []string) []string {
+	var out []string
+	for _, h := range input {
+		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
+			if ascii, err := idna.Lookup.ToASCII(h); err == nil {
+				h = ascii
+			}
+			out = append(out, strings.TrimSuffix(strings.TrimPrefix(h, "www."), "."))
+		}
+	}
+
+	return out
 }

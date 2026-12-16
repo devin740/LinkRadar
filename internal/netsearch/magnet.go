@@ -39,7 +39,10 @@ func (m magnetSearch) Search(ctx context.Context, c *Client, kw string) ([]Hit, 
 		if err != nil {
 			return nil, nil, err
 		}
-		resp, err := c.Fetch.Do(ctx, raw, fetch.Options{RequestInterval: iv, Referer: m.home, AllowedHosts: []string{base.Hostname()}, Timeout: 15 * time.Second, MaxWait: 10 * time.Second, MaxBytes: 4 << 20})
+		if !c.claim() {
+			return nil, nil, errors.New("budget_exhausted")
+		}
+		resp, err := c.Fetch.Do(ctx, raw, fetch.Options{Header: c.headers(nil), RequestInterval: iv, Referer: m.home, AllowedHosts: []string{base.Hostname()}, Timeout: 15 * time.Second, MaxWait: 10 * time.Second, MaxBytes: 4 << 20})
 		if err != nil {
 			return nil, nil, err
 		}

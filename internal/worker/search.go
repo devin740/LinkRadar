@@ -4,17 +4,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/devin740/LinkRadar/internal/classify"
 	"github.com/devin740/LinkRadar/internal/ingest"
 	"github.com/devin740/LinkRadar/internal/jobs"
 	"github.com/devin740/LinkRadar/internal/netsearch"
 	"github.com/devin740/LinkRadar/internal/textsearch"
 	"github.com/jackc/pgx/v5"
+	"net/url"
 	"sync"
 	"time"
 )
 
 type searchPayload struct {
-	TaskID string `json:"task_id"`
+	TaskID   string `json:"task_id"`
+	Language string `json:"language,omitempty"`
 }
 type searchPlan struct {
 	Engines []string                 `json:"engines"`
@@ -65,8 +68,9 @@ func (rt *Runtime) handleOnlineSearch(ctx context.Context, j *jobs.Job) (Outcome
 	plan.Budget = st.SearchBudgetSeconds
 	var stamp int64
 	var kw string
-	var old []byte
-	err := rt.Pool.QueryRow(ctx, `UPDATE search_tasks t SET status='running',generation=$3,updated_at=now()`+searchFence+` RETURNING t.keyword,t.progress,nextval('search_stamp')`, p.TaskID, j.ID, j.Generation).Scan(&kw, &old, &stamp)
+	var old, intent []byte
+	var query netsearch.Plan
+	err := rt.Pool.QueryRow(ctx, `UPDATE search_tasks t SET status='running',generation=$3,updated_at=now()`+searchFence+` RETURNING t.keyword,t.progress,t.intent,nextval('search_stamp')`, p.TaskID, j.ID, j.Generation).Scan(&kw, &old, &intent, &stamp)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Outcome{}, nil
 	}
@@ -76,22 +80,34 @@ func (rt *Runtime) handleOnlineSearch(ctx context.Context, j *jobs.Job) (Outcome
 	if err = json.Unmarshal(old, &plan); err != nil {
 		return Outcome{}, err
 	}
+	if err = json.Unmarshal(intent, &query); err != nil {
+		return Outcome{}, err
+	}
+	if query.Version == 0 {
+		query = netsearch.NewPlan(kw, p.Language, "", "", "")
+	}
 	selected := rt.enabledEngines(ctx)
 	if !st.OnlineSearchEnabled {
 		selected = nil
 	}
-	var todo []netsearch.Engine
+	first, second := query.Route(selected)
+	selected = append(first, second...)
+	var todo, reserve []netsearch.Engine
 	done := map[string]bool{}
 	for _, r := range plan.Reports {
 		done[r.Engine] = true
 	}
 	initial := len(plan.Engines) == 0
-	for _, e := range selected {
+	for i, e := range selected {
 		if initial {
 			plan.Engines = append(plan.Engines, e.ID())
 		}
 		if !done[e.ID()] && contains(plan.Engines, e.ID()) {
-			todo = append(todo, e)
+			if i < len(first) {
+				todo = append(todo, e)
+			} else {
+				reserve = append(reserve, e)
+			}
 		}
 	}
 	if err = rt.Pool.QueryRow(ctx, `SELECT count(*) FROM sources WHERE kind='search' AND (NOT enabled OR cooldown_until>now())`).Scan(&plan.Skipped); err != nil {
@@ -109,6 +125,9 @@ func (rt *Runtime) handleOnlineSearch(ctx context.Context, j *jobs.Job) (Outcome
 	defer cancel()
 	var d signals
 	client := *rt.Search
+	client.Language = query.Language
+	client.Plan = &query
+	client.Total = netsearch.Budget(42)
 	proxy, _ := rt.Fetch.ProxyInfo()
 	client.Observe = func(host string, err error) {
 		meter, stop := context.WithTimeout(ctx, 2*time.Second)
@@ -123,10 +142,10 @@ func (rt *Runtime) handleOnlineSearch(ctx context.Context, j *jobs.Job) (Outcome
 	var mu sync.Mutex
 	var storeErr error
 	start := time.Now()
-	netsearch.Run(run, &client, todo, textsearch.ParseFilters(kw).Keywords, budget, func(e netsearch.Engine, hits []netsearch.Hit, rep netsearch.EngineReport) {
+	emit := func(e netsearch.Engine, hits []netsearch.Hit, rep netsearch.EngineReport) {
 		candidates := netsearch.Candidates(e.ID(), hits)
 		rep.Candidates = len(candidates)
-		batch := searchBatch{report: rep, started: start}
+		batch := searchBatch{report: rep, started: start, hits: hits}
 		write, stop := context.WithTimeout(ctx, 8*time.Second)
 		defer stop()
 		err := rt.commitSearchBatch(write, j, p.TaskID, candidates, &batch)
@@ -142,7 +161,23 @@ func (rt *Runtime) handleOnlineSearch(ctx context.Context, j *jobs.Job) (Outcome
 			rt.Pipeline.AfterCommit(write, r)
 		}
 
-	})
+	}
+	netsearch.Run(run, &client, todo, query.Keywords, budget, emit)
+	if len(reserve) > 0 && run.Err() == nil && storeErr == nil {
+		var visible int
+		if err := rt.Pool.QueryRow(ctx, `SELECT count(distinct r.id) FROM search_evidence e JOIN resource_links l ON l.id=e.link_id JOIN resources r ON r.id=l.resource_id WHERE e.task_id=$1 AND l.status='active' AND r.status='published' AND NOT ($2 AND r.category='adult')`, p.TaskID, st.HideAdult).Scan(&visible); err != nil {
+			return Outcome{}, err
+		}
+		if visible < 5 {
+			netsearch.Run(run, &client, reserve, query.Keywords, budget, emit)
+		} else {
+			for _, e := range reserve {
+				if _, err := rt.Pool.Exec(ctx, `UPDATE search_tasks t SET progress=jsonb_set(progress,'{engines}',(progress->'engines')-$4::text)`+searchFence, p.TaskID, j.ID, j.Generation, e.ID()); err != nil {
+					return Outcome{}, err
+				}
+			}
+		}
+	}
 	if ctx.Err() != nil {
 		return Outcome{}, ctx.Err()
 	}
@@ -202,6 +237,7 @@ func (rt *Runtime) handleOnlineSearch(ctx context.Context, j *jobs.Job) (Outcome
 }
 
 type searchBatch struct {
+	hits      []netsearch.Hit
 	started   time.Time
 	report    netsearch.EngineReport
 	links     int
@@ -212,6 +248,7 @@ type searchBatch struct {
 // commitSearchBatch serializes receipts per task. A repeated delivery must be
 // rejected before IngestTx changes occurrences, counters or the visible version.
 func (rt *Runtime) commitSearchBatch(write context.Context, j *jobs.Job, taskID string, candidates []ingest.Candidate, batch *searchBatch) error {
+	settings := rt.Settings.Get(write)
 	rep := &batch.report
 	batch.agg = make(map[string]int)
 	return pgx.BeginFunc(write, rt.Pool, func(tx pgx.Tx) error {
@@ -230,7 +267,30 @@ func (rt *Runtime) commitSearchBatch(write context.Context, j *jobs.Job, taskID 
 			}
 		}
 		added := false
-		for _, c := range candidates {
+		for _, ref := range rep.References {
+			adult := rt.Pipeline.Engine().Classify(classify.Input{Title: ref.Title}).Category == "adult"
+			if !settings.AutoPublish || settings.HideAdult && adult {
+				continue
+			}
+			tag, err := tx.Exec(write, `INSERT INTO search_references(task_id,version,engine,variant,title,page,rights,adult) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`, taskID, version+1, rep.Engine, ref.Variant, ref.Title, ref.Page, ref.Rights, adult)
+			if err != nil {
+				return err
+			}
+			added = added || tag.RowsAffected() > 0
+		}
+		for i, c := range candidates {
+			variant := 0
+			if i < len(batch.hits) {
+				variant = batch.hits[i].Variant
+			}
+			var host string
+			if u, e := url.Parse(c.PageURL); e == nil {
+				host = u.Hostname()
+			}
+			confidence := 0
+			if netsearch.International(rep.Engine) && rep.Engine != "searxng" {
+				confidence = 1
+			}
 			batch.links += len(c.Links)
 			r, err := rt.Pipeline.IngestTx(write, tx, c)
 			if err != nil {
@@ -248,7 +308,7 @@ func (rt *Runtime) commitSearchBatch(write context.Context, j *jobs.Job, taskID 
 				rep.Created++
 			}
 			for _, id := range r.LinkIDs {
-				tag, err := tx.Exec(write, `INSERT INTO search_evidence(task_id,engine,link_id,version,generation) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, taskID, rep.Engine, id, version+1, j.Generation)
+				tag, err := tx.Exec(write, `INSERT INTO search_evidence(task_id,engine,link_id,version,generation,variant,origin_host,confidence) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`, taskID, rep.Engine, id, version+1, j.Generation, variant, host, confidence)
 				if err != nil {
 					return err
 				}
@@ -259,6 +319,13 @@ func (rt *Runtime) commitSearchBatch(write context.Context, j *jobs.Job, taskID 
 			version++
 		}
 		if err := recordEngineRun(write, tx, batch.started, *rep, len(candidates), batch.links, batch.agg, rep.New); err != nil {
+			return err
+		}
+		var visible int
+		if err := tx.QueryRow(write, `SELECT count(distinct r.id) FROM search_evidence e JOIN resource_links l ON l.id=e.link_id JOIN resources r ON r.id=l.resource_id WHERE e.task_id=$1 AND e.engine=$2 AND e.version<=$3 AND l.status='active' AND r.status='published' AND NOT r.is_test_data AND NOT ($4 AND r.category='adult')`, taskID, rep.Engine, version, settings.HideAdult).Scan(&visible); err != nil {
+			return err
+		}
+		if err := daily(write, tx, "online", rep.Engine, rep.Language, rep.Category, false, *rep, visible); err != nil {
 			return err
 		}
 		next.Reports = append(next.Reports, *rep)

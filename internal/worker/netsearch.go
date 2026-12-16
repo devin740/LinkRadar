@@ -17,7 +17,7 @@ import (
 
 // enabledEngines returns the search engines whose sources are enabled and not cooling down.
 func (rt *Runtime) enabledEngines(ctx context.Context) []netsearch.Engine {
-	rows, err := rt.Pool.Query(ctx, `SELECT id FROM sources WHERE kind='search' AND enabled AND coalesce(cooldown_until < now(), true)`)
+	rows, err := rt.Pool.Query(ctx, `SELECT id FROM enabled_search_sources WHERE coalesce(cooldown_until <= now(), true)`)
 	if err != nil {
 		return nil
 	}
@@ -35,7 +35,7 @@ func (rt *Runtime) enabledEngines(ctx context.Context) []netsearch.Engine {
 	}
 	var out []netsearch.Engine
 	for _, e := range all {
-		if on[netsearch.SourceID(e.ID())] {
+		if on[netsearch.SourceID(e.ID())] && (e.ID() != "searxng" || netsearch.SearxReady()) {
 			out = append(out, e)
 		}
 	}
@@ -58,12 +58,27 @@ func (rt *Runtime) netsearchIngest(ctx context.Context, kw string, engines []net
 	var mu sync.Mutex
 	var outs []engineOutcome
 	started := time.Now()
-	netsearch.Run(ctx, rt.Search, engines, kw, perEngine, func(e netsearch.Engine, hits []netsearch.Hit, rep netsearch.EngineReport) {
+	client := *rt.Search
+	t := topics[kw]
+	lang, cat := t.language, t.category
+	if lang == "global" {
+		lang = "en"
+	}
+	if cat == "all" {
+		cat = ""
+	}
+	plan := netsearch.NewPlan(kw, "en", lang, cat, "")
+	client.Language, client.Background, client.Plan, client.Total = plan.Language, true, &plan, netsearch.Budget(24)
+	first, more := plan.Route(engines)
+	engines = rt.backgroundEngines(ctx, append(first, more...), plan.Language)
+
+	netsearch.Run(ctx, &client, engines, kw, perEngine, func(e netsearch.Engine, hits []netsearch.Hit, rep netsearch.EngineReport) {
 		o := engineOutcome{Engine: e.ID(), Report: rep}
 		cands := netsearch.Candidates(e.ID(), hits)
 		agg := map[string]int{}
 		links := 0
-		for _, c := range cands {
+		for i, c := range cands {
+			cands[i].HarvestEngine, cands[i].HarvestLanguage = e.ID(), plan.Language
 			links += len(c.Links)
 		}
 		if len(cands) > 0 {
@@ -78,7 +93,14 @@ func (rt *Runtime) netsearchIngest(ctx context.Context, kw string, engines []net
 		}
 		bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Second)
 		defer cancel()
-		if err := pgx.BeginFunc(bg, rt.Pool, func(tx pgx.Tx) error { return recordEngineRun(bg, tx, started, rep, len(cands), links, agg, o.New) }); err != nil {
+		if err := pgx.BeginFunc(bg, rt.Pool, func(tx pgx.Tx) error {
+			rep.Candidates = len(cands)
+			rep.New = o.New
+			if err := daily(bg, tx, "collect", e.ID(), rep.Language, rep.Category, false, rep, 0); err != nil {
+				return err
+			}
+			return recordEngineRun(bg, tx, started, rep, len(cands), links, agg, o.New)
+		}); err != nil {
 			o.Report.Error = "storage"
 		}
 		mu.Lock()
@@ -116,6 +138,12 @@ func recordEngineRun(bg context.Context, db jobs.Querier, started time.Time, rep
 		return err
 	}
 	if status == "failed" {
+		// One origin cannot put all other publishers into cooldown. The
+		// fetcher applies the normal shared per-host throttle and Retry-After.
+		if rep.Engine == "origin" {
+			_, err = db.Exec(bg, `UPDATE sources SET last_run_at=now(), last_error=$2, last_error_kind=$3, status='degraded', updated_at=now() WHERE id=$1`, src, rep.Error, zero)
+			return err
+		}
 		// Restrictions rest immediately. Other failures rest after three attempts: the engine rests (doubling, up to a day) like any source
 		_, err = db.Exec(bg, `UPDATE sources SET consecutive_failures=consecutive_failures+1, last_error=$2, last_error_kind=$3, last_run_at=now(),
 			status = CASE WHEN $4 OR consecutive_failures+1 >= 3 THEN 'cooldown' ELSE 'degraded' END,
@@ -152,6 +180,9 @@ func (a *harvestAdapter) Discover(ctx context.Context, env *sources.Env, mode st
 	if mode == "backfill" {
 		res.Done, res.ZeroReason = true, sources.ZeroNoUpdates
 		return res, nil
+	}
+	if err := a.rt.importBookCatalogs(ctx); err != nil {
+		res.Notes = append(res.Notes, "本机书目导入失败，请检查 CSV 格式")
 	}
 	n := a.perRun
 	if n <= 0 {
@@ -203,4 +234,4 @@ func (a *harvestAdapter) Discover(ctx context.Context, env *sources.Env, mode st
 }
 
 // topicFromTitle is the work name used as a harvesting keyword.
-func topicFromTitle(t string) string { return textsearch.WorkName(t) }
+func topicFromTitle(t string) string { return textsearch.HarvestTopic(t) }

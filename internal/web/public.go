@@ -66,7 +66,8 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	recent, err := s.list(ctx, Filter{Sort: "new", PerPage: 40, Public: true})
+	lang := s.displayLanguage(r)
+	recent, err := s.list(ctx, Filter{Sort: "language", Language: lang, PerPage: 40, Public: true})
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -77,7 +78,6 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st := s.st(ctx)
-	lang, _ := langOf(r)
 	o, _ := s.overview(ctx, st.CollectionPaused)
 	s.render(w, r, "home", "", map[string]any{
 		"Categories": cats, "Recent": distinctCards(recent.Cards, 18), "Updated": distinctCards(updated.Cards, 8), "Stats": s.libraryStats(ctx), "Providers": s.providers(ctx),
@@ -167,8 +167,12 @@ func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 	f.BrowseCategory = true
 	f.Public = true
 	f.Query = ""
+	f.Language = s.displayLanguage(r)
+	if v := r.URL.Query().Get("resource_lang"); v == "und" || validLanguage(v) {
+		f.ResourceLanguage = v
+	}
 	if f.Sort == "" {
-		f.Sort = "new"
+		f.Sort = "language"
 	}
 	l, err := s.list(ctx, f)
 	if err != nil {
@@ -181,7 +185,7 @@ func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 	}
 	members = publicMembers(members, s.st(ctx).HideAdult)
 	groups, tags := categoryOptions(s.facetGroups(ctx, section, members), otherTags(section, s.topTags(ctx, members)), section, r.URL.Query())
-	filtered := f.Tag != "" || f.Genre != "" || f.Region != "" || f.Year != "" || f.Format != "" ||
+	filtered := f.ResourceLanguage != "" || f.Tag != "" || f.Genre != "" || f.Region != "" || f.Year != "" || f.Format != "" ||
 		f.Provider != "" || f.Check != "" || f.Days > 0 || (top != nil && top.Slug != slug)
 	s.render(w, r, "list", name, map[string]any{"Heading": name, "Listing": l, "Top": top, "Providers": s.providers(ctx), "Slug": slug,
 		"Tags": tags, "Facets": groups, "Filtered": filtered})
@@ -370,6 +374,10 @@ func (s *Server) handleResource(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	if r.URL.Query().Has("task") && !s.roundDetail(w, r, v) {
+		s.notFound(w, r)
+		return
+	}
 	if v.Status == "merged" && v.MergedInto != nil {
 		http.Redirect(w, r, fmt.Sprintf("/r/%d", *v.MergedInto), http.StatusMovedPermanently)
 		return
@@ -422,6 +430,7 @@ func (s *Server) apiResources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := filterFromQuery(r.URL.Query())
+	f.Language = s.displayLanguage(r)
 	f.Public = true
 	l, err := s.list(r.Context(), f)
 	if err != nil {
@@ -508,4 +517,46 @@ func otherTags(section string, tags []string) []string {
 		out = append(out, t)
 	}
 	return out
+}
+
+// Cards opened from a round keep the same visibility boundary on the detail
+// page. An expired or foreign task must not fall back to all known mirrors.
+func (s *Server) roundDetail(w http.ResponseWriter, r *http.Request, v *ResourceView) bool {
+	q := r.URL.Query()
+	version, err := strconv.ParseInt(q.Get("v"), 10, 64)
+	if err != nil || version < 1 || v.Status != "published" {
+		return false
+	}
+	rows, err := s.Pool.Query(r.Context(), `SELECT e.link_id,max(e.observed_at)
+ FROM search_evidence e JOIN search_tasks t ON t.id=e.task_id JOIN resource_links l ON l.id=e.link_id
+ WHERE t.id=$1 AND t.principal=$2 AND t.scope='online' AND t.expires_at>now() AND $3<=t.result_version
+ AND e.version<=$3 AND l.resource_id=$4 AND l.status='active' GROUP BY e.link_id`, q.Get("task"), s.searchOwner(w, r), version, v.ID)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	allowed := make(map[int64]time.Time)
+	for rows.Next() {
+		var id int64
+		var observed time.Time
+		if rows.Scan(&id, &observed) != nil {
+			return false
+		}
+		allowed[id] = observed
+	}
+	if rows.Err() != nil {
+		return false
+	}
+	var current []LinkView
+	for _, link := range v.Links {
+		if seen, ok := allowed[link.ID]; ok && link.Status == "active" {
+			link.LastSeen = seen
+			link.Codes = nil
+			current = append(current, link)
+		}
+	}
+	v.Links = current
+	v.Occurrences = nil
+	w.Header().Set("Cache-Control", "private, no-store")
+	return len(current) > 0
 }

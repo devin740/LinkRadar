@@ -1,0 +1,223 @@
+{
+  "languages": {
+    "de": {
+      "book": [
+        "Hörbücher"
+      ],
+      "course": [
+        "Lehrbücher"
+      ],
+      "software": [
+        "freie Software"
+      ]
+    },
+    "en": {
+      "all": [
+        "public domain",
+        "creative commons"
+      ],
+      "book": [
+        "audiobooks"
+      ],
+      "course": [
+        "open textbooks"
+      ],
+      "dataset": [
+        "open data",
+        "machine learning dataset"
+      ],
+      "music": [
+        "classical music"
+      ],
+      "software": [
+        "ripgrep windows x86_64"
+      ]
+    },
+    "es": {
+      "book": [
+        "libros gratuitos",
+        "audiolibros"
+      ],
+      "dataset": [
+        "datos abiertos"
+      ]
+    },
+    "fr": {
+      "book": [
+        "livres audio"
+      ],
+      "course": [
+        "cours de français"
+      ],
+      "software": [
+        "logiciels libres"
+      ]
+    },
+    "global": {
+      "all": [
+        "Adobe",
+        "Python"
+      ],
+      "dataset": [
+        "OpenStreetMap"
+      ],
+      "music": [
+        "FLAC"
+      ],
+      "software": [
+        "Ubuntu",
+        "Debian",
+        "Linux ISO",
+        "Linux Mint",
+        "FreeBSD",
+        "LibreOffice",
+        "Ubuntu 24.04 arm64"
+      ],
+      "video": [
+        "4K",
+        "Big Buck Bunny",
+        "Sintel",
+        "Tears of Steel"
+      ]
+    },
+    "it": {
+      "book": [
+        "audiolibri",
+        "libri digitali"
+      ]
+    },
+    "ja": {
+      "book": [
+        "青空文庫",
+        "吾輩は猫である",
+        "夏目漱石"
+      ],
+      "course": [
+        "日本語講座"
+      ],
+      "dataset": [
+        "オープンデータ",
+        "機械学習 データセット"
+      ],
+      "software": [
+        "フリーソフト"
+      ]
+    },
+    "ko": {
+      "book": [
+        "전자책"
+      ],
+      "course": [
+        "한국어 강좌"
+      ],
+      "dataset": [
+        "공공 데이터"
+      ]
+    },
+    "pt": {
+      "book": [
+        "livros gratuitos"
+      ],
+      "dataset": [
+        "dados abertos"
+      ]
+    },
+    "ru": {
+      "book": [
+        "аудиокниги"
+      ],
+      "course": [
+        "учебники"
+      ],
+      "dataset": [
+        "открытые данные"
+      ]
+    },
+    "th": {
+      "book": [
+        "หนังสือเสียง"
+      ],
+      "course": [
+        "บทเรียน"
+      ],
+      "dataset": [
+        "ข้อมูลเปิด"
+      ]
+    },
+    "zh": {
+      "all": [
+        "漫画",
+        "源代码",
+        "论文",
+        "行业报告",
+        "设计素材",
+        "字体",
+        "模板"
+      ],
+      "book": [
+        "电子书",
+        "小说合集",
+        "有声书",
+        "电子书 EPUB",
+        "電子書",
+        "有聲書"
+      ],
+      "course": [
+        "考研",
+        "公务员",
+        "英语学习",
+        "编程教程",
+        "机器学习",
+        "教材",
+        "真题",
+        "公開課程"
+      ],
+      "dataset": [
+        "数据集",
+        "语料库",
+        "机器学习 数据集"
+      ],
+      "game": [
+        "PC 游戏",
+        "Switch 游戏",
+        "单机游戏"
+      ],
+      "music": [
+        "无损音乐"
+      ],
+      "software": [
+        "Windows 软件",
+        "Mac 软件",
+        "安卓 APP",
+        "办公软件",
+        "开源软件",
+        "开源模型"
+      ],
+      "video": [
+        "电影",
+        "电视剧",
+        "国产剧",
+        "美剧",
+        "韩剧",
+        "日剧",
+        "港剧",
+        "动漫",
+        "国漫",
+        "新番",
+        "综艺",
+        "纪录片",
+        "短剧",
+        "蓝光原盘",
+        "杜比视界",
+        "高分电影",
+        "动画电影",
+        "悬疑剧",
+        "古装剧",
+        "科幻电影",
+        "喜剧电影",
+        "纪录片 4K"
+      ]
+    }
+  },
+  "version": 1
+}

@@ -2,6 +2,8 @@ package crawler
 
 import (
 	"context"
+	"github.com/devin740/LinkRadar/internal/fetch"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -131,5 +133,33 @@ func TestSourcePageLanguage(t *testing.T) {
 	cs := pageCandidates(item{Host: "example.org", URL: base.String(), IsHome: true}, siteInfo{}, pageLinks(base, doc), m)
 	if len(cs) != 1 || cs[0].Title != "slownik" || cs[0].Meta.PageLanguage != "pl" || !downloadTarget(base, doc.Find("a").Last()) {
 		t.Fatal(cs)
+	}
+}
+
+func TestI11StructuredAttachments(t *testing.T) {
+	base, _ := url.Parse("https://www.stat.go.jp/works")
+	doc, _ := goquery.NewDocumentFromReader(strings.NewReader(`<script type="application/ld+json">{"name":"令和統計","distribution":[{"contentUrl":"report.pdf"},{"downloadUrl":"data.csv"},{"contentUrl":"download"},{"contentUrl":"login.pdf"},{"contentUrl":"privacy.pdf"},{"contentUrl":"bad.csv"},{"contentUrl":"expired.csv?signature=secret"},{"contentUrl":"https://other.invalid/data.csv"}]}</script>`))
+	calls := 0
+	got := pageLinks(base, doc, func(u *url.URL) *fetch.Response {
+		calls++
+		res := &fetch.Response{Status: 200, Body: []byte("a,b\n1,2"), ContentType: "text/csv"}
+		switch u.Path {
+		case "/report.pdf":
+			res.ContentType = "application/pdf"
+			res.Body = []byte("%PDF-1.4")
+		case "/download":
+			res.Header = http.Header{"Content-Disposition": {"attachment; filename=more.csv"}}
+		case "/bad.csv":
+			res.Body = []byte("<html>bad</html>")
+		}
+		return res
+	})
+	if calls != 4 || len(got) != 3 {
+		t.Fatal(calls, got)
+	}
+	for _, f := range got {
+		if f.Evidence != "verified_distribution" {
+			t.Fatal(f)
+		}
 	}
 }

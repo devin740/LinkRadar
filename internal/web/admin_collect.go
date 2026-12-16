@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/devin740/LinkRadar/internal/crawler"
+	"github.com/devin740/LinkRadar/internal/netsearch"
+	"github.com/jackc/pgx/v5"
 )
 
 // 采集设置: one page for everything that controls collection — the whole-web crawler, the
@@ -76,7 +78,7 @@ func (s *Server) adminCollect(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, "admin_collect", "采集设置", map[string]any{
 		"Crawler": byID["webcrawl"], "CC": eff, "Seeds": strings.Join(cc.CustomSeeds(), "\n"), "Exclude": strings.Join(cc.ExcludeHosts, "\n"),
-		"Builtin": len(crawler.DefaultSeeds), "GitHub": byID["github"], "Harvest": byID["netsearch"], "Topics": topics, "Engines": engines, "Sites": sites,
+		"SearxReady": netsearch.SearxReady(), "Builtin": len(crawler.DefaultSeeds), "GitHub": byID["github"], "Harvest": byID["netsearch"], "Topics": topics, "Engines": engines, "Sites": sites,
 	})
 }
 
@@ -119,8 +121,13 @@ func (s *Server) adminCollectUpdate(w http.ResponseWriter, r *http.Request) {
 			msg += "；忽略无效种子：" + strings.Join(bad, " ")
 		}
 	case "harvest":
+		lang := r.FormValue("topic_language")
+		if !validLanguage(lang) {
+			http.Error(w, "无效语言", 400)
+			return
+		}
 		topics := splitLinesKeep(r.FormValue("topics"))
-		b, _ := json.Marshal(map[string]any{"topics": topics, "topics_per_run": num("topics_per_run", 6, 1, 50)})
+		b, _ := json.Marshal(map[string]any{"topic_language": lang, "topics": topics, "topics_per_run": num("topics_per_run", 6, 1, 50)})
 		_, err = s.Pool.Exec(ctx, `UPDATE sources SET enabled=$1, interval_seconds=$2, config = config || $3::jsonb, updated_at=now() WHERE id='netsearch'`,
 			on("enabled"), num("interval_min", 15, 1, 1440)*60, string(b))
 	case "github":
@@ -135,15 +142,22 @@ func (s *Server) adminCollectUpdate(w http.ResponseWriter, r *http.Request) {
 		_, err = s.Pool.Exec(ctx, `UPDATE sources SET enabled=$1, config = config || $2::jsonb, updated_at=now() WHERE id='github'`, on("enabled"), string(b))
 	case "engines":
 		_, engines, _ := s.loadCollectSources(r)
-		for _, e := range engines {
-			if _, err = s.Pool.Exec(ctx, `UPDATE sources SET enabled=$2, updated_at=now() WHERE id=$1`, e.ID, on("engine_"+e.ID)); err != nil {
-				break
+		err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+			for _, e := range engines {
+				if _, err := tx.Exec(ctx, `UPDATE sources SET enabled=$2, updated_at=now() WHERE id=$1`, e.ID, on("engine_"+e.ID)); err != nil {
+					return err
+				}
 			}
-		}
-		if r.FormValue("reset_cooldown") == "1" {
-			_, err = s.Pool.Exec(ctx, `UPDATE sources SET cooldown_until=NULL, consecutive_failures=0, status='idle' WHERE kind='search'`)
-			msg = "已保存，并解除了所有引擎的冷却"
-		}
+			if _, err := tx.Exec(ctx, `UPDATE sources SET config=config || jsonb_build_object('external_search',$1::boolean), updated_at=now() WHERE id='netsearch'`, on("external_search")); err != nil {
+				return err
+			}
+			if r.FormValue("reset_cooldown") == "1" {
+				msg = "已保存，并解除了所有引擎的冷却"
+				_, err := tx.Exec(ctx, `UPDATE sources SET cooldown_until=NULL, consecutive_failures=0, status='idle' WHERE kind='search'`)
+				return err
+			}
+			return nil
+		})
 	case "sites":
 		_, _, sites := s.loadCollectSources(r)
 		for _, c := range sites {

@@ -78,12 +78,13 @@ func New(pool *pgxpool.Pool, cfg *config.Config) (*Server, error) {
 var funcs = template.FuncMap{
 	"intent": func() string { return randomHex(16) },
 	"number": number, "shortNum": shortNum,
-	"perOptions":    perOptions,
-	"languageColor": languageColor,
-	"size":          humanSize,
-	"ago":           ago,
-	"date":          func(t any) string { return fmtTime(t, "2006-01-02") },
-	"datetime":      func(t any) string { return fmtTime(t, "2006-01-02 15:04") },
+	"perOptions":        perOptions,
+	"resourceLanguages": func() []resourceLang { return resourceLangs },
+	"languageColor":     languageColor,
+	"size":              humanSize,
+	"ago":               ago,
+	"date":              func(t any) string { return fmtTime(t, "2006-01-02") },
+	"datetime":          func(t any) string { return fmtTime(t, "2006-01-02 15:04") },
 	"provider": func(p string) string {
 		if n, ok := linkid.ProviderNames[p]; ok {
 			return n
@@ -355,7 +356,13 @@ type page struct {
 	Nav                string // top navigation section: home | <top category slug> | sites | status
 	Year               int
 	L                  string // interface language
-	LangSet            bool   // chosen explicitly (cookie) rather than from the browser
+	ContentLanguage    string
+	HasNativeDHT       bool
+	ResourceLangs      []resourceLang
+	DisplayChoice      string
+	FirstVisit         bool
+	PrefCSRF           string
+	LangSet            bool // chosen explicitly (cookie) rather than from the browser
 	Langs              []i18n.Lang
 	JS                 map[string]string // translations for strings that scripts display
 	Menu               []MenuItem
@@ -365,7 +372,7 @@ type page struct {
 }
 
 // jsStrings are the texts app.js displays (translated per page into page.JS).
-var jsStrings = []string{"已切换到深色主题", "已切换到浅色主题", "已复制到剪贴板", "刚刚", "%d 分钟前", "%d 小时前", "数据更新于",
+var jsStrings = []string{"保存失败，请刷新后重试", "已切换到深色主题", "已切换到浅色主题", "已复制到剪贴板", "刚刚", "%d 分钟前", "%d 小时前", "数据更新于",
 	"结果刷新失败，请刷新结果", "该搜索已失效，请重新搜索",
 	"%d/%d 个来源正常", "Worker %d 个在线", "可用", "正在工作",
 	"合并 %d 个资源", "新增链接 %d 条", "已用 %d 秒"}
@@ -378,6 +385,9 @@ func langOf(r *http.Request) (string, bool) {
 	}
 	if l := i18n.Match(r.Header.Get("Accept-Language")); l != "" {
 		return l, false
+	}
+	if r.Header.Get("Accept-Language") != "" {
+		return "en", false
 	}
 	return i18n.Source, false
 }
@@ -415,6 +425,23 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, tit
 	}
 	p.Repo = RepoURL
 	p.Version = version.Version
+	p.ContentLanguage = contentPreference(r)
+	if name == "home" || name == "search" {
+		_ = s.Pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT FROM sources WHERE id='native-dht') OR EXISTS(SELECT FROM link_occurrences WHERE source_id='native-dht')`).Scan(&p.HasNativeDHT)
+	}
+	p.ResourceLangs = resourceLangs
+	p.DisplayChoice = s.displayChoice(r)
+	if r.URL.Path == "/admin/settings" {
+		p.DisplayChoice = s.st(r.Context()).ResourceLanguage
+	}
+	if !strings.HasPrefix(r.URL.Path, "/admin") {
+		_, err := r.Cookie("lr-guided")
+		p.FirstVisit = err != nil && !s.st(r.Context()).Guided && (r.URL.Path == "/" || strings.HasPrefix(r.URL.Path, "/c/"))
+		if a := s.currentAdmin(r); a != nil && !a.MustChange {
+			p.PrefCSRF = a.CSRF
+		}
+		w.Header().Set("Cache-Control", "private, no-store")
+	}
 	p.ViewHome, p.ViewList = "list", "grid" // home reads best as a list, category pages as a grid
 	if c, err := r.Cookie("lr-view-home"); err == nil && (c.Value == "list" || c.Value == "grid") {
 		p.ViewHome = c.Value
@@ -473,6 +500,8 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /{$}", s.handleHome)
 	mux.HandleFunc("GET /lang", s.handleLang)
+	mux.HandleFunc("POST /preferences", s.preferences)
+	mux.HandleFunc("POST /admin/preferences", s.requireAdmin(s.preferences))
 	mux.HandleFunc("GET /c/{slug}", s.handleCategory)
 	mux.HandleFunc("GET /sites", s.handleSites)
 	mux.HandleFunc("GET /sites/{id}", s.handleSite)

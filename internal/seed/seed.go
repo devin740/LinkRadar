@@ -40,7 +40,7 @@ func defaults() []src {
 		{ID: "nyaa-rss", Kind: "rss", Name: "Nyaa RSS（磁力，默认关闭）", BaseURL: "https://nyaa.si", Caps: []string{"rss", "latest"},
 			Config: map[string]any{"feed_url": "https://nyaa.si/?page=rss", "hosts": []string{"nyaa.si"}, "category_hint": "动漫"}, Enabled: false, Interval: 1800, ReqMS: 5000, Pages: 1, Items: 0, Timeout: 30, Cooldown: 3600},
 		// keyword harvesting through the aggregate search (topics: extra operator keywords)
-		{ID: "netsearch", Kind: "netsearch", Name: "网盘聚合搜索 · 关键词采集", BaseURL: "", Caps: []string{"search", "detail"},
+		{ID: "netsearch", Kind: "netsearch", Name: "LinkRadar · 关键词采集", BaseURL: "", Caps: []string{"search", "detail"},
 			Config: map[string]any{"topics": []string{}, "topics_per_run": 6}, Enabled: true, Interval: 900, ReqMS: 1000, Pages: 1, Items: 0, Timeout: 60, Cooldown: 1800},
 		// whole-web crawler: per-host spacing 3 s, 16 parallel workers, 3000 pages per run
 		{ID: "webcrawl", Kind: "webcrawl", Name: "全网爬虫（网站发现 + 资源链接）", BaseURL: "", Caps: []string{"crawl", "discover", "detail", "directory"},
@@ -49,7 +49,7 @@ func defaults() []src {
 	}
 	if sources.NativeDHTEnabled() {
 		out = append(out, src{ID: "native-dht", Kind: "native_dht", Name: "BitTorrent DHT · 原生元数据", Caps: []string{"latest"}, Config: map[string]any{},
-			Enabled: true, Interval: 60, ReqMS: 125, Pages: 12, Items: 4, Timeout: 50, Cooldown: 300, Concurrency: 1})
+			Enabled: true, Interval: 60, ReqMS: 125, Pages: 24, Items: 32, Timeout: 50, Cooldown: 300, Concurrency: 1})
 	}
 	// The optional local service is never inferred from a crawled URL.
 	if strings.TrimSpace(os.Getenv("LR_BITMAGNET_URL")) != "" {
@@ -77,11 +77,13 @@ func defaults() []src {
 	// one source per aggregate-search engine: enabled/disabled, health and runs per website
 	for _, e := range netsearch.All() {
 		prefix := "网盘搜索 · "
-		if e.ID() == "xcili" || e.ID() == "lemonto" || e.ID() == "nyaa" {
+		if netsearch.International(e.ID()) {
+			prefix = "开放资源 · "
+		} else if e.ID() == "xcili" || e.ID() == "lemonto" || e.ID() == "nyaa" {
 			prefix = "磁力搜索 · "
 		}
 		out = append(out, src{ID: netsearch.SourceID(e.ID()), Kind: "search", Name: prefix + e.Name(), BaseURL: e.Home(),
-			Caps: []string{"search"}, Config: map[string]any{}, Enabled: true, Interval: 86400, ReqMS: 400, Pages: 1, Timeout: 30, Cooldown: 1800})
+			Caps: []string{"search"}, Config: map[string]any{}, Enabled: e.ID() == "origin", Interval: 86400, ReqMS: 400, Pages: 1, Timeout: 30, Cooldown: 1800})
 	}
 	return out
 }

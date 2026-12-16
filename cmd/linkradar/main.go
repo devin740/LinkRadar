@@ -31,6 +31,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/devin740/LinkRadar/internal/config"
+	"github.com/devin740/LinkRadar/internal/crawler"
 	"github.com/devin740/LinkRadar/internal/db"
 	"github.com/devin740/LinkRadar/internal/ingest"
 	"github.com/devin740/LinkRadar/internal/observe"
@@ -57,6 +58,21 @@ func main() {
 		err = runWeb(ctx, cfg)
 	case "worker":
 		err = runWorker(ctx, cfg)
+	case "repair-catalog":
+		if len(args) != 1 {
+			usage()
+			os.Exit(2)
+		}
+		pool, e := connect(ctx, cfg)
+		if e != nil {
+			fatal(e)
+		}
+		var n int
+		n, err = crawler.RepairCatalog(ctx, pool, args[0], os.Stdin)
+		pool.Close()
+		if err == nil {
+			slog.Info("catalog titles repaired", "count", n)
+		}
 	case "migrate":
 		err = runMigrate(ctx, cfg)
 	case "admin":
@@ -90,7 +106,7 @@ func logLevel() slog.Level {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: linkradar <web|worker|migrate|admin|check|observe|demo-load|version>")
+	fmt.Fprintln(os.Stderr, "usage: linkradar <web|worker|migrate|repair-catalog URL|admin|check|observe|demo-load|version>")
 }
 
 func fatal(err error) {
@@ -183,6 +199,11 @@ func runMigrate(ctx context.Context, cfg *config.Config) error {
 		slog.Info("rebuilt missing search vectors", "resources", fixed)
 	}
 
+	if n, err := ingest.IndexLanguages(ctx, pool); err != nil {
+		return fmt.Errorf("index resource languages: %w", err)
+	} else if n > 0 {
+		slog.Info("indexed resource languages", "count", n)
+	}
 	pass := cfg.BootstrapPasswd
 	if pass == "" {
 		pass = genPassword()

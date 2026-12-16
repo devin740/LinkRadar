@@ -151,6 +151,11 @@ func (p *Pipeline) IngestTx(ctx context.Context, tx pgx.Tx, c Candidate) (ItemRe
 	seen := map[string]bool{}
 	for _, cl := range c.Links {
 		l, err := linkid.Parse(cl.URI)
+		if err != nil && cl.VerifiedAttachment {
+			if att, ok := linkid.AttachmentIdentity(cl.URI); ok {
+				l, err = att, nil
+			}
+		}
 		if err != nil {
 			res.RejectedLinks = append(res.RejectedLinks, truncate(cl.URI, 200))
 			continue
@@ -183,6 +188,8 @@ func (p *Pipeline) IngestTx(ctx context.Context, tx pgx.Tx, c Candidate) (ItemRe
 			c.Title = "未命名资源"
 		}
 	}
+	// Never trust a profile supplied via import JSON.
+	c.Meta.Profile = c.VerifiedProfile
 	inferFileMetadata(&c.Meta, links)
 	sort.Slice(links, func(i, j int) bool {
 		return links[i].l.Provider+links[i].l.Identity < links[j].l.Provider+links[j].l.Identity
@@ -291,6 +298,12 @@ func (p *Pipeline) ingestTx(ctx context.Context, tx pgx.Tx, eng *classify.Engine
 		}
 	}
 
+	// Do not redetect on every duplicate or replace the language with
+	// a mirror's description when the displayed text will not change.
+	if resourceID == 0 || (ownPage && c.UpdateExisting) {
+		c.Meta.TextLanguage = textsearch.ProseLanguage(truncate(c.Title+" "+c.Description, 700))
+	}
+	c.Meta.languageHints(c.Title)
 	metaJSON, _ := json.Marshal(c.Meta)
 	created := false
 	if resourceID == 0 {
@@ -341,6 +354,12 @@ func (p *Pipeline) ingestTx(ctx context.Context, tx pgx.Tx, eng *classify.Engine
 	changed := false
 	if !created {
 		newMeta := mergeMeta(curMeta, c.Meta, ownPage && c.UpdateExisting)
+		if locked("meta") {
+			newMeta = curMeta
+		}
+		if locked("language") || locked("languages") || locked("title") {
+			newMeta.TextLanguage, newMeta.PageLanguage, newMeta.TitleLanguage, newMeta.Languages = curMeta.TextLanguage, curMeta.PageLanguage, curMeta.TitleLanguage, curMeta.Languages
+		}
 		nm, _ := json.Marshal(newMeta)
 		// Compare canonical Go encodings (jsonb reorders keys/whitespace, so raw bytes differ).
 		om, _ := json.Marshal(curMeta)
@@ -396,15 +415,20 @@ func (p *Pipeline) ingestTx(ctx context.Context, tx pgx.Tx, eng *classify.Engine
 			if pl.l.Provider == linkid.Magnet {
 				checkState = "unsupported" // HTTP share checks never apply to magnets
 			}
-			err := tx.QueryRow(ctx, `INSERT INTO resource_links (resource_id, provider, identity, canonical_url, raw_uri, magnet, status, check_state)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-				ON CONFLICT (provider, identity) DO UPDATE SET last_seen_at=now() RETURNING id`,
-				resourceID, pl.l.Provider, pl.l.Identity, pl.l.Canonical, truncate(pl.l.Raw, 4000), nullJSON(magnetJSON), linkStatus, checkState).Scan(&linkID)
+			var inserted bool
+			err := tx.QueryRow(ctx, `INSERT INTO resource_links (resource_id, provider, identity, canonical_url, raw_uri, magnet, status, check_state,harvest_engine,harvest_lang)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,nullif($9,''),nullif($10,''))
+ ON CONFLICT (provider, identity) DO UPDATE SET last_seen_at=now() RETURNING id,(xmax=0)`,
+				resourceID, pl.l.Provider, pl.l.Identity, pl.l.Canonical, truncate(pl.l.Raw, 4000), nullJSON(magnetJSON), linkStatus, checkState, c.HarvestEngine, c.HarvestLanguage).Scan(&linkID, &inserted)
 			if err != nil {
 				return false, fmt.Errorf("upsert link: %w", err)
 			}
-			res.NewLinks++
-			changed = true
+			if inserted {
+				res.NewLinks++
+				changed = true
+			} else {
+				res.KnownLinks++
+			}
 		}
 		if pl.l.Provider == linkid.Magnet && c.Meta.Upstream != "" {
 			ts := map[string]any{"source": c.Meta.Upstream}
@@ -458,7 +482,7 @@ func (p *Pipeline) ingestTx(ctx context.Context, tx pgx.Tx, eng *classify.Engine
 	rows.Close()
 	sort.Strings(hints)
 	hints = uniq(hints)
-	in := classify.Input{Title: title, Description: desc, SourceHints: hints, UpstreamType: curMeta.UpstreamType, Files: curMeta.Files}
+	in := classify.Input{Title: title, Description: desc, SourceHints: hints, UpstreamType: curMeta.UpstreamType, Files: curMeta.Files, Profile: curMeta.Profile}
 	// A second source can add a category hint even when the link is already
 	// known. ApplyClassification skips duplicate evidence using the input hash.
 	if created || changed || c.SourceCategory != "" {
@@ -540,6 +564,7 @@ func mergeMeta(cur, in Meta, authoritative bool) Meta {
 	}
 	useFiles := func(dst *Meta, src Meta) {
 		dst.Files, dst.FilesCount, dst.FilesStatus, dst.Size = src.Files, src.FilesCount, src.FilesStatus, src.Size
+		dst.Profile = src.Profile
 		dst.Upstream, dst.MetadataFetchedAt = src.Upstream, src.MetadataFetchedAt
 	}
 	if verified(in) {
@@ -547,8 +572,12 @@ func mergeMeta(cur, in Meta, authoritative bool) Meta {
 	} else if authoritative && verified(cur) {
 		useFiles(&in, cur)
 	}
+	for _, e := range in.Languages {
+		cur.Languages = addLanguage(cur.Languages, e)
+	}
 	if authoritative {
 		out := in
+		out.Languages = cur.Languages
 		if out.PageLanguage == "" {
 			out.PageLanguage = cur.PageLanguage
 		}
@@ -688,10 +717,17 @@ func UpdateSearchVector(ctx context.Context, tx pgx.Tx, resourceID int64) error 
 	if err := tx.QueryRow(ctx, `SELECT title, description, tags, meta FROM resources WHERE id=$1`, resourceID).Scan(&title, &desc, &tags, &meta); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(ctx, `INSERT INTO resource_languages(resource_id,codes) VALUES($1,$2)
+	ON CONFLICT(resource_id) DO UPDATE SET codes=excluded.codes WHERE resource_languages.codes IS DISTINCT FROM excluded.codes`, resourceID, languageCodes(title, meta)); err != nil {
+		return err
+	}
 	tt := textsearch.DocTokens(title + " " + strings.Join(tags, " "))
 	// File names are useful for searching collections, but must not swamp
 	// the title, tags or the database's vector size limit.
 	var b strings.Builder
+	if meta.Profile != nil {
+		b.WriteString(" " + meta.Profile.Representative + " ")
+	}
 	for _, f := range meta.Files {
 		if b.Len() >= 12000 {
 			break

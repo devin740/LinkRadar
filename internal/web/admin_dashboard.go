@@ -30,7 +30,7 @@ func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request) {
 	_ = s.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE state='pending'), count(*) FILTER (WHERE state='failed') FROM staged_items`).Scan(&staged.Pending, &staged.Failed)
 	pending, migrationErr := db.Pending(ctx, s.Pool)
 	var engines int
-	engineErr := s.Pool.QueryRow(ctx, `SELECT count(*) FROM sources WHERE kind='search' AND enabled AND coalesce(cooldown_until<=now(),true)`).Scan(&engines)
+	engineErr := s.Pool.QueryRow(ctx, `SELECT count(*) FROM enabled_search_sources WHERE coalesce(cooldown_until<=now(),true)`).Scan(&engines)
 	s.render(w, r, "admin_dashboard", "仪表盘", map[string]any{
 		"Migrated": migrationErr == nil && len(pending) == 0, "Engines": engines, "Known": engineErr == nil, "O": o, "Detail": s.detail(ctx), "Windows": []WindowStats{s.windowStats(ctx, "最近 24 小时", 24*time.Hour), s.windowStats(ctx, "最近 7 天", 7*24*time.Hour)},
 		"Events": s.recentEvents(ctx, 12), "Staged": staged, "Settings": st,

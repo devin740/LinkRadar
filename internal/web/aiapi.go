@@ -87,7 +87,8 @@ func (s *Server) aiAllowed(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (s *Server) aiSearch(ctx context.Context, r *http.Request, query, category, provider string, days, limit int) ([]aiResource, int, error) {
-	f := Filter{Query: query, Category: category, Provider: provider, Days: days, PerPage: max(1, min(limit, 50)), Page: 1, Public: true}
+	lang, _ := langOf(r)
+	f := Filter{Language: lang, Query: query, Category: category, Provider: provider, Days: days, PerPage: max(1, min(limit, 50)), Page: 1, Public: true}
 	if query == "" {
 		f.Sort = "new"
 	}

@@ -51,3 +51,70 @@ func TestBootstrapCooldown(t *testing.T) {
 		t.Fatal(err, ok)
 	}
 }
+
+func TestHarvestScriptRotation(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.New(t)
+	rt := New(db, &config.Config{})
+	for _, term := range []string{"Ubuntu", "한국어", "书籍", "教程", "音乐", "电影", "课程", "软件"} {
+		if _, err := db.Exec(ctx, `INSERT INTO harvest_topics(query_key,keyword,origin,pack_version) VALUES ($1,$2,'seed',1)`, topicKey(term), term); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := rt.pickHarvestTopics(ctx, 3, nil)
+	if err != nil || len(got) != 3 {
+		t.Fatal(got, err)
+	}
+	seen := map[string]bool{}
+	for _, kw := range got {
+		seen[kw] = true
+		rt.harvestDone(ctx, kw, 0)
+	}
+	if !seen["Ubuntu"] || !seen["한국어"] {
+		t.Fatal(got)
+	}
+	next, err := rt.pickHarvestTopics(ctx, 1, []string{"manual"})
+	if err != nil || len(next) != 1 || next[0] != "manual" {
+		t.Fatal(next, err)
+	}
+}
+
+func TestPackUpgrade(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.New(t)
+	rt := New(db, &config.Config{})
+	_, err := db.Exec(ctx, `INSERT INTO harvest_topics(query_key,keyword,origin,enabled) VALUES ('legacy','legacy','seed',true),('ubuntu','Ubuntu','seed',false),('debian','Debian','manual',true)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.seedHarvestTopics(ctx)
+	rt.seedHarvestTopics(ctx)
+	got, e := rt.pickHarvestTopics(ctx, 150, []string{"Debian"})
+	if e != nil || len(got) != len(topics)-1 || got[0] != "Debian" {
+		t.Fatalf("%v %d %v", e, len(got), got)
+	}
+	for _, kw := range got {
+		if kw == "legacy" || kw == "Ubuntu" {
+			t.Fatal(kw)
+		}
+	}
+}
+
+func TestInstanceLanguageKeepsOtherHarvestTopics(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.New(t)
+	rt := New(db, &config.Config{})
+	st := rt.Settings.Get(ctx)
+	st.ResourceLanguage = "ja"
+	if _, err := rt.Settings.Save(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO harvest_topics(query_key,keyword,origin,lang,pack_version) VALUES
+ ('algebra','algebra','seed','en',1), ('数学','数学','seed','zh',1), ('代数学','代数学','seed','ja',1), ('算法','算法','seed','zh',1)`); err != nil {
+		t.Fatal(err)
+	}
+	got, err := rt.pickHarvestTopics(ctx, 3, nil)
+	if err != nil || len(got) != 3 || got[0] != "代数学" || (got[1] != "algebra" && got[2] != "algebra") {
+		t.Fatalf("unexpected language rotation %v %v", got, err)
+	}
+}

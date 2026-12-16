@@ -16,6 +16,8 @@ import (
 )
 
 type Settings struct {
+	ResourceLanguage string `json:"resource_language"`
+	Guided           bool   `json:"guided"`
 	// 站点
 	SiteName        string `json:"site_name"`
 	Tagline         string `json:"tagline"`

@@ -3,6 +3,7 @@ package textsearch
 import (
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 var (
@@ -103,4 +104,61 @@ func NameKey(title string) string {
 		}
 	}
 	return strings.Join(strings.Fields(Normalize(n)), "")
+}
+
+var sensitive = regexp.MustCompile(`(?i)(?:https?[:/]|://|www\.|magnet:|ed2k:|bt[im]h:|提取码|访问码|解压码|密[码碼]|password|passcode|access[_ -]?code|api[_ -]?key|提取[碼码]|解壓碼|bearer\s|secret|token|pwd\s*[:=]|[?&=]|(?:^|\s)[\da-f]{32,128}(?:\s|$)|[\w.-]+\.[a-z]{2,}/)`)
+
+// SensitiveKeyword applies the same exclusion to interactive searches and
+// automatically derived titles before any of the words leave this instance.
+func SensitiveKeyword(s string) bool {
+	return sensitive.MatchString(strings.Join(strings.Fields(Normalize(s)), " "))
+}
+
+var topicSep = regexp.MustCompile(`[._\s]+`)
+var topicNoise = regexp.MustCompile(`[\[【(（/|｜:：,，·]`)
+
+// HarvestTopic preserves words in international titles without changing the
+// key used to merge, classify or vote on existing works.
+func HarvestTopic(title string) string {
+	if SensitiveKeyword(title) || strings.ContainsAny(title, "@\\") {
+		return ""
+	}
+	if m := reBookTitle.FindStringSubmatch(title); m != nil {
+		title = m[1]
+	}
+	title = strings.TrimSpace(title)
+	for {
+		tag := reLeadTag.FindString(title)
+		if tag == "" {
+			break
+		}
+		title = title[len(tag):]
+	}
+	if i := releaseSuffix.FindStringIndex(title); i != nil {
+		title = title[:i[0]]
+	}
+	if i := topicNoise.FindStringIndex(title); i != nil {
+		title = title[:i[0]]
+	}
+	t := strings.Trim(topicSep.ReplaceAllString(title, " "), " -!！?？")
+	if reHasCJK.MatchString(t) && !strings.ContainsFunc(t, func(r rune) bool { return unicode.In(r, unicode.Hiragana, unicode.Katakana, unicode.Hangul) }) {
+		return WorkName(t)
+	}
+	if len([]rune(t)) > 60 || len(strings.Fields(t)) > 10 {
+		return ""
+	}
+	letters := 0
+	for _, r := range t {
+		if unicode.IsLetter(r) {
+			letters++
+			continue
+		}
+		if !unicode.IsDigit(r) && !unicode.IsMark(r) && !strings.ContainsRune(" -'’+", r) {
+			return ""
+		}
+	}
+	if letters < 2 || (letters < 3 && !strings.ContainsFunc(t, isCJK)) {
+		return ""
+	}
+	return t
 }

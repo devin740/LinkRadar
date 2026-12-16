@@ -63,7 +63,7 @@ func (rt *Runtime) handleClassifyModel(ctx context.Context, j *jobs.Job) (Outcom
 	if rows != nil {
 		rows.Close()
 	}
-	in := classify.Input{Title: title, Description: desc, SourceHints: hints, UpstreamType: meta.UpstreamType, Files: meta.Files}
+	in := classify.Input{Title: title, Description: desc, SourceHints: hints, UpstreamType: meta.UpstreamType, Files: meta.Files, Profile: meta.Profile}
 	hash := classify.HashInput(in)
 	version := rt.LLM.Version()
 	var res llm.Result
@@ -208,7 +208,7 @@ func (rt *Runtime) handleReclassify(ctx context.Context, j *jobs.Job) (Outcome, 
 				return err
 			}
 			lockCat, lockTags := contains(locks, "category"), contains(locks, "tags")
-			_, err = ingest.ApplyClassification(ctx, tx, eng, id, classify.Input{Title: title, Description: desc, SourceHints: hints, UpstreamType: meta.UpstreamType, Files: meta.Files}, lockCat, lockTags, false)
+			_, err = ingest.ApplyClassification(ctx, tx, eng, id, classify.Input{Title: title, Description: desc, SourceHints: hints, UpstreamType: meta.UpstreamType, Files: meta.Files, Profile: meta.Profile}, lockCat, lockTags, false)
 			if err != nil {
 				return err
 			}

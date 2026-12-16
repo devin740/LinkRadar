@@ -2,14 +2,16 @@
 {{with .Data}}
 <header class="search-hero">
   <h1 class="sr">{{t "资源搜索"}}</h1>
-  <form class="search-box" action="/search" method="post" role="search"><input type="hidden" name="request_id" value="{{intent}}">
+  <form class="search-box" action="/search" method="post" role="search" id="lr-search-form"><input type="hidden" name="request_id" value="{{intent}}">
     <label class="sr" for="sq">{{t "搜索资源"}}</label>
     {{template "icon-search"}}
     <input id="sq" type="search" name="q" value="{{.Filter.Query}}" placeholder="{{t "输入片名、软件名、课程名…"}}" maxlength="4096" autocomplete="off">
     {{range $k := (list "cat" "provider" "check" "days" "sort" "genre" "region" "year" "tag" "fmt" "per_page")}}{{if $.Query.Get $k}}<input type="hidden" name="{{$k}}" value="{{$.Query.Get $k}}">{{end}}{{end}}
     <button type="submit" class="primary">{{t "搜索"}}</button>
   </form>
-  {{if .OnlineSearch}}<p class="search-hint left"><span class="hint-live" aria-hidden="true"></span>{{t "联网时，本站会将关键词发送至已启用的搜索来源。"}}</p>{{end}}
+  {{template "indexSearch" $}}
+  {{template "contentLanguage" .Online.Preference}}
+  {{if .OnlineSearch}}<p class="search-hint left"><span class="hint-live" aria-hidden="true"></span>{{t "联网搜索会复查公开原页。只有管理员授权的外部搜索服务会收到关键词。"}}</p>{{end}}
   {{if .Hot}}{{if not .Filter.Query}}<div class="hot"><span class="faint">{{t "热门搜索"}}</span>{{range .Hot}}<form action="/search" method="post"><input type="hidden" name="request_id" value="{{intent}}"><button class="chip" name="q" value="{{.}}">{{.}}</button></form>{{end}}</div>{{end}}{{end}}
 {{if .SaveCSRF}}<form action="/admin/saved" method="post"><input type="hidden" name="csrf" value="{{.SaveCSRF}}"><input type="hidden" name="q" value="{{.Filter.Query}}">
 {{range $k := (list "cat" "provider" "check" "genre" "region" "year" "tag" "fmt")}}{{if $.Query.Get $k}}<input type="hidden" name="{{$k}}" value="{{$.Query.Get $k}}">{{end}}{{end}}
@@ -29,6 +31,8 @@
   {{template "commonfacets" (dict_filters "" $ false false)}}
 </section>
 
+{{if .Online.References}}<details class="lr-refs"><summary>{{t "参考资料（非下载）"}} · {{len .Online.References}}</summary>
+{{range .Online.References}}<p><a href="{{.Page}}" rel="noopener noreferrer nofollow">{{.Title}}</a> {{if .Variant}}{{t "跨语言别名"}}{{end}} <small>{{.Rights}}</small></p>{{end}}</details>{{end}}
 {{if .Online.Note}}
 <div class="live-search is-on" id="live-search" role="status" aria-live="polite">
  <span id="ls-text">{{t .Online.Note}}</span>

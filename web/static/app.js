@@ -16,6 +16,47 @@
     document.cookie = "lr-per-page=" + input.value + "; path=/; max-age=31536000; samesite=lax";
     input.form.requestSubmit();
   });
+  var welcome = $("#lr-welcome");
+  if (welcome && welcome.showModal) {
+    var prefForm = $("form", welcome);
+    var showPrefs = function () {
+      prefForm.reset();
+      welcome.showModal();
+      $("select", welcome).focus();
+    };
+    var openPrefs = $("[data-open-preferences]");
+    if (openPrefs) openPrefs.addEventListener("click", function () {
+      openPrefs.closest("details").open = false;
+      showPrefs();
+    });
+    var cancelPrefs = $("[data-dismiss]", welcome);
+    if (cancelPrefs) cancelPrefs.addEventListener("click", function () { welcome.close(); });
+    if (welcome.hasAttribute("data-first-visit")) {
+      welcome.addEventListener("cancel", function (e) {
+        e.preventDefault();
+        prefForm.requestSubmit($("[name=skip]", welcome));
+      });
+      showPrefs();
+    }
+    prefForm.addEventListener("submit", async function (e) {
+      e.preventDefault();
+      var data = new FormData(prefForm);
+      if (e.submitter && e.submitter.name === "skip") data.set("skip", "1");
+      var submit = $(".primary", welcome);
+      submit.disabled = true;
+      try {
+        var response = await fetch(prefForm.action, {
+          method: "POST", body: new URLSearchParams(data), headers: {"Accept": "application/json"}
+        });
+        if (response.status !== 204) throw new Error("preferences");
+        location.reload();
+      } catch (err) {
+        $(".pref-note", welcome).textContent = T("保存失败，请刷新后重试");
+        submit.disabled = false;
+      }
+    });
+  }
+
   function revealIcon(img) {
     if (img.matches && img.matches(".lr-avatar img") && img.naturalWidth) img.classList.add("ready");
   }
@@ -361,10 +402,12 @@
     $$('input[name="request_id"]').forEach(function (field) {
       field.value = Array.from(crypto.getRandomValues(new Uint8Array(16)), function (n) { return n.toString(16).padStart(2, "0"); }).join("");
     });
-    if (root) syncRound();
+    if (root && (root.dataset.task || root.dataset.scope === "offline")) syncRound();
   });
   if (!root || !input || (!root.dataset.task && root.dataset.scope !== "offline")) return;
   input.addEventListener("input", function () { changed = true; });
+  var content = $("#lr-content");
+  if (content) content.addEventListener("change", function () { changed = true; });
   function showError(msg, clear) {
     if (clear) root.replaceChildren();
     root.hidden = false;

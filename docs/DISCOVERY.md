@@ -75,15 +75,15 @@ LinkRadar 把网页与订阅、原生 DHT、自建 bitmagnet 分成独立来源�
 
 ```sh
 docker compose run --rm --no-deps migrate
-docker compose up -d --no-deps worker
+docker compose up -d --no-deps web worker
 ```
 
 在后台可暂停或恢复该来源。关闭环境开关并重建 worker 会阻止后续原生 DHT 请求，已入库记录保留。DHT 使用直连 IPv4 UDP 和 TCP，节点及对端可见服务器的公网出口 IP。无需映射入站端口。网页代理设置对该通道无效。可选变量 `LR_DHT_BOOTSTRAP` 可替换自动解析的引导节点，最多 8 个逗号分隔的公网 IPv4 与端口组合，格式为 `IP:port`，端口须在 1024 到 65535 之间。固定地址可能过期。
 
-- 默认每分钟调度，单轮限时 50 秒、最多 100 个 UDP 请求，发包间隔 125 毫秒。每轮默认采样 12 个节点、查找 4 个哈希。已启用原生 DHT 且有后台工作线程时，单独运行一条任务队列，网页长任务不会占用它。全局暂停、来源开关、租约和冷却仍生效。
-- 采样、对端查找和元数据获取分阶段处理。参考 bitmagnet 的 [哈希筛选](https://github.com/bitmagnet-io/bitmagnet/blob/e31b30d7351c269dc801876f92ebc59d31fee545/internal/dhtcrawler/infohash_triage.go) 和 [向采样节点查询对端](https://github.com/bitmagnet-io/bitmagnet/blob/e31b30d7351c269dc801876f92ebc59d31fee545/internal/dhtcrawler/get_peers.go)。每批最多 6 个哈希，按事务 ID 和来源地址匹配回复，优先询问提供哈希的节点，对端不足时再查询邻近节点。UDP 查找可与前一批的 TCP 请求重叠。
-- `page_budget` 最多 32 个采样节点，`item_budget` 最多 16 个哈希。每个节点每轮最多接收 12 个新哈希，遵守其采样间隔。新采样队列上限 64，每个哈希失败后最多重试一次，重试积压只保留一轮查找额度。最多 3 个哈希并行获取元数据，每个哈希最多尝试 4 个对端、同时连接 2 个。共享 TCP 拨号时钟，间隔至少 200 毫秒。
-- `crawl_runs.stats.notes` 中，`hashes` 为本轮新采样数，`queued` 为剩余排队数，`lookups` 含重试，`with_peers` 是找到对端的哈希数，`verified` 是校验通过的元数据数，`expired` 为超出重试额度而丢弃的记录。对照 `staged_items` 的处理状态和 `link_occurrences` 的去重链接数核实入库。单轮无新增可能由对端离线、元数据不可用或采样冷却引起。
+- 新建来源默认每分钟调度，单轮限时 50 秒、最多 128 个 UDP 请求，发包间隔 125 毫秒。每轮默认采样 24 个节点、查找 32 个哈希。升级保留已保存的预算，可在后台调整。已启用原生 DHT 且有后台工作线程时，单独运行一条任务队列，网页长任务不会占用它。全局暂停、来源开关、租约和冷却仍生效。
+- 采样、对端查找和元数据获取分阶段处理。参考 bitmagnet 的 [哈希筛选](https://github.com/bitmagnet-io/bitmagnet/blob/e31b30d7351c269dc801876f92ebc59d31fee545/internal/dhtcrawler/infohash_triage.go) 和 [向采样节点查询对端](https://github.com/bitmagnet-io/bitmagnet/blob/e31b30d7351c269dc801876f92ebc59d31fee545/internal/dhtcrawler/get_peers.go)。每批最多 16 个哈希，按事务 ID 和来源地址匹配回复，优先询问提供哈希的节点，首次没有结果时留入重试队列查询邻近节点。收到对端即开始 TCP 验证。30 分钟内可复用最多 96 个已应答节点。
+- `page_budget` 最多 64 个采样节点，`item_budget` 最多 64 个哈希。UDP 请求上限取 100 和哈希预算四倍的较大值。每个节点每轮最多接收 24 个新哈希，遵守其采样间隔。新采样队列上限 160，每个哈希失败后最多重试一次，重试积压只保留一轮查找额度。最多 8 个哈希并行获取元数据，每个哈希最多尝试 4 个对端、同时连接 2 个。共享 TCP 拨号时钟，间隔至少 200 毫秒。
+- `crawl_runs.stats.notes` 中，`hashes` 为本轮新采样数，`queued` 为剩余排队数，`lookups` 含重试，`with_peers` 是找到对端的哈希数，`verified` 是校验通过的元数据数，`expired` 为超出重试额度而丢弃的记录。`reused` 记录复用的路由数，`sampler_hits` 记录采样节点直接返回对端的哈希数。`udp_timeouts`、`tcp_timeouts`、`io_errors` 和 `invalid_meta` 分别统计 UDP 超时、TCP 超时、读写错误和元数据校验失败。对照 `staged_items` 的处理状态和 `link_occurrences` 的去重链接数核实入库。单轮无新增可能由对端离线、元数据不可用或采样冷却引起。
 - 种子名称、备用名称及完整路径在入库前检查高风险标记，包括超过索引展示上限的路径。名称规则存在漏报和误报，不能替代人工审核。面向公众部署时建议关闭自动发布并审核新资源。
 - 用 [BEP 5](https://www.bittorrent.org/beps/bep_0005.html) 查找节点和对端，按 [BEP 43](https://www.bittorrent.org/beps/bep_0043.html) 声明只读，通过 [BEP 51](https://www.bittorrent.org/beps/bep_0051.html) 采样，使用 [BEP 10](https://www.bittorrent.org/beps/bep_0010.html) 和 [BEP 9](https://www.bittorrent.org/beps/bep_0009.html) 获取元数据。每份最多 2 MiB，校验原始 info 字节的 SHA-1、分块数和路径，跳过私有种子。最多索引 100 条文件路径，另存总件数与总字节数。支持含 v1 信息的混合种子，暂不主动发现纯 v2 种子。
 - 不发送 announce，不下载或上传内容分块。持久化进度包括少量路由地址和采样冷却时间，不保留下载对端地址。元数据匹配不能证明文件完整可下载，磁力不计入网盘有效率。

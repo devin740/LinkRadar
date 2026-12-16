@@ -18,7 +18,7 @@ function harness(){
   const target={addEventListener(k,fn){events[k]=fn}};
   const document={...target,hidden:false};
   vm.runInNewContext("(function(){"+round+"})();",{
-    $:s=>s==="#sq"?input:s==="#round"?root:label,$$:()=>[],T:s=>s,
+    $:s=>s==="#lr-content"?null:s==="#sq"?input:s==="#round"?root:label,$$:()=>[],T:s=>s,
     document,window:target,location:{href:"/search?task=id"},AbortController,
     DOMParser:class {parseFromString(text){return {querySelector:()=>text==="bad"?null:node(text,"two")}}},
     setTimeout(fn,ms){timers.set(fn,ms);return fn},clearTimeout(fn){timers.delete(fn)},

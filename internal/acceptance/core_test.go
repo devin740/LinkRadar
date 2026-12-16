@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devin740/LinkRadar/internal/fetch"
 	"github.com/devin740/LinkRadar/internal/ingest"
 	"github.com/devin740/LinkRadar/internal/jobs"
 	"github.com/devin740/LinkRadar/internal/netsearch"
@@ -202,6 +203,13 @@ func TestRounds(t *testing.T) {
 	}
 	f.check(t, r1, "BC")
 	f.check(t, r1+"?check=valid", "")
+	detail := fmt.Sprintf("/r/%d?task=%s&v=1", count(t, f.pool, "SELECT id FROM resources WHERE title=$1", b.Title), r1)
+	if w := f.send("GET", detail, "", "a", false); w.Code != 200 || strings.Contains(w.Body.String(), "mirrorfixture") || strings.Contains(w.Body.String(), "oldfixture") || !strings.Contains(w.Body.String(), "fixture0000b") {
+		t.Fatal("round leaked historical mirrors", w.Code)
+	}
+	if w := f.send("GET", detail, "", "b", false); w.Code != 404 {
+		t.Fatal("cross-owner detail", w.Code)
+	}
 	f.check(t, r1+"?provider=baidu", "")
 	f.unblock()
 	<-done
@@ -684,5 +692,116 @@ func TestIsolatedSoak(t *testing.T) {
 			t.Fatal(ctx.Err())
 		case <-time.After(time.Until(next)):
 		}
+	}
+}
+
+func TestScopeCannotOverrideOnline(t *testing.T) {
+	f := setup(t)
+	f.unblock()
+	id := f.submit(t, "library")
+	runPending(t, f.rt, jobs.LaneInteractive)
+	f.check(t, id, "BCD")
+	path := "/search?task=" + id + "&scope=library"
+	w := f.send("GET", path, "", "a", false)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `data-scope="online"`) || strings.Count(w.Body.String(), `class="res-card"`) != 3 || strings.Contains(w.Body.String(), `aria-label="`+term+`"`) {
+		t.Fatalf("scope override %d cards=%d %.300s", w.Code, strings.Count(w.Body.String(), `class="res-card"`), w.Body.String())
+	}
+	if w = f.send("GET", path, "", "b", false); w.Code == 200 {
+		t.Fatal("another owner could access the task")
+	}
+	f.check(t, id+"?scope=library", "BCD")
+	if f.calls.Load() != 2 {
+		t.Fatal("view switch repeated network requests")
+	}
+}
+
+func TestLanguageIntentIsolation(t *testing.T) {
+	f := setup(t)
+	f.unblock()
+	submit := func(lang, who string) *httptest.ResponseRecorder {
+		return f.send("POST", "/api/search/online", "q="+term+"&request_id=intent01&language="+lang, who, false)
+	}
+	a := submit("ja", "a")
+	if a.Code != 202 || submit("ja", "a").Body.String() != a.Body.String() || submit("zh", "a").Code != 409 || submit("zh", "b").Code != 202 {
+		t.Fatal("I12 language intent", a.Code, a.Body)
+	}
+	if count(t, f.pool, "SELECT count(distinct intent->>'language') FROM search_tasks") != 2 {
+		t.Fatal("I12 snapshots")
+	}
+	runPending(t, f.rt, jobs.LaneInteractive)
+	if count(t, f.pool, "SELECT count(distinct task_id) FROM search_evidence") != 2 {
+		t.Fatal("I12 independent evidence")
+	}
+}
+
+func TestI13Throttled(t *testing.T) {
+	f := setup(t)
+	f.rt.Engines = []netsearch.Engine{&fakeEngine{id: "X", err: &fetch.Error{Kind: fetch.KindRateLimited, Status: 429}}, &fakeEngine{id: "Y", hits: []netsearch.Hit{hit("Z")}}}
+	id := f.submit(t, "throttled")
+	runPending(t, f.rt, jobs.LaneInteractive)
+	f.check(t, id, "Z")
+	if count(t, f.pool, "SELECT count(*) FROM search_tasks WHERE id=$1 AND scope='online' AND status='partial' AND reason_code='rate_limited'", id) != 1 {
+		t.Fatal("429 should not cause offline fallback")
+	}
+}
+
+func TestI16VariantPages(t *testing.T) {
+	f := setup(t)
+	addEngineSource(t, f.pool, "archive")
+	f.rt.Engines = []netsearch.Engine{&fakeEngine{id: "archive", hits: []netsearch.Hit{
+		{Title: "machine learning dataset", PageURL: "https://public.example/test", Links: hit("M").Links},
+		{Title: "机器学习 数据集", Links: hit("N").Links},
+		{Title: "機械学習 データセット", Links: hit("O").Links},
+	}}}
+	w := f.send("POST", "/api/search/online", "q="+url.QueryEscape("機械学習 データセット")+"&request_id=test-variant", "a", false)
+	var task struct {
+		ID string `json:"task_id"`
+	}
+	if json.Unmarshal(w.Body.Bytes(), &task) != nil || task.ID == "" {
+		t.Fatal(w.Code, w.Body)
+	}
+	runPending(t, f.rt, jobs.LaneInteractive)
+	for _, path := range []string{"?per_page=2", "?per_page=2&page=2", "?per_page=2&sort=new", "?per_page=2&fixed=1&v=0"} {
+		w = f.send("GET", "/api/search/tasks/"+task.ID+path, "", "a", false)
+		if w.Code != 200 {
+			t.Fatal(w.Code, w.Body)
+		}
+		if strings.Contains(path, "v=0") && strings.Contains(w.Body.String(), "cross_language") {
+			t.Fatal("old version sees new evidence")
+		}
+		if path == "?per_page=2" && (!strings.Contains(w.Body.String(), `"cross_language":true`) || !strings.Contains(w.Body.String(), `"cross_language":false`)) {
+			t.Fatal(w.Body)
+		}
+	}
+	if count(t, f.pool, "SELECT count(DISTINCT variant) FROM search_evidence WHERE task_id=$1", task.ID) != 3 || count(t, f.pool, "SELECT count(*) FROM jobs WHERE kind='online_search'") != 1 {
+		t.Fatal("variant evidence or pagination")
+	}
+}
+
+func TestExplicitLocalSearchScopes(t *testing.T) {
+	f := setup(t)
+	_, err := f.rt.Pipeline.Ingest(t.Context(), ingest.Candidate{SourceID: "native-dht", ItemKey: "btih:" + strings.Repeat("a", 40), PageURL: "dht:" + strings.Repeat("a", 40), Title: term + " SwarmExample", Links: []ingest.CandidateLink{{URI: "magnet:?xt=urn:btih:" + strings.Repeat("a", 40) + "&dn=SwarmExample"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, scope := range []string{"dht", "library"} {
+		r := f.send("POST", "/search", "scope="+scope+"&q="+term+"&request_id=localindex", "a", false)
+		loc := r.Header().Get("Location")
+		if r.Code != 303 || strings.Contains(loc, term) {
+			t.Fatal(r.Code, loc)
+		}
+		for range 2 {
+			page := f.send("GET", loc, "", "a", false)
+			body := page.Body.String()
+			if page.Code != 200 || !strings.Contains(body, `data-scope="`+scope+`"`) || !strings.Contains(body, "SwarmExample") || strings.Contains(body, term+" B") != (scope == "library") {
+				t.Fatalf("bad local %s response %d %t %t", scope, page.Code, strings.Contains(body, "SwarmExample"), strings.Contains(body, term+" B"))
+			}
+		}
+		if other := f.send("GET", loc, "", "b", false); other.Code != 410 {
+			t.Fatal(other.Code)
+		}
+	}
+	if count(t, f.pool, "SELECT count(*) FROM search_tasks") != 0 {
+		t.Fatal("local search created task")
 	}
 }

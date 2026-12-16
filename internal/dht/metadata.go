@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -42,11 +43,22 @@ func unsafeLabel(s string) bool {
 	return abuseLabel.MatchString(s) || (minorSignal.MatchString(s) && explicitSignal.MatchString(s))
 }
 
+// Only explicit subtitle suffixes describe a subtitle. The torrent name,
+// audio tracks and language of the main work remain independent.
+var subtitleTag = regexp.MustCompile(`(?i)\.([a-z]{2,3})(?:-(?:hans|hant|tw|cn|br|us|gb))?(?:\.(?:forced|sdh|cc))?\.(?:srt|vtt|ass|ssa)$`)
+var subtitleCodes = map[string]string{
+	"en": "en", "eng": "en", "ja": "ja", "jpn": "ja", "zh": "zh", "zho": "zh", "chi": "zh", "chs": "zh", "cht": "zh",
+	"ko": "ko", "kor": "ko", "fr": "fr", "fra": "fr", "fre": "fr", "de": "de", "deu": "de", "ger": "de", "es": "es", "spa": "es",
+	"ru": "ru", "rus": "ru", "pt": "pt", "por": "pt", "it": "it", "ita": "it", "th": "th", "tha": "th",
+}
+
 type Metadata struct {
+	SubtitleLanguages  []string
 	Hash, Name, Status string
 	Size               int64
 	FileCount          int
 	Files              []classify.File
+	Profile            *classify.FileProfile
 }
 
 func component(raw any) (string, bool) {
@@ -118,6 +130,7 @@ func parseInfo(raw []byte, hash string) (Metadata, error) {
 		}
 		out.FileCount = len(files)
 		out.Status = "multi"
+		var empty bool
 		for _, v := range files {
 			file, _ := v.(dict)
 			size, ok := file["length"].(int64)
@@ -135,8 +148,22 @@ func parseInfo(raw []byte, hash string) (Metadata, error) {
 					return fail()
 				}
 			}
-			if len(out.Files) < 100 {
-				out.Files = append(out.Files, classify.File{Path: path, Size: size})
+			if size > 0 {
+				if match := subtitleTag.FindStringSubmatch(path); match != nil {
+					if lang := subtitleCodes[strings.ToLower(match[1])]; lang != "" && !slices.Contains(out.SubtitleLanguages, lang) {
+						out.SubtitleLanguages = append(out.SubtitleLanguages, lang)
+					}
+				}
+			}
+			empty = empty || size == 0
+			out.Files = append(out.Files, classify.File{Path: path, Size: size})
+		}
+		// Profile before truncation. Never retain the backing array of a
+		// large file tree or let auxiliary files hide a later payload.
+		if len(out.Files) > 100 || empty {
+			out.Profile = classify.VerifiedFiles(out.Files)
+			if len(out.Files) > 100 {
+				out.Files = append([]classify.File(nil), out.Files[:100]...)
 			}
 		}
 	} else {
@@ -187,7 +214,10 @@ func (c *client) metadata(ctx context.Context, peer netip.AddrPort, hash string)
 	}
 	r := bufio.NewReader(conn)
 	var reply [68]byte
-	if _, err = io.ReadFull(r, reply[:]); err != nil || !bytes.Equal(reply[:20], h[:20]) || reply[25]&0x10 == 0 ||
+	if _, err = io.ReadFull(r, reply[:]); err != nil {
+		return Metadata{}, err
+	}
+	if !bytes.Equal(reply[:20], h[:20]) || reply[25]&0x10 == 0 ||
 		string(reply[28:48]) != hash {
 		return Metadata{}, errMetadata
 	}

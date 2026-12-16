@@ -14,9 +14,15 @@ func TestPublicDHT(t *testing.T) {
 		t.Skip("public network test disabled")
 	}
 	var cursor Cursor
-	items, stats, err := Crawl(context.Background(), Options{Bootstrap: os.Getenv("LR_DHT_BOOTSTRAP"), Samples: 12, Lookups: 4, Timeout: 50 * time.Second, Spacing: 125 * time.Millisecond}, &cursor)
+	items, stats, err := Crawl(context.Background(), Options{Bootstrap: os.Getenv("LR_DHT_BOOTSTRAP"), Samples: 24, Lookups: 32, Timeout: 50 * time.Second, Spacing: 125 * time.Millisecond}, &cursor)
 	t.Logf("metadata=%d pending=%d stats=%+v", len(items), len(cursor.Queue), stats)
-	if err != nil || stats.Replies == 0 {
-		t.Fatalf("no DHT connectivity: %v", err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Replies == 0 {
+		t.Fatalf("no valid DHT replies: %d queries, %d send errors, %d datagrams", stats.Queries, stats.SendErrors, stats.Datagrams)
+	}
+	if stats.Verified == 0 {
+		t.Log("DHT replies received, metadata retrieval remains unverified")
 	}
 }

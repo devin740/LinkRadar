@@ -90,6 +90,7 @@ type Fetcher struct {
 }
 
 type Options struct {
+	NoRedirect      bool
 	Timeout         time.Duration
 	RequestInterval time.Duration // min spacing between requests to the same host
 	MaxWait         time.Duration // longest we wait for a politeness slot before giving up (KindThrottled)
@@ -498,11 +499,12 @@ func (f *Fetcher) Do(ctx context.Context, raw string, opt Options) (*Response, e
 	}
 	req.Header.Set("User-Agent", f.userAgent)
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,*/*;q=0.5")
-	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.6")
+	// Let each site serve its native version unless the caller requests a language.
 	if opt.Referer != "" {
 		req.Header.Set("Referer", opt.Referer)
 	}
 	for k, vs := range opt.Header {
+		req.Header.Del(k)
 		for _, v := range vs {
 			req.Header.Add(k, v)
 		}
@@ -514,7 +516,7 @@ func (f *Fetcher) Do(ctx context.Context, raw string, opt Options) (*Response, e
 	redirects := 0
 	client.CheckRedirect = func(r *http.Request, via []*http.Request) error {
 		redirects++
-		if redirects > 5 {
+		if opt.NoRedirect || redirects > 5 {
 			return &Error{Kind: KindBlocked, Err: errors.New("too many redirects")}
 		}
 		if _, err := f.ValidateURL(r.URL.String(), opt.AllowedHosts); err != nil {
@@ -609,4 +611,14 @@ func isText(ct string) bool {
 func isBlocked(err error) bool {
 	var fe *Error
 	return errors.As(err, &fe) && fe.Kind == KindBlocked
+}
+
+// PublicOnly avoids passing a private service exception to its results.
+func (f *Fetcher) PublicOnly() *Fetcher {
+	if !f.allowPrivate {
+		return f
+	}
+	other := New(f.pool, f.maxBytes, f.userAgent, false)
+	other.proxy.Store(f.proxy.Load())
+	return other
 }

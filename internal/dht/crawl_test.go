@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/devin740/LinkRadar/internal/classify"
 )
 
 func fakePeer(l net.Listener, hash string, raw []byte) error {
@@ -315,5 +317,142 @@ func TestIndependentBootstrapDNS(t *testing.T) {
 	})
 	if len(got) != 1 || got[0].addr.Addr().String() != "8.8.8.8" {
 		t.Fatal(got)
+	}
+}
+
+func TestProfileBeforePreview(t *testing.T) {
+	// The first hundred files alone point to a different category.
+	files := make([]any, 0, 104)
+	for i := 0; i < 100; i++ {
+		files = append(files, dict{"length": 1, "path": []any{fmt.Sprintf("note-%d.docx", i)}})
+	}
+	files = append(files,
+		dict{"length": 0, "path": []any{"placeholder.bin"}},
+		dict{"length": 3000, "path": []any{"extras.jpn.forced.srt"}},
+		dict{"length": 800, "path": []any{"Japanese poetry.epub"}})
+	engine := classify.NewEngine(nil)
+	for _, reverse := range []bool{false, true} {
+		if reverse {
+			files[0], files[102] = files[102], files[0]
+		}
+		raw := encode(dict{"name": "Collection", "piece length": 4096, "pieces": strings.Repeat("x", 20), "files": files})
+		sum := sha1.Sum(raw)
+		m, err := parseInfo(raw, string(sum[:]))
+		if err != nil || strings.Join(m.SubtitleLanguages, ",") != "ja" || m.FileCount != 103 || len(m.Files) != 100 || m.Size != 3900 || m.Profile == nil || m.Profile.Total != 900 || m.Profile.Representative != "Japanese poetry.epub" {
+			t.Fatal("incorrect full-list profile", err, m.Profile)
+		}
+		data, err := json.Marshal(m.Profile)
+		var p classify.FileProfile
+		if err != nil || json.Unmarshal(data, &p) != nil {
+			t.Fatal("profile storage")
+		}
+		if got := engine.Classify(classify.Input{Title: m.Name, Files: m.Files, Profile: &p}); got.Category != "book" {
+			t.Fatal("wrong classification after reload", got)
+		}
+	}
+}
+
+func TestResumeSamplerWindowAndBatchKnown(t *testing.T) {
+	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer udp.Close()
+	addr := udp.LocalAddr().(*net.UDPAddr).AddrPort()
+	go func() {
+		var buf [1024]byte
+		for {
+			n, from, e := udp.ReadFromUDPAddrPort(buf[:])
+			if e != nil {
+				return
+			}
+			q, _, e := decode(buf[:n])
+			if e != nil || q["q"] != "get_peers" {
+				return
+			}
+			r := dict{"id": strings.Repeat("r", 20)}
+			udp.WriteToUDPAddrPort(encode(dict{"t": q["t"], "y": "r", "r": r}), from)
+		}
+	}()
+	cur := Cursor{Routes: []routeHint{{ID: strings.Repeat("11", 20), Addr: addr, Seen: time.Now().Unix() - 3600}}}
+	for i := 0; i < 21; i++ {
+		cur.Queue = append(cur.Queue, pending{Hash: fmt.Sprintf("%040x", i+1), From: addr})
+	}
+	calls := 0
+	_, st, err := crawl(context.Background(), Options{Lookups: 20, KnownBatch: func(_ context.Context, h []string) map[string]bool {
+		calls++
+		return map[string]bool{h[0]: true}
+	}}, &cur, func(ap netip.AddrPort) bool { return ap == addr }, func(context.Context) []node { t.Fatal("unnecessary bootstrap"); return nil }, 300*time.Millisecond)
+	if err != nil || st.Reused != 0 || calls != 1 || st.Known != 1 || st.Lookups != 20 || st.Replies != 20 || len(cur.Routes) != 1 || len(cur.Queue) != 20 {
+		t.Fatalf("%+v %v hints=%d tasks=%d", st, err, len(cur.Routes), len(cur.Queue))
+	}
+	for _, task := range cur.Queue {
+		if task.Attempts != 1 {
+			t.Fatal("missing retry")
+		}
+	}
+}
+
+// Exercise several complete transfers. A responsive sample issuer returns
+// exactly one peer per hash, so no second Kademlia hop should be sent.
+func TestSamplerPipeline(t *testing.T) {
+	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer udp.Close()
+	root := udp.LocalAddr().(*net.UDPAddr).AddrPort()
+	const size = 8
+	peers := map[string]string{}
+	allowed := map[netip.AddrPort]bool{root: true}
+	errs := make(chan error, size)
+	var samples string
+	for i := range size {
+		raw := encode(dict{"name": fmt.Sprintf("Public dataset %d", i), "length": 100, "piece length": 16384, "pieces": strings.Repeat("x", 20), "padding": strings.Repeat("x", blockSize)})
+		sum := sha1.Sum(raw)
+		hash := string(sum[:])
+		l, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Close()
+		peer := l.Addr().(*net.TCPAddr).AddrPort()
+		allowed[peer] = true
+		peers[hash] = string(binary.BigEndian.AppendUint16([]byte{127, 0, 0, 1}, peer.Port()))
+		samples += hash
+		go func() { errs <- fakePeer(l, hash, raw) }()
+	}
+	go func() {
+		var buf [1024]byte
+		for {
+			n, from, e := udp.ReadFromUDPAddrPort(buf[:])
+			if e != nil {
+				return
+			}
+			q, _, e := decode(buf[:n])
+			if e != nil {
+				return
+			}
+			r := dict{"id": strings.Repeat("z", 20)}
+			switch q["q"] {
+			case "sample_infohashes":
+				r["samples"] = samples
+				r["interval"] = 1800
+			case "get_peers":
+				r["values"] = []any{peers[q["a"].(dict)["info_hash"].(string)]}
+			}
+			udp.WriteToUDPAddrPort(encode(dict{"t": q["t"], "y": "r", "r": r}), from)
+		}
+	}()
+	var cur Cursor
+	out, st, err := crawl(t.Context(), Options{Samples: 4, Lookups: size, Timeout: 8 * time.Second}, &cur, func(a netip.AddrPort) bool { return allowed[a] }, func(context.Context) []node { return []node{{addr: root}} }, 300*time.Millisecond)
+	t.Logf("verified %d/%d, UDP %d, TCP %d", st.Verified, size, st.Queries, st.Connections)
+	if err != nil || len(out) != size || st.SamplerHits != size || st.Verified != size || st.Connections != size || st.Queries != size+2 || len(cur.Queue) != 0 || len(cur.Routes) != 1 || !cur.Routes[0].Sampler {
+		t.Fatalf("%+v %v", st, err)
+	}
+	for range size {
+		if err = <-errs; err != nil {
+			t.Fatal(err)
+		}
 	}
 }

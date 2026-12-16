@@ -102,7 +102,8 @@ func ExtractHTML(sel *goquery.Selection) []Found {
 	return ExtractPage(sel, nil)
 }
 
-var listRow = goquery.Single("tr,li,article,.search-item,.result-item,.list-group-item,.resource-item,.download-item,[itemtype$='/ListItem']")
+var listRow = goquery.Single("tr,li,article,.publication-item,.paper-item,.search-item,.result-item,.list-group-item,.resource-item,.download-item,[itemtype$='/ListItem']")
+var documentFormat = regexp.MustCompile(`(?i)^\s*\.?(epub|mobi|pdf|djvu|fb2|azw3|cbz|cbr)\s*$`)
 var controls = goquery.Single(linkControl)
 
 const boilerplate = "nav,header,footer,aside,[role=navigation],.footer,.header,.navbar,.menu,.sidebar"
@@ -165,6 +166,15 @@ func ExtractPage(sel *goquery.Selection, base *url.URL) []Found {
 		}
 		f := Found{Link: l, Evidence: "anchor_href", Label: controlLabel(a)}
 		f.Row, f.RowTitle = rowInfo(a.Get(0))
+		if documentFormat.MatchString(f.Label) {
+			// A schedule can put a week number in the first column and a
+			// different document in each following cell.
+			if td := a.Closest("td"); td.Length() > 0 {
+				if name := cellTitle(td); name != "" {
+					f.RowTitle = name
+				}
+			}
+		}
 		switch {
 		case l.URLCode != "":
 			f.Code, f.CodeEvidence = l.URLCode, "url_param"
@@ -306,11 +316,48 @@ func clean(s string) string {
 	return cutRunes(s, 200)
 }
 
+// Use only the leading text or emphasized title of the link's own cell.
+// In particular, do not concatenate author names or adjacent format links.
+func cellTitle(cell *goquery.Selection) string {
+	for n := cell.Get(0).FirstChild; n != nil; n = n.NextSibling {
+		if n.Type == html.TextNode {
+			if title := clean(n.Data); title != "" {
+				if len([]rune(title)) >= 5 && strings.ContainsAny(title, " .、") && !strings.HasSuffix(title, ":") && !strings.HasSuffix(title, "：") {
+					return title
+				}
+				break
+			}
+		} else if n.Type == html.ElementNode {
+			if n.Data == "strong" || n.Data == "b" {
+				title := clean(goquery.NewDocumentFromNode(n).Text())
+				if !documentFormat.MatchString(title) {
+					return title
+				}
+			}
+			break
+		}
+	}
+	return ""
+}
+
 // Only associate headings within the closest row, never the entire listing.
 func rowTitle(row *goquery.Selection) string {
-	heading := row.Find("h1,h2,h3,h4,.title,.entry-title,.name,.subject,[itemprop=name],a[href*='/view/']:not([href*='#'])").First()
+	heading := row.Find("h1,h2,h3,h4,.papertitle,.paper-title,.pub-title,.title,.entry-title,.name,.subject,[itemprop=name],a[href*='/view/']:not([href*='#'])").First()
 	if heading.Length() > 0 {
 		return clean(heading.Text())
+	}
+	// Book catalogs often use a bold title followed by a line of format links.
+	// A nested list must not donate a title to an unrelated item.
+	if row.Is("li,article,.download-item,.resource-item") {
+		first := row.Children().Not("a[name]:not([href])").First()
+		if first.Is("p,div") {
+			first = first.Children().Not("a[name]:not([href])").First()
+		}
+		if first.Is("strong,b") && first.Find("a[href]").Length() == 0 {
+			if title := clean(first.Text()); title != "" {
+				return title
+			}
+		}
 	}
 	if row.Is("tr") {
 		cell := row.ChildrenFiltered("td").First()

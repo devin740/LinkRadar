@@ -298,6 +298,22 @@ func Parse(raw string) (Link, error) {
 		}
 		return Link{}, ErrUnsupported
 	}
+	// These access parameters are required for opening the share, but
+	// do not change the provider's stable identity.
+	key := ""
+	switch l.Provider {
+	case GDrive:
+		key = "resourcekey"
+	case OneDrive:
+		key = "authkey"
+	}
+	if key != "" && len(q.Get(key)) > 0 && len(q.Get(key)) <= 256 {
+		canonical, _ := url.Parse(l.Canonical)
+		params := canonical.Query()
+		params.Set(key, q.Get(key))
+		canonical.RawQuery = params.Encode()
+		l.Canonical = canonical.String()
+	}
 	if l.URLCode == "" {
 		switch l.Provider {
 		case Aliyun, UC, P123, PikPak, Lanzou, Guangya, Feiji, "terabox":

@@ -23,6 +23,9 @@ import (
 // All returns every built-in engine.
 func All() []Engine {
 	return []Engine{
+		originEngine{},
+		catalog("ubuntu"), catalog("webtorrent"), catalog("japan"), catalog("releases"), catalog("searxng"),
+		archiveSearch{base: "https://archive.org"},
 		magnetSearch{"xcili", "ØMagnet xcili.net", "https://xcili.net/", "search?q=", 2 * time.Second},
 		magnetSearch{"lemonto", "磁力柠檬 lemonto.top", "https://lemonto.top/", "search?keyword=", 3 * time.Second},
 		magnetSearch{"nyaa", "Nyaa nyaa.si", "https://nyaa.si/", "?f=0&c=0_0&q=", 5 * time.Second},

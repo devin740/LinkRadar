@@ -28,31 +28,61 @@ var nonSourceArchive = regexp.MustCompile(`(?i)(?:amd64|arm64|x86|linux|windows|
 var audioBookArchive = regexp.MustCompile(`(?i)(?:^|[-_. ])(?:librivox|audiobook|m4b|vol\d+[-_].*?\d+kb[-_]mp3)(?:[-_. ].*)?\.(?:zip|7z|rar)$`)
 var videoArchive = regexp.MustCompile(`(?i)\.(?:mp4|mkv|avi|webm|mov)\.(?:zip|7z|rar)$`)
 
-type fileSummary struct {
-	shares         map[string]float64
-	representative string
-	evidence       []Evidence
+// FileProfile stores measurements, never predicted categories or rule weights.
+// The preview can be truncated while reclassification still sees the payload.
+type FileProfile struct {
+	Shares         map[string]float64 `json:"shares"`
+	Representative string             `json:"representative,omitempty"`
+	Total          float64            `json:"total"`
+	Paired         float64            `json:"paired,omitempty"`
+	Episodes       float64            `json:"episodes,omitempty"`
+	Lessons        float64            `json:"lessons,omitempty"`
+	Releases       float64            `json:"releases,omitempty"`
+	Videos         float64            `json:"videos,omitempty"`
+	Datasets       float64            `json:"datasets,omitempty"`
+	Images         float64            `json:"images,omitempty"`
+	Windows        float64            `json:"windows,omitempty"`
+	Sources        float64            `json:"sources,omitempty"`
+	Audiobooks     float64            `json:"audiobooks,omitempty"`
 }
 
-func analyzeFiles(files []File) fileSummary {
-	var r fileSummary
+// VerifiedFiles receives sizes from a verified info dictionary. Zero-length
+// placeholders are known empty, unlike absent sizes in other sources.
+func VerifiedFiles(files []File) *FileProfile {
+	p := analyzeFiles(files, true)
+	// Keep the JSON bounded even with thousands of arbitrary suffixes.
+	// Preserve all suffixes in ordinary releases. For pathological listings,
+	// keep the original denominator, so rare types cannot inflate a majority.
+	if len(p.Shares) <= 100 {
+		return &p
+	}
+	for k, v := range p.Shares {
+		if v < 0.01 {
+			delete(p.Shares, k)
+		}
+	}
+	return &p
+}
+
+func analyzeFiles(files []File, verified bool) FileProfile {
+	var r FileProfile
 	if len(files) == 0 {
 		return r
 	}
-	r.shares = make(map[string]float64)
+	r.Shares = make(map[string]float64)
 	var payload []File
 	bySize := true
 	var largest int64
 	for _, f := range files {
 		f.Path = strings.ReplaceAll(f.Path, "\\", "/")
-		if f.Path == "" || sidecar.MatchString(f.Path) || buildLog.MatchString(f.Path) {
+		if f.Path == "" || (verified && f.Size == 0) || sidecar.MatchString(f.Path) || buildLog.MatchString(f.Path) {
 			continue
 		}
 		if f.Size <= 0 {
 			bySize = false
 		}
-		if f.Size > largest || r.representative == "" {
-			largest, r.representative = f.Size, path.Base(f.Path)
+		if f.Size > largest || r.Representative == "" {
+			largest, r.Representative = f.Size, path.Base(f.Path)
 		}
 		payload = append(payload, f)
 	}
@@ -64,39 +94,36 @@ func analyzeFiles(files []File) fileSummary {
 			apks[strings.TrimSuffix(f.Path, path.Ext(f.Path))] = true
 		}
 	}
-	var paired float64
-	var total, episodes, lessons, releases, videos float64
-	var datasets, images, windows, sources, audiobooks float64
 	for _, f := range payload {
 		w := 1.0
 		if bySize {
 			w = float64(f.Size)
 		}
-		total += w
+		r.Total += w
 		if ext(f.Path) == "torrent" {
 			f.Path = strings.TrimSuffix(f.Path, path.Ext(f.Path))
 		}
 		e := ext(f.Path)
-		r.shares[e] += w
+		r.Shares[e] += w
 		switch e {
 		case "zip", "gz", "bz2", "xz", "zst", "7z", "rar", "iso", "img", "qcow2", "vhd", "vhdx", "vmdk":
 			name := path.Base(f.Path)
 			switch {
 			case dataArchive.MatchString(name) || wikiDump.MatchString(name):
-				datasets += w
+				r.Datasets += w
 			case sourceArchive.MatchString(name) && !nonSourceArchive.MatchString(name):
-				sources += w
+				r.Sources += w
 				if base, ok := strings.CutSuffix(f.Path, "_src.tar.gz"); ok && apks[base] {
-					paired += w
+					r.Paired += w
 				}
 			case audioBookArchive.MatchString(name):
-				audiobooks += w
+				r.Audiobooks += w
 			case videoArchive.MatchString(name):
-				videos += w
+				r.Videos += w
 			case imageArchive.MatchString(name) || distroArchive.MatchString(name):
-				images += w
+				r.Images += w
 			case windowsArchive.MatchString(name):
-				windows += w
+				r.Windows += w
 			}
 		case "mp4", "mkv", "avi", "m4v", "webm", "mov", "m2ts", "rmvb", "flv", "wmv", "mpg", "mpeg", "m2v", "ogv", "3gp", "ts":
 			n := strings.ReplaceAll(f.Path, "_", " ")
@@ -106,27 +133,35 @@ func analyzeFiles(files []File) fileSummary {
 				continue
 			}
 			if len([]rune(strings.TrimSuffix(path.Base(n), path.Ext(n)))) >= 3 {
-				videos += w
+				r.Videos += w
 			}
 			if episodeFile.MatchString(path.Base(n)) || seasonEpisode.MatchString(n) {
-				episodes += w
+				r.Episodes += w
 			}
 			if lessonFile.MatchString(n) {
-				lessons += w
+				r.Lessons += w
 			}
 			if releaseFile.MatchString(path.Base(n)) {
-				releases += w
+				r.Releases += w
 			}
 		}
 	}
-	if total == 0 {
+	if r.Total == 0 {
 		return r
 	}
-	for e, w := range r.shares {
-		r.shares[e] = w / total
+	for e, w := range r.Shares {
+		r.Shares[e] = w / r.Total
 	}
+	return r
+}
+
+func (r FileProfile) evidence() []Evidence {
+	if r.Total <= 0 {
+		return nil
+	}
+	var evidence []Evidence
 	add := func(cat, name string, weight float64) {
-		r.evidence = append(r.evidence, Evidence{cat, "files", name, round(weight)})
+		evidence = append(evidence, Evidence{cat, "files", name, round(weight)})
 	}
 	// A majority must agree across formats. A named video is a weak fallback.
 	// Structured episode and lesson numbers take priority.
@@ -149,33 +184,33 @@ func analyzeFiles(files []File) fileSummary {
 	} {
 		var share float64
 		for _, e := range strings.Fields(g.exts) {
-			share += r.shares[e]
+			share += r.Shares[e]
 		}
 		if share >= 0.65 {
 			add(g.cat, g.name, share)
 		}
 	}
 	switch {
-	case paired > 0 && paired/total+r.shares["apk"] >= 0.65 && r.shares["apk"] < 0.65:
+	case r.Paired > 0 && r.Paired/r.Total+r.Shares["apk"] >= 0.65 && r.Shares["apk"] < 0.65:
 		add("android", "同版本安装包和源码", 1.3)
-	case sources/total >= 0.65:
+	case r.Sources/r.Total >= 0.65:
 		add("sourcecode", "源码归档", 1.35)
-	case audiobooks/total >= 0.65:
+	case r.Audiobooks/r.Total >= 0.65:
 		add("audiobook", "有声书压缩包", 1.3)
-	case datasets/total >= 0.65:
+	case r.Datasets/r.Total >= 0.65:
 		add("dataset", "压缩数据文件", 1.25)
-	case images/total >= 0.65:
+	case r.Images/r.Total >= 0.65:
 		add("software", "系统架构与镜像格式", 1.25)
-	case windows/total >= 0.65:
+	case r.Windows/r.Total >= 0.65:
 		add("windows", "Windows 发行包", 1.25)
-	case lessons/total >= 0.6:
+	case r.Lessons/r.Total >= 0.6:
 		add("course", "课程文件编号", 1.2)
-	case episodes/total >= 0.6:
+	case r.Episodes/r.Total >= 0.6:
 		add("tv", "季集文件编号", 0.95)
-	case releases/total >= 0.6:
+	case r.Releases/r.Total >= 0.6:
 		add("video", "视频发布规格", 0.8)
-	case videos/total >= 0.65:
+	case r.Videos/r.Total >= 0.65:
 		add("video", "视频文件", 0.75)
 	}
-	return r
+	return evidence
 }

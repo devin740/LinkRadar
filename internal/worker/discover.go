@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"github.com/devin740/LinkRadar/internal/federation"
+	"log/slog"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -15,6 +17,7 @@ import (
 	"github.com/devin740/LinkRadar/internal/fetch"
 	"github.com/devin740/LinkRadar/internal/ingest"
 	"github.com/devin740/LinkRadar/internal/jobs"
+	"github.com/devin740/LinkRadar/internal/netsearch"
 	"github.com/devin740/LinkRadar/internal/sources"
 )
 
@@ -186,6 +189,29 @@ func (rt *Runtime) handleDiscover(ctx context.Context, j *jobs.Job) (Outcome, er
 		Fetch:  rt.Fetch,
 		Source: src,
 		Lane:   "background",
+		KnownHashes: func(ctx context.Context, hashes []string) map[string]bool {
+			keys := make([]string, len(hashes))
+			for i, h := range hashes {
+				keys[i] = "btih:" + h
+			}
+			rows, err := rt.Pool.Query(ctx, `SELECT item_key FROM source_items WHERE source_id=$1 AND fetch_state='ok' AND item_key=ANY($2::text[])`, src.ID, keys)
+			if err != nil {
+				return nil
+			}
+			defer rows.Close()
+			known := map[string]bool{}
+			for rows.Next() {
+				var key string
+				if rows.Scan(&key) != nil {
+					return nil
+				}
+				known[strings.TrimPrefix(key, "btih:")] = true
+			}
+			if rows.Err() != nil {
+				return nil
+			}
+			return known
+		},
 		Known: func(ctx context.Context, key string) (sources.KnownItem, bool) {
 			var k sources.KnownItem
 			var lf *time.Time
@@ -337,6 +363,20 @@ func (rt *Runtime) finishRun(ctx context.Context, runID int64, src sources.Sourc
 
 	yield, _ := json.Marshal(map[string]any{"run_id": runID, "mode": mode, "status": status, "zero_reason": zero, "candidates": stats.Candidates, "links": stats.Links, "at": time.Now().UTC()})
 	restricted := zero == sources.ZeroRestricted || zero == sources.ZeroRateLimited || zero == sources.ZeroLoginRequired
+	if src.ID != "netsearch" {
+		report := netsearch.EngineReport{Requests: stats.Requests, Pages: stats.ListPages + stats.DetailPages, Raw: stats.ListItems, Candidates: stats.Candidates}
+		_ = rt.Pool.QueryRow(ctx, `SELECT coalesce((stats->>'new_links')::int,0),greatest(0,extract(epoch from finished_at-started_at)*1000)::bigint FROM crawl_runs WHERE id=$1`, runID).Scan(&report.New, &report.Took)
+		if status == "timeout" {
+			report.Error = "timeout"
+		} else if restricted {
+			report.Error = "access_restricted"
+		} else if derr != nil {
+			report.Error = "failed"
+		}
+		if err := daily(ctx, rt.Pool, "collect", src.ID, "und", "all", false, report, 0); err != nil {
+			slog.Warn("daily source counters", "err", err)
+		}
+	}
 	if derr == nil || (!restricted && res != nil && res.Stats.Candidates > 0) {
 		srcStatus := "ok"
 		if status == "partial" {

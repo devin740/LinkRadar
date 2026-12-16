@@ -4,7 +4,7 @@
 
 <h3>Selbst gehosteter Webcrawler und Suchmaschine für Ressourcen im Netz</h3>
 
-<p>LinkRadar durchsucht das Web rund um die Uhr nach Cloud-Freigaben, Magnet- und ed2k-Links, Direktdownloads, Open-Source-Projekten und Websites.<br>Es entfernt Dubletten, ordnet Funde ein und prüft Links automatisch. Lokale Abfragen dauern Millisekunden. Die Live-Suche liefert aktuelle Treffer.</p>
+<p>LinkRadar durchsucht das Web rund um die Uhr nach Cloud-Freigaben, Magnet- und ed2k-Links, Direktdownloads, Open-Source-Projekten und Websites.<br>Es entfernt Dubletten, ordnet Funde ein und prüft Links automatisch. Online zeigt LinkRadar nur Links aus der aktuellen Suche. Erst wenn die Instanz nachweislich offline ist, durchsucht sie den lokalen Index.</p>
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **Deutsch** · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt-BR.md)
 
@@ -53,6 +53,8 @@
 **37570** Start-URLs · **35+** Link-Anbieter · **40+** Kategorien · **214** Code-Kategorien · **12** Sprachen · **1** Befehl zur Installation
 
 </div>
+
+**[Suchabdeckung](docs/international-search/sources.md)** · Die Oberfläche unterstützt 12 Sprachen. Lokale Tests mit aufgezeichneten Beispielen decken Englisch, Japanisch und Chinesisch ab. Zusätzliche Quellen lassen sich in der Verwaltung aktivieren. Hintergrundsuche und Linkerkennung werden getrennt erfasst. Erkannte Links können noch ungeprüft sein.
 
 ## ✨ Funktionen
 

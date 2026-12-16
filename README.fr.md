@@ -4,7 +4,7 @@
 
 <h3>Un robot d’exploration et un moteur de recherche auto-hébergés pour les ressources du Web</h3>
 
-<p>LinkRadar parcourt le Web 24 h/24 à la recherche de partages cloud, de liens magnet et ed2k, de téléchargements directs, de projets open source et de sites web.<br>Il élimine les doublons, classe les ressources et vérifie les liens automatiquement. Les requêtes locales prennent quelques millisecondes. La recherche en ligne trouve les dernières nouveautés.</p>
+<p>LinkRadar parcourt le Web 24 h/24 à la recherche de partages cloud, de liens magnet et ed2k, de téléchargements directs, de projets open source et de sites web.<br>Il élimine les doublons, classe les ressources et vérifie les liens automatiquement. En ligne, seuls les liens trouvés lors de la recherche en cours sont affichés. L’index local prend le relais une fois la déconnexion de l’instance confirmée.</p>
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · **Français** · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt-BR.md)
 
@@ -53,6 +53,8 @@
 **37570** URL de départ · **35+** fournisseurs de liens · **40+** catégories · **214** catégories de code · **12** langues · **1** commande pour installer
 
 </div>
+
+**[Couverture des recherches](docs/international-search/sources.md)** · L’interface existe en 12 langues. Les tests locaux sur données simulées couvrent l’anglais, le japonais et le chinois. Activez les sources facultatives dans les paramètres de collecte. La collecte en arrière-plan et la détection des liens sont comptées séparément. Un lien détecté peut rester à vérifier.
 
 ## ✨ Fonctionnalités
 

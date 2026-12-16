@@ -33,7 +33,7 @@ func TestDiscoveryDefaults(t *testing.T) {
 			t.Fatalf("%s: %v", s.ID, err)
 		}
 	}
-	for _, id := range []string{"xcili", "dmhy", "animetosho", "tokyotosho", "academic-rss", "mikan-rss", "melost-map", "dyyjpro-map", "search-lemonto", "search-nyaa", "search-xcili"} {
+	for _, id := range []string{"xcili", "dmhy", "animetosho", "tokyotosho", "academic-rss", "mikan-rss", "melost-map", "dyyjpro-map", "search-origin"} {
 		if !seen[id].Enabled {
 			t.Errorf("missing %s", id)
 		}
@@ -88,4 +88,37 @@ func TestNativeDHTOptIn(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT enabled FROM sources WHERE kind='native_dht'`).Scan(&enabled); err != nil || enabled {
 		t.Fatal(enabled, err)
 	}
+}
+
+func TestIndependentDispatchOnUpgrade(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := t.Context()
+	if _, err := Sources(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string) {
+		t.Helper()
+		var actual string
+		if err := pool.QueryRow(ctx, `SELECT coalesce(string_agg(id,',' ORDER BY id),'') FROM enabled_search_sources WHERE coalesce(cooldown_until<=now(),true)`).Scan(&actual); err != nil || actual != want {
+			t.Fatalf("%q != %q, %v", actual, want, err)
+		}
+	}
+	check("search-origin")
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`UPDATE sources SET enabled=true WHERE id='search-lemonto'`)
+	if _, err := Sources(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	check("search-origin")
+	exec(`UPDATE sources SET config=config||'{"external_search":true}' WHERE id='netsearch'`)
+	check("search-lemonto,search-origin")
+	exec(`UPDATE sources SET cooldown_until=now()+interval '1 hour' WHERE id='search-lemonto'`)
+	check("search-origin")
+	exec(`UPDATE sources SET enabled=false WHERE id='webcrawl'`)
+	check("")
 }

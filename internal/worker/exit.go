@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/devin740/LinkRadar/internal/fetch"
+	"github.com/devin740/LinkRadar/internal/netsearch"
 	"golang.org/x/net/publicsuffix"
 	"sync"
 	"syscall"
@@ -93,11 +94,24 @@ func (rt *Runtime) MonitorExit(ctx context.Context) {
 			var d signals
 			proxy, _ := rt.Fetch.ProxyInfo()
 			pctx = fetch.Observe(pctx, func(h string, err error) { state = d.observe(time.Now(), h, err, proxy != "") })
-			for i, e := range rt.enabledEngines(pctx) {
+			i := 0
+			for _, e := range rt.enabledEngines(pctx) {
+				home := e.Home()
+				if e.ID() == "origin" {
+					home = netsearch.OriginProbe(pctx, rt.Pool)
+				}
+				if home == "" {
+					continue
+				}
 				if i >= 2 || state == "online" {
 					break
 				}
-				_, _ = rt.Search.Do(pctx, "HEAD", e.Home(), nil, nil)
+				i++
+				if e.ID() == "origin" {
+					_, _ = rt.Fetch.PublicOnly().Do(pctx, home, fetch.Options{Method: "HEAD", NoRedirect: true, RequestInterval: time.Second, MaxWait: time.Second})
+				} else {
+					_, _ = rt.Search.Do(pctx, "HEAD", home, nil, nil)
+				}
 			}
 		}
 		cancel()

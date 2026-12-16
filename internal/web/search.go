@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/devin740/LinkRadar/internal/jobs"
+	"github.com/devin740/LinkRadar/internal/netsearch"
 	"github.com/devin740/LinkRadar/internal/textsearch"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -45,41 +46,50 @@ func (s *Server) searchOwner(w http.ResponseWriter, r *http.Request) string {
 	return owner
 }
 
-var sensitive = regexp.MustCompile(`(?i)(?:https?[:/]|://|www\.|magnet:|ed2k:|bt[im]h:|提取码|访问码|解压码|密[码碼]|password|passcode|access[_ -]?code|api[_ -]?key|提取[碼码]|解壓碼|bearer\s|secret|token|pwd\s*[:=]|[?&=]|(?:^|\s)[\da-f]{32,128}(?:\s|$)|[\w.-]+\.[a-z]{2,}/)`)
 var validIntent = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 
 func safeKeyword(q string) bool {
-	return utf8.ValidString(q) && utf8.RuneCountInString(q) <= 60 && !strings.ContainsRune(q, 0) && !sensitive.MatchString(queryKey(q)) && !textsearch.ParseQuery(textsearch.ParseFilters(q).Keywords).Empty()
+	return utf8.ValidString(q) && utf8.RuneCountInString(q) <= 60 && !strings.ContainsRune(q, 0) && !textsearch.SensitiveKeyword(q) && !textsearch.ParseQuery(textsearch.ParseFilters(q).Keywords).Empty()
+}
+
+func contentPreference(r *http.Request) string {
+	if c, err := r.Cookie("lr-content"); err == nil && validLanguage(c.Value) {
+		return c.Value
+	}
+	return ""
 }
 
 type searchView struct {
-	TaskID    string           `json:"task_id,omitempty"`
-	Status    string           `json:"status"`
-	Keyword   string           `json:"keyword"`
-	Scope     string           `json:"scope"`
-	Reason    string           `json:"reason_code"`
-	Version   int64            `json:"result_version"`
-	Latest    int64            `json:"latest_version"`
-	Found     int              `json:"found"`
-	Total     int              `json:"visible_total"`
-	Items     int              `json:"items_on_page"`
-	New       int              `json:"new_links"`
-	Progress  json.RawMessage  `json:"progress"`
-	Error     string           `json:"error,omitempty"`
-	Created   time.Time        `json:"created_at"`
-	Updated   time.Time        `json:"updated_at"`
-	Finished  *time.Time       `json:"finished_at,omitempty"`
-	Results   []map[string]any `json:"results"`
-	Page      int              `json:"page"`
-	Pages     int              `json:"pages"`
-	Note      string           `json:"message"`
-	Sources   string           `json:"sources"`
-	Recovered bool             `json:"recovered"`
-	Until     int64            `json:"-"`
+	Preference string                `json:"preference,omitempty"`
+	Language   string                `json:"language,omitempty"`
+	References []netsearch.Reference `json:"references,omitempty"`
+	TaskID     string                `json:"task_id,omitempty"`
+	Status     string                `json:"status"`
+	Keyword    string                `json:"keyword"`
+	Scope      string                `json:"scope"`
+	Reason     string                `json:"reason_code"`
+	Version    int64                 `json:"result_version"`
+	Latest     int64                 `json:"latest_version"`
+	Found      int                   `json:"found"`
+	Total      int                   `json:"visible_total"`
+	Items      int                   `json:"items_on_page"`
+	New        int                   `json:"new_links"`
+	Progress   json.RawMessage       `json:"progress"`
+	Error      string                `json:"error,omitempty"`
+	Created    time.Time             `json:"created_at"`
+	Updated    time.Time             `json:"updated_at"`
+	Finished   *time.Time            `json:"finished_at,omitempty"`
+	Results    []map[string]any      `json:"results"`
+	Page       int                   `json:"page"`
+	Pages      int                   `json:"pages"`
+	Note       string                `json:"message"`
+	Sources    string                `json:"sources"`
+	Recovered  bool                  `json:"recovered"`
+	Until      int64                 `json:"-"`
 }
 type localView struct {
-	Q, Scope string
-	Until    int64
+	Q, Scope, Language, Preference string
+	Until                          int64
 }
 
 func (s *Server) box(ctx context.Context, owner string) (cipher.AEAD, error) {
@@ -94,13 +104,13 @@ func (s *Server) box(ctx context.Context, owner string) (cipher.AEAD, error) {
 	}
 	return cipher.NewGCMWithRandomNonce(block)
 }
-func (s *Server) localRedirect(w http.ResponseWriter, r *http.Request, owner, q, scope string, v url.Values) {
+func (s *Server) localRedirect(w http.ResponseWriter, r *http.Request, owner, q, scope, language, preference string, v url.Values) {
 	box, err := s.box(r.Context(), owner)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	data, _ := json.Marshal(localView{q, scope, time.Now().Add(30 * time.Minute).Unix()})
+	data, _ := json.Marshal(localView{q, scope, language, preference, time.Now().Add(30 * time.Minute).Unix()})
 	v.Set("view", base64.RawURLEncoding.EncodeToString(box.Seal(nil, nil, data, nil)))
 	if r.URL.Path == "/search" {
 		http.Redirect(w, r, "/search?"+v.Encode(), 303)
@@ -127,8 +137,11 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 	}
 	owner := s.searchOwner(w, r)
 	var b struct {
-		Q  string `json:"q"`
-		ID string `json:"request_id"`
+		Language string `json:"language"`
+		Category string `json:"category"`
+		Platform string `json:"platform"`
+		Q        string `json:"q"`
+		ID       string `json:"request_id"`
 	}
 	v := url.Values{}
 	if strings.Contains(r.Header.Get("Content-Type"), "application/json") {
@@ -137,6 +150,9 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 			return
 		}
 	} else {
+		b.Language = r.PostFormValue("language")
+		b.Category = r.PostFormValue("category")
+		b.Platform = r.PostFormValue("platform")
 		b.Q = r.PostFormValue("q")
 		b.ID = r.PostFormValue("request_id")
 		for _, k := range []string{"cat", "provider", "check", "days", "sort", "genre", "region", "year", "tag", "fmt", "per_page"} {
@@ -154,11 +170,17 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if _, ok := linkQuery(q); ok {
-		s.localRedirect(w, r, owner, q, "exact", v)
+		s.localRedirect(w, r, owner, q, "exact", "", "", v)
 		return
 	}
 	if !safeKeyword(q) {
 		fail(400, "请输入 1–60 个字符，移除凭证或使用完整的分享链接")
+		return
+	}
+	// A deliberate, local-only action, separate from submitting a live task.
+	// Keep the term out of URLs and share the existing owner-bound local view.
+	if r.URL.Path == "/search" && (r.PostForm.Get("scope") == "library" || r.PostForm.Get("scope") == "dht") {
+		s.localRedirect(w, r, owner, q, r.PostForm.Get("scope"), "", "", v)
 		return
 	}
 	st := s.st(ctx)
@@ -166,6 +188,19 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 		fail(503, "在线搜索未启用")
 		return
 	}
+	savePreference := r.URL.Path == "/search" && r.PostForm.Has("language")
+	if !savePreference && r.URL.Path == "/search" && b.Language == "" {
+		b.Language = contentPreference(r)
+	}
+	if b.Language == "auto" {
+		b.Language = ""
+	}
+	if !validLanguage(b.Language) || !validTarget(b.Category, b.Platform) {
+		fail(400, "无效请求")
+		return
+	}
+	ui, _ := langOf(r)
+	plan := netsearch.NewPlan(q, ui, b.Language, b.Category, b.Platform)
 	key := queryKey(q)
 	// Domain-separated tags cannot correlate the same offline term across intents.
 	tag := func(value string) string {
@@ -173,12 +208,15 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 		mac.Write([]byte(b.ID + "\x00" + value))
 		return fmt.Sprintf("%x", mac.Sum(nil))
 	}
-	nonce, digest := tag("intent"), tag("query:"+key)
+	nonce, digest := tag("intent"), tag("query:"+key+"\x00"+plan.Language+"\x00"+plan.Preference+"\x00"+b.Category+"\x00"+b.Platform)
 	var offline bool
 	var id, status string
 	reply := func() {
+		if savePreference {
+			http.SetCookie(w, &http.Cookie{Name: "lr-content", Value: b.Language, MaxAge: 31536000, HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteLaxMode, Path: "/"})
+		}
 		if offline {
-			s.localRedirect(w, r, owner, q, "offline", v)
+			s.localRedirect(w, r, owner, q, "offline", plan.Language, plan.Preference, v)
 			return
 		}
 		if r.URL.Path == "/search" {
@@ -189,8 +227,8 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 		writeJSON(w, 202, map[string]string{"task_id": id, "status": status, "request_id": b.ID})
 	}
 	lookup := func(db jobs.Querier) error {
-		var k string
-		err := db.QueryRow(ctx, `SELECT id::text,status,query_key FROM search_tasks WHERE principal=$1 AND request_id=$2`, owner, b.ID).Scan(&id, &status, &k)
+		var k, prior string
+		err := db.QueryRow(ctx, `SELECT id::text,status,query_key,intent_digest FROM search_tasks WHERE principal=$1 AND request_id=$2`, owner, b.ID).Scan(&id, &status, &k, &prior)
 		if errors.Is(err, pgx.ErrNoRows) {
 			var match bool
 			err = db.QueryRow(ctx, `SELECT digest=$2 FROM offline_intents WHERE nonce=$1 AND expires_at>now()`, nonce, digest).Scan(&match)
@@ -206,7 +244,7 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 		if err == nil {
 			offline = false
 		}
-		if err == nil && k != key {
+		if err == nil && (k != key || prior != "" && prior != digest) {
 			return errConflict
 		}
 		return err
@@ -223,7 +261,7 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var enabled, available int
-	if err := s.Pool.QueryRow(ctx, `SELECT count(*),count(*) FILTER(WHERE cooldown_until IS NULL OR cooldown_until<=now()) FROM sources WHERE kind='search' AND enabled`).Scan(&enabled, &available); err != nil {
+	if err := s.Pool.QueryRow(ctx, `SELECT count(*),count(*) FILTER(WHERE cooldown_until IS NULL OR cooldown_until<=now()) FROM enabled_search_sources`).Scan(&enabled, &available); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -276,11 +314,13 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 			return e
 		}
 		id, status = uuid.NewString(), "queued"
-		job, _, err := jobs.Enqueue(ctx, tx, jobs.Spec{Kind: "online_search", Lane: jobs.LaneInteractive, Priority: 20, Payload: map[string]string{"task_id": id}, DedupeKey: "online_search:" + id, MaxAttempts: 2})
+		intent, _ := json.Marshal(plan)
+		job, _, err := jobs.Enqueue(ctx, tx, jobs.Spec{Kind: "online_search", Lane: jobs.LaneInteractive, Priority: 20, Payload: map[string]string{"task_id": id, "language": plan.Language}, DedupeKey: "online_search:" + id, MaxAttempts: 2})
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO search_tasks(id,principal,request_id,query_key,keyword,job_id) VALUES($1,$2,$3,$4,$5,$6)`, id, owner, b.ID, key, q, job)
+		_, err = tx.Exec(ctx, `INSERT INTO search_tasks(id,principal,request_id,query_key,keyword,job_id,intent,intent_digest)
+ VALUES($1,$2,$3,$4,$5,$6,jsonb_set($7::jsonb,'{sources}',(SELECT coalesce(jsonb_agg(substr(id,8) ORDER BY id),'[]') FROM enabled_search_sources WHERE (cooldown_until IS NULL OR cooldown_until<=now()))),$8)`, id, owner, b.ID, key, q, job, intent, digest)
 		return err
 	})
 	switch err {
@@ -307,12 +347,16 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	st := s.st(ctx)
 	v := r.URL.Query()
 	f := filterFromQuery(v)
+	api := r.PathValue("id") != ""
+	f.Language = s.displayLanguage(r)
+	if f.Query == "" && f.Sort == "" && !v.Has("task") && !v.Has("view") && !api {
+		f.Sort = "language"
+	}
 	f.Public = true
 	f.PerPage = pageSize(r, st.PageSize)
-	api := r.PathValue("id") != ""
 	partial := r.Header.Get("X-LR-Partial") == "1"
 	owner := s.searchOwner(w, r)
-	o := searchView{Scope: "catalog", TaskID: v.Get("task"), Results: []map[string]any{}}
+	o := searchView{Preference: contentPreference(r), Scope: "catalog", TaskID: v.Get("task"), Results: []map[string]any{}}
 	if v.Get("per_page") == "2" {
 		f.PerPage = 2
 	}
@@ -331,7 +375,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var expired bool
-		err := s.Pool.QueryRow(ctx, `SELECT keyword,status,scope,reason_code,result_version,new_links,progress,error,created_at,updated_at,finished_at,expires_at<=now() FROM search_tasks WHERE id=$1 AND principal=$2`, o.TaskID, owner).Scan(&o.Keyword, &o.Status, &o.Scope, &o.Reason, &o.Latest, &o.New, &o.Progress, &o.Error, &o.Created, &o.Updated, &o.Finished, &expired)
+		err := s.Pool.QueryRow(ctx, `SELECT keyword,status,scope,reason_code,result_version,new_links,progress,error,created_at,updated_at,finished_at,expires_at<=now(),coalesce(intent->>'language',''),coalesce(intent->>'preference','') FROM search_tasks WHERE id=$1 AND principal=$2`, o.TaskID, owner).Scan(&o.Keyword, &o.Status, &o.Scope, &o.Reason, &o.Latest, &o.New, &o.Progress, &o.Error, &o.Created, &o.Updated, &o.Finished, &expired, &o.Language, &o.Preference)
 		if errors.Is(err, pgx.ErrNoRows) {
 			deny(404)
 			return
@@ -345,6 +389,9 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.Query = o.Keyword
+		if o.Language != "" && (o.Preference != "" || s.displayChoice(r) == "") {
+			f.Language = o.Language
+		}
 		if o.Scope == "online" {
 			f.TaskID = o.TaskID
 			f.Version = o.Latest
@@ -374,6 +421,13 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		}
 		f.Query = local.Q
 		o.Scope = local.Scope
+		f.NativeDHT = local.Scope == "dht"
+		if local.Scope == "offline" {
+			o.Language, o.Preference = local.Language, local.Preference
+			if o.Preference != "" || s.displayChoice(r) == "" {
+				f.Language = local.Language
+			}
+		}
 	} else if f.Query != "" {
 		if _, ok := linkQuery(f.Query); ok {
 			o.Scope = "exact"
@@ -381,6 +435,10 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 			o.Scope = "prefill"
 			o.Note = "请点击搜索以获取本轮结果"
 		}
+	}
+	if f.Query != "" && f.Sort == "language" {
+		f.Sort = "relevance"
+		v.Del("sort")
 	}
 	if o.Scope == "offline" {
 		if err := s.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM search_exits WHERE state='online' AND checked>now()-interval '15 seconds')`).Scan(&o.Recovered); err != nil {
@@ -424,7 +482,39 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 			for _, p := range c.Providers {
 				names = append(names, funcs["provider"].(func(string) string)(p))
 			}
-			o.Results = append(o.Results, map[string]any{"id": c.ID, "title": c.Title, "category": c.CategoryName, "providers": names, "check": checkSummary(c), "first_seen": ago(c.FirstSeen)})
+			o.Results = append(o.Results, map[string]any{"id": c.ID, "title": c.Title, "cross_language": c.CrossLanguage, "source_host": c.SourceHost, "page_language": c.PageLanguage, "title_language": c.TitleLanguage, "category": c.CategoryName, "providers": names, "check": checkSummary(c), "first_seen": ago(c.FirstSeen)})
+		}
+	}
+	// Offline records are metadata only. Never consult book_catalog for
+	// a foreground online task, even when every source returned zero hits.
+	refsSQL := ""
+	var params []any
+	if f.TaskID != "" && st.AutoPublish {
+		refsSQL = `SELECT DISTINCT title,page,rights,variant FROM search_references WHERE task_id=$1 AND version<=$2 AND NOT ($3 AND adult) ORDER BY variant,title,page LIMIT 12`
+		params = []any{f.TaskID, f.Version, st.HideAdult}
+	} else if o.Scope == "offline" && st.AutoPublish && !textsearch.ParseFilters(f.Query).Advanced() && !textsearch.ParseQuery(f.Query).Empty() && f.Category == "" && f.Provider == "" && f.Check == "" {
+		refsSQL = `SELECT title||' · '||author,page,rights,0 FROM book_catalog WHERE search_tsv @@ $1::tsquery AND NOT ($2 AND adult) ORDER BY title,page,author LIMIT 12`
+		params = []any{textsearch.ParseQuery(f.Query).TSQuery(), st.HideAdult}
+	}
+	if refsSQL != "" {
+		rows, err := s.Pool.Query(ctx, refsSQL, params...)
+		if err != nil {
+			deny(503)
+			return
+		}
+		for rows.Next() {
+			var ref netsearch.Reference
+			if rows.Scan(&ref.Title, &ref.Page, &ref.Rights, &ref.Variant) != nil {
+				rows.Close()
+				deny(503)
+				return
+			}
+			o.References = append(o.References, ref)
+		}
+		rows.Close()
+		if rows.Err() != nil {
+			deny(503)
+			return
 		}
 	}
 	o.describe()
@@ -462,6 +552,12 @@ func (o *searchView) describe() {
 	progress := o.Progress
 	o.Error, o.Progress = "", nil
 	switch o.Scope {
+	case "library":
+		o.Note = "本机收录库"
+		return
+	case "dht":
+		o.Note = "本机 DHT 索引"
+		return
 	case "offline":
 		o.Note = "网络已断开，当前显示本地已收录资源"
 		o.New = 0
@@ -495,6 +591,12 @@ func (o *searchView) describe() {
 			o.Note = "当前筛选下没有结果"
 			if o.Latest == 0 {
 				o.Note = "在线来源未找到匹配结果"
+				if total == 1 && done == 1 && p.Engines[0] == "origin" {
+					var report netsearch.EngineReport
+					if json.Unmarshal(p.Reports[0], &report) == nil && report.Engine == "origin" && report.Requests == 0 && report.Error == "" {
+						o.Note = "本机索引尚无匹配的公开页面，本轮未发出请求。"
+					}
+				}
 			}
 		}
 	case "partial":
@@ -505,7 +607,7 @@ func (o *searchView) describe() {
 		switch o.Reason {
 		case "storage":
 			o.Note = "结果写入失败，请重试"
-		case "no_sources":
+		case "no_sources", "not_configured":
 			o.Note = "没有可用来源，请检查来源设置"
 		case "job_cancelled":
 			o.Note = "本次搜索已取消"

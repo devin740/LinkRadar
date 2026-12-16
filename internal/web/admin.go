@@ -330,11 +330,17 @@ func (s *Server) adminSourceUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 		return n
 	}
+	spacing := num("request_interval_ms", 2000, 200, 600000)
+	pages, items, timeout := num("page_budget", 3, 1, 20000), num("item_budget", 30, 0, 2000), num("timeout_seconds", 20, 3, 300)
+	if id == "native-dht" {
+		spacing = num("request_interval_ms", 125, 80, 600000)
+		pages, items, timeout = num("page_budget", 24, 1, 64), num("item_budget", 32, 1, 64), num("timeout_seconds", 50, 5, 120)
+	}
 	_, err := s.Pool.Exec(ctx, `UPDATE sources SET name=$2, enabled=$3, interval_seconds=$4, backfill_enabled=$5, backfill_interval_seconds=$6,
 		request_interval_ms=$7, page_budget=$8, item_budget=$9, timeout_seconds=$10, max_retries=$11, cooldown_seconds=$12, max_concurrency=$13, config=$14, updated_at=now()
 		WHERE id=$1`, id, strings.TrimSpace(r.FormValue("name")), r.FormValue("enabled") == "on", num("interval_seconds", 1800, 60, 7*86400),
-		r.FormValue("backfill_enabled") == "on", num("backfill_interval_seconds", 3600, 60, 7*86400), num("request_interval_ms", 2000, 200, 600000),
-		num("page_budget", 3, 1, 20000), num("item_budget", 30, 0, 2000), num("timeout_seconds", 20, 3, 300), num("max_retries", 3, 0, 10),
+		r.FormValue("backfill_enabled") == "on", num("backfill_interval_seconds", 3600, 60, 7*86400), spacing,
+		pages, items, timeout, num("max_retries", 3, 0, 10),
 		num("cooldown_seconds", 900, 60, 86400), num("max_concurrency", 1, 1, 64), cfg)
 	if err != nil {
 		redirectFlash(w, r, "/admin/sources/"+id, "保存失败："+err.Error())

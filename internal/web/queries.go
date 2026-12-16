@@ -18,24 +18,28 @@ import (
 )
 
 type Card struct {
-	ID              int64
-	Title           string
-	Category        string
-	CategoryName    string
-	Tags            []string
-	Providers       []string
-	Size            int64
-	FirstSeen       time.Time
-	Updated         time.Time
-	SourcePublished *time.Time
-	Valid, Invalid  int
-	Active          int
-	States          []string
-	CheckedAt       *time.Time
-	Round           bool
-	IsTest          bool
-	Status          string
-	Summary         string // first sentences of the description ("" when there is none)
+	TaskID                                  string `json:"-"`
+	Version                                 int64  `json:"-"`
+	ID                                      int64
+	Title                                   string
+	Category                                string
+	CategoryName                            string
+	Tags                                    []string
+	Providers                               []string
+	Size                                    int64
+	FirstSeen                               time.Time
+	Updated                                 time.Time
+	SourcePublished                         *time.Time
+	Valid, Invalid                          int
+	Active                                  int
+	States                                  []string
+	CheckedAt                               *time.Time
+	Round                                   bool
+	CrossLanguage                           bool
+	SourceHost, PageLanguage, TitleLanguage string
+	IsTest                                  bool
+	Status                                  string
+	Summary                                 string // first sentences of the description ("" when there is none)
 }
 
 var reSummaryNoise = regexp.MustCompile(`[◎●★☆■□◆◇▲△▼▽○【】\[\]「」『』]+|(?i)https?://\S+|(提取码|访问码|密码)\s*[:：]?\s*\w{4,8}`)
@@ -66,7 +70,10 @@ func cardSummary(desc, title string) string {
 }
 
 type Filter struct {
-	BrowseCategory bool // category pages can browse all matching resources
+	NativeDHT        bool
+	ResourceLanguage string
+	Language         string // UI language for public relevance and discovery ordering
+	BrowseCategory   bool   // category pages can browse all matching resources
 
 	Query        string
 	Category     string
@@ -105,7 +112,7 @@ const cardCols = `r.id, r.title, r.category, c.name, r.tags, coalesce((r.meta->>
 	(SELECT count(*) FROM resource_links WHERE resource_id=r.id AND status='active' AND check_state='invalid'),
  (SELECT array_agg(DISTINCT check_state) FROM resource_links WHERE resource_id=r.id AND status='active'),
  (SELECT count(*) FROM resource_links WHERE resource_id=r.id AND status='active'),
- (SELECT max(checked_at) FROM resource_links WHERE resource_id=r.id AND status='active'), left(r.description, 400)`
+ (SELECT max(checked_at) FROM resource_links WHERE resource_id=r.id AND status='active'), left(r.description, 400),coalesce(r.meta->>'page_language',''),coalesce(r.meta->>'title_language',''),false AS alias_match,'' AS source_host`
 
 func scanCards(rows interface {
 	Next() bool
@@ -117,7 +124,7 @@ func scanCards(rows interface {
 	for rows.Next() {
 		var c Card
 		if err := rows.Scan(&c.ID, &c.Title, &c.Category, &c.CategoryName, &c.Tags, &c.Size, &c.FirstSeen, &c.Updated, &c.SourcePublished, &c.IsTest, &c.Status,
-			&c.Providers, &c.Valid, &c.Invalid, &c.States, &c.Active, &c.CheckedAt, &c.Summary); err != nil {
+			&c.Providers, &c.Valid, &c.Invalid, &c.States, &c.Active, &c.CheckedAt, &c.Summary, &c.PageLanguage, &c.TitleLanguage, &c.CrossLanguage, &c.SourceHost); err != nil {
 			return nil, err
 		}
 
@@ -139,6 +146,11 @@ func linkQuery(q string) (linkid.Link, bool) {
 		q = "magnet:?xt=urn:" + q
 	}
 	l, err := linkid.Parse(q)
+	if err != nil {
+		if doc, ok := linkid.AttachmentIdentity(q); ok {
+			return doc, true
+		}
+	}
 	if err != nil && (strings.Contains(q, "://") || strings.Contains(low, "magnet:")) {
 		// A share copied from a post often has a heading and a password.
 		if links := linkid.ExtractText(q); len(links) == 1 {
@@ -203,13 +215,20 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		}
 		rank = "ts_rank(r.search_tsv, " + p + "::tsquery)"
 	}
+	var categorySet string
 	if f.Category != "" {
 		// a top-level category includes its subcategories; a section lists several
 		cats := strings.Split(f.Category, ",")
 		if f.Public {
 			cats = publicMembers(cats, s.st(ctx).HideAdult)
 		}
-		where = append(where, "r.category IN (SELECT slug FROM categories WHERE slug = ANY("+arg(cats)+") OR parent = ANY($"+fmt.Sprint(len(args))+"))")
+		codes := arg(cats)
+		categorySet = "SELECT slug FROM categories WHERE slug = ANY(" + codes + ") OR parent = ANY(" + codes + ")"
+	}
+	if f.ResourceLanguage == "und" {
+		where = append(where, "NOT EXISTS (SELECT FROM resource_languages rl WHERE rl.resource_id=r.id AND cardinality(rl.codes)>0)")
+	} else if f.ResourceLanguage != "" {
+		where = append(where, "r.id IN (SELECT resource_id FROM resource_languages WHERE codes @> ARRAY["+arg(f.ResourceLanguage)+"::text])")
 	}
 	if f.OriginSource != "" {
 		where = append(where, "r.origin_source = "+arg(f.OriginSource))
@@ -226,11 +245,14 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	prefix := ""
 	if f.TaskID != "" {
 		// Shadow the link relation for every predicate and card subquery in this statement.
-		prefix = `WITH resource_links AS MATERIALIZED (SELECT l.*,e.seen FROM public.resource_links l JOIN
- (SELECT link_id,min(observed_at) seen FROM search_evidence WHERE task_id=` + arg(f.TaskID) + ` AND version<=` + arg(f.Version) + ` GROUP BY link_id) e ON e.link_id=l.id WHERE l.status='active') `
+		prefix = `WITH resource_links AS MATERIALIZED (SELECT l.*,e.seen,e.variant,e.host,e.trust FROM public.resource_links l JOIN
+ (SELECT link_id,min(observed_at) seen,min(variant) variant,(array_agg(CASE WHEN confidence>0 THEN origin_host ELSE '' END ORDER BY variant,confidence DESC,origin_host))[1] host,max(confidence) trust FROM search_evidence WHERE task_id=` + arg(f.TaskID) + ` AND version<=` + arg(f.Version) + ` GROUP BY link_id) e ON e.link_id=l.id WHERE l.status='active') `
 	}
-	if f.TaskID != "" || f.Provider != "" || f.Check != "" {
+	if f.NativeDHT || f.TaskID != "" || f.Provider != "" || f.Check != "" {
 		link := "EXISTS (SELECT 1 FROM resource_links l WHERE l.resource_id=r.id AND l.status='active'"
+		if f.NativeDHT {
+			link += " AND EXISTS (SELECT FROM link_occurrences o WHERE o.link_id=l.id AND o.source_id='native-dht')"
+		}
 		if f.Provider != "" {
 			link += " AND l.provider=" + arg(f.Provider)
 		}
@@ -242,7 +264,11 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	if f.Days > 0 {
 		where = append(where, "r.content_updated_at > now() - "+arg(f.Days)+" * interval '1 day'")
 	}
-	w := strings.Join(where, " AND ")
+	baseWhere := strings.Join(where, " AND ")
+	w := baseWhere
+	if categorySet != "" {
+		w += " AND r.category IN (" + categorySet + ")"
+	}
 	order := "r.created_at DESC, r.id DESC"
 	switch f.Sort {
 	case "updated":
@@ -276,17 +302,49 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 			order = strings.Replace(order, "TASK_RANK", arg(textsearch.ParseQuery(queryTitle).TSQuery()), 1)
 		}
 		q := arg(queryTitle)
-		order = "CASE WHEN lower(r.title)=lower(" + q + ") THEN 2 WHEN strpos(lower(r.title),lower(" + q + "))=1 THEN 1.5 WHEN strpos(lower(r.title),lower(" + q + "))>0 THEN 1 ELSE 0 END DESC, " + order
+		langQuery, evidence, quality := queryTitle, "", ""
+		if f.TaskID != "" {
+			langQuery = ""
+			evidence = `(select min(variant) from resource_links where resource_id=r.id)>0 ASC,
+ row_number() over(partition by lower(r.title) order by r.id desc), `
+			quality = `(select max(trust) from resource_links where resource_id=r.id) DESC,
+ (select max(case check_state when 'valid' then 2 when 'invalid' then 0 else 1 end) from resource_links where resource_id=r.id) DESC, `
+		}
+		// Keep exact and literal title matches ahead of body-only hits.
+		order = "CASE WHEN lower(r.title)=lower(" + q + ") THEN 2 WHEN strpos(lower(r.title),lower(" + q + "))>0 THEN 1 ELSE 0 END DESC, " +
+			evidence + languageOrder(langQuery, f.Language, arg) + quality + "(strpos(lower(r.title),lower(" + q + "))=1) DESC, " + order
 	}
 	window := ` ORDER BY ` + order + fmt.Sprintf(" LIMIT %d OFFSET %d", f.PerPage, (res.Page-1)*f.PerPage)
 	cardsSQL := `SELECT ` + cardCols + ` FROM resources r JOIN categories c ON c.slug=r.category `
-	if f.BrowseCategory || res.Page > 1 {
+	if f.Sort == "language" && f.Language != "" && f.TaskID == "" && f.Query == "" {
+		// Rerank bounded, disjoint windows of recent IDs before pagination.
+		// Avoid a language scan of the whole library and keep older items reachable.
+		pages := max(1, 600/f.PerPage)
+		offset := (res.Page - 1) / pages * pages * f.PerPage
+		within := (res.Page - 1) % pages * f.PerPage
+		localized := languageOrder("", f.Language, arg) + order
+		size := pages * f.PerPage
+		candidates := "SELECT r.id,r.title,r.meta,r.created_at FROM resources r WHERE " + w
+		// With a sparse category, scanning global recency can read the whole
+		// library. Take at most the required prefix per slug via the category
+		// index, then apply a single global offset before language ordering.
+		if f.BrowseCategory && categorySet != "" && (f.ResourceLanguage == "" || f.ResourceLanguage == "und") {
+			candidates = "SELECT r.* FROM (" + categorySet + ") cat CROSS JOIN LATERAL (" +
+				"SELECT r.id,r.title,r.meta,r.created_at FROM resources r WHERE r.category=cat.slug AND " + baseWhere +
+				" ORDER BY " + order + fmt.Sprintf(" LIMIT %d) r", offset+size)
+		}
+		cardsSQL += "JOIN (SELECT r.id FROM (" + candidates +
+			" ORDER BY " + order + fmt.Sprintf(" LIMIT %d OFFSET %d", size, offset) +
+			") r ORDER BY " + localized + fmt.Sprintf(" LIMIT %d OFFSET %d", f.PerPage, within) +
+			") p ON p.id=r.id ORDER BY " + localized
+	} else if f.BrowseCategory || res.Page > 1 {
 		// Fetch link summaries for just the current page, even for deep offsets.
 		cardsSQL += `JOIN (SELECT r.id FROM resources r WHERE ` + w + window + `) p ON p.id=r.id ORDER BY ` + order
 	} else {
 		cardsSQL += `WHERE ` + w + window
 	}
 	if f.TaskID != "" {
+		cardsSQL = strings.Replace(cardsSQL, "false AS alias_match,'' AS source_host", `(select min(variant)>0 from resource_links where resource_id=r.id), (select host from resource_links where resource_id=r.id order by variant,trust desc,host limit 1)`, 1)
 		cardsSQL = strings.Replace(cardsSQL, "r.first_seen_at,", "(select min(seen) from resource_links where resource_id=r.id),", 1)
 	}
 	rows, err := tx.Query(ctx, prefix+cardsSQL, args...)
@@ -296,6 +354,7 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	res.Cards, err = scanCards(rows)
 	for i := range res.Cards {
 		res.Cards[i].Round = f.TaskID != ""
+		res.Cards[i].TaskID, res.Cards[i].Version = f.TaskID, f.Version
 	}
 	if err == nil {
 		err = rows.Err()

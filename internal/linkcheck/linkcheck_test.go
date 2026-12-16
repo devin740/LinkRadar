@@ -75,3 +75,21 @@ func TestDirectEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestI10I11Evidence(t *testing.T) {
+	r := &fetch.Response{Status: 200, ContentType: "application/pdf", Body: []byte("<html>Login</html>")}
+	c := &Checker{Fetch: fixture{resp: r}}
+	u := "https://www.stat.go.jp/report.pdf"
+	if c.Check(t.Context(), u, "").State == OK {
+		t.Fatal("login accepted")
+	}
+	r.Body = []byte("%PDF-1.4")
+	if c.Check(t.Context(), u, "").State != OK {
+		t.Fatal("pdf rejected")
+	}
+	for _, u := range []string{"https://drive.google.com/file/d/123456789ABCDEF/view", "https://onedrive.live.com/?resid=ABC!123", "https://www.dropbox.com/scl/fi/123456789abc/test.pdf?rlkey=123demo", "https://mega.nz/file/12345678#fake"} {
+		if c.Check(t.Context(), u, "").State != Unsupported {
+			t.Error("unsupported share reported checked")
+		}
+	}
+}

@@ -4,7 +4,7 @@
 
 <h3>Un rastreador web y un buscador de recursos alojados en tu propio servidor</h3>
 
-<p>LinkRadar recorre la web las 24 horas en busca de archivos compartidos en la nube, enlaces magnet y ed2k, descargas directas, proyectos de código abierto y sitios web.<br>Elimina duplicados, clasifica los recursos y comprueba los enlaces automáticamente. Las consultas locales tardan milisegundos. La búsqueda en vivo encuentra las últimas novedades.</p>
+<p>LinkRadar recorre la web las 24 horas en busca de archivos compartidos en la nube, enlaces magnet y ed2k, descargas directas, proyectos de código abierto y sitios web.<br>Elimina duplicados, clasifica los recursos y comprueba los enlaces automáticamente. En línea solo se muestran enlaces encontrados en la búsqueda actual. El índice local se consulta cuando se confirma que la instancia está sin conexión.</p>
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · **Español** · [Русский](README.ru.md) · [Português](README.pt-BR.md)
 
@@ -53,6 +53,8 @@
 **37570** URL semilla · **35+** proveedores de enlaces · **40+** categorías · **214** categorías de código · **12** idiomas · **1** comando para instalar
 
 </div>
+
+**[Cobertura de búsqueda](docs/international-search/sources.md)** · Hay 12 idiomas de interfaz. Las pruebas locales con ejemplos simulados cubren inglés, japonés y chino. Puedes activar fuentes adicionales en la configuración de recopilación. El rastreo en segundo plano y la detección de enlaces se miden por separado. Un enlace detectado puede estar sin verificar.
 
 ## ✨ Funciones
 

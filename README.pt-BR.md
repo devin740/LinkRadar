@@ -4,7 +4,7 @@
 
 <h3>Rastreador web e mecanismo de busca de recursos no seu próprio servidor</h3>
 
-<p>O LinkRadar percorre a web 24 horas por dia em busca de arquivos compartilhados na nuvem, links magnet e ed2k, downloads diretos, projetos de código aberto e sites.<br>Ele remove duplicatas, classifica os recursos e verifica os links automaticamente. Consultas locais levam milissegundos. A busca em tempo real encontra as novidades.</p>
+<p>O LinkRadar percorre a web 24 horas por dia em busca de arquivos compartilhados na nuvem, links magnet e ed2k, downloads diretos, projetos de código aberto e sites.<br>Ele remove duplicatas, classifica os recursos e verifica os links automaticamente. Quando há conexão, o LinkRadar mostra apenas os links encontrados na busca atual. Ele usa o índice salvo quando confirma que a instância está offline.</p>
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · **Português**
 
@@ -53,6 +53,8 @@
 **37570** URLs semente · **35+** provedores de links · **40+** categorias · **214** categorias de código · **12** idiomas · **1** comando para instalar
 
 </div>
+
+**[Cobertura da busca](docs/international-search/sources.md)** · A interface está disponível em 12 idiomas. Os testes locais com dados simulados abrangem inglês, japonês e chinês. Ative fontes opcionais nas configurações de coleta. A coleta em segundo plano e a identificação de links são medidas separadamente. Um link identificado pode ainda não ter sido verificado.
 
 ## ✨ Recursos
 

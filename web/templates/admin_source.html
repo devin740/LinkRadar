@@ -1,4 +1,5 @@
 {{define "admin_source.html"}}{{template "top" .}}{{template "adminnav" .}}
+{{template "searchNotice"}}
 {{with .Data}}{{$s := .Source}}
 <h1>{{$s.Name}} <small class="muted">{{$s.ID}} · {{$s.Kind}}</small></h1>
 <div class="actions">
@@ -27,10 +28,18 @@
   <label>增量间隔（秒）<input type="number" name="interval_seconds" value="{{$s.IntervalSeconds}}" min="60"></label>
   <label class="check"><input type="checkbox" name="backfill_enabled" {{if $s.BackfillEnabled}}checked{{end}}> 启用历史回补</label>
   <label>回补间隔（秒）<input type="number" name="backfill_interval_seconds" value="{{$s.BackfillInterval}}" min="60"></label>
+  {{if eq $s.ID "native-dht"}}
+  <p class="wide small">只采集种子元数据。公网节点可见实例的出口 IP。新安装的默认值为每轮采样 24 个节点，最多查询 32 个哈希。UDP 无回包时，提高预算无法增加收录。</p>
+  <label>UDP 请求间隔（毫秒）<input type="number" name="request_interval_ms" value="{{$s.RequestIntervalMS}}" min="80"></label>
+  <label>每轮采样节点数<input type="number" name="page_budget" value="{{$s.PageBudget}}" min="1" max="64"></label>
+  <label>每轮哈希查询数<input type="number" name="item_budget" value="{{$s.ItemBudget}}" min="1" max="64"></label>
+  <label>每轮超时（秒）<input type="number" name="timeout_seconds" value="{{$s.TimeoutSeconds}}" min="5" max="120"></label>
+  {{else}}
   <label>同站请求间隔（毫秒）<input type="number" name="request_interval_ms" value="{{$s.RequestIntervalMS}}" min="200"></label>
   <label>每次列表页预算 <input type="number" name="page_budget" value="{{$s.PageBudget}}" min="1"></label>
   <label>每次详情页预算 <input type="number" name="item_budget" value="{{$s.ItemBudget}}" min="0"></label>
   <label>超时（秒）<input type="number" name="timeout_seconds" value="{{$s.TimeoutSeconds}}" min="3"></label>
+  {{end}}
   <label>最大重试 <input type="number" name="max_retries" value="{{$s.MaxRetries}}" min="0"></label>
   <label>冷却（秒）<input type="number" name="cooldown_seconds" value="{{$s.CooldownSeconds}}" min="60"></label>
   <label>最大并发 <input type="number" name="max_concurrency" value="{{$s.MaxConcurrency}}" min="1" max="4"></label>

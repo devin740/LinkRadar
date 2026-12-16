@@ -7,6 +7,15 @@
 <div class="grid-main-side">
 <div class="stack" style="gap:18px">
 
+<section class="panel" id="preferences">
+  <div class="panel-head"><h2>{{t "语言偏好"}}</h2></div>
+  <form method="post" action="/admin/preferences" class="panel-body">
+    {{template "csrf" $}}<input type="hidden" name="next" value="/admin/settings">
+    {{template "prefFields" $}}
+    <p class="pref-note">{{t "资源偏好将设为本机默认值。"}}{{t "优先展示你熟悉的语言。其他语言的资源仍会采集，也可以在分类页按语言筛选。"}}</p>
+    <button class="primary" type="submit">{{t "保存"}}</button>
+  </form>
+</section>
 <section class="panel" id="collection">
   <div class="panel-head"><h2>采集与发布</h2></div>
   <form method="post" action="/admin/settings" class="panel-body">

@@ -33,7 +33,7 @@ func criteria(f Filter) ([]byte, error) {
 		}
 	}
 	for _, v := range append([]string{f.Category, f.Provider, f.Check}, tags...) {
-		if len(v) > 120 || sensitive.MatchString(queryKey(v)) {
+		if len(v) > 120 || textsearch.SensitiveKeyword(v) {
 			return nil, badCriteria
 		}
 	}
@@ -62,7 +62,7 @@ func (s *Server) adminSaved(w http.ResponseWriter, r *http.Request) {
 			} else if action != "create" {
 				return badCriteria
 			}
-			if len(name) > 200 || sensitive.MatchString(queryKey(name)) {
+			if len(name) > 200 || textsearch.SensitiveKeyword(name) {
 				return badCriteria
 			}
 			switch action {

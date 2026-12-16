@@ -13,39 +13,47 @@ import (
 // Candidate is one source item (typically one detail page) with its links.
 // All text fields are untrusted data and are stored/rendered as plain text only.
 type Candidate struct {
-	SourceID       string          `json:"source_id"`
-	ItemKey        string          `json:"item_key"` // stable per source (detail id / URL / infohash)
-	PageURL        string          `json:"page_url"` // where the links were seen
-	Title          string          `json:"title"`
-	Description    string          `json:"description,omitempty"`
-	SourceCategory string          `json:"source_category,omitempty"`
-	PublishedAt    *time.Time      `json:"published_at,omitempty"` // as claimed by the source
-	Links          []CandidateLink `json:"links"`
-	Meta           Meta            `json:"meta"`
-	IsTest         bool            `json:"is_test,omitempty"`
+	VerifiedProfile *classify.FileProfile `json:"-"`
+	HarvestEngine   string                `json:"-"`
+	HarvestLanguage string                `json:"-"`
+	SourceID        string                `json:"source_id"`
+	ItemKey         string                `json:"item_key"` // stable per source (detail id / URL / infohash)
+	PageURL         string                `json:"page_url"` // where the links were seen
+	Title           string                `json:"title"`
+	Description     string                `json:"description,omitempty"`
+	SourceCategory  string                `json:"source_category,omitempty"`
+	PublishedAt     *time.Time            `json:"published_at,omitempty"` // as claimed by the source
+	Links           []CandidateLink       `json:"links"`
+	Meta            Meta                  `json:"meta"`
+	IsTest          bool                  `json:"is_test,omitempty"`
 	// UpdateExisting lets the creating source refresh title/description/meta of its own
 	// resource (e.g. metadata updates from a sync source). Manual locks still win.
 	UpdateExisting bool `json:"update_existing,omitempty"`
 }
 
 type CandidateLink struct {
-	URI          string `json:"uri"`
-	Code         string `json:"code,omitempty"`
-	CodeEvidence string `json:"code_evidence,omitempty"`
-	Evidence     string `json:"evidence,omitempty"`
-	Label        string `json:"label,omitempty"`
+	VerifiedAttachment bool   `json:"-"`
+	URI                string `json:"uri"`
+	Code               string `json:"code,omitempty"`
+	CodeEvidence       string `json:"code_evidence,omitempty"`
+	Evidence           string `json:"evidence,omitempty"`
+	Label              string `json:"label,omitempty"`
 }
 
 // Meta holds optional facts. Zero values mean "unknown" and are displayed as 未知.
 type Meta struct {
-	PageLanguage string          `json:"page_language,omitempty"` // source page BCP 47 tag, not a claim about the file
-	Size         int64           `json:"size,omitempty"`
-	FilesCount   int             `json:"files_count,omitempty"`
-	FilesStatus  string          `json:"files_status,omitempty"` // no_info|single|multi|over_threshold
-	Files        []classify.File `json:"files,omitempty"`        // truncated listing
-	UpstreamType string          `json:"upstream_type,omitempty"`
-	Year         int             `json:"year,omitempty"`
-	Cover        string          `json:"cover,omitempty"`
+	Profile       *classify.FileProfile `json:"file_profile,omitempty"`
+	TitleLanguage string                `json:"title_language,omitempty"`
+	Languages     []LanguageEvidence    `json:"languages,omitempty"`
+	TextLanguage  string                `json:"text_language,omitempty"` // detected from title and description, not file contents
+	PageLanguage  string                `json:"page_language,omitempty"` // source page BCP 47 tag, not a claim about the file
+	Size          int64                 `json:"size,omitempty"`
+	FilesCount    int                   `json:"files_count,omitempty"`
+	FilesStatus   string                `json:"files_status,omitempty"` // no_info|single|multi|over_threshold
+	Files         []classify.File       `json:"files,omitempty"`        // truncated listing
+	UpstreamType  string                `json:"upstream_type,omitempty"`
+	Year          int                   `json:"year,omitempty"`
+	Cover         string                `json:"cover,omitempty"`
 	// Torrent observations (facts with timestamps, not availability guarantees).
 	Seeders           *int       `json:"seeders,omitempty"`
 	Leechers          *int       `json:"leechers,omitempty"`

@@ -47,11 +47,12 @@ type File struct {
 
 // Input is everything the classifier may look at. All of it is untrusted data.
 type Input struct {
-	Title        string   `json:"title"`
-	Description  string   `json:"description"`
-	SourceHints  []string `json:"source_hints,omitempty"`
-	UpstreamType string   `json:"upstream_type,omitempty"`
-	Files        []File   `json:"files,omitempty"`
+	Title        string       `json:"title"`
+	Description  string       `json:"description"`
+	SourceHints  []string     `json:"source_hints,omitempty"`
+	UpstreamType string       `json:"upstream_type,omitempty"`
+	Files        []File       `json:"files,omitempty"`
+	Profile      *FileProfile `json:"file_profile,omitempty"`
 	// LibraryCategory is the category of the same work collected from a crawled site (by
 	// work name), when there is one; it counts as evidence with LibraryWeight.
 	LibraryCategory string `json:"library_category,omitempty"`
@@ -226,21 +227,26 @@ func (e *Engine) Classify(in Input) Result {
 	}
 	scores := map[string]float64{}
 	var ev []Evidence
-	files := analyzeFiles(in.Files)
+	var files FileProfile
+	if in.Profile != nil {
+		files = *in.Profile
+	} else {
+		files = analyzeFiles(in.Files, false)
+	}
 	// Cloud shares often have only a display name. A real payload list wins
 	// over a misleading label and is never counted twice.
 	if !e.site && len(in.Files) == 0 {
 		name := strings.TrimSuffix(strings.TrimSpace(title), ".torrent")
 		if ext(name) != "" {
-			files = analyzeFiles([]File{{Path: name}})
+			files = analyzeFiles([]File{{Path: name}}, false)
 		}
 	}
 	education := educationContext.MatchString(title) || educationExam.MatchString(title)
 	ageLabel := adultMedia.MatchString(strings.ReplaceAll(title, "_", " "))
-	if !e.site && files.representative != "" {
-		ageLabel = ageLabel || adultMedia.MatchString(strings.ReplaceAll(files.representative, "_", " "))
+	if !e.site && files.Representative != "" {
+		ageLabel = ageLabel || adultMedia.MatchString(strings.ReplaceAll(files.Representative, "_", " "))
 	}
-	extShare := files.shares
+	extShare := files.Shares
 	hints := map[string]bool{}
 	for _, h := range in.SourceHints {
 		for _, part := range strings.FieldsFunc(h, func(r rune) bool { return r == '/' || r == '>' || r == ',' || r == '|' }) {
@@ -309,7 +315,7 @@ func (e *Engine) Classify(in Input) Result {
 	ev = append(ev, languageScores(e.site, title, scores)...)
 	if !e.site {
 		ev = append(ev, featureScores(in, scores)...)
-		for _, v := range files.evidence {
+		for _, v := range files.evidence() {
 			// A container describes the medium, not the subject of a lesson or audiobook.
 			if (v.Category == "music" || v.Category == "video") && (scores["course"] >= Threshold || scores["audiobook"] >= Threshold) {
 				continue
@@ -412,8 +418,8 @@ func (e *Engine) Classify(in Input) Result {
 		sec = p
 	}
 	tags := in
-	if files.representative != "" {
-		tags.Title += " " + files.representative
+	if files.Representative != "" {
+		tags.Title += " " + files.Representative
 	}
 	res.Tags = TagsFor(tags, sec)
 	return res

@@ -41,6 +41,8 @@ type client struct {
 	nodes         map[netip.Addr]node
 	stats         *Stats
 	dialTick      <-chan time.Time
+	budget        int
+	routes        map[netip.Addr]routeHint
 }
 
 func routers(ctx context.Context) []node {
@@ -108,6 +110,11 @@ func compact(s string) netip.AddrPort {
 
 func (c *client) learn(r answer) {
 	c.nodes[r.addr.Addr()] = r.node
+	if c.routes != nil {
+		prev := c.routes[r.addr.Addr()]
+		id := hex.EncodeToString([]byte(r.id))
+		c.routes[r.addr.Addr()] = routeHint{ID: id, Addr: r.addr, Seen: time.Now().Unix(), Sampler: prev.Sampler && prev.ID == id && prev.Addr == r.addr}
+	}
 	buf, _ := r.r["nodes"].(string)
 	if len(buf)%26 != 0 {
 		return
@@ -137,44 +144,78 @@ func (c *client) round(ctx context.Context, method, target string, batch []node)
 // One UDP socket, one small window of outstanding requests. Never reply to
 // queries or accept a response from a different address or transaction.
 func (c *client) exchange(ctx context.Context, method string, batch []query) []answer {
-	pending := map[string]query{}
+	return c.pump(ctx, method, batch, nil)
+}
+
+func (c *client) remaining() int {
+	if c.budget == 0 {
+		return 100 - c.stats.Queries
+	}
+	return c.budget - c.stats.Queries
+}
+
+// Interleave reads with paced writes. A silent router occupies one slot
+// until its own deadline, without holding up replies from other swarms.
+func (c *client) pump(ctx context.Context, method string, batch []query, receive func(answer)) []answer {
+	type flight struct {
+		query
+		until time.Time
+	}
+	pending := map[string]flight{}
 	key := "target"
 	if method == "get_peers" {
 		key = "info_hash"
 	}
-	for _, n := range batch {
-		args := dict{"id": c.id, key: n.target}
-		if ctx.Err() != nil || c.stats.Queries >= 100 {
-			break
-		}
-		if !c.allow(n.addr) {
-			continue
-		}
-		if d := time.Until(c.next); d > 0 {
-			select {
-			case <-ctx.Done():
-				return nil
-			case <-time.After(d):
-			}
-		}
-		tx := random(4)
-		b := encode(dict{"t": tx, "y": "q", "ro": 1, "q": method, "a": args})
-		c.next = time.Now().Add(c.spacing)
-		c.stats.Queries++
-		if _, err := c.conn.WriteToUDPAddrPort(b, n.addr); err == nil {
-			pending[tx] = n
-		} else {
-			c.stats.SendErrors++
-		}
-	}
-	c.conn.SetReadDeadline(time.Now().Add(c.wait))
 	var buf [4097]byte
 	var out []answer
-	for i := 0; i < 128 && len(pending) > 0 && ctx.Err() == nil; i++ {
-		n, from, err := c.conn.ReadFromUDPAddrPort(buf[:])
-		if err != nil {
+	for reads := 0; reads < 256 && ctx.Err() == nil; {
+		now := time.Now()
+		var deadline time.Time
+		for tx, f := range pending {
+			if !now.Before(f.until) {
+				delete(pending, tx)
+				c.stats.Timeouts++
+				continue
+			}
+			if deadline.IsZero() || f.until.Before(deadline) {
+				deadline = f.until
+			}
+		}
+		if len(batch) > 0 && c.remaining() > 0 && len(pending) < 16 {
+			if !now.Before(c.next) {
+				n := batch[0]
+				batch = batch[1:]
+				if !c.allow(n.addr) {
+					continue
+				}
+				tx := random(6)
+				args := dict{"id": c.id, key: n.target}
+				b := encode(dict{"t": tx, "y": "q", "ro": 1, "q": method, "a": args})
+				c.next = now.Add(c.spacing)
+				c.stats.Queries++
+				if _, err := c.conn.WriteToUDPAddrPort(b, n.addr); err == nil {
+					pending[tx] = flight{n, now.Add(c.wait)}
+				} else {
+					c.stats.SendErrors++
+				}
+				continue
+			}
+			if deadline.IsZero() || c.next.Before(deadline) {
+				deadline = c.next
+			}
+		}
+		if deadline.IsZero() {
 			break
 		}
+		c.conn.SetReadDeadline(deadline)
+		n, from, err := c.conn.ReadFromUDPAddrPort(buf[:])
+		if err != nil {
+			if e, ok := err.(net.Error); ok && e.Timeout() {
+				continue
+			}
+			break
+		}
+		reads++
 		c.stats.Datagrams++
 		if n == len(buf) {
 			continue
@@ -201,7 +242,11 @@ func (c *client) exchange(ctx context.Context, method string, batch []query) []a
 		result := answer{node{id, from}, r, q.target}
 		c.learn(result)
 		c.stats.Replies++
-		out = append(out, result)
+		if receive != nil {
+			receive(result)
+		} else {
+			out = append(out, result)
+		}
 	}
 	return out
 }
@@ -227,23 +272,30 @@ func (c *client) closest(target string, asked map[netip.Addr]bool) []node {
 
 // Query the node that supplied each sample first. Lookup targets share
 // one receive window, but replies are tied to both transaction and sender.
-// Only sparse results need additional Kademlia hops.
+// Defer deeper Kademlia lookups to the bounded retry lane so fresh
+// sampler replies can feed TCP workers without a long tail of UDP misses.
 func (c *client) peerBatch(ctx context.Context, tasks []pending) map[string][]netip.AddrPort {
+	return c.lookup(ctx, tasks, nil)
+}
+
+func (c *client) lookup(ctx context.Context, tasks []pending, ready func(pending, []netip.AddrPort)) map[string][]netip.AddrPort {
 	peers := map[string][]netip.AddrPort{}
+	byHash := map[string]pending{}
 	asked := map[string]map[netip.Addr]bool{}
 	for _, t := range tasks {
+		byHash[t.Hash] = t
 		asked[t.Hash] = map[netip.Addr]bool{}
 	}
-	for hop := 0; hop < 4 && c.stats.Queries < 100 && ctx.Err() == nil; hop++ {
+	for hop := 0; hop < 4 && c.remaining() > 0 && ctx.Err() == nil; hop++ {
 		var batch []query
 		for _, t := range tasks {
-			if len(peers[t.Hash]) >= 2 || (hop >= 2 && len(peers[t.Hash]) > 0) {
+			if len(peers[t.Hash]) > 0 || (hop > 0 && t.Attempts == 0 && c.allow(t.From)) {
 				continue
 			}
 			visited := asked[t.Hash]
 			raw, _ := hex.DecodeString(t.Hash)
 			target := string(raw)
-			if hop == 0 && c.allow(t.From) {
+			if hop == 0 && c.allow(t.From) && (t.Attempts == 0 || len(c.nodes) == 0) {
 				visited[t.From.Addr()] = true
 				batch = append(batch, query{t.From, target})
 				continue
@@ -257,8 +309,11 @@ func (c *client) peerBatch(ctx context.Context, tasks []pending) map[string][]ne
 		if len(batch) == 0 {
 			break
 		}
-		for _, ans := range c.exchange(ctx, "get_peers", batch) {
+		c.pump(ctx, "get_peers", batch, func(ans answer) {
 			key := hex.EncodeToString([]byte(ans.target))
+			if len(peers[key]) > 0 {
+				return
+			}
 			values, _ := ans.r["values"].([]any)
 			for _, v := range values {
 				if len(peers[key]) >= 4 {
@@ -281,7 +336,16 @@ func (c *client) peerBatch(ctx context.Context, tasks []pending) map[string][]ne
 					c.stats.Peers++
 				}
 			}
-		}
+			if len(peers[key]) > 0 {
+				t := byHash[key]
+				if t.From == ans.addr {
+					c.stats.SamplerHits++
+				}
+				if ready != nil {
+					ready(t, peers[key])
+				}
+			}
+		})
 	}
 	return peers
 }

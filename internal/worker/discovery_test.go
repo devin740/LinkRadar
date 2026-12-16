@@ -27,6 +27,12 @@ func TestPrivateRepoExcludedAndRestrictedEngineRests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(rt.enabledEngines(ctx)) != 0 {
+		t.Fatal("external dispatch without consent")
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO sources(id,kind,name,config) VALUES ('netsearch','netsearch','test consent','{"external_search":true}')`); err != nil {
+		t.Fatal(err)
+	}
 	if len(rt.enabledEngines(ctx)) != 1 {
 		t.Fatal("engine disabled before test")
 	}

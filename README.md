@@ -4,7 +4,7 @@
 
 <h3>A self-hosted web crawler and search engine for online resources</h3>
 
-<p>LinkRadar crawls the web 24/7 for cloud storage shares, magnet links, ed2k links, direct downloads, open-source projects and websites. It removes duplicates, sorts resources and checks links automatically. Local lookups take milliseconds. Live search finds the latest results.</p>
+<p>LinkRadar crawls the web 24/7 for cloud storage shares, magnet links, ed2k links, direct downloads, open-source projects and websites. It removes duplicates, sorts resources and checks links automatically. When you’re online, LinkRadar shows only links found in the current search. When your instance is offline, it searches your saved index.</p>
 
 **English** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt-BR.md)
 
@@ -53,6 +53,8 @@
 **37,570** seed URLs · **35+** link providers · **40+** categories · **214** code categories · **12** languages · **1** command to install
 
 </div>
+
+**[Search coverage](docs/international-search/sources.md)** · 12 interface languages. Local replay tests cover English, Japanese and Chinese. Enable optional online sources in Admin → Collection. Background crawling and link recognition have separate coverage. A recognized link may still be unverified.
 
 ## ✨ Features
 

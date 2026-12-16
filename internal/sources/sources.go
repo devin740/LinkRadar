@@ -92,6 +92,7 @@ type Env struct {
 	CheckRobots func(context.Context, *url.URL, time.Duration) (time.Duration, error)
 	Source      Source
 	Lane        string // interactive | background
+	KnownHashes func(context.Context, []string) map[string]bool
 	Known       func(ctx context.Context, itemKey string) (KnownItem, bool)
 	SaveSample  func(url string, status int, body []byte, reason string)
 	Logf        func(format string, args ...any)

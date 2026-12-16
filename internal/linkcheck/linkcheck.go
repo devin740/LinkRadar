@@ -75,6 +75,21 @@ func (c *Checker) do(ctx context.Context, method, u string, body []byte, hdr map
 func (c *Checker) Check(ctx context.Context, rawURL, code string) Result {
 	l, err := linkid.Parse(rawURL)
 	if err != nil {
+		if u, e := url.Parse(rawURL); e == nil && linkid.AttachmentURL(u, "") {
+			res, problem := c.Fetch.Do(ctx, rawURL, fetch.Options{Timeout: 15 * time.Second, NoRedirect: true, AllowedHosts: []string{u.Hostname()}, RequestInterval: 2 * time.Second, MaxBytes: 4096, Header: http.Header{"Range": {"bytes=0-1023"}}})
+			if res != nil && (res.Status == 404 || res.Status == 410) {
+				return Result{State: Bad, Summary: "文件不存在", Status: res.Status}
+			}
+			if problem != nil {
+				return transportResult(problem)
+			}
+			if res != nil && linkid.AttachmentMatches(u, res.Status, res.Header, res.ContentType, res.Body) {
+				return Result{State: OK, Summary: "文件可读取", Status: res.Status}
+			}
+			return Result{State: Uncertain, Summary: "未收到可确认的文件内容"}
+		}
+	}
+	if err != nil {
 		return Result{State: Uncertain, Summary: "无法解析分享地址"}
 	}
 	if code == "" {

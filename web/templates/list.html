@@ -13,6 +13,12 @@
     <a href="/c/{{.Slug}}{{qs $.Query "page" ""}}" class="chip{{if eq .Slug $.Data.Slug}} active{{end}}">{{t "全部"}} <small>{{compact .Count}}</small></a>
     {{range .Children}}{{if or .Count (eq .Slug "adult") (eq .Slug $.Data.Slug)}}<a href="/c/{{.Slug}}{{qs $.Query "page" ""}}" class="chip{{if eq .Slug $.Data.Slug}} active{{end}}">{{t .Name}} <small>{{compact .Count}}</small></a>{{end}}{{end}}
   </div></div>{{end}}{{end}}
+  {{$selected := .Listing.Filter.ResourceLanguage}}
+  <div class="facet-row" data-language-filter><span class="facet-label">{{t "资源语言"}}</span><div class="facet-chips">
+    <a class="chip{{if not $selected}} active{{end}}" href="{{qs $.Query "resource_lang" "" "page" ""}}">{{t "全部"}}</a>
+    {{range $.ResourceLangs}}<a class="chip{{if eq $selected .Code}} active{{end}}" href="{{qs $.Query "resource_lang" .Code "page" ""}}" lang="{{.Code}}">{{.Name}}</a>{{end}}
+    <a class="chip{{if eq $selected "und"}} active{{end}}" href="{{qs $.Query "resource_lang" "und" "page" ""}}">{{t "未知"}}</a>
+  </div></div>
   {{range .Facets}}{{$k := .Key}}<div class="facet-row"><span class="facet-label">{{t .Label}}</span><div class="facet-chips">
     <a href="{{qs $.Query $k "" "page" ""}}" class="chip{{if not ($.Query.Get $k)}} active{{end}}">{{t "全部"}}</a>
     {{range .Values}}<a href="{{qs $.Query $k .Value "page" ""}}" class="chip{{if eq ($.Query.Get $k) .Value}} active{{end}}">{{t .Value}}{{if and .Count (ne $k "year")}} <small>{{compact .Count}}</small>{{end}}</a>{{end}}
@@ -29,7 +35,7 @@
 
 <div class="result-head">
   <span class="count">{{tf "共 %s 个资源" (number .Listing.Total)}}</span>
-  {{if .Filtered}}<a class="clear-facets" href="/c/{{if .Top}}{{.Top.Slug}}{{else}}{{.Slug}}{{end}}{{qs $.Query "genre" "" "region" "" "year" "" "fmt" "" "tag" "" "provider" "" "check" "" "days" "" "page" ""}}">{{t "清除筛选"}}</a>{{end}}
+  {{if .Filtered}}<a class="clear-facets" href="/c/{{if .Top}}{{.Top.Slug}}{{else}}{{.Slug}}{{end}}{{qs $.Query "resource_lang" "" "genre" "" "region" "" "year" "" "fmt" "" "tag" "" "provider" "" "check" "" "days" "" "page" ""}}">{{t "清除筛选"}}</a>{{end}}
   {{template "pagesize" (dict "Q" $.Query "Size" .Listing.Filter.PerPage)}}{{template "viewtoggle" (list "list" $.ViewList)}}{{template "sorttabs" (dict_sort $.Query false)}}
 </div>
 <div class="res-wrap{{if eq $.ViewList "list"}} is-list{{end}}" data-view-target="list">{{template "cards" .Listing.Cards}}</div>

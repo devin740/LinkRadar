@@ -36,6 +36,9 @@ import (
 
 // Hit is one search result: a titled item with one or more share links.
 type Hit struct {
+	Reference bool
+	Rights    string
+	Variant   int
 	Meta      ingest.Meta
 	Key       string // unique within the engine
 	Title     string
@@ -59,9 +62,15 @@ func SourceID(engineID string) string { return "search-" + engineID }
 
 // Client is the HTTP access engines use.
 type Client struct {
-	Observe func(string, error)
-	Pool    *pgxpool.Pool
-	Fetch   *fetch.Fetcher
+	Plan       *Plan
+	Background bool
+	Total      *atomic.Int32
+	remaining  *atomic.Int32
+	host       string
+	Language   string
+	Observe    func(string, error)
+	Pool       *pgxpool.Pool
+	Fetch      *fetch.Fetcher
 	// Interval between requests to the same host (search and detail pages).
 	Interval time.Duration
 }
@@ -70,16 +79,26 @@ const browserAccept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*
 
 // Do performs one request.
 func (c *Client) Do(ctx context.Context, method, rawURL string, body []byte, hdr map[string]string) (*fetch.Response, error) {
-	h := http.Header{}
-	h.Set("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.6")
-	for k, v := range hdr {
-		h.Set(k, v)
+	if !c.claim() {
+		return nil, errors.New("budget_exhausted")
+	}
+	h := c.headers(hdr)
+	var hosts []string
+	if c.host != "" {
+		u, err := url.Parse(rawURL)
+		if err != nil || u.Hostname() != c.host {
+			return nil, errors.New("bad source")
+		}
+		hosts = []string{c.host}
+		if err = c.quota(ctx, c.host); err != nil {
+			return nil, err
+		}
 	}
 	iv := c.Interval
 	if iv <= 0 {
 		iv = 400 * time.Millisecond
 	}
-	return c.Fetch.Do(ctx, rawURL, fetch.Options{Method: method, Body: body, Header: h, Timeout: 15 * time.Second,
+	return c.Fetch.Do(ctx, rawURL, fetch.Options{Method: method, Body: body, Header: h, NoRedirect: c.host != "", AllowedHosts: hosts, Timeout: 15 * time.Second,
 		RequestInterval: iv, MaxWait: 15 * time.Second, MaxBytes: 4 << 20})
 }
 
@@ -183,7 +202,7 @@ func Relevant(hits []Hit, kw string) []Hit {
 	}
 	results := make([]ranked, 0, len(hits))
 	for _, h := range hits {
-		if len(h.Links) == 0 || strings.TrimSpace(h.Title) == "" {
+		if (!h.Reference && len(h.Links) == 0) || strings.TrimSpace(h.Title) == "" {
 			continue
 		}
 		title := textsearch.Normalize(h.Title)
@@ -263,13 +282,17 @@ func Candidates(engineID string, hits []Hit) []ingest.Candidate {
 
 // EngineReport is the outcome of one engine for one search.
 type EngineReport struct {
-	Raw        int `json:"raw_hits"`
-	Requests   int `json:"requests"`
-	Candidates int `json:"candidates"`
-	Stored     int `json:"stored"`
-	Created    int `json:"created"`
-	New        int `json:"new_links"`
-	Rejected   int `json:"rejected"`
+	References []Reference `json:"-"`
+	Pages      int         `json:"pages"`
+	Language   string      `json:"language,omitempty"`
+	Category   string      `json:"category,omitempty"`
+	Raw        int         `json:"raw_hits"`
+	Requests   int         `json:"requests"`
+	Candidates int         `json:"candidates"`
+	Stored     int         `json:"stored"`
+	Created    int         `json:"created"`
+	New        int         `json:"new_links"`
+	Rejected   int         `json:"rejected"`
 
 	Engine string        `json:"engine"`
 	Hits   int           `json:"hits"`
@@ -285,6 +308,16 @@ func Run(ctx context.Context, c *Client, engines []Engine, kw string, perEngine 
 		perEngine = 30 * time.Second
 	}
 	var mu sync.Mutex
+	var plan Plan
+	if c != nil && c.Plan != nil {
+		plan = *c.Plan
+	} else {
+		lang := ""
+		if c != nil {
+			lang = c.Language
+		}
+		plan = NewPlan(kw, lang, "", "", "")
+	}
 	var reports []EngineReport
 	var wg sync.WaitGroup
 	for _, e := range engines {
@@ -294,21 +327,25 @@ func Run(ctx context.Context, c *Client, engines []Engine, kw string, perEngine 
 			ectx, cancel := context.WithTimeout(ctx, perEngine)
 			defer cancel()
 			start := time.Now()
-			var calls atomic.Int32
-			hits, err := safeSearch(fetch.Observe(ectx, func(host string, err error) {
+			var calls, pages atomic.Int32
+			hits, refs, raw, err := searchVariants(fetch.Observe(ectx, func(host string, err error) {
 				calls.Add(1)
+				if err == nil {
+					pages.Add(1)
+				}
 				if c != nil && c.Observe != nil {
 					c.Observe(host, err)
 				}
-			}), c, e, kw)
-			raw := len(hits)
-			hits = Relevant(hits, kw)
-			rep := EngineReport{Requests: int(calls.Load()), Raw: raw, Engine: e.ID(), Hits: len(hits), Took: time.Since(start) / time.Millisecond}
+			}), c, e, plan)
+			rep := EngineReport{References: refs, Category: plan.Category, Pages: int(pages.Load()), Requests: int(calls.Load()), Raw: raw, Engine: e.ID(), Hits: len(hits), Took: time.Since(start) / time.Millisecond}
+			if c != nil {
+				rep.Language = plan.Language
+			}
 			if err != nil {
 				rep.Error = fetch.KindOf(err)
 				if rep.Error == "" {
 					rep.Error = "source_error"
-					for _, reason := range []string{"access_restricted", "rate_limited", "structure_changed", "no_links", "timeout"} {
+					for _, reason := range []string{"access_restricted", "rate_limited", "structure_changed", "no_links", "timeout", "not_configured", "budget_exhausted"} {
 						if strings.Contains(err.Error(), reason) {
 							rep.Error = reason
 							break

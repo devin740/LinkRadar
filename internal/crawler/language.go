@@ -4,10 +4,9 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"unicode"
 
 	"github.com/PuerkitoBio/goquery"
-	"github.com/abadojack/whatlanggo"
+	"github.com/devin740/LinkRadar/internal/textsearch"
 	"golang.org/x/text/language"
 )
 
@@ -30,19 +29,7 @@ func pageLanguage(doc *goquery.Document, m pageMeta) string {
 		}
 	}
 	sample := cut(m.Title+" "+m.Description+" "+m.Text, 1000)
-	letters := 0
-	for _, r := range sample {
-		if unicode.IsLetter(r) {
-			letters++
-		}
-	}
-	if letters >= 48 {
-		info := whatlanggo.Detect(sample)
-		if info.IsReliable() {
-			return info.Lang.Iso6391()
-		}
-	}
-	return ""
+	return textsearch.ProseLanguage(sample)
 }
 
 // Shared by the ranking and title filters. A localized download button

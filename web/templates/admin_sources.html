@@ -1,4 +1,5 @@
 {{define "admin_sources.html"}}{{template "top" .}}
+{{template "searchNotice"}}
 {{with .Data}}
 <details><summary>采集与检索指标 · 最近 1,440 分钟及 7 天</summary><pre>{{.Diagnostics}}</pre></details>
 <div class="row" style="margin-bottom:16px">

@@ -61,6 +61,19 @@ func ParseDirect(raw string) (Link, bool) {
 	if !DirectExts[e] {
 		return Link{}, false
 	}
+	return directIdentity(u, raw)
+}
+
+// AttachmentIdentity is only for verified distribution records or exact local
+// identity lookups. ParseDirect deliberately does not admit document suffixes.
+func AttachmentIdentity(raw string) (Link, bool) {
+	u, err := url.Parse(raw)
+	if err != nil || !AttachmentURL(u, "") {
+		return Link{}, false
+	}
+	return directIdentity(u, raw)
+}
+func directIdentity(u *url.URL, raw string) (Link, bool) {
 	host := strings.TrimPrefix(strings.ToLower(u.Host), "www.")
 	u.Fragment = ""
 	id := "dl:" + host + u.EscapedPath()

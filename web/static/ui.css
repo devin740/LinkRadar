@@ -260,6 +260,7 @@ body.site { font-size: 15px; }
 .sort-tabs { margin-left: auto; display: inline-flex; gap: 2px; padding: 3px; background: var(--surface-2); border-radius: 10px; }
 .sort-tabs a { padding: 4px 12px; border-radius: 8px; color: var(--text-2); font-size: .86rem; }
 .sort-tabs a:hover { color: var(--text); text-decoration: none; }
+.result-head .sort-tabs { max-width: 100%; flex-wrap: wrap; }
 .sort-tabs a[aria-current="true"] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: var(--shadow); }
 .pager { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 18px; color: var(--text-2); font-size: .88rem; }
 
@@ -730,3 +731,35 @@ a.pg:hover, button.pg:hover { border-color: var(--accent); color: var(--accent);
   .quick-search input, .res-card, .cat-tile, .project, .pg { transition:none }
   .res-card:hover { transform:none }
 }
+.lr-language{display:inline-flex;align-items:center;gap:.6em;margin:.6rem 0;font-size:.86rem;color:var(--muted)}
+.lr-language select{color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;padding:.3em .5em}
+.lr-language option{color:CanvasText;background:Canvas}
+.lr-refs{margin-block:1em;overflow-wrap:anywhere}
+.lr-refs summary{cursor:pointer}
+
+/* First visit and the corresponding settings section */
+.welcome {width:min(470px,calc(100% - 28px));max-height:90dvh;padding:0;border:1px solid var(--line);border-radius:20px;background:var(--surface);color:var(--text);box-shadow:0 24px 80px #0004}
+.welcome::backdrop {background:rgb(9 10 13 / .52);backdrop-filter:blur(5px)}
+body:has(.welcome[open]) {overflow:hidden}
+.welcome-banner {display:flex;align-items:center;background:var(--accent-weak);position:relative;overflow:hidden;padding:0 28px;height:80px}
+.welcome-banner .brand {display:flex;align-items:center;gap:9px;font-weight:800;letter-spacing:-.04em;font-size:20px;position:relative;z-index:1}
+.welcome-banner .brand-mark {width:33px;height:33px}
+.welcome-banner>svg {position:absolute;inset-inline-end:-10px;color:var(--signal);height:100%}
+.welcome-body {padding:24px 28px 26px}
+.welcome h2 {font-size:1.42rem;letter-spacing:-.03em;line-height:1.3;margin:0}
+#welcome-text {font-size:.92rem;margin:8px 0 20px;color:var(--text-2);line-height:1.6}
+.pref-fields {display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}
+.pref-fields label {display:grid;gap:6px;color:var(--text);font-size:.9rem;font-weight:600}
+.pref-fields select {width:100%;min-width:0;font-weight:400;min-height:44px;padding:8px 12px;color:var(--text);background-color:var(--surface);border:1px solid var(--line-strong);border-radius:10px}
+.pref-note {font-size:.85rem;line-height:1.55;margin:14px 0 20px;color:var(--text-3)}
+.welcome-actions {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.site .welcome-actions .btn {min-height:44px;border-radius:10px;padding-inline:20px}
+.site .prefs-menu .menu-pop {min-width:max-content}
+@media(max-width:500px){
+ .welcome-body{padding:20px}.welcome-banner{padding-inline:20px;height:68px}
+ .welcome-banner>svg{right:-36px}
+ .pref-fields select{font-size:16px}
+}
+
+.index-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+.home-hero .index-actions { justify-content:center; }

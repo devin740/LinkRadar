@@ -382,6 +382,12 @@ func (f *fakeEngine) Search(ctx context.Context, _ *netsearch.Client, kw string)
 
 func addEngineSource(t *testing.T, pool *pgxpool.Pool, id string) {
 	t.Helper()
+	// The fixture explicitly opts into its simulated remote adapters.
+	if _, err := pool.Exec(context.Background(), `INSERT INTO sources(id,kind,name,enabled,config)
+		VALUES('netsearch','netsearch','test consent',false,'{"external_search":true}')
+		ON CONFLICT(id) DO UPDATE SET config=sources.config || '{"external_search":true}'`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := pool.Exec(context.Background(), `INSERT INTO sources (id, kind, name, enabled) VALUES ($1,'search',$2,true)`, netsearch.SourceID(id), "测试引擎 "+id); err != nil {
 		t.Fatal(err)
 	}

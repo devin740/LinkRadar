@@ -25,6 +25,9 @@ func itemLabel(f linkid.Found) string {
 		}
 	}
 	choices = append(choices, f.Label)
+	if f.Link.Provider == linkid.Direct && reFormatLabel.MatchString(strings.TrimSpace(f.Label)) && f.Label != "" {
+		choices = append(choices, linkid.FileName(f.Link))
+	}
 	for _, v := range choices {
 		s := cleanLabel(v)
 		n := utf8.RuneCountInString(s)
@@ -98,8 +101,11 @@ func pageCandidates(it item, site siteInfo, links []linkid.Found, m pageMeta) []
 				name = label
 			}
 		}
-		link := ingest.CandidateLink{URI: f.Link.Raw, Code: f.Code, CodeEvidence: f.CodeEvidence, Evidence: "crawler_" + f.Evidence, Label: cut(f.Label, 80)}
+		link := ingest.CandidateLink{VerifiedAttachment: f.Evidence == "verified_distribution", URI: f.Link.Raw, Code: f.Code, CodeEvidence: f.CodeEvidence, Evidence: "crawler_" + f.Evidence, Label: cut(f.Label, 80)}
 		if j, ok := byKey[key]; ok {
+			if out[j].SourceCategory == "" && h != "" {
+				out[j].SourceCategory = h
+			}
 			out[j].Links = append(out[j].Links, link)
 			continue
 		}

@@ -16,6 +16,8 @@ import (
 
 	"github.com/devin740/LinkRadar/internal/codecat"
 	"github.com/devin740/LinkRadar/internal/fetch"
+	"github.com/devin740/LinkRadar/internal/ingest"
+	"github.com/devin740/LinkRadar/internal/netsearch"
 	"github.com/devin740/LinkRadar/internal/sources"
 	"github.com/devin740/LinkRadar/internal/textsearch"
 )
@@ -151,6 +153,14 @@ func (a *githubAdapter) Discover(ctx context.Context, env *sources.Env, mode str
 	}
 	res.Notes = append(res.Notes, fmt.Sprintf("网页发现的公开仓库已核验 %d 个", saved))
 	defer func() { res.Stats.Requests = requests; res.Stats.Candidates = saved; res.Stats.NewItems = created }()
+	if requests < budget && mode != "backfill" {
+		n, relErr := a.trackRelease(ctx, opts)
+		requests += n
+		if relErr != nil {
+			res.Notes = append(res.Notes, "公开发布记录暂不可用，已跳过")
+			_, _ = a.rt.Pool.Exec(ctx, `UPDATE sources SET cooldown_until=greatest(cooldown_until,now()+interval '30 minutes') WHERE id='search-releases'`)
+		}
+	}
 	save := func() { res.Cursor, _ = json.Marshal(cur) }
 	for requests < budget && ctx.Err() == nil {
 		query, pageNo := cur.dailyQuery(time.Now())
@@ -391,4 +401,66 @@ func truncateRunes(s string, n int) string {
 		return s
 	}
 	return string(r[:n])
+}
+
+// Only one changed/recent public repository per GitHub run. The same domain
+// interval, credential and request budget as the repository collector apply.
+func (a *githubAdapter) trackRelease(ctx context.Context, opts fetch.Options) (int, error) {
+	var id int64
+	var name string
+	var pushed *time.Time
+	err := a.rt.Pool.QueryRow(ctx, `SELECT r.id,r.full_name,r.pushed_at FROM repos r
+ LEFT JOIN release_cursors c ON c.repo_id=r.id
+ WHERE NOT r.is_fork AND NOT r.archived AND r.pushed_at>now()-interval '30 days'
+ AND (c.repo_id IS NULL OR c.pushed_at IS DISTINCT FROM r.pushed_at OR c.checked_at<now()-interval '7 days')
+ AND EXISTS(SELECT FROM sources WHERE id='search-releases' AND enabled AND (cooldown_until IS NULL OR cooldown_until<=now()))
+ ORDER BY r.stars DESC,r.id LIMIT 1`).Scan(&id, &name, &pushed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if !validRepoPath.MatchString(name) || strings.Contains(name, "..") || strings.HasSuffix(name, "/.") {
+		return 0, nil
+	}
+	opts.NoRedirect = true
+	if len(opts.Header["Authorization"]) == 0 {
+		if err := a.rt.Search.ReserveRelease(ctx); err != nil {
+			return 0, nil
+		}
+	}
+	resp, err := a.rt.Fetch.Do(ctx, "https://api.github.com/repos/"+name+"/releases?per_page=5", opts)
+	if err != nil {
+		return 1, err
+	}
+	releaseID, hits, err := netsearch.ReleaseAssets(name, resp.Body)
+	if err != nil {
+		return 1, err
+	}
+	return 1, a.rt.saveRelease(ctx, id, pushed, releaseID, hits)
+}
+
+var validRepoPath = regexp.MustCompile(`^[\w.-]+/[\w.-]+$`)
+
+func (rt *Runtime) saveRelease(ctx context.Context, id int64, pushed *time.Time, releaseID int64, hits []netsearch.Hit) error {
+	var batch []ingest.ItemResult
+	err := pgx.BeginFunc(ctx, rt.Pool, func(tx pgx.Tx) error {
+		for _, cand := range netsearch.Candidates("releases", hits) {
+			result, err := rt.Pipeline.IngestTx(ctx, tx, cand)
+			if err != nil {
+				return err
+			}
+			batch = append(batch, result)
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO release_cursors(repo_id,pushed_at,release_id) VALUES ($1,$2,$3)
+ ON CONFLICT(repo_id) DO UPDATE SET pushed_at=excluded.pushed_at,release_id=excluded.release_id,checked_at=now()`, id, pushed, releaseID)
+		return err
+	})
+	if err == nil {
+		for _, r := range batch {
+			rt.Pipeline.AfterCommit(ctx, r)
+		}
+	}
+	return err
 }
