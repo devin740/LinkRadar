@@ -36,42 +36,30 @@
 {{template "console" $}}
 
 <section class="panel section">
-  <div class="panel-head"><h2>{{t "数据来源"}}</h2><span class="sub">{{t "采集器与网盘搜索引擎 · 最近 24 小时运行 · 近 7 天每日新增（全网爬虫覆盖的网站见下方）"}}</span></div>
-  <div class="table-wrap"><table>
+  <div class="panel-head"><h2>{{t "数据来源"}}</h2><span class="sub">{{t "24 小时运行"}} · {{t "近 7 天"}}</span></div>
+  <div class="table-wrap"><table class="source-health">
     <thead><tr><th>{{t "来源"}}</th><th>{{t "状态"}}</th><th>{{t "上次成功"}}</th><th>{{t "24 小时运行"}}</th><th class="num">{{t "24 小时新增"}}</th><th>{{t "近 7 天"}}</th></tr></thead>
     <tbody>
     {{range .Sources}}{{if .Enabled}}<tr{{if or (eq .Kind "webcrawl") (eq .Kind "netsearch")}} class="pinned"{{end}}>
       <td><strong>{{t .Name}}</strong>{{if eq .Kind "webcrawl"}} <span class="pill cat">{{t "主要收录方式"}}</span>
         <div class="small faint">{{tf "已覆盖 %d 个网站，其中 %d 个有资源；从 %d 个种子网址出发持续发现新网站" $.Data.WebSites $.Data.ResourceSites $.Data.SeedCount}}</div>
-        {{else if eq .Kind "netsearch"}} <span class="pill cat">{{t "主要收录方式"}}</span>
-        <div class="small faint">{{t "用热门搜索、新片名和主题词轮询全部网盘搜索引擎"}}</div>{{end}}</td>
-      <td>{{statusBadge .Level .LevelText}}{{if .Cooldown}}<div class="small faint">{{t "冷却至"}} {{datetime .Cooldown}}</div>{{end}}</td>
-      <td>{{since .LastSuccess}}</td>
-      <td>{{runBar .OK24h .Partial24h .Failed24h}}</td>
-      <td class="num">{{.Created24h}}</td>
-      <td>{{sparkline .Daily7d (printf "%s · %s" (t .Name) (t "近 7 天"))}}</td>
+        {{end}}</td>
+      <td data-label="{{t "状态"}}">{{statusBadge .Level .LevelText}}{{if .Cooldown}}<div class="small faint">{{t "冷却至"}} {{datetime .Cooldown}}</div>{{end}}</td>
+      <td data-label="{{t "上次成功"}}">{{since .LastSuccess}}</td>
+      <td class="source-runs" data-label="{{t "24 小时运行"}}">{{runBar .OK24h .Partial24h .Failed24h}}</td>
+      <td class="num" data-label="{{t "24 小时新增"}}">{{.Created24h}}</td>
+      <td data-label="{{t "近 7 天"}}">{{sparkline .Daily7d (printf "%s · %s" (t .Name) (t "近 7 天"))}}</td>
     </tr>{{end}}{{end}}
     </tbody>
   </table></div>
 </section>
 
 <section class="panel section" id="collect">
-  <div class="panel-head"><h2>{{t "收录来源"}}</h2><span class="sub">{{tf "共 %d 个：采集器与搜索引擎 %d 个、发现资源的网站 %d 个、种子网站 %d 个（其中 %d 个订阅源）" .Collect.Total .Collect.Sources .Collect.ResourceSites .Collect.SeedSites .Collect.Feeds}}</span>
+  <div class="panel-head"><h2>{{t "收录来源"}} {{compact .Collect.Total}}</h2>
+    <span class="sub">{{tf "资源站 %d · 种子站 %d · 采集器 %d" .Collect.ResourceSites .Collect.SeedSites .Collect.Sources}} · RSS {{.Collect.Feeds}}</span>
     <a class="more small" href="/sites?resource=1&amp;sort=resource">{{t "网址目录"}} →</a></div>
-  <div class="table-wrap collect-table"><table>
-    <thead><tr><th>{{t "网站"}}</th><th>{{t "分类"}}</th><th>{{t "类型"}}</th><th class="num">{{t "资源链接"}}</th><th class="num">{{t "已抓取页面"}}</th><th>{{t "最近抓取"}}</th></tr></thead>
-    <tbody>{{range .Collect.Sites}}<tr>
-      <td>{{if eq .Status "ok"}}<span class="lr-avatar tiny" aria-hidden="true">{{printf "%.1s" .Host}}<img alt="" loading="lazy" decoding="async" src="/icon/site/{{.ID}}"></span> {{end}}<a href="/sites/{{.ID}}">{{.Name}}</a><div class="small faint">{{.Host}}</div></td>
-      <td><span aria-hidden="true">{{.Icon}}</span> {{t .Cat}}</td>
-      <td class="small">{{if gt .ResourcePages 0}}<span class="pill cat">{{t "资源站"}}</span>{{end}}{{if .Seed}} <span class="pill">{{t "种子"}}</span>{{end}}{{if .Feed}} <span class="pill">RSS</span>{{end}}</td>
-      <td class="num">{{compact .ResourceLinks}}</td><td class="num">{{compact .Pages}}</td>
-      <td class="small">{{if .LastCrawled}}{{ago .LastCrawled}}{{else}}{{t "排队中"}}{{end}}</td></tr>{{end}}</tbody>
-  </table></div>
-</section>
-
-<section class="panel section">
-  <div class="panel-head"><h2>{{t "资源来源网站"}}</h2><span class="sub">{{tf "全网爬虫已收录 %d 个网站，其中 %d 个提供了网盘/磁力资源" .WebSites .ResourceSites}} · {{t "近 7 天按新增资源排序"}}</span></div>
-  <div class="panel-body">{{if .SiteSources}}{{hbars .SiteSources 15 "/sites?q="}}{{else}}<p class="faint">{{t "爬虫还没有从网站发现资源。"}}</p>{{end}}</div>
+  <div class="panel-body"><h3 class="sub-h">{{t "资源来源网站"}} · {{t "近 7 天按新增资源排序"}}</h3>
+    {{if .SiteSources}}{{hbars .SiteSources 15 "/sites?q="}}{{else}}<p class="faint">{{t "爬虫还没有从网站发现资源。"}}</p>{{end}}</div>
 </section>
 
 <div class="grid-3 section">

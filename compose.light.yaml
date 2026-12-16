@@ -1,0 +1,7 @@
+# docker compose -f compose.yaml -f compose.light.yaml up -d
+services:
+  browser:
+    profiles: [browser]
+  worker:
+    environment:
+      LR_BROWSER_URL: ""

@@ -1,0 +1,58 @@
+// node --test internal/acceptance/testdata/poll.test.cjs
+const {test} = require("node:test");
+const assert = require("node:assert/strict");
+const vm = require("node:vm");
+const source = require("node:fs").readFileSync(__dirname+"/../../../web/static/app.js","utf8");
+const start = source.indexOf("// A rendered POST form");
+assert(start>0);
+const round = source.slice(start,source.indexOf("})();",start));
+const flush = () => new Promise(resolve=>setImmediate(resolve));
+function harness(){
+  const events={}, requests=[], timers=new Map(), label={}, input={addEventListener(){}};
+  function node(status,body) {
+    return {dataset:{task:"id",scope:"online",status},innerHTML:body,
+      contains:()=>false,querySelector:()=>null,replaceWith(next){root=next},
+      replaceChildren(){this.innerHTML=""}};
+  }
+  let root=node("running","one");
+  const target={addEventListener(k,fn){events[k]=fn}};
+  const document={...target,hidden:false};
+  vm.runInNewContext("(function(){"+round+"})();",{
+    $:s=>s==="#sq"?input:s==="#round"?root:label,$$:()=>[],T:s=>s,
+    document,window:target,location:{href:"/search?task=id"},AbortController,
+    DOMParser:class {parseFromString(text){return {querySelector:()=>text==="bad"?null:node(text,"two")}}},
+    setTimeout(fn,ms){timers.set(fn,ms);return fn},clearTimeout(fn){timers.delete(fn)},
+    fetch(url,opts){return new Promise(resolve=>requests.push((status,body)=>resolve({
+      status,ok:status===200,text:()=>Promise.resolve(body),headers:{get:()=>"8"}})))}
+  });
+  function tick(ms){
+    const next=Array.from(timers.keys()).find(fn=>timers.get(fn)===ms);
+    assert(next,"missing timer "+ms);timers.delete(next);next();
+  }
+  tick(350);
+  return {requests,timers,label,root:()=>root,tick,show(hidden){document.hidden=hidden;events.visibilitychange()}};
+}
+test("late responses cannot undo the latest complete fragment",async()=>{
+  const h=harness();
+  h.show(true);assert(h.root().hidden);h.show(false);
+  h.requests[1](200,"completed");await flush();
+  h.requests[0](200,"running");await flush();
+  assert.equal(h.root().dataset.status,"completed");assert.equal(h.root().innerHTML,"two");
+  assert.equal(h.timers.size,0);
+});
+for(const status of [401,403,404,410])test("revocation "+status,async()=>{
+  const h=harness();h.requests[0](status);await flush();
+  assert.equal(h.root().innerHTML,"");assert.equal(h.timers.size,0);
+  assert.match(h.label.textContent,/重新搜索/);
+});
+for(const state of ["partial","timeout","completed","failed"])test("retry then "+state,async()=>{
+  const h=harness();h.requests[0](429);await flush();h.tick(8000);
+  h.requests[1](503);await flush();h.tick(4000);
+  h.requests[2](200,state);await flush();
+  assert.equal(h.root().dataset.status,state);assert.equal(h.timers.size,0);
+});
+test("invalid fragment retry budget",async()=>{
+  const h=harness();
+  for(let i=0;i<5;i++){h.requests[i](200,"bad");await flush();if(i<4)h.tick(2000*2**i)}
+  assert.equal(h.timers.size,0);assert.match(h.label.textContent,/刷新失败/);
+});

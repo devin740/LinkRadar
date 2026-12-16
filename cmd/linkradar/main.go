@@ -182,18 +182,15 @@ func runMigrate(ctx context.Context, cfg *config.Config) error {
 	} else if fixed > 0 {
 		slog.Info("rebuilt missing search vectors", "resources", fixed)
 	}
-	if cfg.BootstrapAdmin != "" && cfg.BootstrapPasswd != "" {
-		created, err := web.EnsureAdmin(ctx, pool, cfg.BootstrapAdmin, cfg.BootstrapPasswd, false)
-		if err != nil {
-			return fmt.Errorf("bootstrap admin: %w", err)
-		}
-		slog.Info("bootstrap admin", "user", cfg.BootstrapAdmin, "created", created)
+
+	pass := cfg.BootstrapPasswd
+	if pass == "" {
+		pass = genPassword()
 	}
-	// no admin at all (and none configured): admin / linkradar, to be changed at first login
-	if created, err := web.EnsureDefaultAdmin(ctx, pool); err != nil {
-		return fmt.Errorf("default admin: %w", err)
+	if created, err := web.EnsureDefaultAdmin(ctx, pool, cfg.BootstrapAdmin, pass); err != nil {
+		return fmt.Errorf("bootstrap admin: %w", err)
 	} else if created {
-		slog.Info("created the initial admin; log in at /admin and choose a new password", "user", web.DefaultAdminUser, "password", web.DefaultAdminPassword)
+		slog.Info("initial admin created; use the configured password or run admin reset locally")
 	}
 	return nil
 }

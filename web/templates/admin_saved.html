@@ -1,0 +1,27 @@
+{{define "admin_saved.html"}}{{template "top" .}}{{template "adminnav" .}}
+<h1>{{t "保存的搜索"}} </h1>
+<p class="muted">{{t "仅当前管理员可见。提醒来自本站新增的公开资源。重新搜索会向已启用的在线来源发送关键词。"}} </p>
+<form action="/admin/saved" method="post" class="row">{{template "csrf" .}}
+<input required name="q" maxlength="60" placeholder="{{t "输入主题词"}}" aria-label="{{t "搜索主题"}}"><button class="primary" name="action" value="create">{{t "保存搜索"}} </button></form>
+{{range .Data}}
+<section class="panel">
+<h2>{{.Name}} · {{.Unread}} {{t "条未读"}}{{if .Paused}} · {{t "已暂停"}}{{end}}</h2>
+<p>{{.Q}} {{.Cat}} {{.Provider}} {{.Check}} {{.Tag}} {{.Genre}} {{.Region}} {{.Year}} {{.Format}}</p>
+<form action="/search" method="post"><input type="hidden" name="request_id" value="{{intent}}"><input type="hidden" name="q" value="{{.Q}}">
+<input type="hidden" name="cat" value="{{.Cat}}"><input type="hidden" name="provider" value="{{.Provider}}"><input type="hidden" name="check" value="{{.Check}}"><input type="hidden" name="tag" value="{{.Tag}}"><input type="hidden" name="genre" value="{{.Genre}}"><input type="hidden" name="region" value="{{.Region}}"><input type="hidden" name="year" value="{{.Year}}"><input type="hidden" name="fmt" value="{{.Format}}"><button>{{t "重新搜索"}} </button></form>
+<form action="/admin/saved" method="post">{{template "csrf" $}}
+<input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="revision" value="{{.Revision}}"><input type="hidden" name="through" value="{{.Boundary}}">
+<div class="row"><button name="action" value="read">{{t "全部已读"}} </button>{{if .Paused}}<button name="action" value="resume">{{t "恢复"}} </button>{{else}}<button name="action" value="pause">{{t "暂停"}} </button>{{end}}</div>
+<details><summary>{{t "管理搜索条件"}} </summary>
+<label>{{t "名称"}} <input name="name" value="{{.Name}}"></label><button name="action" value="rename">{{t "仅改名称"}} </button>
+<p>{{t "修改条件后重新建立基线，旧提醒会清空。筛选使用站内标识，留空表示不限。"}} </p>
+<label>{{t "关键词"}} <input name="q" value="{{.Q}}"></label>
+<label>{{t "分类"}} <input name="cat" value="{{.Cat}}"></label><label>{{t "平台"}} <input name="provider" value="{{.Provider}}"></label>
+<label>{{t "状态"}} <input name="check" value="{{.Check}}"></label><label>{{t "标签"}} <input name="tag" value="{{.Tag}}"></label>
+<label>{{t "题材"}} <input name="genre" value="{{.Genre}}"></label><label>{{t "地区"}} <input name="region" value="{{.Region}}"></label>
+<label>{{t "年份"}} <input name="year" value="{{.Year}}"></label><label>{{t "格式"}} <input name="fmt" value="{{.Format}}"></label>
+<button name="action" value="edit">{{t "修改条件"}} </button> <button class="danger" name="action" value="delete">{{t "删除"}} </button></details>
+</form>
+{{if .Cards}}<h3>{{t "站内新增 · 最近 50 条，未读优先"}} </h3>{{template "cards" .Cards}}{{end}}
+</section>{{else}}<p class="empty">{{t "暂无保存的搜索"}} </p>{{end}}
+{{template "bottom" .}}{{end}}

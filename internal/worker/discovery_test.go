@@ -30,7 +30,9 @@ func TestPrivateRepoExcludedAndRestrictedEngineRests(t *testing.T) {
 	if len(rt.enabledEngines(ctx)) != 1 {
 		t.Fatal("engine disabled before test")
 	}
-	rt.recordEngineRun(e, "example", time.Now(), netsearch.EngineReport{Error: "access_restricted (200)"}, 0, 0, nil, 0)
+	if err := recordEngineRun(ctx, pool, time.Now(), netsearch.EngineReport{Engine: e.ID(), Error: "access_restricted (200)"}, 0, 0, nil, 0); err != nil {
+		t.Fatal(err)
+	}
 	if len(rt.enabledEngines(ctx)) != 0 {
 		t.Fatal("challenge did not trigger cooldown")
 	}

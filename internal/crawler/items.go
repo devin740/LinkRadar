@@ -3,6 +3,7 @@ package crawler
 import (
 	"crypto/sha256"
 	"fmt"
+	"net/url"
 	"strings"
 	"unicode/utf8"
 
@@ -15,12 +16,20 @@ func itemLabel(f linkid.Found) string {
 	if f.Link.Magnet != nil {
 		choices = append(choices, f.Link.Magnet.DisplayName)
 	}
+	if f.Link.Provider == linkid.ED2K {
+		file := strings.SplitN(f.Link.Canonical, "|", 4)
+		if len(file) == 4 {
+			if name, err := url.PathUnescape(file[2]); err == nil {
+				choices = append(choices, name)
+			}
+		}
+	}
 	choices = append(choices, f.Label)
 	for _, v := range choices {
 		s := cleanLabel(v)
 		n := utf8.RuneCountInString(s)
 		low := strings.ToLower(s)
-		if n < 2 || n > 200 || genericLabel[low] || strings.HasPrefix(low, "http") || reVersionOnly.MatchString(s) || reNavTitle.MatchString(s) || reFormatLabel.MatchString(s) {
+		if n < 2 || n > 200 || genericLabel[low] || downloadAction.MatchString(s) || strings.HasPrefix(low, "ed2k:") || strings.HasPrefix(low, "http") || reVersionOnly.MatchString(s) || reNavTitle.MatchString(s) || reFormatLabel.MatchString(s) {
 			continue
 		}
 		switch low {
@@ -95,7 +104,7 @@ func pageCandidates(it item, site siteInfo, links []linkid.Found, m pageMeta) []
 			continue
 		}
 		byKey[key] = len(out)
-		out = append(out, ingest.Candidate{SourceID: "web:" + it.Host, ItemKey: key, PageURL: it.URL, Title: name, Description: cut(desc, 1000), SourceCategory: h, Links: []ingest.CandidateLink{link}})
+		out = append(out, ingest.Candidate{SourceID: "web:" + it.Host, ItemKey: key, PageURL: it.URL, Title: name, Meta: ingest.Meta{PageLanguage: m.Lang}, Description: cut(desc, 1000), SourceCategory: h, Links: []ingest.CandidateLink{link}})
 	}
 	return out
 }

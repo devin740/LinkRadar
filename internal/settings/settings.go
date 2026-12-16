@@ -25,6 +25,7 @@ type Settings struct {
 	Theme           string `json:"theme"` // auto | light | dark
 	PageSize        int    `json:"page_size"`
 	PublicStatus    bool   `json:"public_status"`
+	ReuseSearches   bool   `json:"reuse_searches"`
 	ShowHotSearches bool   `json:"show_hot_searches"`
 	// 采集
 	CollectionPaused bool `json:"collection_paused"`

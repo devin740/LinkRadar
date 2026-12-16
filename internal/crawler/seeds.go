@@ -1,19 +1,158 @@
 package crawler
 
-import "slices"
+import (
+	_ "embed"
+	"slices"
+	"strings"
+	"time"
+)
 
-// DefaultSeeds are the crawler's built-in starting points. Every run also includes the seeds
-// configured in 管理后台 → 采集设置 (unless 不使用内置种子 is set). They are pages that link to
-// very many websites (web directories, resource navigation sites) and websites that publish
-// netdisk/magnet links; the crawler follows their links to find more such websites, so this
-// list is a starting point, not a limit. Sites that disappear are marked unreachable and
-// skipped automatically.
 // Keep previous installations' generated list recognizable. Custom entries
 // stay separate from built-ins, including when the latter are switched off.
 var originalSeeds = concat(navSeeds, resourceNavSeeds, softwareSeeds, videoSeeds, bookSeeds, gameSeeds,
 	courseSeeds, musicSeeds, forumSeeds, searchSeeds, blogSeeds, designSeeds, discoverySeeds, resourceDirectories)
 
-var DefaultSeeds = concat(globalDirectories, originalSeeds, directoryHubs)
+// Public directories and release pages checked from Tokyo. See docs/DISCOVERY.md.
+var internationalPages = []string{
+	"https://www.emule-project.net/download/",
+	"https://www.amule.org/",
+	"https://archive.org/details/bittorrent",
+	"https://archlinux.org/mirrors/status/",
+	"https://www.freedos.org/download/",
+	"https://www.videolan.org/vlc/",
+	"https://www.slax.org/",
+	"https://tails.net/install/download/",
+	"https://www.bittorrent.org/",
+	"https://wiki.kiwix.org/wiki/Content_in_all_languages",
+	"https://wikisource.org/wiki/Wikisource:Languages",
+	"https://www.bibebook.com/",
+	"https://www.bibliotecanacional.gob.cl/",
+	"https://librivox.org/search",
+	"https://www.loyalbooks.com/",
+	"https://www.audiocite.net/",
+	"https://www.litteratureaudio.com/",
+	"https://www.hoerspielprojekt.de/",
+	"https://www.openbeelden.nl/",
+	"https://media.ccc.de/",
+	"https://www.ted.com/talks",
+	"https://www.openculture.com/freeonlinecourses",
+	"https://ocw.mit.edu/search/",
+	"https://www.fun-mooc.fr/fr/",
+	"https://www.jmooc.jp/",
+	"https://www.kmooc.kr/",
+	"https://www.gob.mx/aprendemx",
+	"https://swayam.gov.in/",
+	"https://nptel.ac.in/courses",
+	"https://libregamewiki.org/Main_Page",
+	"https://supertuxkart.net/Download",
+	"https://www.godotengine.org/asset-library/asset",
+	"https://fontlibrary.org/",
+	"https://opendatahandbook.org/",
+	"https://dados.gov.br/",
+	"https://data.go.id/",
+	"https://opendata.bcb.gov.br/",
+	"https://www.tensorflow.org/datasets/catalog/overview",
+	"https://www.robots.ox.ac.uk/~vgg/data/",
+	"https://cocodataset.org/",
+	"https://data.statmt.org/",
+	"https://opus.nlpl.eu/",
+	"https://commonvoice.mozilla.org/en/datasets",
+	"https://www.openslr.org/resources.php",
+	"https://www.heise.de/download/",
+	"https://www.vector.co.jp/",
+	"https://forest.watch.impress.co.jp/",
+	"https://www.baixaki.com.br/",
+	"https://www.clubic.com/telecharger/",
+	"https://www.tamindir.com/",
+	"https://www.oldversion.com/",
+	"https://curlie.org/World/",
+}
+
+// Public library, education, open data and release directories.
+var regionalPages = []string{
+	"https://data.europa.eu/data/datasets",
+	"https://dl.ndl.go.jp/",
+	"https://download.blender.org/demo/",
+	"https://download.blender.org/release/",
+	"https://ftp.heanet.ie/",
+	"https://ftp.iij.ad.jp/pub/",
+	"https://gutenberg.ca/",
+	"https://libregamewiki.org/Free_games",
+	"https://litteraturbanken.se/",
+	"https://mirror.kakao.com/",
+	"https://mirror.linux.org.au/",
+	"https://mirror.sjtu.edu.cn/",
+	"https://ocw.kyoto-u.ac.jp/",
+	"https://releases.ubuntu.com/24.04/",
+	"https://runeberg.org/",
+	"https://storyweaver.org.in/",
+	"https://wolnelektury.pl/katalog/",
+	"https://www.africanstorybook.org/",
+	"https://www.aozora.gr.jp/index_pages/person_all.html",
+	"https://www.aozora.gr.jp/index_pages/whatsnew1.html",
+	"https://www.auboutdufil.com/",
+	"https://www.computerbase.de/downloads/",
+	"https://www.data.gv.at/",
+	"https://www.dati.gov.it/",
+	"https://www.debian.org/CD/torrent-cd/index.fr.html",
+	"https://www.dogmazic.net/",
+	"https://www.edx.org/learn",
+	"https://www.freem.ne.jp/",
+	"https://www.freepascal.org/download.html",
+	"https://www.govdata.de/",
+	"https://www.mlp.cz/cz/katalog-on-line/eknihy/",
+	"https://www.mutopiaproject.org/browse.html",
+	"https://www.ndl.go.jp/",
+	"https://www.openaire.eu/",
+	"https://www.openfootage.net/",
+	"https://www.openmandriva.org/downloads/",
+	"https://www.portablefreeware.com/",
+	"https://www.projectmadurai.org/",
+	"https://www.storybookscanada.ca/",
+	"https://www.tamilvu.org/",
+}
+
+var fixedSeeds = concat(regionalPages, internationalPages, globalDirectories, originalSeeds, directoryHubs)
+
+//go:embed domains.txt
+var domainList string
+
+// Language editions of Wikimedia educational projects. Rotate with the registry
+// so one family of sites does not displace independent domains in every batch.
+//
+//go:embed learning.txt
+var learningList string
+
+var registrySeeds = func() []string {
+	hosts := strings.Fields(domainList)
+	for i, host := range hosts {
+		hosts[i] = "https://" + host + "/"
+	}
+	// Interleave the language editions across the week, excluding any
+	// domains that a later registry refresh happens to add.
+	editions := strings.Fields(learningList)
+	mixed := make([]string, 0, len(hosts)+len(editions))
+	for i := range rotationHours {
+		mixed = append(mixed, hosts[i*len(hosts)/rotationHours:(i+1)*len(hosts)/rotationHours]...)
+		mixed = append(mixed, editions[i*len(editions)/rotationHours:(i+1)*len(editions)/rotationHours]...)
+	}
+	return concat(mixed)
+}()
+
+// DefaultSeeds is the full inventory for counts. Scheduling uses seedsAt.
+var DefaultSeeds = concat(fixedSeeds, registrySeeds)
+
+// Split the snapshot over a week. Restarts in the same hour revisit the same
+// slice, so the frontier's existing freshness check also prevents bursts.
+const rotationHours = 7 * 24
+
+func (c Config) seedsAt(now time.Time) []string {
+	if c.NoBuiltinSeeds {
+		return c.AllSeeds()
+	}
+	i := int(now.UTC().Unix() / 3600 % rotationHours)
+	return concat(c.CustomSeeds(), fixedSeeds, registrySeeds[i*len(registrySeeds)/rotationHours:(i+1)*len(registrySeeds)/rotationHours])
+}
 
 // CustomSeeds strips only the exact legacy default list, never edited lists.
 func (c Config) CustomSeeds() []string {

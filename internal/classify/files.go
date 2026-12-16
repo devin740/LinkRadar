@@ -143,7 +143,7 @@ func analyzeFiles(files []File) fileSummary {
 		{"ios", "iOS 安装包", "ipa"},
 		{"software", "Linux 安装包", "deb rpm appimage flatpak snap"},
 		{"consolegame", "主机游戏", "nsp xci cia"},
-		{"dataset", "数据文件", "parquet arrow hdf5 h5 jsonl ndjson geojson"},
+		{"dataset", "数据文件", "parquet arrow hdf5 h5 jsonl ndjson geojson gpkg zim osm pbf nc fits"},
 		{"font", "字体文件", "ttf otf woff woff2"},
 		{"ppt", "演示文稿", "ppt pptx keynote"},
 	} {

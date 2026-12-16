@@ -38,6 +38,7 @@ type CandidateLink struct {
 
 // Meta holds optional facts. Zero values mean "unknown" and are displayed as 未知.
 type Meta struct {
+	PageLanguage string          `json:"page_language,omitempty"` // source page BCP 47 tag, not a claim about the file
 	Size         int64           `json:"size,omitempty"`
 	FilesCount   int             `json:"files_count,omitempty"`
 	FilesStatus  string          `json:"files_status,omitempty"` // no_info|single|multi|over_threshold
@@ -56,6 +57,8 @@ type Meta struct {
 
 // ItemResult is the per-item outcome; batch callers must inspect each one.
 type ItemResult struct {
+	LinkIDs       []int64  `json:"-"`
+	Uncertain     bool     `json:"-"`
 	ItemKey       string   `json:"item_key"`
 	Status        string   `json:"status"` // created | updated | unchanged | rejected | failed
 	ResourceID    int64    `json:"resource_id,omitempty"`

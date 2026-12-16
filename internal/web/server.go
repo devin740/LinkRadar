@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/devin740/LinkRadar/internal/db"
 	"github.com/devin740/LinkRadar/internal/i18n"
 	"github.com/devin740/LinkRadar/internal/version"
 	"html/template"
@@ -75,6 +76,7 @@ func New(pool *pgxpool.Pool, cfg *config.Config) (*Server, error) {
 }
 
 var funcs = template.FuncMap{
+	"intent": func() string { return randomHex(16) },
 	"number": number, "shortNum": shortNum,
 	"perOptions":    perOptions,
 	"languageColor": languageColor,
@@ -364,7 +366,7 @@ type page struct {
 
 // jsStrings are the texts app.js displays (translated per page into page.JS).
 var jsStrings = []string{"已切换到深色主题", "已切换到浅色主题", "已复制到剪贴板", "刚刚", "%d 分钟前", "%d 小时前", "数据更新于",
-	"正在实时检索全网…", "联网搜索失败，已显示本地结果", "联网搜索完成",
+	"结果刷新失败，请刷新结果", "该搜索已失效，请重新搜索",
 	"%d/%d 个来源正常", "Worker %d 个在线", "可用", "正在工作",
 	"合并 %d 个资源", "新增链接 %d 条", "已用 %d 秒"}
 
@@ -450,7 +452,11 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, tit
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// render fully before writing, so a template error is a clean 500 instead of half a page
 	var buf bytes.Buffer
-	if err := t.ExecuteTemplate(&buf, name+".html", p); err != nil {
+	target := name + ".html"
+	if name == "search" && r.Header.Get("X-LR-Partial") == "1" {
+		target = "round"
+	}
+	if err := t.ExecuteTemplate(&buf, target, p); err != nil {
 		slog.Error("render", "page", name, "err", err)
 		http.Error(w, "页面渲染失败", http.StatusInternalServerError)
 		return
@@ -474,6 +480,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /code/rank", s.handleCode)
 	mux.HandleFunc("GET /code/{owner}/{repo}", s.handleRepo)
 	mux.HandleFunc("GET /icon/{kind}/{id}", s.handleIcon)
+	mux.HandleFunc("POST /search", s.handleOnlineSearchCreate)
 	mux.HandleFunc("GET /search", s.handleSearch)
 	mux.HandleFunc("GET /r/{id}", s.handleResource)
 	mux.HandleFunc("POST /api/search/online", s.handleOnlineSearchCreate)
@@ -540,6 +547,31 @@ func asset(name string) string { return "/static/" + name + "?v=" + assetVersion
 func (s *Server) middleware(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hd := w.Header()
+		if s.Cfg.PrivateMode && !strings.HasPrefix(r.URL.Path, "/static/") && r.URL.Path != "/healthz" && r.URL.Path != "/readyz" {
+			hd.Set("Cache-Control", "private, no-store")
+			hd.Add("Vary", "Cookie")
+			if r.URL.Path != "/admin/login" {
+				a := s.currentAdmin(r)
+				if a == nil || (a.MustChange && r.URL.Path != "/admin/password" && r.URL.Path != "/admin/logout") {
+					if strings.Contains(r.Header.Get("Accept"), "text/html") || r.URL.Path == "/admin" || strings.HasPrefix(r.URL.Path, "/admin/") {
+						target := "/admin/login"
+						if a != nil {
+							target = "/admin/password"
+						}
+						http.Redirect(w, r, target, http.StatusSeeOther)
+					} else {
+						http.Error(w, "authentication required", http.StatusUnauthorized)
+					}
+					return
+				}
+			}
+		}
+		if r.URL.Path == "/search" || strings.HasPrefix(r.URL.Path, "/api/search/") {
+			hd.Set("Cache-Control", "private, no-store")
+		}
+		if (!strings.HasPrefix(r.URL.Path, "/static/") && strings.Contains(r.Header.Get("Accept"), "text/html")) || r.URL.Path == "/search" || r.URL.Path == "/api/search/online" {
+			searchSession(w, r)
+		}
 		hd.Set("X-Content-Type-Options", "nosniff")
 		hd.Set("X-Frame-Options", "DENY")
 		hd.Set("Referrer-Policy", "same-origin") // external links (netdisk pages, sources) get no referrer
@@ -558,8 +590,7 @@ func (s *Server) middleware(h http.Handler) http.Handler {
 func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
-	var n int
-	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM schema_migrations`).Scan(&n); err != nil || n == 0 {
+	if pending, err := db.Pending(ctx, s.Pool); err != nil || len(pending) > 0 {
 		http.Error(w, "database not ready", 503)
 		return
 	}

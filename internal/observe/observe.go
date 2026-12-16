@@ -34,6 +34,7 @@ type SourceLine struct {
 }
 
 type ReportData struct {
+	Diagnostics      json.RawMessage  `json:"diagnostics"`
 	GeneratedAt      time.Time        `json:"generated_at"`
 	WindowHours      float64          `json:"window_hours"`
 	FirstRunAt       *time.Time       `json:"first_run_at"`
@@ -58,6 +59,9 @@ type ReportData struct {
 // running, what it produced, errors and recovery events. It makes no stability claims.
 func Report(ctx context.Context, pool *pgxpool.Pool, window time.Duration, asJSON bool, w io.Writer) error {
 	r := ReportData{GeneratedAt: time.Now().UTC(), WindowHours: window.Hours(), LinksByProvider: map[string]int{}, Jobs: map[string]int{}}
+	if err := pool.QueryRow(ctx, "SELECT payload FROM core_diagnostics").Scan(&r.Diagnostics); err != nil {
+		return err
+	}
 	secs := int(window.Seconds())
 	_ = pool.QueryRow(ctx, `SELECT min(started_at) FROM crawl_runs`).Scan(&r.FirstRunAt)
 	if r.FirstRunAt != nil {
@@ -86,6 +90,9 @@ func Report(ctx context.Context, pool *pgxpool.Pool, window time.Duration, asJSO
 	for rows.Next() {
 		var l SourceLine
 		_ = rows.Scan(&l.Source, &l.Runs, &l.Completed, &l.Partial, &l.NoUpdates, &l.Failed, &l.Candidates, &l.Created, &l.Updated, &l.LastError)
+		if l.LastError != "" {
+			l.LastError = "see private source log"
+		}
 		if len(l.LastError) > 160 {
 			l.LastError = l.LastError[:160]
 		}
@@ -128,6 +135,9 @@ func Report(ctx context.Context, pool *pgxpool.Pool, window time.Duration, asJSO
 		}
 	}
 	rows.Close()
+	if !asJSON {
+		fmt.Fprintf(w, "Local diagnostics %s\n", r.Diagnostics)
+	}
 	if asJSON {
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")

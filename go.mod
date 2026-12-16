@@ -4,6 +4,7 @@ go 1.25
 
 require (
 	github.com/PuerkitoBio/goquery v1.10.1
+	github.com/abadojack/whatlanggo v1.0.1
 	github.com/anthropics/anthropic-sdk-go/v2 v2.21.0
 	github.com/chromedp/chromedp v0.11.2
 	github.com/google/uuid v1.6.0

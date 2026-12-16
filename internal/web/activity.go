@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devin740/LinkRadar/internal/crawler"
 	"github.com/devin740/LinkRadar/internal/i18n"
 	"github.com/devin740/LinkRadar/internal/sysstat"
 )
@@ -94,6 +95,9 @@ func (s *Server) activityDB(ctx context.Context) (Activity, error) {
 			var status, links int
 			var at time.Time
 			if rows.Scan(&u, &status, &state, &links, &at) == nil {
+				if parsed, e := url.Parse(u); e == nil && searchHosts[crawler.HostKey(parsed)] {
+					continue
+				}
 				it := ActivityItem{Kind: "fetch", Text: shortURL(u), At: at, OK: state == "done"}
 				switch {
 				case links > 0:
@@ -112,7 +116,7 @@ func (s *Server) activityDB(ctx context.Context) (Activity, error) {
 	}
 	_ = s.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE fetched_at > now() - interval '1 minute'), count(*)
 		FROM crawl_frontier WHERE fetched_at > now() - interval '5 minutes'`).Scan(&a.PagesMin, &a.Pages5Min)
-	rows, err = s.Pool.Query(ctx, `SELECT j.kind, coalesce(src.name, j.payload->>'source_id', j.payload->>'query', ''), j.started_at
+	rows, err = s.Pool.Query(ctx, `SELECT j.kind, CASE WHEN src.kind IN ('search','netsearch','sitemap','rss','site') OR j.payload->>'source_id' LIKE 'search-%' THEN '' ELSE coalesce(src.name,'') END, j.started_at
 		FROM jobs j LEFT JOIN sources src ON src.id = j.payload->>'source_id'
 		WHERE j.state='running' ORDER BY j.started_at DESC NULLS LAST LIMIT 8`)
 	if err == nil {
@@ -132,7 +136,7 @@ func (s *Server) activityDB(ctx context.Context) (Activity, error) {
 		}
 		rows.Close()
 	}
-	rows, err = s.Pool.Query(ctx, `SELECT coalesce(src.name, r.source_id), r.status, coalesce((r.stats->>'created')::int,0), coalesce((r.stats->>'new_links')::int,0), r.finished_at
+	rows, err = s.Pool.Query(ctx, `SELECT CASE WHEN src.kind IN ('search','netsearch','sitemap','rss','site') OR r.source_id LIKE 'search-%' THEN CASE WHEN src.kind IN ('sitemap','rss','site') THEN '站点采集' ELSE '联网搜索' END ELSE coalesce(src.name,r.source_id) END, r.status, coalesce((r.stats->>'created')::int,0), coalesce((r.stats->>'new_links')::int,0), r.finished_at
 		FROM crawl_runs r LEFT JOIN sources src ON src.id = r.source_id
 		WHERE r.finished_at IS NOT NULL ORDER BY r.finished_at DESC LIMIT 8`)
 	if err == nil {

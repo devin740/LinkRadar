@@ -302,3 +302,18 @@ func TestRejectUnsafeMetadataBeforeStaging(t *testing.T) {
 	info["name.utf-8"] = "underage_sexually_explicit"
 	check(false)
 }
+
+func TestIndependentBootstrapDNS(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	got := resolveRouters(ctx, func(ctx context.Context, network, host string) ([]netip.Addr, error) {
+		if host == "router.bittorrent.com" {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		return []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("10.0.0.1"), netip.MustParseAddr("8.8.8.8")}, nil
+	})
+	if len(got) != 1 || got[0].addr.Addr().String() != "8.8.8.8" {
+		t.Fatal(got)
+	}
+}

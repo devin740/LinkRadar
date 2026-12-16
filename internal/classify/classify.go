@@ -306,6 +306,7 @@ func (e *Engine) Classify(in Input) Result {
 		scores[cat] += 1.25
 		ev = append(ev, Evidence{cat, "context", "学历与继续教育", 1.25})
 	}
+	ev = append(ev, languageScores(e.site, title, scores)...)
 	if !e.site {
 		ev = append(ev, featureScores(in, scores)...)
 		for _, v := range files.evidence {

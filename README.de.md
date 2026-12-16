@@ -2,9 +2,9 @@
 
 <a href="https://linkradar.net"><img src="docs/images/banner.webp" alt="LinkRadar" width="100%"></a>
 
-<h3>Ein leistungsstarker Web-Crawler und eine Suchmaschine in einem selbst gehosteten Paket.</h3>
+<h3>Selbst gehosteter Webcrawler und Suchmaschine für Ressourcen im Netz</h3>
 
-<p>LinkRadar crawlt das Web rund um die Uhr und sammelt jede Cloud-Freigabe, jeden Magnet- und ed2k-Link, jeden Direktdownload, jedes GitHub-Repository und jede Website, die es findet.<br>Alles wird dedupliziert, klassifiziert und geprüft, sodass jede Suche sofort aus deinem eigenen Index antwortet und Neues live aus dem Web ergänzt.</p>
+<p>LinkRadar durchsucht das Web rund um die Uhr nach Cloud-Freigaben, Magnet- und ed2k-Links, Direktdownloads, Open-Source-Projekten und Websites.<br>Es entfernt Dubletten, ordnet Funde ein und prüft Links automatisch. Lokale Abfragen dauern Millisekunden. Die Live-Suche liefert aktuelle Treffer.</p>
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **Deutsch** · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt-BR.md)
 
@@ -19,17 +19,21 @@
 
 [**Website**](https://linkradar.net) · [**Schnellstart**](#-schnellstart) · [**Auf einen Blick**](#-auf-einen-blick) · [**Funktionen**](#-funktionen) · [**KI & API**](#-ki-mcp--api) · [**Doku**](docs/ARCHITECTURE.md)
 
+<p><strong>Leistungsstarker Webcrawler + Ressourcensuche + automatische Analyse und Sortierung</strong></p>
+
 <img src="docs/images/home-en.png" alt="LinkRadar" width="100%">
 
 </div>
 
 > [!TIP]
-> Ein Befehl, etwa eine Minute, und dein eigenes Ressourcen-Radar ist online:
+> Starte den Crawler mit einem Befehl und baue deine eigene Bibliothek auf.
 > ```bash
 > curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | bash
 > ```
 
 ## ⚡ Auf einen Blick
+
+**Von einem einzigen Link zur eigenen Bibliothek.** Noch bevor du suchst, ist der Crawler schon unterwegs. Gib LinkRadar einen öffentlichen Kurskatalog als Startpunkt. Es folgt den Links zu Vorlesungsvideos, Skripten und Codebeispielen. Verweisen mehrere Lektionen auf denselben freigegebenen Ordner, erscheint er nur einmal. Beim nächsten Besuch findet der Crawler auch neue Materialien.
 
 <table>
   <tr>
@@ -38,15 +42,15 @@
     <th width="33%">🔍 Suchen</th>
   </tr>
   <tr valign="top">
-    <td>Crawlt das offene Web rund um die Uhr ab 778 Start-URLs, entdeckt selbst neue Websites, liest Sitemaps und Feeds, rendert JavaScript-Seiten und sammelt GitHub.</td>
+    <td>Crawlt das offene Web rund um die Uhr ab 37570 Start-URLs, entdeckt selbst neue Websites, liest Sitemaps und Feeds, rendert JavaScript-Seiten und sammelt GitHub.</td>
     <td>Extrahiert Links für über 35 Cloud-Speicher, Magnet, ed2k und Direktdownloads, dedupliziert sie per Freigabe-ID, ordnet sie in über 40 Kategorien (214 für Code) und prüft, ob sie noch funktionieren.</td>
-    <td>Antwortet in Millisekunden aus dem eigenen Index, während parallel live im Web gesucht wird. Mit Web-Oberfläche in 12 Sprachen, MCP-Server für KI-Agenten und JSON-API.</td>
+    <td>Lokale Abfragen können in Millisekunden beantwortet werden. Live-Treffer erscheinen nach und nach, sobald die Quellen antworten. Bei bestätigtem Verbindungsausfall wechselt LinkRadar zum lokalen Index. Mit Weboberfläche in 12 Sprachen, MCP-Server und JSON-API.</td>
   </tr>
 </table>
 
 <div align="center">
 
-**778** Start-URLs · **35+** Link-Anbieter · **40+** Kategorien · **214** Code-Kategorien · **12** Sprachen · **1** Befehl zur Installation
+**37570** Start-URLs · **35+** Link-Anbieter · **40+** Kategorien · **214** Code-Kategorien · **12** Sprachen · **1** Befehl zur Installation
 
 </div>
 
@@ -55,14 +59,14 @@
 ### 🕷️ Ein Crawler, der nie schläft
 
 - [**DHT**](docs/DISCOVERY.md) · `LR_NATIVE_DHT=true` · Die optionale DHT-Suche prüft den Hash und indexiert Dateinamen und Größen. Peers sehen die IP-Adresse des Servers. Dateiinhalte werden nicht übertragen.
-- **Ein Web-Crawler, der nie ruht** und an keine bestimmte Website gebunden ist. Ausgehend von 778 eingebauten Seeds entdeckt er selbstständig neue Websites, beachtet robots.txt und Zugriffsintervalle pro Site, liest Sitemaps und RSS/Atom-Feeds und crawlt ergiebige Sites tiefer und häufiger.
+- **Ein Web-Crawler, der nie ruht** und an keine bestimmte Website gebunden ist. Ausgehend von 37570 eingebauten Seeds entdeckt er selbstständig neue Websites, beachtet robots.txt und Zugriffsintervalle pro Site, liest Sitemaps und RSS/Atom-Feeds und crawlt ergiebige Sites tiefer und häufiger.
 - **Jeder Link-Typ**: über 35 Cloud-Speicher (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox und mehr), Magnet (BTIH v1 und v2), ed2k sowie gewöhnliche Direktdownloads (Archive, Installer, ISOs, APKs, E-Books, Audio und Video, `thunder://`).
 - **Open-Source-Code-Radar**: sammelt fortlaufend öffentliche GitHub-Repositories (in Stern- und Datumsfenstern, um die 1.000-Treffer-Grenze zu umgehen), ordnet sie in eine dreistufige Taxonomie mit 214 Kategorien ein und erfasst täglich die Sterne, um die Trends der Woche zu zeigen.
 - **Live-Betriebsansicht**: Echtzeit-Crawl-Konsole, 48-Stunden-Verlauf, Zustand je Quelle, CPU-, Speicher-, Festplatten-, Netzwerk- und Datenbanknutzung, auf einer öffentlichen Statusseite, die sich abschalten lässt.
 
 ### 🔍 Eine Suchmaschine, die immer aktuell ist
 
-- **Live-Suche bei jeder Anfrage**: Indexierte Ergebnisse erscheinen sofort, während parallel das Web live durchsucht wird; neue Treffer fließen laufend in die Seite und in die Bibliothek.
+- **Live-Suche.** Jede Stichwortsuche fragt die Online-Quellen neu ab und zeigt nur die aktuellen Treffer. Aktualisieren oder Blättern löst keine neue Suche aus. Freigabelinks und Hashwerte prüft LinkRadar nur lokal. Bei Stichworten greift es erst bei bestätigtem Verbindungsausfall auf den lokalen Index zurück.
 - **Präzise Deduplizierung**: Links werden über Plattform und Freigabe-ID erkannt, Magnet-Hashes (Hex und Base32) normalisiert und dasselbe Werk von verschiedenen Sites zusammengeführt.
 - **Intelligente Klassifizierung**: Datenbankregeln, strukturelle Titelmerkmale (Jahr, Release-Angaben, Staffeln, Versionen, Klassenstufen, Formate) und Hinweise der Quell-Site sortieren alles in 10 Bereiche und über 40 Unterkategorien, mit Filtern nach Genre, Region und Jahr. Bei Regeländerungen wird automatisch neu klassifiziert.
 - **Website-Verzeichnis**: Jede vom Crawler erreichte Site wird beschrieben und in über 20 Kategorien eingeordnet; ein kuratiertes Webverzeichnis gibt es gratis dazu.
@@ -118,7 +122,7 @@ git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
 docker compose up -d     # mit --build aus dem Quellcode bauen
 ```
 
-Öffne `http://<server>:7373`. Der Admin-Bereich liegt unter `/admin`. Die erste Anmeldung erfolgt mit **admin / linkradar**; danach musst du sofort ein neues Passwort festlegen.
+Öffne `http://<server>:7373`. Der Admin-Bereich liegt unter `/admin`. Die erste Anmeldung erfolgt mit **admin / `LR_ADMIN_PASSWORD` (.env)**; danach musst du sofort ein neues Passwort festlegen.
 
 <details>
 <summary><b>Aktualisieren, sichern, deinstallieren</b></summary>
@@ -140,7 +144,7 @@ Backups lassen sich auch unter **Admin → Datensicherung** erstellen, herunterl
 ```mermaid
 flowchart LR
     subgraph Discover
-      A[Web crawler<br/>778 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      A[Web crawler<br/>37570 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
       DHT[Optional native DHT<br/>BEP 51 · BEP 9] --> S
       B[Live web search] --> S
       C[GitHub harvester] --> R[(Repos & stars)]

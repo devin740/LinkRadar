@@ -24,7 +24,7 @@ import (
 	"github.com/devin740/LinkRadar/internal/config"
 	"github.com/devin740/LinkRadar/internal/ingest"
 	"github.com/devin740/LinkRadar/internal/jobs"
-	"github.com/devin740/LinkRadar/internal/settings"
+
 	"github.com/devin740/LinkRadar/internal/sources"
 	"github.com/devin740/LinkRadar/internal/testdb"
 	"github.com/devin740/LinkRadar/internal/web"
@@ -240,69 +240,37 @@ func TestSourceFailureIsolation(t *testing.T) {
 	}
 	s, _ := web.New(pool, cfg)
 	rec := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/search?q="+url.QueryEscape("一号"), nil))
+	s.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/resources?q="+url.QueryEscape("一号"), nil))
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "一号资源") {
 		t.Fatalf("local search while a source is down: %d", rec.Code)
 	}
 }
 
-// Scenario: a keyword search starts (or reuses) an online search by itself; live refreshes
-// of the list never start upstream work; results the task linked are listed even when their
-// title does not repeat the keyword.
-func TestSearchStartsOnlineSearchAutomatically(t *testing.T) {
+func TestReadOnlyLegacySearch(t *testing.T) {
 	pool := testdb.New(t)
-	cfg := testConfig(t)
 	addEngineSource(t, pool, "fake")
-	s, err := web.New(pool, cfg)
+	s, err := web.New(pool, testConfig(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := s.Handler()
-	get := func(path string, partial bool) string {
-		req := httptest.NewRequest("GET", path, nil)
-		if partial {
-			req.Header.Set("X-LR-Partial", "1")
-		}
+	for _, path := range []string{"/search?q=gta6", "/search?q=gta6&page=2"} {
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		if rec.Code != 200 {
-			t.Fatalf("%s: %d", path, rec.Code)
+		s.Handler().ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != 200 || strings.Contains(rec.Body.String(), `data-task="`) || count(t, pool, `select count(*) from search_tasks`)+count(t, pool, `select count(*) from search_queries`) != 0 {
+			t.Fatal("GET started or recorded a search")
 		}
-		return rec.Body.String()
 	}
-	body := get("/search?q=gta6", false)
-	if !strings.Contains(body, `data-task="`) || count(t, pool, `SELECT count(*) FROM search_tasks`) != 1 {
-		t.Fatalf("search page did not start an online search")
-	}
-	get("/search?q=gta6", false)
-	get("/search?q="+url.QueryEscape("另一个词"), true) // live refresh: must not start upstream work
-	if n := count(t, pool, `SELECT count(*) FROM search_tasks`); n != 1 {
-		t.Fatalf("tasks = %d, want 1 (reuse + no work on partial refresh)", n)
-	}
-	if n := count(t, pool, `SELECT coalesce(sum(count),0) FROM search_queries`); n != 2 {
-		t.Fatalf("hot-search count = %d, want 2 (partial refreshes are not searches)", n)
-	}
-	rt := worker.New(pool, cfg)
-	rt.Engines = []netsearch.Engine{&fakeEngine{id: "fake", hits: []netsearch.Hit{{Key: "9", Title: "Grand Theft Auto VI 本体 gta6",
-		Links: []ingest.CandidateLink{{URI: "https://pan.quark.cn/s/abcabcabc123"}}}}}}
-	rt.Pipeline.ReloadRules(context.Background())
-	runPending(t, rt, jobs.LaneInteractive)
-	body = get("/search?q=gta6", true)
-	if !strings.Contains(body, "Grand Theft Auto VI 本体") {
-		t.Fatalf("online result without the keyword in its title is not listed")
-	}
-	// with online search disabled the page is local-only
-	var st settings.Settings
-	st = s.Settings.Get(context.Background())
+	st := s.Settings.Get(context.Background())
 	st.OnlineSearchEnabled = false
-	if _, err := s.Settings.Save(context.Background(), st); err != nil {
+	if _, err = s.Settings.Save(context.Background(), st); err != nil {
 		t.Fatal(err)
 	}
-	s2, _ := web.New(pool, cfg)
 	rec := httptest.NewRecorder()
-	s2.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/search?q=zzz", nil))
-	if strings.Contains(rec.Body.String(), `data-task="`) {
-		t.Fatal("online search started while disabled")
+	req := httptest.NewRequest("POST", "/api/search/online", strings.NewReader("q=abc"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != 503 {
+		t.Fatal(rec.Code)
 	}
 }
 
@@ -321,8 +289,10 @@ func TestOnlineSearchEnginesStreamIntoLibrary(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := s.Handler()
+	cookie := &http.Cookie{Name: "lr-search", Value: strings.Repeat("a", 64)}
 	post := func() map[string]any {
-		req := httptest.NewRequest("POST", "/api/search/online", strings.NewReader("q="+url.QueryEscape("晚到")))
+		req := httptest.NewRequest("POST", "/api/search/online", strings.NewReader("request_id=intent-1&q="+url.QueryEscape("晚到")))
+		req.AddCookie(cookie)
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.Header.Set("Origin", "http://example.com")
 		req.Host = "example.com"
@@ -336,7 +306,7 @@ func TestOnlineSearchEnginesStreamIntoLibrary(t *testing.T) {
 		return m
 	}
 	first := post()
-	second := post() // same query while queued -> same task, no new upstream work
+	second := post() // same request redelivered
 	if first["task_id"] == nil || first["task_id"] != second["task_id"] {
 		t.Fatalf("task not reused: %v %v", first, second)
 	}
@@ -359,7 +329,9 @@ func TestOnlineSearchEnginesStreamIntoLibrary(t *testing.T) {
 	rt.Pipeline.ReloadRules(context.Background())
 	runPending(t, rt, jobs.LaneInteractive)
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/search/tasks/"+first["task_id"].(string), nil))
+	req = httptest.NewRequest("GET", "/api/search/tasks/"+first["task_id"].(string), nil)
+	req.AddCookie(cookie)
+	h.ServeHTTP(rec, req)
 	var task struct {
 		Status  string           `json:"status"`
 		Found   int              `json:"found"`
@@ -379,9 +351,11 @@ func TestOnlineSearchEnginesStreamIntoLibrary(t *testing.T) {
 		t.Fatal("per-engine runs not recorded")
 	}
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/search?q="+url.QueryEscape("晚到资源"), nil))
+	req = httptest.NewRequest("GET", "/search?task="+first["task_id"].(string), nil)
+	req.AddCookie(cookie)
+	h.ServeHTTP(rec, req)
 	if !strings.Contains(rec.Body.String(), "在线晚到资源") {
-		t.Fatalf("late online result not found by local search")
+		t.Fatalf("late online result missing from page")
 	}
 	if count(t, pool, `SELECT count(*) FROM resource_links WHERE share_code='lt12'`) != 1 {
 		t.Fatal("code not stored")

@@ -44,27 +44,56 @@ type client struct {
 }
 
 func routers(ctx context.Context) []node {
+	return resolveRouters(ctx, net.DefaultResolver.LookupNetIP)
+}
+
+// A single slow DNS lookup must not consume the budget of all other routers.
+func resolveRouters(ctx context.Context, lookup func(context.Context, string, string) ([]netip.Addr, error)) []node {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	var out []node
-	seen := map[netip.Addr]bool{}
-	for _, srv := range []struct {
+	roots := []struct {
 		host string
 		port uint16
 	}{
 		{"router.bittorrent.com", 6881}, {"dht.transmissionbt.com", 6881}, {"dht.libtorrent.org", 25401},
 		{"router.utorrent.com", 6881}, {"router.bt.ouinet.work", 6881},
-	} {
-		ips, _ := net.DefaultResolver.LookupNetIP(ctx, "ip4", srv.host)
-		for _, ip := range ips[:min(2, len(ips))] {
-			a := netip.AddrPortFrom(ip, srv.port)
-			if public(a) && !seen[ip] {
-				seen[ip] = true
-				out = append(out, node{addr: a})
+	}
+	replies := make(chan []node, len(roots))
+	for _, srv := range roots {
+		go func() {
+			ips, _ := lookup(ctx, "ip4", srv.host)
+			var batch []node
+			for _, ip := range ips {
+				a := netip.AddrPortFrom(ip, srv.port)
+				if public(a) {
+					batch = append(batch, node{addr: a})
+				}
+			}
+			replies <- batch
+		}()
+	}
+	var out []node
+	seen := map[netip.Addr]bool{}
+	for range roots {
+		select {
+		case batch := <-replies:
+			n := 0
+			for _, r := range batch {
+				if seen[r.addr.Addr()] {
+					continue
+				}
+				seen[r.addr.Addr()] = true
+				out = append(out, r)
 				if len(out) == 8 {
 					return out
 				}
+				n++
+				if n == 2 {
+					break
+				}
 			}
+		case <-ctx.Done():
+			return out
 		}
 	}
 	return out
@@ -134,6 +163,8 @@ func (c *client) exchange(ctx context.Context, method string, batch []query) []a
 		c.stats.Queries++
 		if _, err := c.conn.WriteToUDPAddrPort(b, n.addr); err == nil {
 			pending[tx] = n
+		} else {
+			c.stats.SendErrors++
 		}
 	}
 	c.conn.SetReadDeadline(time.Now().Add(c.wait))

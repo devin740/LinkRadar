@@ -1,0 +1,688 @@
+package acceptance
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"os/exec"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/devin740/LinkRadar/internal/ingest"
+	"github.com/devin740/LinkRadar/internal/jobs"
+	"github.com/devin740/LinkRadar/internal/netsearch"
+	"github.com/devin740/LinkRadar/internal/testdb"
+	"github.com/devin740/LinkRadar/internal/web"
+	"github.com/devin740/LinkRadar/internal/worker"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+const term = "LR-Fixture"
+
+type fixtureEngine struct {
+	*fakeEngine
+	base string
+}
+
+func (e fixtureEngine) Search(ctx context.Context, c *netsearch.Client, q string) ([]netsearch.Hit, error) {
+	res, err := c.Do(ctx, "GET", e.base+"/"+e.id+"?q="+url.QueryEscape(q), nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	var h []netsearch.Hit
+	err = json.Unmarshal(res.Body, &h)
+	return h, err
+}
+
+type fixture struct {
+	pool      *pgxpool.Pool
+	rt        *worker.Runtime
+	h         http.Handler
+	calls     atomic.Int32
+	release   chan struct{}
+	once      sync.Once
+	recovered atomic.Bool
+	latency   atomic.Int32
+}
+
+func (f *fixture) unblock() { f.once.Do(func() { close(f.release) }) }
+func hit(id string) netsearch.Hit {
+	return netsearch.Hit{Key: id, Title: term + " " + id, Links: []ingest.CandidateLink{{URI: "https://pan.quark.cn/s/fixture0000" + strings.ToLower(id)}}}
+}
+func setup(t *testing.T) *fixture {
+	t.Helper()
+	f := &fixture{pool: testdb.New(t), release: make(chan struct{})}
+	if t.Name() == "TestRoundsBrowser" {
+		if _, e := f.pool.Exec(t.Context(), `INSERT INTO search_queries(query_key,keyword,last_results) VALUES('lr-fixture','LR-Fixture',1); INSERT INTO hot_minutes(query_key) VALUES('lr-fixture')`); e != nil {
+			t.Fatal(e)
+		}
+	}
+	cfg := testConfig(t)
+	s, err := web.New(f.pool, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.h = s.Handler()
+	f.rt = worker.New(f.pool, cfg)
+	if err := f.rt.Pipeline.ReloadRules(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"X", "Y"} {
+		addEngineSource(t, f.pool, id)
+		var n atomic.Int32
+		up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if q := r.URL.Query().Get("q"); q != term && q != "LastFixture" {
+				t.Errorf("unexpected outgoing query %q", q)
+			}
+			f.calls.Add(1)
+			var hits []netsearch.Hit
+			if wait := f.latency.Load(); wait > 0 {
+				if id == "X" {
+					hits = []netsearch.Hit{hit("B"), hit("C")}
+				} else {
+					time.Sleep(time.Duration(wait) * time.Millisecond)
+					hits = []netsearch.Hit{hit("C"), hit("D")}
+				}
+			} else {
+				switch n.Add(1) {
+				case 1:
+					if id == "X" {
+						hits = []netsearch.Hit{hit("B"), hit("C")}
+					} else {
+						select {
+						case <-f.release:
+						case <-r.Context().Done():
+							return
+						}
+						hits = []netsearch.Hit{hit("C"), hit("D")}
+					}
+				case 2:
+					if id == "X" {
+						hits = []netsearch.Hit{hit("E")}
+					}
+				}
+			}
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(hits)
+		}))
+		t.Cleanup(up.Close)
+		f.rt.Engines = append(f.rt.Engines, fixtureEngine{&fakeEngine{id: id}, up.URL})
+	}
+	t.Cleanup(f.unblock)
+	for _, id := range []string{"A", "B"} {
+		h := hit(id)
+		if id == "B" {
+			h.Links = append(h.Links, ingest.CandidateLink{URI: "https://pan.baidu.com/s/1oldfixture"})
+		} else {
+			h.Title = term
+		}
+		if _, err := f.rt.Pipeline.Ingest(t.Context(), netsearch.Candidates("X", []netsearch.Hit{h})[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.pool.Exec(t.Context(), `update resource_links set check_state='valid' where provider like '%baidu%'`); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+func (f *fixture) send(method, path, body, user string, partial bool) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	r.AddCookie(&http.Cookie{Name: "lr-search", Value: strings.Repeat(user, 64)})
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if partial {
+		r.Header.Set("X-LR-Partial", "1")
+	}
+	w := httptest.NewRecorder()
+	f.h.ServeHTTP(w, r)
+	return w
+}
+func (f *fixture) submit(t *testing.T, key string) string {
+	w := f.send("POST", "/api/search/online", "q="+term+"&request_id="+key, "a", false)
+	var res struct {
+		ID string `json:"task_id"`
+	}
+	if w.Code != 202 || json.Unmarshal(w.Body.Bytes(), &res) != nil || res.ID == "" {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	return res.ID
+}
+func (f *fixture) check(t *testing.T, id, letters string) {
+	t.Helper()
+	w := f.send("GET", "/api/search/tasks/"+id, "", "a", false)
+	var res struct {
+		Found   int
+		Results []struct {
+			Title, Check string
+			Providers    []string
+		}
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &res) != nil || res.Found != len(letters) || len(res.Results) != len(letters) {
+		t.Fatalf("want %q: %d %s", letters, w.Code, w.Body)
+	}
+	seen := map[string]bool{}
+	for _, r := range res.Results {
+		v := strings.TrimPrefix(r.Title, term+" ")
+		if len(v) != 1 || seen[v] || !strings.Contains(letters, v) || len(r.Providers) != 1 || r.Check == "有效" {
+			t.Fatalf("unexpected result %+v", r)
+		}
+		seen[v] = true
+	}
+	w = f.send("GET", "/search?task="+strings.Replace(id, "?", "&", 1), "", "a", true)
+	if w.Code != 200 || strings.Contains(w.Body.String(), "<html") || strings.Count(w.Body.String(), `class="res-card"`) != len(letters) {
+		t.Fatalf("fragment %d %.500s", w.Code, w.Body.String())
+	}
+}
+func TestRounds(t *testing.T) {
+	f := setup(t)
+	r1 := f.submit(t, "first")
+	done := make(chan bool)
+	go func() { runPending(t, f.rt, jobs.LaneInteractive); close(done) }()
+	for until := time.Now().Add(6 * time.Second); count(t, f.pool, "select count(*) from search_evidence") < 2; {
+		if time.Now().After(until) {
+			t.Fatal("missing first batch")
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	b := hit("B")
+	b.Links = append(b.Links, ingest.CandidateLink{URI: "https://pan.baidu.com/s/1mirrorfixture"})
+	if _, err := f.rt.Pipeline.Ingest(t.Context(), netsearch.Candidates("X", []netsearch.Hit{b})[0]); err != nil {
+		t.Fatal(err)
+	}
+	if tag, err := f.pool.Exec(t.Context(), `UPDATE resource_links SET check_state='valid' WHERE provider like '%baidu%'`); err != nil || tag.RowsAffected() != 2 {
+		t.Fatalf("S01 %v %v", tag, err)
+	}
+	f.check(t, r1, "BC")
+	f.check(t, r1+"?check=valid", "")
+	f.check(t, r1+"?provider=baidu", "")
+	f.unblock()
+	<-done
+	f.check(t, r1, "BCD")
+	if f.calls.Load() != 2 || count(t, f.pool, "select count(*) from search_evidence") != 4 || count(t, f.pool, "select count(distinct link_id) from search_evidence") != 3 || count(t, f.pool, "select count(*) from resources") != 4 || count(t, f.pool, "select new_links from search_tasks") != 2 {
+		t.Fatal("R1 receipts")
+	}
+	for i, want := range []string{"E", ""} {
+		id := f.submit(t, fmt.Sprint(i))
+		runPending(t, f.rt, jobs.LaneInteractive)
+		f.check(t, id, want)
+		if f.calls.Load() != int32(4+2*i) || count(t, f.pool, "select count(*) from search_evidence where task_id=$1", id) != len(want) {
+			t.Fatal("round mismatch")
+		}
+	}
+	if _, err := f.pool.Exec(t.Context(), `update resource_links set status='hidden' where identity='fixture0000b'`); err != nil {
+		t.Fatal(err)
+	}
+	f.check(t, r1, "CD")
+	for _, test := range []struct {
+		path    string
+		partial bool
+	}{{"/search?task=" + r1, false}, {"/search?task=" + r1, true}, {"/api/search/tasks/" + r1, false}} {
+		w := f.send("GET", test.path, "", "b", test.partial)
+		if w.Code != 404 || strings.Contains(w.Body.String(), term) || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
+			t.Fatal("foreign receipt", test.path, w.Code)
+		}
+	}
+}
+func TestIntent(t *testing.T) {
+	f := setup(t)
+	ids := make(chan string, 2)
+	for range 2 {
+		go func() { ids <- f.submit(t, "once") }()
+	}
+	id := <-ids
+	if id != <-ids {
+		t.Fatal("not idempotent")
+	}
+	if f.send("POST", "/api/search/online", "q=diff&request_id=once", "a", false).Code != 409 {
+		t.Fatal("semantic conflict")
+	}
+	w := f.send("POST", "/api/search/online", "q="+term+"&request_id=once", "b", false)
+	if w.Code != 202 || count(t, f.pool, "select count(*) from search_tasks") != 2 || count(t, f.pool, "select sum(count) from rate_counters where key like 'online:%'") != 2 {
+		t.Fatal("S03")
+	}
+	for _, path := range []string{"/api/search/tasks/" + id, "/search?task=" + id} {
+		for _, partial := range []bool{false, true} {
+			if w := f.send("GET", path, "", "b", partial); w.Code != 404 {
+				t.Fatal("cross-session read")
+			}
+		}
+	}
+}
+func TestRoundsBrowser(t *testing.T) {
+	if os.Getenv("LR_CORE_BROWSER") == "" {
+		t.Skip("set LR_CORE_BROWSER with local playwright and Chrome")
+	}
+	f := setup(t)
+	f.rt.Probe = func(context.Context) string {
+		if f.recovered.Load() {
+			return "online"
+		}
+		return "offline"
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/control", func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("op") {
+		case "release":
+			f.unblock()
+		case "offline":
+			_, err := f.pool.Exec(t.Context(), `insert into search_exits(worker,route,stamp,state) values($1,'fake',nextval('search_stamp'),'offline') on conflict(worker) do update set state='offline',stamp=nextval('search_stamp'),checked=now()`, f.rt.Owner)
+			if err != nil {
+				t.Error(err)
+			}
+		case "recover":
+			f.recovered.Store(true)
+			_, err := f.pool.Exec(t.Context(), "update search_exits set recheck=true")
+			if err != nil {
+				t.Error(err)
+			}
+		}
+		fmt.Fprint(w, f.calls.Load())
+	})
+	mux.Handle("/", f.h)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go f.rt.MonitorExit(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for ctx.Err() == nil {
+			runPending(t, f.rt, jobs.LaneInteractive)
+			time.Sleep(50 * time.Millisecond)
+		}
+	}()
+	cmd := exec.CommandContext(ctx, "node", "testdata/rounds.cjs", srv.URL)
+	out, err := cmd.CombinedOutput()
+	cancel()
+	f.unblock()
+	<-done
+	if err != nil {
+		t.Fatalf("%s %v", out, err)
+	}
+	if count(t, f.pool, `select count(*) from search_tasks where keyword='OnlyOffline'`) != 0 || count(t, f.pool, `select count(*) from search_tasks where keyword='LastFixture'`) != 1 {
+		t.Fatal("offline privacy")
+	}
+}
+
+func TestRoundsVariants(t *testing.T) {
+	f := setup(t)
+	// The original Y is still blocked when the second worker runs R2.
+	r1 := f.submit(t, "first")
+	j, err := f.rt.Queue.Claim(t.Context(), jobs.LaneInteractive)
+	if err != nil || j == nil {
+		t.Fatal(err)
+	}
+	done := make(chan bool)
+	go func() { worker.RunJobForTest(t.Context(), f.rt, j); close(done) }()
+	for until := time.Now().Add(5 * time.Second); count(t, f.pool, "select count(*) from search_evidence") != 2 || f.calls.Load() != 2; {
+		if time.Now().After(until) {
+			t.Fatal("first batch")
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	second := f.submit(t, "second")
+	runPending(t, f.rt, jobs.LaneInteractive)
+	f.check(t, second, "E")
+	f.unblock()
+	<-done
+	f.check(t, second, "E")
+	f.check(t, r1, "BCD")
+	// Re-delivery of an already finished job cannot change business counters.
+	worker.RunJobForTest(t.Context(), f.rt, j)
+	if count(t, f.pool, "select count(*) from search_evidence where task_id=$1", r1) != 4 || f.calls.Load() != 4 {
+		t.Fatal("S02")
+	}
+	data := make([]netsearch.Hit, 120)
+	for i := range data {
+		data[i] = hit(fmt.Sprintf("item%03d", i))
+	}
+	f.rt.Engines = []netsearch.Engine{&fakeEngine{id: "X", hits: data}, &fakeEngine{id: "Y"}}
+	id := f.submit(t, "many")
+	runPending(t, f.rt, jobs.LaneInteractive)
+	ids := map[int64]bool{}
+	for i, n := range []int{100, 20} {
+		w := f.send("GET", fmt.Sprintf("/api/search/tasks/%s?page=%d", id, i+1), "", "a", false)
+		var v struct {
+			Total   int `json:"visible_total"`
+			Results []struct{ ID int64 }
+		}
+		if json.Unmarshal(w.Body.Bytes(), &v) != nil || v.Total != 120 || len(v.Results) != n {
+			t.Fatalf("S09 %.400s", w.Body.String())
+		}
+		for _, r := range v.Results {
+			ids[r.ID] = true
+		}
+	}
+	if len(ids) != 120 {
+		t.Fatal(len(ids))
+	}
+	f.rt.Engines = []netsearch.Engine{&fakeEngine{id: "X", hits: []netsearch.Hit{hit("E")}, err: fmt.Errorf("timeout")}, &fakeEngine{id: "Y"}}
+	id = f.submit(t, "partial")
+	runPending(t, f.rt, jobs.LaneInteractive)
+	f.check(t, id, "E")
+	if count(t, f.pool, "select count(*) from search_tasks where id=$1 and status='partial'", id) != 1 {
+		t.Fatal("S07")
+	}
+}
+func TestRoundsFrozen(t *testing.T) {
+	f := setup(t)
+	f.rt.Engines = []netsearch.Engine{&fakeEngine{id: "X", hits: []netsearch.Hit{hit("B"), hit("C"), hit("D")}}, &fakeEngine{id: "Y", delay: time.Second, hits: []netsearch.Hit{hit("Z")}}}
+	id := f.submit(t, "freeze")
+	done := make(chan bool)
+	go func() { runPending(t, f.rt, jobs.LaneInteractive); close(done) }()
+	get := func(query string) []string {
+		w := f.send("GET", "/api/search/tasks/"+id+"?per_page=2&"+query, "", "a", false)
+		var v struct{ Results []struct{ Title string } }
+		if json.Unmarshal(w.Body.Bytes(), &v) != nil {
+			t.Fatal(w.Body)
+		}
+		var titles []string
+		for _, r := range v.Results {
+			titles = append(titles, r.Title)
+		}
+		return titles
+	}
+	for until := time.Now().Add(4 * time.Second); count(t, f.pool, "select count(*) from search_evidence") == 0; {
+		if time.Now().After(until) {
+			t.Fatal("no batch")
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	one := get("page=1")
+	<-done
+	two := get("page=2&v=1")
+	if len(one) != 2 || len(two) != 1 || two[0] == one[0] || two[0] == one[1] || strings.Contains(fmt.Sprint(one, two), " Z") {
+		t.Fatalf("S04 %v %v", one, two)
+	}
+	f.check(t, id, "BCDZ")
+}
+
+func TestOfflineRecheck(t *testing.T) {
+	f := setup(t)
+	_, e := f.pool.Exec(t.Context(), `INSERT INTO search_exits(worker,route,stamp,state) VALUES($1,'local',nextval('search_stamp'),'offline')`, f.rt.Owner)
+	if e != nil {
+		t.Fatal(e)
+	}
+	f.rt.Probe = func(context.Context) string { return "online" }
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go f.rt.MonitorExit(ctx)
+	id := f.submit(t, "fresh")
+	f.unblock()
+	runPending(t, f.rt, jobs.LaneInteractive)
+	f.check(t, id, "BCD")
+	if f.calls.Load() != 2 {
+		t.Fatal("fresh request skipped")
+	}
+}
+func TestIntentPrivacy(t *testing.T) {
+	f := setup(t)
+	for _, q := range []string{"提取码 4567", "token=fixture", "abc Bearer xxx", strings.Repeat("字", 61)} {
+		if r := f.send("POST", "/api/search/online", "q="+url.QueryEscape(q), "a", false); r.Code != 400 {
+			t.Fatalf("unsafe input HTTP %d", r.Code)
+		}
+	}
+	for _, q := range []string{"字", strings.Repeat("字", 60)} {
+		if r := f.send("POST", "/api/search/online", "q="+url.QueryEscape(q), "a", false); r.Code != 202 {
+			t.Fatalf("valid input HTTP %d", r.Code)
+		}
+	}
+	id := f.submit(t, "cancel")
+	var job int64
+	if err := f.pool.QueryRow(t.Context(), "select job_id from search_tasks where id=$1", id).Scan(&job); err != nil {
+		t.Fatal(err)
+	}
+	if err := jobs.Cancel(t.Context(), f.pool, job); err != nil {
+		t.Fatal(err)
+	}
+	if count(t, f.pool, "select count(*) from search_tasks where id=$1 and reason_code='job_cancelled' and finished_at is not null", id) != 1 {
+		t.Fatal("cancelled task")
+	}
+}
+
+func TestOfflineReplay(t *testing.T) {
+	f := setup(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if _, err := f.pool.Exec(ctx, `INSERT INTO search_exits(worker,route,stamp,state) VALUES($1,'local',nextval('search_stamp'),'offline')`, f.rt.Owner); err != nil {
+		t.Fatal(err)
+	}
+	f.rt.Probe = func(context.Context) string { return "offline" }
+	go f.rt.MonitorExit(ctx)
+	for _, q := range []string{"OfflineExample", "OfflineExample", "Changed"} {
+		w := f.send("POST", "/search", "q="+q+"&request_id=off-fixture", "a", false)
+		if q == "Changed" && w.Code != 409 || q != "Changed" && (w.Code != 303 || strings.Contains(w.Header().Get("Location"), q)) {
+			t.Fatal(w.Code)
+		}
+	}
+	if count(t, f.pool, "select submissions from search_window") != 1 || count(t, f.pool, "select replays from search_window") != 1 || count(t, f.pool, "select count(*) from search_tasks") != 0 || f.calls.Load() != 0 {
+		t.Fatal("offline replay")
+	}
+}
+
+// Opt-in. Uses only loopback sources. Latencies end at a rendered server
+// fragment, excluding browser timer and paint. Each profile gets a fresh DB.
+func TestRoundLatency(t *testing.T) {
+	if os.Getenv("LR_LATENCY") == "" {
+		t.Skip("set LR_LATENCY for repeated measurements")
+	}
+	for _, profile := range []string{"idle", "writer", "slow"} {
+		t.Run(profile, func(t *testing.T) {
+			f := setup(t)
+			f.latency.Store(20)
+			if profile == "slow" {
+				f.latency.Store(180)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if profile == "writer" {
+				done := make(chan struct{})
+				defer func() { cancel(); <-done }()
+				go func() {
+					defer close(done)
+					tick := time.NewTicker(20 * time.Millisecond)
+					defer tick.Stop()
+					for {
+						select {
+						case <-ctx.Done():
+							return
+						case <-tick.C:
+							if _, e := f.pool.Exec(ctx, `INSERT INTO resources(title) VALUES('writer')`); e != nil && ctx.Err() == nil {
+								t.Error(e)
+								return
+							}
+						}
+					}
+				}()
+			}
+			var first, full, local []int64
+			for i := 0; i < 100; i++ {
+				// Respect the same 60/minute limit when starting near a window boundary.
+				if i > 0 && i%55 == 0 {
+					var n int
+					if e := f.pool.QueryRow(ctx, `SELECT coalesce(max(count),0) FROM rate_counters WHERE key LIKE 'online:%' AND window_start=date_trunc('minute',now())`).Scan(&n); e != nil {
+						t.Fatal(e)
+					}
+					if n >= 15 {
+						time.Sleep(time.Until(time.Now().Truncate(time.Minute).Add(time.Minute)) + 100*time.Millisecond)
+					}
+				}
+				start := time.Now()
+				id := f.submit(t, fmt.Sprintf("bench-%d", i))
+				job, e := f.rt.Queue.Claim(ctx, jobs.LaneInteractive)
+				if e != nil || job == nil {
+					t.Fatal(e)
+				}
+				done := make(chan struct{})
+				go func() { defer close(done); worker.RunJobForTest(ctx, f.rt, job) }()
+				for count(t, f.pool, "select count(*) from search_evidence where task_id=$1", id) < 1 {
+					if time.Since(start) > 5*time.Second {
+						t.Fatal("no first batch")
+					}
+					time.Sleep(2 * time.Millisecond)
+				}
+				path := "/search?task=" + id
+				w := f.send("GET", path, "", "a", true)
+				if w.Code != 200 || strings.Count(w.Body.String(), `class="res-card"`) < 2 {
+					t.Fatal("first batch", i, w.Code)
+				}
+				first = append(first, time.Since(start).Microseconds())
+				<-done
+				w = f.send("GET", path, "", "a", true)
+				if w.Code != 200 || strings.Count(w.Body.String(), `class="res-card"`) != 3 || !strings.Contains(w.Body.String(), `data-status="completed"`) {
+					t.Fatal("final batch", i, w.Code)
+				}
+				full = append(full, time.Since(start).Microseconds())
+			}
+			if f.calls.Load() != 200 {
+				t.Fatal(f.calls.Load())
+			}
+			if _, e := f.pool.Exec(ctx, `UPDATE search_exits SET state='offline',checked=now()`); e != nil {
+				t.Fatal(e)
+			}
+			f.rt.Probe = func(context.Context) string { return "offline" }
+			go f.rt.MonitorExit(ctx)
+			// Respect the per-client quota even on loopback.
+			resp := f.send("POST", "/search", "q="+term+"&request_id=benchlocal", "a", false)
+			if resp.Code == 429 {
+				t.Log("waiting for next rate window")
+				select {
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				case <-time.After(time.Until(time.Now().Truncate(time.Minute).Add(time.Minute)) + 200*time.Millisecond):
+				}
+				resp = f.send("POST", "/search", "q="+term+"&request_id=benchlocal", "a", false)
+			}
+			if resp.Code != 303 || !strings.Contains(resp.Header().Get("Location"), "view=") {
+				t.Fatal("offline", resp.Code)
+			}
+			for range 100 {
+				start := time.Now()
+				w := f.send("GET", resp.Header().Get("Location"), "", "a", true)
+				if w.Code != 200 || !strings.Contains(w.Body.String(), `data-scope="offline"`) || strings.Count(w.Body.String(), `class="res-card"`) < 3 {
+					t.Fatal("local", w.Code)
+				}
+				local = append(local, time.Since(start).Microseconds())
+			}
+			if f.calls.Load() != 200 {
+				t.Fatal("offline network")
+			}
+			for name, v := range map[string][]int64{"first": first, "final": full, "local": local} {
+				sort.Slice(v, func(i, j int) bool { return v[i] < v[j] })
+				t.Log(profile, name, "n", len(v), "p50/p95 us", v[49], v[94])
+			}
+		})
+	}
+}
+
+func TestEngineStorageRecovery(t *testing.T) {
+	f := setup(t)
+	ctx := t.Context()
+	f.unblock()
+	runSQL := func(sql string) {
+		if _, err := f.pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runSQL(`CREATE FUNCTION fail_y() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ IF NEW.source_id='search-Y' THEN RAISE EXCEPTION 'fixture receipt failure'; END IF; RETURN NEW;END $$;
+ CREATE TRIGGER fault BEFORE INSERT ON crawl_runs FOR EACH ROW EXECUTE FUNCTION fail_y()`)
+	id := f.submit(t, "fault")
+	runPending(t, f.rt, jobs.LaneInteractive)
+	if count(t, f.pool, `select count(*) from search_tasks where id=$1 and status='queued' and finished_at is null and result_version=1 and requests=2`, id) != 1 {
+		t.Fatal("unrecoverable partial batch")
+	}
+	f.check(t, id, "BC")
+	if count(t, f.pool, "select count(*) from resources") != 3 {
+		t.Fatal("failed receipt left resource")
+	}
+	runSQL(`ALTER TABLE crawl_runs DISABLE TRIGGER fault; UPDATE jobs SET run_after=now() WHERE kind='online_search'`)
+	runPending(t, f.rt, jobs.LaneInteractive)
+	// Y's retry returns no hits. Never reuse D from its rolled-back first try.
+	f.check(t, id, "BC")
+	if count(t, f.pool, `select count(*) from search_tasks where id=$1 and status='completed' and result_version=1 and requests=3 and new_links=1`, id) != 1 || f.calls.Load() != 3 || count(t, f.pool, "select count(*) from crawl_runs") != 2 {
+		t.Fatal("retry invoked a completed source or lost counters")
+	}
+	runSQL(`CREATE FUNCTION fail_all() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture loss';END $$;
+ CREATE TRIGGER fault_all BEFORE INSERT ON crawl_runs FOR EACH ROW EXECUTE FUNCTION fail_all()`)
+	id = f.submit(t, "failall")
+	runPending(t, f.rt, jobs.LaneInteractive)
+	runSQL(`UPDATE jobs SET run_after=now() WHERE kind='online_search'`)
+	runPending(t, f.rt, jobs.LaneInteractive)
+	if count(t, f.pool, `select count(*) from search_tasks where id=$1 and status='failed' and reason_code='storage' and requests=4 and finished_at is not null`, id) != 1 {
+		t.Fatal("storage fault was reported as online success")
+	}
+	f.check(t, id, "")
+}
+
+// TestIsolatedSoak runs only fixture engines and explicit local jobs. No
+// production scheduler, discovery seeds or paid services are started.
+func TestIsolatedSoak(t *testing.T) {
+	duration := 3 * time.Second
+	if raw := os.Getenv("LR_SOAK"); raw != "" {
+		d, e := time.ParseDuration(raw)
+		if e != nil || d < time.Second || d > 25*time.Hour {
+			t.Fatal("invalid LR_SOAK")
+		}
+		duration = d
+	}
+	f := setup(t)
+	f.unblock()
+	f.latency.Store(20)
+	ctx := t.Context()
+	start := time.Now()
+	next := start
+	for i := 1; ; i++ {
+		ts := time.Now()
+		if _, e := f.rt.Pipeline.Ingest(ctx, netsearch.Candidates("X", []netsearch.Hit{hit(fmt.Sprintf("soak%08d", i))})[0]); e != nil {
+			t.Fatal(e)
+		}
+		id := f.submit(t, fmt.Sprintf("soak-%d", i))
+		runPending(t, f.rt, jobs.LaneInteractive)
+		f.check(t, id, "BCD")
+		if f.calls.Load() != int32(i*2) {
+			t.Fatal("unexpected traffic")
+		}
+		if i%720 == 0 {
+			if _, _, e := jobs.Enqueue(ctx, f.pool, jobs.Spec{Lane: jobs.LaneMaintenance, Kind: "retention"}); e != nil {
+				t.Fatal(e)
+			}
+			runPending(t, f.rt, jobs.LaneMaintenance)
+		}
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		var bytes, queued, retries, failed int64
+		if e := f.pool.QueryRow(ctx, `SELECT pg_database_size(current_database()),count(*) FILTER(WHERE state IN ('running','queued')),count(*) FILTER(WHERE attempts>1),count(*) FILTER(WHERE state IN ('failed','dead')) FROM jobs`).Scan(&bytes, &queued, &retries, &failed); e != nil {
+			t.Fatal(e)
+		}
+		stat := f.pool.Stat()
+		t.Logf("sample=%d elapsed_ms=%d latency_ms=%d backlog=%d acquire_ms=%d empty_pool_acquires=%d heap_bytes=%d db_bytes=%d retries=%d failed=%d", i, time.Since(start).Milliseconds(), time.Since(ts).Milliseconds(), queued, stat.AcquireDuration().Milliseconds(), stat.EmptyAcquireCount(), m.HeapAlloc, bytes, retries, failed)
+		if failed > 0 || time.Since(start) >= duration {
+			if failed > 0 {
+				t.Fatal("fixture job failure")
+			}
+			return
+		}
+		next = next.Add(5 * time.Second)
+		if next.Before(time.Now()) {
+			next = time.Now().Add(5 * time.Second)
+		}
+		if next.After(start.Add(duration)) {
+			next = start.Add(duration)
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(time.Until(next)):
+		}
+	}
+}

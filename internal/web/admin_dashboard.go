@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/devin740/LinkRadar/internal/db"
 	"github.com/devin740/LinkRadar/internal/fetch"
 	"net/http"
 	"net/url"
@@ -27,8 +28,11 @@ func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	var staged struct{ Pending, Failed int }
 	_ = s.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE state='pending'), count(*) FILTER (WHERE state='failed') FROM staged_items`).Scan(&staged.Pending, &staged.Failed)
+	pending, migrationErr := db.Pending(ctx, s.Pool)
+	var engines int
+	engineErr := s.Pool.QueryRow(ctx, `SELECT count(*) FROM sources WHERE kind='search' AND enabled AND coalesce(cooldown_until<=now(),true)`).Scan(&engines)
 	s.render(w, r, "admin_dashboard", "仪表盘", map[string]any{
-		"O": o, "Detail": s.detail(ctx), "Windows": []WindowStats{s.windowStats(ctx, "最近 24 小时", 24*time.Hour), s.windowStats(ctx, "最近 7 天", 7*24*time.Hour)},
+		"Migrated": migrationErr == nil && len(pending) == 0, "Engines": engines, "Known": engineErr == nil, "O": o, "Detail": s.detail(ctx), "Windows": []WindowStats{s.windowStats(ctx, "最近 24 小时", 24*time.Hour), s.windowStats(ctx, "最近 7 天", 7*24*time.Hour)},
 		"Events": s.recentEvents(ctx, 12), "Staged": staged, "Settings": st,
 		"RunSuccess": pctInt(o.Runs24h-o.RunsFailed24h, o.Runs24h), "CheckValid": pctInt(o.ChecksValid7d, o.Checks7d),
 		"Coverage": pctInt(o.Resources-o.Uncategorized, o.Resources),
@@ -109,6 +113,7 @@ func (s *Server) adminSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 		next.SiteName, next.Tagline = r.FormValue("site_name"), strings.TrimSpace(r.FormValue("tagline"))
 		next.Logo, next.Notice, next.FooterText = strings.TrimSpace(r.FormValue("logo")), strings.TrimSpace(r.FormValue("notice")), strings.TrimSpace(r.FormValue("footer_text"))
 		next.Theme, next.PageSize = r.FormValue("theme"), n("page_size", cur.PageSize)
+		next.ReuseSearches = on("reuse_searches")
 		next.PublicStatus, next.ShowHotSearches = on("public_status"), on("show_hot_searches")
 		if next.Logo != "" && !strings.HasPrefix(next.Logo, "/static/") {
 			redirectFlash(w, r, "/admin/settings", "Logo 只支持 /static/ 下的路径")

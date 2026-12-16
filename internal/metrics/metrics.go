@@ -156,7 +156,7 @@ func (c *Collector) compute(ctx context.Context, paused bool) (*Overview, error)
 		_ = p.QueryRow(ctx, `SELECT max(finished_at) FROM crawl_runs`).Scan(&o.LastRun)
 	}
 	_ = p.QueryRow(ctx, `SELECT count(*) FILTER (WHERE state='valid'), count(*) FROM check_records WHERE checked_at > now() - interval '7 days' AND applied`).Scan(&o.ChecksValid7d, &o.Checks7d)
-	_ = p.QueryRow(ctx, `SELECT coalesce(sum(1),0) FROM search_queries WHERE last_at > now() - interval '24 hours'`).Scan(&o.Searches24h)
+	_ = p.QueryRow(ctx, `SELECT coalesce(submissions,0) FROM search_window`).Scan(&o.Searches24h)
 
 	// hourly created/updated, last 48h (oldest -> newest)
 	o.Hourly = make([]HourPoint, 48)

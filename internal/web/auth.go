@@ -24,12 +24,6 @@ type adminCtx struct {
 	MustChange bool // still on the initial password: every admin page leads to /admin/password
 }
 
-// Default credentials of a fresh install; the first login must replace the password.
-const (
-	DefaultAdminUser     = "admin"
-	DefaultAdminPassword = "linkradar"
-)
-
 // SetAdminPassword creates or updates an admin. mustChange marks a password that has to be
 // replaced at the next login (the initial or a reset one), which is why it may be short.
 func SetAdminPassword(ctx context.Context, pool *pgxpool.Pool, username, password string, mustChange bool) error {
@@ -48,13 +42,25 @@ func SetAdminPassword(ctx context.Context, pool *pgxpool.Pool, username, passwor
 	return err
 }
 
-// EnsureDefaultAdmin creates admin / linkradar (must change) when there is no admin at all.
-func EnsureDefaultAdmin(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
-	var n int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM admin_users`).Scan(&n); err != nil || n > 0 {
+// EnsureDefaultAdmin never resets an existing installation.
+func EnsureDefaultAdmin(ctx context.Context, pool *pgxpool.Pool, user, password string) (bool, error) {
+	var exists bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM admin_users)`).Scan(&exists); err != nil || exists {
 		return false, err
 	}
-	return true, SetAdminPassword(ctx, pool, DefaultAdminUser, DefaultAdminPassword, true)
+	if user == "" {
+		user = "admin"
+	}
+	if len(password) < 12 {
+		return false, errors.New("initial password must be at least 12 characters")
+	}
+	h, err := bcrypt.GenerateFromPassword([]byte(password), 12)
+	if err != nil {
+		return false, err
+	}
+	tag, err := pool.Exec(ctx, `INSERT INTO admin_users(username,password_hash,must_change_password)
+ SELECT $1,$2,true WHERE NOT EXISTS(SELECT 1 FROM admin_users) ON CONFLICT DO NOTHING`, user, string(h))
+	return tag.RowsAffected() > 0, err
 }
 
 const sessionCookie = "lr_admin"
@@ -136,10 +142,7 @@ func (s *Server) requireAdmin(h http.HandlerFunc) http.HandlerFunc {
 func (s *Server) handleLoginForm(w http.ResponseWriter, r *http.Request) {
 	var n int
 	_ = s.Pool.QueryRow(r.Context(), `SELECT count(*) FROM admin_users`).Scan(&n)
-	var initial bool
-	_ = s.Pool.QueryRow(r.Context(), `SELECT EXISTS (SELECT 1 FROM admin_users WHERE username=$1 AND must_change_password)`, DefaultAdminUser).Scan(&initial)
-	s.render(w, r, "login", "管理员登录", map[string]any{"NoAdmin": n == 0, "Next": r.URL.Query().Get("next"), "Initial": initial,
-		"DefaultUser": DefaultAdminUser, "DefaultPassword": DefaultAdminPassword})
+	s.render(w, r, "login", "管理员登录", map[string]any{"NoAdmin": n == 0, "Next": r.URL.Query().Get("next")})
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -218,7 +221,7 @@ func (s *Server) adminPasswordUpdate(w http.ResponseWriter, r *http.Request) {
 	case next != again:
 		fail("两次输入的新密码不一致")
 		return
-	case next == DefaultAdminPassword || next == cur:
+	case next == "linkradar" || next == cur:
 		fail("请使用与初始密码和当前密码不同的新密码")
 		return
 	}

@@ -50,7 +50,7 @@ docker compose run --rm migrate admin reset --username admin
 * 失败任务在“任务中心”按状态筛选（dead = 重试耗尽），可单条重试；入库失败的暂存条目可“全部重新入库”。
 * 全网爬虫（来源 `webcrawl`）：每分钟调度一轮，每轮最长 8 分钟、默认 32 个并发、最多 3000 页；每个网站两次请求至少间隔 3 秒（robots.txt 的 Crawl-delay 更长时取其值，上限 60 秒），429/Retry-After 会暂停该网站。普通网站只抓首页附近少量页面用于描述和分类；标题像资源站的网站最多 150 页；发现过网盘/磁力链接的网站最多 20000 页、深度 8，首页与列表页每 6 小时回访。种子网址与排除域名在「管理后台 → 网址库」编辑，其余参数写在来源配置 JSON（`site_pages`、`candidate_pages`、`resource_site_pages`、`max_depth`、`resource_max_depth`、`new_hosts_per_page`、`recrawl_hours`、`resource_recrawl_hours`、`queue_cap`、`run_minutes`）。遇到验证码/人机验证页面只记录为“访问受限”，不做绕过。
 * 网址库分类规则在表 `site_rules`（与资源分类同一套规则引擎）；后台可逐个修改网站分类或隐藏网站，人工修改会锁定，点「自动」解除。
-* 关键词采集（网盘聚合搜索）：每 15 分钟一轮，每轮 `topics_per_run`（默认 6）个关键词，来源与复查间隔：用户热门搜索（6 小时）、近 3 天站点新采集影视作品的片名（7 天，用于在其他网盘找到同一作品）、内置主题词与人工关键词（24 小时）。人工关键词写在 `netsearch` 来源配置 `{"topics": ["关键词1", ...]}`，优先执行。记录在 `harvest_topics` 表（`runs`、`last_found`、`total_found`）。
+* 关键词采集（网盘聚合搜索）：每 15 分钟一轮，每轮 `topics_per_run`（默认 6）个关键词，来源与复查间隔：用户热词（需同时开启热搜与后台复用，6 小时）、近 3 天站点新采集影视作品的片名（7 天，用于在其他网盘找到同一作品）、内置主题词与人工关键词（24 小时）。人工关键词写在 `netsearch` 来源配置 `{"topics": ["关键词1", ...]}`，优先执行。记录在 `harvest_topics` 表（`runs`、`last_found`、`total_found`）。
 * 采集速度：站点来源的回补默认每 2 分钟一轮（每轮 5 个列表页、最多 60 个详情页，请求间隔 2 秒），回补完成后自动停止；可在来源详情页调整“回补间隔 / 请求间隔 / 页数 / 详情页预算”。
 * 网盘搜索引擎：每个引擎是一个 `search-<引擎>` 来源，可在「来源」页单独停用；连续 3 次失败自动冷却（翻倍，最长一天）。`docker compose exec worker linkradar search 关键词` 可直接查看各引擎在当前网络下的结果与耗时；`linkradar check-link <链接>` 检查单个分享链接。
 
@@ -74,7 +74,7 @@ docker compose run --rm migrate admin reset --username admin
 | --- | --- | --- |
 | `LR_WORKERS_BACKGROUND / INTERACTIVE / CHECK / MAINTENANCE` | 3 / 2 / 1 / 1 | 各通道并发；在线搜索走 interactive，不会挤占后台采集 |
 | `LR_FETCH_MAX_BYTES` | 8 MiB | 单个响应上限 |
-| `LR_SEARCH_TASK_BUDGET`、`LR_SEARCH_POLL_SCHEDULE` | 90s、0s,3s,7s,12s,20s,32s,50s | 联网搜索预算与读取日程（连续两次无新增即完成） |
+| `LR_SEARCH_TASK_BUDGET` | 90s | 单次执行预算。页面读取结果不重新发起外部搜索 |
 | `LR_ONLINE_SEARCH_PER_MINUTE` / `LR_LOCAL_SEARCH_PER_MINUTE` | 6 / 120 | 每 IP 限流 |
 | `LR_CHECK_INTERVAL`、`LR_CHECK_BATCH` | 168h、20 | 链接复查周期与每批数量（每 10 分钟一批） |
 | `LR_AUTO_PUBLISH` | true | false 时新资源进入“待审核” |
@@ -92,25 +92,40 @@ docker compose run --rm migrate admin reset --username admin
 * 资源、链接、来源记录长期保存，不自动删除。
 * 实测（约 3.9k 资源 / 5.2k 链接）数据库 31 MB；空闲时 web ≈8 MB、worker ≈9 MB、PostgreSQL ≈47 MB 内存（全网爬虫运行时 worker 随并发数增加）。没有长时间、大规模的容量测试，**不提供容量保证**；全网爬虫长期运行后网址库与爬取队列会持续增长，请监控磁盘。
 
-## 5. 备份与恢复
+## 5. 搜索、隐私和部署模式
+
+默认宿主机端口 `LR_HTTP_PORT=7373`。初次执行 `./scripts/init.sh`，从权限 600 的 `.env` 读取独立生成的管理员密码。手工提供的初始密码至少 12 字符。旧环境没有配置密码且没有账号时，迁移生成不可从日志取回的随机密码。在本机受保护的终端运行 `docker compose run --rm migrate admin reset --username admin` 取回新凭据。已有账号和设置不会随迁移重置。升级后仍在用旧初始口令的实例应立即重置。
+
+`LR_PRIVATE_MODE=false` 保持原访问方式。改为 true 后重建 Web，除静态文件、存活和就绪检查、登录外要求有效后台会话，首次改密完成后才能访问资源。RSS、MCP、API 以及原有额外令牌检查也受此限制。只会传令牌的客户端无法访问私有部署。反代须禁用动态页面缓存，切换时清理旧缓存。管理员入口建议使用 HTTPS。
+
+完整模式使用 `docker compose up -d`。新装轻量模式用 `docker compose -f compose.yaml -f compose.light.yaml up -d`。从完整模式切换前先 `docker compose stop browser`。每次重建保持相同文件组合。单独清空 `LR_BROWSER_URL` 只关闭动态渲染。演示导入需要明确开启 `LR_DEMO_MODE`，请用独立项目、端口和数据库，避免统计混用。
+
+- 关键词经 `POST /search` 后跳转。旧 `/search?q=…` 只预填，精确标识仍本地定位。分享链接请使用表单，避免把原文写入 GET 访问日志。在线结果的资源详情展示库中其他可见链接，卡片只计本轮命中。普通搜索 1–60 字，启用的来源会收到允许的正向词。无 JS 可提交并手动刷新，离线后需再次明确提交才能重查。
+- `POST /api/search/online` 接受 JSON 或表单的 `q`、可选 `request_id`。保留 Cookie 并按意图使用不同随机标识。相同会话重传同一意图复用任务，冲突返回 409。旧客户端不提供标识时每次新建。202 后读取 `GET /api/search/tasks/{id}?page=1&per_page=100`，翻页带上首次 `result_version` 对应的 `v`。精确或离线提交返回 200 和会话内读取地址。无归属历史任务不能重放。只读资源 API 和 MCP 仍查询本地公开库。
+- 任务保留 30 分钟的读取窗口，过期返回 410，物理清理后返回 404。按小时清理，任务及离线回执每批 500，单次每类至多 20 批。离线直接回退只保存带会话校验的一次性摘要、匿名计数，地址令牌加密。在线查询会写任务，可能进入热搜。热搜默认开启，`reuse_searches` 默认关闭。两者均开启才允许热词进入后台采集。热词按最近 7 天展示，搜索计数按当前分钟及之前 1439 分钟计算，8 天后清理统计桶。旧累计值不补写。避免记录完整 URL、Cookie、请求体或数据库转储。
+- 保存搜索仅限当前管理员。首次保存、改条件、暂停后恢复均以当时可见内容建立基线。仅改名不清空。全部已读只确认页面展示的通知边界。站内提醒由本机作业消费，不自动代用户发起外部搜索。
+
+## 6. 升级、备份与回退
+
+0024–0027 添加搜索证据、租约代次、暂存重试、分类进度、统计和私有提醒。禁止新旧版本混跑。记录当前镜像摘要、配置、卷和备份时间。以下以完整模式为例，轻量安装保持覆盖文件。
+
+1. 关闭外部写入口，停用同库所有副本的 Worker、Web、定时任务和导入脚本。执行 `docker compose stop worker web`。保留 PostgreSQL 和原卷。确认无旧消费者。
+2. 使用与数据库同主版本的工具生成唯一命名的备份。下例的 `CHECK_DB` 须为新建验证库名。验证失败即暂停切换。备份含会话、私有提醒和密钥，限制权限并加密保管。
 
 ```bash
-./scripts/backup.sh          # backups/linkradar-<UTC>.dump，保留最近 14 份
-./scripts/restore.sh backups/linkradar-20261213T203206Z.dump   # 交互确认后替换库
+set -eu
+umask 077
+DUMP="linkradar-$(date -u +%Y%m%dT%H%M%SZ)-$$.dump"
+CHECK_DB="lr_verify_$(date +%s)_$$"
+docker compose exec -T postgres pg_dump -U linkradar -Fc linkradar > "$DUMP"
+docker compose exec -T postgres createdb -U linkradar "$CHECK_DB"
+docker compose exec -T postgres pg_restore --exit-on-error -U linkradar -O -x -d "$CHECK_DB" < "$DUMP"
+docker compose exec -T postgres psql -U linkradar -d "$CHECK_DB" -c 'SELECT count(*) FROM schema_migrations'
 ```
 
-恢复流程：停 web/worker → 重建库 → `pg_restore` → `linkradar migrate`（只向前迁移）→ 启动。已实测：备份后 `docker compose down && up` 数据不变；恢复到新库后资源/链接/出现记录/来源/游标计数一致（见 ACCEPTANCE.md）。
-
-卷：`pgdata`（全部数据）。也可用卷级快照，但需先停 postgres 或使用 `pg_dump`。
-
-## 6. 升级、兼容性与回滚
-
-1. `./scripts/backup.sh --all`
-2. 拉取新代码 → `docker compose build` → `docker compose up -d`。`migrate` 先运行；web/worker 在迁移完成前只等待，不处理请求以外的任务。
-3. 检查：`docker compose run --rm migrate check`（数据库与待执行迁移）。
-
-* 迁移只向前、带 checksum 校验：已应用的迁移文件被修改会拒绝启动。
-* **回滚限制**：没有自动 down 迁移。新版本引入迁移后，回滚到旧版本需要恢复升级前的备份（会丢失之后采集的数据，可再次采集）。不含迁移的版本可直接切回旧镜像。
+3. 比对原库与验证库的资源、链接、来源、抑制、人工锁、任务和已存在的提醒，抽样检查标题和链接身份。使用同一新版镜像执行 `docker compose run --rm migrate` 和 `docker compose run --rm migrate check`。迁移中断排除故障后重跑，校验和冲突应核对版本。不要修改已应用的 SQL。
+4. 先启动新版 Web 并检查 `/readyz`、管理员登录和只读资源，再启动匹配版本的 Worker、验证心跳与模拟搜索。确认权限与计数后恢复流量。旧在线作业不作为本轮证据。
+5. 本次升级不支持只换回旧程序。停止所有写入，保留故障库及最新快照，在另一个空库恢复升级前备份并对账。旧版应用只指向通过核验的恢复库，按旧版配置启动。备份后新增记录另行导出，核对身份、抑制、锁、账号与提醒后受控补录。不要覆盖原库或对用户实例运行替换式 restore.sh。
 
 ## 7. 故障排查
 
@@ -119,7 +134,7 @@ docker compose run --rm migrate admin reset --username admin
 | 首页为空 | 后台概览是否有存活 worker；来源是否启用；任务中心是否有 dead 任务；`docker compose logs worker` |
 | 某来源一直 0 产出 | 来源详情页“零产出原因”与“原始页面样本”（纯文本查看）：`structure_changed` → 站点改版需更新解析；`access_restricted` → 验证页/403，已自动冷却，不要尝试绕过；`network_error` → 检查出口/代理 |
 | 来源被冷却 | 来源页显示冷却截止时间；“解除冷却”可立即恢复（若原因未解除会再次冷却） |
-| 联网搜索没有结果 | 「来源」页各 `search-*` 引擎的状态与最近错误；`linkradar search 关键词` 逐引擎诊断；联网搜索失败不影响本地检索 |
+| 联网搜索没有结果 | 「来源」页各 `search-*` 引擎的状态与最近错误；`linkradar search 关键词` 逐引擎诊断；来源故障不会触发离线回退 |
 | 链接大量“已失效” | 查看资源详情的检查记录；整批 ≥80% 失效会被判为检查器异常不应用（事件 `checker_anomaly`） |
 | 迁移失败 | `docker compose logs migrate`；checksum 不一致说明迁移文件被改动 |
 

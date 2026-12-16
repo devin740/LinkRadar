@@ -20,46 +20,32 @@ type Found struct {
 	Label        string `json:"label,omitempty"`         // anchor text / nearby label (untrusted, display only)
 }
 
-// shareHosts are the netdisk hosts searched for in free text (Parse decides what is a share).
-// A leading "*." also matches subdomains.
-var shareHosts = []string{
-	"pan.baidu.com", "yun.baidu.com", "pan.quark.cn", "pan.xunlei.com", "*.alipan.com", "alipan.com", "*.aliyundrive.com", "aliyundrive.com",
-	"drive.uc.cn", "cloud.189.cn", "h5.cloud.189.cn", "*.yun.139.com", "yun.139.com", "*.caiyun.139.com", "caiyun.139.com", "caiyun.feixin.10086.cn",
-	"*.123pan.com", "123pan.com", "123pan.cn", "*.123684.com", "123684.com", "*.123685.com", "123685.com", "*.123865.com", "123865.com",
-	"*.123912.com", "123912.com", "*.123592.com", "123592.com", "115.com", "*.115.com", "115cdn.com", "*.115cdn.com", "anxia.com", "*.anxia.com",
-	"mypikpak.com", "*.mypikpak.com", "guangyapan.com", "*.guangyapan.com", "share.weiyun.com", "jianguoyun.com", "*.jianguoyun.com",
-	"*.ctfile.com", "*.545c.com", "545c.com", "*.u062.com", "u062.com", "*.474b.com", "474b.com", "*.306t.com", "306t.com", "*.089u.com", "089u.com",
-	"*.z701.com", "z701.com", "*.590m.com", "590m.com", "*.u7e.com", "u7e.com", "*.t00y.com", "t00y.com", "*.707a.com", "707a.com", "2k8.cc",
-	"wenshushu.cn", "*.wenshushu.cn", "c.wss.ink", "cowtransfer.com", "*.cowtransfer.com", "feijipan.com", "*.feijipan.com", "feijix.com",
-	"feimaoyun.com", "*.feimaoyun.com", "jiemiyun.com", "pan.wo.cn", "1drv.ms", "onedrive.live.com", "drive.google.com", "mega.nz", "mega.co.nz",
-	"dropbox.com", "*.dropbox.com", "docs.google.com",
-}
+// Find candidates independently of the site's language. Parse is the
+// single authority for supported share routes and file extensions.
+var allLinks = regexp.MustCompile(`(?i)magnet:\?[^\s'"<>，。]+` +
+	`|ed2k://\|file\|[^|\r\n<>]{1,500}\|[0-9]+\|[0-9a-f]{32}\|(?:[^\s'"<>]*?\|/)?` +
+	`|ed2k://%7cfile%7c[^\r\n<>]{1,500}?%7c[0-9]+%7c[0-9a-f]{32}%7c/?` +
+	`|(?:magnet(?:%3a|:)%3f|ed2k(?:%3a|:)%2f%2f)[^\s'"<>，。]+` +
+	`|https?://[^\s'"<>()（）\[\]，。、؛،]+(?:（访问码[：:][a-z0-9]+）)?`)
 
-// allLinks matches magnet URIs, ed2k file links and URLs on the share hosts (plus Lanzou's
-// many mirror domains: lanzou*.com). Built from shareHosts.
-var allLinks = func() *regexp.Regexp {
-	var hosts []string
-	for _, r := range routes {
-		hosts = append(hosts, regexp.QuoteMeta(r.host))
-	}
-	for _, h := range shareHosts {
-		q := regexp.QuoteMeta(strings.TrimPrefix(h, "*."))
-		if strings.HasPrefix(h, "*.") {
-			q = `(?:[\w-]+\.)+` + q
+// Only unwrap a complete encoded P2P URI once. Do not decode query values
+// such as a magnet's display name or tracker URL a second time.
+func unwrapP2P(v string) string {
+	prefix := strings.ToLower(v[:min(len(v), 16)])
+	if strings.HasPrefix(prefix, "magnet:%3f") || strings.HasPrefix(prefix, "ed2k:%2f%2f") || strings.HasPrefix(prefix, "magnet%3a%3f") || strings.HasPrefix(prefix, "ed2k%3a%2f%2f") {
+		if raw, err := url.PathUnescape(v); err == nil && !strings.ContainsAny(raw, "\x00\r\n") {
+			return raw
 		}
-		hosts = append(hosts, q)
 	}
-	hosts = append(hosts, `(?:[\w-]+\.)?lanzou[a-z]?\.com`)
-	host := `(?:www\.)?(?:` + strings.Join(hosts, "|") + `)`
-	return regexp.MustCompile(`(?i)` +
-		`magnet:\?[^\s'"<>，。]+` +
-		`|ed2k://\|file\|[^|\s]+\|[0-9]+\|[0-9a-f]{32}\|(?:[^\s'"<>]*?\|/)?` +
-		`|https?://` + host + `(?::[0-9]+)?(?:/[^\s'"<>()（）\[\]，。]*)?(?:（访问码[：:][a-z0-9]+）)?`)
-}()
+	if strings.HasPrefix(prefix, "ed2k://%7c") {
+		return strings.ReplaceAll(strings.ReplaceAll(v, "%7c", "|"), "%7C", "|")
+	}
+	return v
+}
 
 // nearbyCode reads an extraction code (4-6 letters/digits) written after a label such as
 // "提取码：" in the text following a link.
-var nearbyCode = regexp.MustCompile(`(?i)(?:提取码|访问码|提取密码|密码|pwd|code)\s*[：:=]?\s*([a-z0-9]{4,8})(?:[^a-z0-9]|$)`)
+var nearbyCode = regexp.MustCompile(`(?i)(?:提取码|访问码|提取密码|密码|pwd|code|password|passwort|contraseña|senha|mot de passe|пароль|パスワード|비밀번호|كلمة المرور)\s*[：:=]?\s*([a-z0-9]{4,8})(?:[^a-z0-9]|$)`)
 
 // ExtractText finds share links in plain text and attaches codes found shortly after each link
 // (bounded by the next link, so a code is never borrowed from a later link).
@@ -68,7 +54,7 @@ func ExtractText(text string) []Found {
 	var out []Found
 	seen := map[string]int{}
 	for i, loc := range locs {
-		raw := text[loc[0]:loc[1]]
+		raw := unwrapP2P(text[loc[0]:loc[1]])
 		l, err := Parse(raw)
 		if err != nil {
 			continue
@@ -76,7 +62,7 @@ func ExtractText(text string) []Found {
 		f := Found{Link: l, Evidence: "text_match"}
 		if l.URLCode != "" {
 			f.Code, f.CodeEvidence = l.URLCode, "url_param"
-		} else if l.Provider != Magnet {
+		} else if l.Provider != Magnet && l.Provider != Direct && l.Provider != ED2K {
 			end := len(text)
 			if i+1 < len(locs) {
 				end = locs[i+1][0]
@@ -119,7 +105,10 @@ func ExtractHTML(sel *goquery.Selection) []Found {
 var listRow = goquery.Single("tr,li,article,.search-item,.result-item,.list-group-item,.resource-item,.download-item,[itemtype$='/ListItem']")
 var controls = goquery.Single(linkControl)
 
-const linkControl = "a[href],[data-url],[data-source-url],[data-href],[data-clipboard-text],[data-magnet],[data-link],[data-copy],[data-download-url],[data-file-url],[data-share-url],input[value]"
+const boilerplate = "nav,header,footer,aside,[role=navigation],.footer,.header,.navbar,.menu,.sidebar"
+
+const linkControl = "a[href],area[href]," + dataControl
+const dataControl = "[data-url],[data-source-url],[data-href],[data-clipboard-text],[data-magnet],[data-ed2k],[data-torrent],[data-link],[data-copy],[data-download-url],[data-file-url],[data-share-url],input[value]"
 
 // ExtractPage also resolves relative file anchors when a trusted page base
 // is provided by the crawler. Row identities are shared across all methods.
@@ -155,8 +144,8 @@ func ExtractPage(sel *goquery.Selection, base *url.URL) []Found {
 		}
 		return 0, ""
 	}
-	sel.Find("a[href]").Each(func(_ int, a *goquery.Selection) {
-		href := strings.TrimSpace(a.AttrOr("href", ""))
+	sel.Find("a[href],area[href]").Each(func(_ int, a *goquery.Selection) {
+		href := unwrapP2P(strings.TrimSpace(a.AttrOr("href", "")))
 		if strings.HasPrefix(href, "//") {
 			href = "https:" + href
 		}
@@ -171,10 +160,10 @@ func ExtractPage(sel *goquery.Selection, base *url.URL) []Found {
 		}
 		// A header installer repeated across the site must not suppress a
 		// real row lower on the same page with the same file URL.
-		if base != nil && l.Provider == Direct && a.Closest("nav,header,footer,aside,[role=navigation],.footer,.header,.navbar,.menu,.sidebar").Length() > 0 {
+		if base != nil && l.Provider == Direct && a.Closest(boilerplate).Length() > 0 {
 			return
 		}
-		f := Found{Link: l, Evidence: "anchor_href", Label: clean(a.Text())}
+		f := Found{Link: l, Evidence: "anchor_href", Label: controlLabel(a)}
 		f.Row, f.RowTitle = rowInfo(a.Get(0))
 		switch {
 		case l.URLCode != "":
@@ -203,9 +192,9 @@ func ExtractPage(sel *goquery.Selection, base *url.URL) []Found {
 		add(f)
 	})
 	// Links carried in data attributes of buttons (e.g. data-source-url + data-source-password).
-	sel.Find("[data-source-url],[data-url],[data-href],[data-clipboard-text],[data-magnet],[data-link],[data-copy],[data-download-url],[data-file-url],[data-share-url],input[value]").Each(func(_ int, s *goquery.Selection) {
-		for _, attr := range []string{"data-source-url", "data-url", "data-href", "data-clipboard-text", "data-magnet", "data-link", "data-copy", "data-download-url", "data-file-url", "data-share-url", "value"} {
-			v := strings.TrimSpace(s.AttrOr(attr, ""))
+	sel.Find(dataControl).Each(func(_ int, s *goquery.Selection) {
+		for _, attr := range []string{"data-source-url", "data-url", "data-href", "data-clipboard-text", "data-magnet", "data-ed2k", "data-torrent", "data-link", "data-copy", "data-download-url", "data-file-url", "data-share-url", "value"} {
+			v := unwrapP2P(strings.TrimSpace(s.AttrOr(attr, "")))
 			if strings.HasPrefix(v, "//") {
 				v = "https:" + v
 			}
@@ -233,7 +222,7 @@ func ExtractPage(sel *goquery.Selection, base *url.URL) []Found {
 			if err != nil {
 				continue
 			}
-			f := Found{Link: l, Evidence: "data_attr", Label: clean(s.Text())}
+			f := Found{Link: l, Evidence: "data_attr", Label: controlLabel(s)}
 			f.Row, f.RowTitle = rowInfo(s.Get(0))
 			if l.URLCode != "" {
 				f.Code, f.CodeEvidence = l.URLCode, "url_param"
@@ -257,6 +246,9 @@ func ExtractPage(sel *goquery.Selection, base *url.URL) []Found {
 			return
 		}
 		for _, f := range ExtractText(visible.String()) {
+			if base != nil && f.Link.Provider == Direct && owner != nil && goquery.NewDocumentFromNode(owner).Closest(boilerplate).Length() > 0 {
+				continue
+			}
 			f.Row, f.RowTitle = rowInfo(owner)
 			add(f)
 		}
@@ -288,6 +280,24 @@ func ExtractPage(sel *goquery.Selection, base *url.URL) []Found {
 		flush()
 	}
 	return out
+}
+
+// File lists often render only an icon with the name in an attribute.
+func controlLabel(a *goquery.Selection) string {
+	for _, k := range []string{"download", "data-filename", "data-file-name"} {
+		if v := clean(a.AttrOr(k, "")); v != "" {
+			return v
+		}
+	}
+	if v := clean(a.Text()); v != "" {
+		return v
+	}
+	for _, k := range []string{"aria-label", "alt", "title"} {
+		if v := clean(a.AttrOr(k, "")); v != "" && !nearbyCode.MatchString(v) {
+			return v
+		}
+	}
+	return ""
 }
 
 func clean(s string) string {

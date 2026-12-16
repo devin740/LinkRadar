@@ -33,6 +33,7 @@ import (
 	"github.com/PuerkitoBio/goquery"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/net/idna"
 
 	"github.com/devin740/LinkRadar/internal/fetch"
 	"github.com/devin740/LinkRadar/internal/ingest"
@@ -175,7 +176,10 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _
 	c.boiler = map[string]map[string]int{}
 	for _, h := range c.Cfg.ExcludeHosts {
 		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
-			c.exclude = append(c.exclude, strings.TrimPrefix(h, "www."))
+			if ascii, err := idna.Lookup.ToASCII(h); err == nil {
+				h = ascii
+			}
+			c.exclude = append(c.exclude, strings.TrimSuffix(strings.TrimPrefix(h, "www."), "."))
 		}
 	}
 	if c.Classify != nil {
@@ -274,7 +278,7 @@ func (c *Crawler) prepare(ctx context.Context) error {
 	if _, err := c.Pool.Exec(ctx, `UPDATE crawl_frontier SET state='queued', lease_until=NULL WHERE state='running' AND lease_until < now()`); err != nil {
 		return err
 	}
-	seeds := c.Cfg.AllSeeds()
+	seeds := c.Cfg.seedsAt(time.Now())
 	// only seeds not queued and not read in the last day need (re)queueing
 	norm := make([]string, 0, len(seeds))
 	for _, sd := range seeds {
@@ -293,44 +297,60 @@ func (c *Crawler) prepare(ctx context.Context) error {
 		}
 		rows.Close()
 	}
+	// Avoid an unbounded backlog when a small installation cannot keep up.
+	var pending, queued int
+	if err := c.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE depth=0 AND priority=100),count(*) FROM crawl_frontier WHERE state='queued'`).Scan(&pending, &queued); err != nil {
+		return err
+	}
+	slots := max(0, c.Cfg.QueueCap-queued)
 	for _, s := range norm {
+		if pending >= len(seeds) || slots == 0 {
+			break
+		}
 		if fresh[s] {
 			continue
 		}
 		u, err := url.Parse(s)
-		if err != nil || u.Host == "" || !c.crawlable(u) {
+		if err != nil || u.Host == "" || !c.crawlable(u) || c.excluded(HostKey(u)) || c.excluded(u.Hostname()) {
 			continue
 		}
 		id, _, err := c.ensureSite(ctx, u, "seed")
 		if err != nil {
 			return err
 		}
-		if _, err := c.Pool.Exec(ctx, `INSERT INTO crawl_frontier (url, host, site_id, depth, priority, is_home) VALUES ($1,$2,$3,0,100,$4)
+		tag, err := c.Pool.Exec(ctx, `INSERT INTO crawl_frontier (url, host, site_id, depth, priority, is_home) VALUES ($1,$2,$3,0,100,$4)
 			ON CONFLICT (url) DO UPDATE SET state='queued', next_at=now(), priority=100
 			WHERE crawl_frontier.state IN ('done','failed','skipped') AND crawl_frontier.fetched_at < now() - interval '24 hours'`,
-			u.String(), HostKey(u), id, u.Path == "/" && u.RawQuery == ""); err != nil {
+			u.String(), HostKey(u), id, u.Path == "/" && u.RawQuery == "")
+		if err != nil {
 			return err
 		}
+		pending += int(tag.RowsAffected())
+		slots -= int(tag.RowsAffected())
 	}
 	// home pages due for a revisit
-	if _, err := c.Pool.Exec(ctx, `UPDATE crawl_frontier f SET state='queued', next_at=now(), lease_until=NULL,
+	homes, err := c.Pool.Exec(ctx, `UPDATE crawl_frontier f SET state='queued', next_at=now(), lease_until=NULL,
 			priority = CASE WHEN s.resource_pages > 0 THEN 90 ELSE 35 END
 		FROM sites s WHERE f.url = s.url AND f.state IN ('done','failed','skipped') AND s.id IN (
-			SELECT id FROM sites WHERE status IN ('ok','unreachable') AND next_crawl_at <= now() ORDER BY resource_pages DESC, next_crawl_at LIMIT 500)`); err != nil {
+			SELECT id FROM sites WHERE status IN ('ok','unreachable') AND next_crawl_at <= now() ORDER BY resource_pages DESC, next_crawl_at LIMIT $1)`, min(500, slots))
+	if err != nil {
 		return err
 	}
+	slots -= int(homes.RowsAffected())
 	// list pages near the home page of resource sites (new posts appear there)
 	if _, err := c.Pool.Exec(ctx, `UPDATE crawl_frontier f SET state='queued', next_at=now(), priority=80
 		WHERE f.url IN (SELECT f2.url FROM crawl_frontier f2 JOIN sites s ON s.id=f2.site_id
 			WHERE s.resource_pages > 0 AND f2.depth = 1 AND f2.state='done' AND f2.found_links = 0
-			AND f2.fetched_at < now() - $1 * interval '1 hour' ORDER BY f2.fetched_at LIMIT 300)`, c.Cfg.ResourceRecrawlHours); err != nil {
+			AND f2.fetched_at < now() - $1 * interval '1 hour' ORDER BY f2.fetched_at LIMIT $2)`, c.Cfg.ResourceRecrawlHours, min(300, slots)); err != nil {
 		return err
 	}
 	if err := c.recoverHomes(ctx); err != nil {
 		return err
 	}
 	var n int64
-	_ = c.Pool.QueryRow(ctx, `SELECT count(*) FROM crawl_frontier WHERE state='queued'`).Scan(&n)
+	if err := c.Pool.QueryRow(ctx, `SELECT count(*) FROM crawl_frontier WHERE state='queued'`).Scan(&n); err != nil {
+		return err
+	}
 	c.queueSize.Store(n)
 	return nil
 }
@@ -397,7 +417,7 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 		st.skipped.Add(1)
 		return
 	}
-	if err != nil || c.excluded(it.Host) {
+	if err != nil || c.excluded(it.Host) || c.excluded(u.Hostname()) {
 		c.finish(bg, it, "skipped", 0, 0, "excluded")
 		st.skipped.Add(1)
 		return
@@ -633,7 +653,7 @@ func (c *Crawler) observeLatency(host string, d time.Duration) {
 // links but do not start new link-following chains.
 func (c *Crawler) queueSitemap(ctx context.Context, it item, site siteInfo, home *url.URL, rb *Robots, feeds []string, interval time.Duration, st *runStats) {
 	pages, maxDepth, prio := site.tier(c.Cfg)
-	room := min(pages-site.PagesQueued, 3000, c.freeSlots(site.ResourcePages > 0))
+	room := min(pages-site.PagesQueued, 3000, c.followSlots(site.ResourcePages > 0))
 	// A full HTML frontier must not prevent a resource site from becoming
 	// a subscription. Check the feed without adding pages beyond the cap.
 	if room <= 0 && (site.ResourcePages == 0 || len(feeds) == 0) {
@@ -803,12 +823,13 @@ func readPage(doc *goquery.Document) pageMeta {
 	if og := meta(`meta[property="og:title"]`); og != "" && m.Title == "" {
 		m.Title = og
 	}
-	m.Lang = strings.TrimSpace(doc.Find("html").AttrOr("lang", ""))
+
 	m.Icon = doc.Find(`link[rel~="icon"],link[rel="apple-touch-icon"]`).First().AttrOr("href", "")
 	m.H1 = squash(doc.Find("h1").First().Text())
 	body := doc.Find("body").Clone()
 	body.Find("script,style,noscript,nav,header,footer").Remove()
 	m.Text = cut(squash(body.Text()), 600)
+	m.Lang = pageLanguage(doc, m)
 	return m
 }
 
@@ -946,7 +967,7 @@ var compressedLog = regexp.MustCompile(`(?i)\.log\.(?:gz|bz2|xz|zst)$`)
 // Keep direct downloads in their original table rows and retain the limit
 // for large mirror directories. An action button is not a resource title.
 func pageLinks(base *url.URL, doc *goquery.Document) []linkid.Found {
-	found := linkid.ExtractPage(doc.Find("body"), base)
+	found := addDistributions(linkid.ExtractPage(doc.Find("body"), base), base, doc)
 	out := found[:0]
 	direct := 0
 	for _, f := range found {
@@ -956,7 +977,7 @@ func pageLinks(base *url.URL, doc *goquery.Document) []linkid.Found {
 			}
 			direct++
 			label := f.Label
-			if n := len([]rune(label)); n < 4 || genericLabel[strings.ToLower(label)] || strings.Contains(label, "下载") && n < 8 || reFormatLabel.MatchString(label) || reVersionOnly.MatchString(label) {
+			if n := len([]rune(label)); n < 4 || downloadAction.MatchString(label) || genericLabel[strings.ToLower(label)] || strings.Contains(label, "下载") && n < 8 || reFormatLabel.MatchString(label) || reVersionOnly.MatchString(label) {
 				f.Label = linkid.FileTitle(f.Link)
 			}
 		}
@@ -984,13 +1005,13 @@ func directHint(found []linkid.Found) string {
 			return ""
 		}
 		switch strings.ToLower(path.Ext(linkid.FileName(f.Link))) {
-		case ".mp3", ".flac", ".ape", ".wav", ".m4a", ".ogg":
+		case ".mp3", ".flac", ".ape", ".wav", ".m4a", ".ogg", ".opus", ".aac":
 			kinds["音乐"]++
-		case ".mkv", ".mp4", ".avi", ".rmvb":
+		case ".mkv", ".mp4", ".avi", ".rmvb", ".webm", ".m4v", ".mov":
 			kinds["影视"]++
 		case ".apk", ".xapk", ".apks", ".exe", ".msi", ".dmg", ".pkg", ".deb", ".rpm", ".appimage":
 			kinds["软件"]++
-		case ".epub", ".mobi", ".azw3":
+		case ".epub", ".mobi", ".azw3", ".fb2", ".cbz", ".cbr", ".djvu", ".m4b":
 			kinds["书籍"]++
 		default:
 			return ""
@@ -1025,7 +1046,13 @@ var resourceURLHints = []string{"download", "down", "/s/", "pan", "share", "reso
 // home pages of websites not seen before.
 func (c *Crawler) followLinks(ctx context.Context, it item, site siteInfo, base *url.URL, doc *goquery.Document, st *runStats) int {
 	pages, maxDepth, prio := site.tier(c.Cfg)
-	room := min(pages-site.PagesQueued, c.freeSlots(site.ResourcePages > 0))
+	room := min(pages-site.PagesQueued, c.followSlots(site.ResourcePages > 0))
+	// A first visit should have a chance to reach an actual download even
+	// when the ordinary queue is saturated. Never reserve more than two.
+	explore := room <= 0 && site.ResourcePages == 0 && (it.IsHome || it.Depth == 0)
+	if explore {
+		room = min(2, pages-site.PagesQueued, c.freeSlots(true))
+	}
 	var targets []pageTarget
 	var repos []string
 	inSeen := map[string]int{}
@@ -1038,7 +1065,7 @@ func (c *Crawler) followLinks(ctx context.Context, it item, site siteInfo, base 
 	repoSeen := map[string]bool{}
 	// Include pagination described only in the document head and semantic
 	// JS links. Never run handlers or treat arbitrary data attributes as URLs.
-	doc.Find(`a[href],head link[rel~="next"][href],a[data-href],[role="link"][data-href],a[data-url],[role="link"][data-url],area[href]`).EachWithBreak(func(i int, a *goquery.Selection) bool {
+	doc.Find(`a[href],head link[rel~="next"][href],head link[rel~="alternate"][hreflang][href],a[data-href],[role="link"][data-href],a[data-url],[role="link"][data-url],area[href]`).EachWithBreak(func(i int, a *goquery.Selection) bool {
 		if i >= 2000 {
 			return false
 		}
@@ -1055,7 +1082,7 @@ func (c *Crawler) followLinks(ctx context.Context, it item, site siteInfo, base 
 			return true
 		}
 		h := HostKey(u)
-		if c.excluded(h) || (a.Is("link") && h != it.Host) || strings.Contains(strings.ToLower(a.AttrOr("rel", "")), "nofollow") {
+		if c.excluded(h) || c.excluded(u.Hostname()) || (a.Is("link") && h != it.Host) || strings.Contains(strings.ToLower(a.AttrOr("rel", "")), "nofollow") {
 			return true
 		}
 		if name := repoName(u); name != "" {
@@ -1073,6 +1100,12 @@ func (c *Crawler) followLinks(ctx context.Context, it item, site siteInfo, base 
 				return true
 			}
 			t := scorePage(it, u, a, prio)
+			if explore {
+				if t.priority <= 0 || !downloadTarget(u, a) {
+					return true
+				}
+				t.priority = 86
+			}
 			if t.depth > maxDepth || t.priority < 1 {
 				return true
 			}
@@ -1139,7 +1172,7 @@ func (c *Crawler) followLinks(ctx context.Context, it item, site siteInfo, base 
 		} else if candidateCategories[site.Category] {
 			hp = 62
 		}
-		if slots := min(c.freeSlots(true), len(newHomes)); slots > 0 {
+		if slots := min(c.followSlots(true), len(newHomes)); slots > 0 {
 			newHomes = newHomes[:slots]
 			newHosts := make([]string, len(newHomes))
 			for i, h := range newHomes {

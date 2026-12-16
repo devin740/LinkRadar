@@ -21,18 +21,10 @@ type Detail struct {
 
 	Pages1h, Pages24h, NewSites24h, ResourcePages24h, CrawlQueue, CrawlDone int
 	Failures                                                                []NamedCount
-	Engines                                                                 []EngineStat
+	DHTLinks24h                                                             int
 	Origins                                                                 []OriginDay
 	Checks7d                                                                []NamedCount
 	Searches24h, SearchTasks24h                                             int
-}
-
-type EngineStat struct {
-	ID, Name, Status           string
-	Enabled                    bool
-	Calls, OK, Failed, Results int
-	AvgMS                      int
-	LastError                  string
 }
 
 type OriginDay struct {
@@ -106,20 +98,8 @@ func (c *Collector) Detail(ctx context.Context) *Detail {
 		}
 		rows.Close()
 	}
-	if rows, err := p.Query(ctx, `SELECT s.id, s.name, s.status, s.enabled, s.last_error,
-		count(r.id), count(r.id) FILTER (WHERE r.status IN ('completed','no_updates')), count(r.id) FILTER (WHERE r.status='failed'),
-		coalesce(sum((r.stats->>'candidates')::int), 0), coalesce(avg((r.stats->>'took_ms')::int), 0)::int
-		FROM sources s LEFT JOIN crawl_runs r ON r.source_id=s.id AND r.started_at > now() - interval '24 hours'
-		WHERE s.kind='search' GROUP BY s.id ORDER BY 7 DESC, s.id`); err == nil {
-		for rows.Next() {
-			var e EngineStat
-			if rows.Scan(&e.ID, &e.Name, &e.Status, &e.Enabled, &e.LastError, &e.Calls, &e.OK, &e.Failed, &e.Results, &e.AvgMS) == nil {
-				e.Name = strings.TrimPrefix(e.Name, "网盘搜索 · ")
-				d.Engines = append(d.Engines, e)
-			}
-		}
-		rows.Close()
-	}
+	_ = p.QueryRow(ctx, `SELECT coalesce(sum((stats->>'new_links')::bigint),0)
+        FROM crawl_runs WHERE source_id='native-dht' AND started_at > now() - interval '24 hours'`).Scan(&d.DHTLinks24h)
 	if rows, err := p.Query(ctx, `SELECT date_trunc('day', created_at),
 		count(*) FILTER (WHERE origin_source NOT LIKE 'web:%' AND origin_source NOT LIKE 'search-%' AND origin_source NOT IN ('import','dht','native-dht')),
 		count(*) FILTER (WHERE origin_source LIKE 'web:%'), count(*) FILTER (WHERE origin_source LIKE 'search-%'),
@@ -143,8 +123,8 @@ func (c *Collector) Detail(ctx context.Context) *Detail {
 		}
 		rows.Close()
 	}
-	_ = p.QueryRow(ctx, `SELECT coalesce(sum(count),0) FROM search_queries WHERE last_at > now() - interval '24 hours'`).Scan(&d.Searches24h)
-	_ = p.QueryRow(ctx, `SELECT count(*) FROM search_tasks WHERE created_at > now() - interval '24 hours'`).Scan(&d.SearchTasks24h)
+	_ = p.QueryRow(ctx, `SELECT coalesce(submissions,0) FROM search_window`).Scan(&d.Searches24h)
+	_ = p.QueryRow(ctx, `SELECT coalesce(started,0) FROM search_window`).Scan(&d.SearchTasks24h)
 	dcache.d, dcache.at = d, time.Now()
 	return d
 }

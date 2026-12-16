@@ -1,5 +1,6 @@
 {{define "admin_jobs.html"}}{{template "top" .}}{{template "adminnav" .}}
 {{with .Data}}
+<details><summary>采集与检索指标 · 最近 1,440 分钟及 7 天</summary><pre>{{.Diagnostics}}</pre></details>
 <h1>任务中心</h1>
 <p>{{range $k, $v := .Counts}}<a class="badge" href="/admin/jobs?state={{$k}}">{{$k}} {{$v}}</a> {{end}} <a href="/admin/jobs">全部</a></p>
 <p class="muted small">状态：queued 待执行 · running 运行中（带租约，Worker 崩溃后租约过期会自动回到队列）· partial 部分完成 · failed 不可重试的失败 · dead 重试耗尽，可手动重试。</p>
@@ -12,9 +13,9 @@
 
 {{if .FailedStaged}}
 <h2>入库失败的条目</h2>
-<form method="post" action="/admin/staged/retry">{{template "csrf" $}}<button>全部重新入库</button></form>
+<form method="post" action="/admin/staged/retry">{{template "csrf" $}}<input name="source" placeholder="来源 ID（留空为全部）"><button>重新入库</button></form>
 <table class="grid"><thead><tr><th>#</th><th>来源</th><th>条目</th><th>尝试</th><th>错误</th></tr></thead><tbody>
-{{range .FailedStaged}}<tr><td>{{.ID}}</td><td>{{.Source}}</td><td class="small">{{.ItemKey}}</td><td>{{.Attempts}}</td><td class="small">{{.Error}}</td></tr>{{end}}
+{{range .FailedStaged}}<tr><td><form method="post" action="/admin/staged/retry">{{template "csrf" $}}<button name="id" value="{{.ID}}">重试 #{{.ID}}</button></form></td><td>{{.Source}}</td><td class="small">{{.ItemKey}}</td><td>{{.Attempts}}</td><td class="small">{{.Error}}</td></tr>{{end}}
 </tbody></table>
 {{end}}
 

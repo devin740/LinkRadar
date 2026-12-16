@@ -13,14 +13,14 @@
   </div>
   <h1{{if or (not $.Site.Tagline) (eq $.Site.Tagline "全网资源雷达，一搜即达")}} class="tagline"{{end}}>{{if $.Site.Tagline}}{{t $.Site.Tagline}}{{else}}{{t "全网资源雷达，一搜即达"}}{{end}}</h1>
   <p class="hero-sub">{{t "影视、软件、游戏、课程、书籍、音乐，网盘与磁力、直链下载、开源代码与网址，自动发现、整理、校验"}}</p>
-  <form class="search-box lg" action="/search" method="get" role="search">
+  <form class="search-box lg" action="/search" method="post" role="search"><input type="hidden" name="request_id" value="{{intent}}">
     <label class="sr" for="bq">{{t "搜索"}}</label>
     {{template "icon-search"}}
     <input id="bq" type="search" name="q" placeholder="{{t "输入片名、软件名、课程名…"}}" maxlength="4096" required autocomplete="off">
     <button type="submit" class="primary">{{t "搜索"}}</button>
   </form>
-  {{if .OnlineSearch}}<p class="search-hint"><span class="hint-live" aria-hidden="true"></span>{{t "搜索时同步实时检索全网，新结果边搜边出现，不只是本站已收录的内容"}}</p>{{end}}
-  {{if .Hot}}<div class="hot"><span class="faint">{{t "热门搜索"}}</span>{{range .Hot}}<a class="chip" href="/search?q={{.}}">{{.}}</a>{{end}}</div>{{end}}
+  {{if .OnlineSearch}}<p class="search-hint"><span class="hint-live" aria-hidden="true"></span>{{t "联网时，本站会将关键词发送至已启用的搜索来源。"}}</p>{{end}}
+  {{if .Hot}}<div class="hot"><span class="faint">{{t "热门搜索"}}</span>{{range .Hot}}<form action="/search" method="post"><input type="hidden" name="request_id" value="{{intent}}"><button class="chip" name="q" value="{{.}}">{{.}}</button></form>{{end}}</div>{{end}}
 </section>
 
 

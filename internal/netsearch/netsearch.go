@@ -22,6 +22,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
@@ -58,8 +59,9 @@ func SourceID(engineID string) string { return "search-" + engineID }
 
 // Client is the HTTP access engines use.
 type Client struct {
-	Pool  *pgxpool.Pool
-	Fetch *fetch.Fetcher
+	Observe func(string, error)
+	Pool    *pgxpool.Pool
+	Fetch   *fetch.Fetcher
 	// Interval between requests to the same host (search and detail pages).
 	Interval time.Duration
 }
@@ -261,6 +263,14 @@ func Candidates(engineID string, hits []Hit) []ingest.Candidate {
 
 // EngineReport is the outcome of one engine for one search.
 type EngineReport struct {
+	Raw        int `json:"raw_hits"`
+	Requests   int `json:"requests"`
+	Candidates int `json:"candidates"`
+	Stored     int `json:"stored"`
+	Created    int `json:"created"`
+	New        int `json:"new_links"`
+	Rejected   int `json:"rejected"`
+
 	Engine string        `json:"engine"`
 	Hits   int           `json:"hits"`
 	Error  string        `json:"error,omitempty"`
@@ -284,15 +294,34 @@ func Run(ctx context.Context, c *Client, engines []Engine, kw string, perEngine 
 			ectx, cancel := context.WithTimeout(ctx, perEngine)
 			defer cancel()
 			start := time.Now()
-			hits, err := safeSearch(ectx, c, e, kw)
+			var calls atomic.Int32
+			hits, err := safeSearch(fetch.Observe(ectx, func(host string, err error) {
+				calls.Add(1)
+				if c != nil && c.Observe != nil {
+					c.Observe(host, err)
+				}
+			}), c, e, kw)
+			raw := len(hits)
 			hits = Relevant(hits, kw)
-			rep := EngineReport{Engine: e.ID(), Hits: len(hits), Took: time.Since(start) / time.Millisecond}
-			if err != nil && len(hits) == 0 {
-				rep.Error = cut(err.Error(), 300)
+			rep := EngineReport{Requests: int(calls.Load()), Raw: raw, Engine: e.ID(), Hits: len(hits), Took: time.Since(start) / time.Millisecond}
+			if err != nil {
+				rep.Error = fetch.KindOf(err)
+				if rep.Error == "" {
+					rep.Error = "source_error"
+					for _, reason := range []string{"access_restricted", "rate_limited", "structure_changed", "no_links", "timeout"} {
+						if strings.Contains(err.Error(), reason) {
+							rep.Error = reason
+							break
+						}
+					}
+				}
+				if errors.Is(err, context.DeadlineExceeded) {
+					rep.Error = "timeout"
+				}
 			}
 			mu.Lock()
-			defer mu.Unlock()
 			reports = append(reports, rep)
+			mu.Unlock()
 			if emit != nil {
 				emit(e, hits, rep)
 			}

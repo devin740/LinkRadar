@@ -31,7 +31,7 @@ type Cursor struct {
 	Routers  []netip.AddrPort `json:"routers,omitempty"`
 }
 type Stats struct {
-	Queries, Datagrams, Replies, Samples, Hashes, Known, Lookups, WithPeers, Peers, Connections, Verified, Expired int
+	Queries, SendErrors, Datagrams, Replies, Samples, Hashes, Known, Lookups, WithPeers, Peers, Connections, Verified, Expired int
 }
 
 func Crawl(ctx context.Context, opts Options, cur *Cursor) ([]Metadata, Stats, error) {

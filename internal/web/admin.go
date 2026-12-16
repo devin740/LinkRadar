@@ -16,6 +16,7 @@ import (
 
 	"github.com/devin740/LinkRadar/internal/ingest"
 	"github.com/devin740/LinkRadar/internal/jobs"
+	"github.com/devin740/LinkRadar/internal/linkcheck"
 	"github.com/devin740/LinkRadar/internal/linkid"
 	"github.com/devin740/LinkRadar/internal/metrics"
 	"github.com/devin740/LinkRadar/internal/sources"
@@ -26,6 +27,8 @@ func (s *Server) adminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/login", s.handleLogin)
 	mux.HandleFunc("POST /admin/logout", s.handleLogout)
 	a := s.requireAdmin
+	mux.HandleFunc("GET /admin/saved", a(s.adminSaved))
+	mux.HandleFunc("POST /admin/saved", a(s.adminSaved))
 	mux.HandleFunc("GET /admin", a(s.adminDashboard))
 	mux.HandleFunc("GET /admin/sources", a(s.adminSources))
 	mux.HandleFunc("GET /admin/sources/{id}", a(s.adminSource))
@@ -229,7 +232,7 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request) {
 			health[h.ID] = h
 		}
 	}
-	s.render(w, r, "admin_sources", "来源", map[string]any{"List": list, "Health": health})
+	s.render(w, r, "admin_sources", "来源", map[string]any{"Diagnostics": s.diagnostics(r.Context()), "List": list, "Health": health})
 }
 
 type RunRow struct {
@@ -361,7 +364,19 @@ func (s *Server) adminSourceAction(w http.ResponseWriter, r *http.Request) {
 			mode = "backfill"
 		}
 		var created bool
-		_, created, err = jobs.Enqueue(ctx, s.Pool, jobs.Spec{Kind: "discover", Lane: jobs.LaneBackground, Priority: 50,
+		lane := jobs.LaneBackground
+		var kind string
+		if err = s.Pool.QueryRow(ctx, "select kind from sources where id=$1", id).Scan(&kind); err != nil {
+			break
+		}
+		if kind == "native_dht" {
+			if !sources.NativeDHTEnabled() {
+				err = errors.New("DHT 未启用")
+				break
+			}
+			lane = jobs.LaneDHT
+		}
+		_, created, err = jobs.Enqueue(ctx, s.Pool, jobs.Spec{Kind: "discover", Lane: lane, Priority: 50,
 			Payload: map[string]string{"source_id": id, "mode": mode}, DedupeKey: "discover:" + id + ":" + mode, MaxAttempts: 2})
 		msg = "已加入队列"
 		if !created {
@@ -451,7 +466,7 @@ func (s *Server) adminJobs(w http.ResponseWriter, r *http.Request) {
 	if frows != nil {
 		frows.Close()
 	}
-	s.render(w, r, "admin_jobs", "任务中心", map[string]any{"Jobs": list, "Counts": s.queueCounts(ctx), "State": state, "Kind": kind, "Runs": s.runs(ctx, "", 40), "FailedStaged": failed})
+	s.render(w, r, "admin_jobs", "任务中心", map[string]any{"Jobs": list, "Counts": s.queueCounts(ctx), "State": state, "Kind": kind, "Runs": s.runs(ctx, "", 40), "Diagnostics": s.diagnostics(ctx), "FailedStaged": failed})
 }
 
 func (s *Server) adminJobAction(w http.ResponseWriter, r *http.Request) {
@@ -472,11 +487,28 @@ func (s *Server) adminJobAction(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) adminStagedRetry(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	tag, err := s.Pool.Exec(ctx, `UPDATE staged_items SET state='pending', attempts=0, created_at=now() WHERE state='failed'`)
-	if err == nil {
-		_, _, err = jobs.Enqueue(ctx, s.Pool, jobs.Spec{Kind: "ingest_staged", Lane: jobs.LaneBackground, Priority: 5, DedupeKey: "ingest_staged"})
+	var n int64
+	var ids []int64
+	for _, value := range r.PostForm["id"] {
+		id, e := strconv.ParseInt(value, 10, 64)
+		if e != nil || id < 1 {
+			http.Error(w, "无效条目", 400)
+			return
+		}
+		ids = append(ids, id)
 	}
-	msg := fmt.Sprintf("已重新排队 %d 条", tag.RowsAffected())
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE staged_items SET state='pending',attempts=0,next_attempt_at=now() WHERE state='failed' AND ($1::text='' OR source_id=$1) AND ($2::bigint[] IS NULL OR id=ANY($2))`, r.FormValue("source"), ids)
+		if err != nil {
+			return err
+		}
+		n = tag.RowsAffected()
+		if n != 0 {
+			_, _, err = jobs.Enqueue(ctx, tx, jobs.Spec{Kind: "ingest_staged", Lane: jobs.LaneBackground, Priority: 5, DedupeKey: "ingest_staged"})
+		}
+		return err
+	})
+	msg := fmt.Sprintf("已重新排队 %d 条", n)
 	if err != nil {
 		msg = err.Error()
 	}
@@ -750,7 +782,7 @@ func (s *Server) adminResourceUpdate(w http.ResponseWriter, r *http.Request) {
 // mergeResources moves all links of ids into target and marks ids as merged.
 func mergeResources(ctx context.Context, tx pgx.Tx, ids []int64, target int64) error {
 	var st string
-	if err := tx.QueryRow(ctx, `SELECT status FROM resources WHERE id=$1`, target).Scan(&st); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT status FROM resources WHERE id=$1 FOR UPDATE`, target).Scan(&st); err != nil {
 		return fmt.Errorf("目标资源不存在")
 	}
 	if st == "merged" {
@@ -768,7 +800,15 @@ func mergeResources(ctx context.Context, tx pgx.Tx, ids []int64, target int64) e
 			return err
 		}
 	}
-	_, err := tx.Exec(ctx, `UPDATE resources SET content_updated_at=now(), updated_at=now() WHERE id=$1`, target)
+	if _, err := tx.Exec(ctx, `UPDATE resources SET content_updated_at=now(), updated_at=now() WHERE id=$1`, target); err != nil {
+		return err
+	}
+	for _, rid := range append(ids, target) {
+		if err := ingest.UpdateSearchVector(ctx, tx, rid); err != nil {
+			return err
+		}
+	}
+	_, _, err := jobs.Enqueue(ctx, tx, jobs.Spec{Kind: "reclassify", Lane: jobs.LaneMaintenance, Payload: map[string]any{"ids": []int64{target}}})
 	return err
 }
 
@@ -796,10 +836,15 @@ func (s *Server) adminResourceSplit(w http.ResponseWriter, r *http.Request) {
 			return errors.New("原资源至少保留一个链接")
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO resources (title, description, category, status, manual_locks, origin_source, origin_key, meta)
-			SELECT $2, '', category, status, '{title}', 'split', $1::text || ':' || extract(epoch FROM now())::text, '{}' FROM resources WHERE id=$1 RETURNING id`, id, title).Scan(&newID); err != nil {
+			SELECT $2, '', category, status, '{title}', 'split', $1::bigint::text || ':' || extract(epoch FROM now())::text, '{}' FROM resources WHERE id=$1 RETURNING id`, id, title).Scan(&newID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE resource_links SET resource_id=$1 WHERE resource_id=$2 AND id = ANY($3)`, newID, id, linkIDs); err != nil {
+		if tag, err := tx.Exec(ctx, `UPDATE resource_links SET resource_id=$1 WHERE resource_id=$2 AND id=ANY($3)`, newID, id, linkIDs); err != nil {
+			return err
+		} else if tag.RowsAffected() != int64(len(linkIDs)) {
+			return errors.New("链接已变化")
+		}
+		if err := ingest.UpdateSearchVector(ctx, tx, id); err != nil {
 			return err
 		}
 		if err := ingest.UpdateSearchVector(ctx, tx, newID); err != nil {
@@ -857,11 +902,7 @@ func (s *Server) adminResourcesBulk(w http.ResponseWriter, r *http.Request) {
 			_, err := tx.Exec(ctx, `DELETE FROM suppressions s USING resource_links l WHERE l.resource_id = ANY($1) AND s.provider=l.provider AND s.identity=l.identity`, ids)
 			return err
 		case "recheck":
-			_, err := tx.Exec(ctx, `UPDATE resource_links SET check_due_at=now() WHERE resource_id = ANY($1) AND provider <> 'magnet'`, ids)
-			if err == nil {
-				_, _, err = jobs.Enqueue(ctx, tx, jobs.Spec{Kind: "check_links", Lane: jobs.LaneCheck, DedupeKey: "check_links", MaxAttempts: 2})
-			}
-			return err
+			return s.requestChecks(ctx, tx, ids, 0)
 		case "reclassify":
 			_, _, err := jobs.Enqueue(ctx, tx, jobs.Spec{Kind: "reclassify", Lane: jobs.LaneMaintenance, Payload: map[string]any{"ids": ids}})
 			return err
@@ -902,10 +943,7 @@ func (s *Server) adminLinkUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 		_, err = s.Pool.Exec(ctx, `UPDATE resource_links SET share_code=$2, code_source=$3, updated_at=now() WHERE id=$1`, id, code, src)
 	case "recheck":
-		_, err = s.Pool.Exec(ctx, `UPDATE resource_links SET check_due_at=now() WHERE id=$1`, id)
-		if err == nil {
-			_, _, err = jobs.Enqueue(ctx, s.Pool, jobs.Spec{Kind: "check_links", Lane: jobs.LaneCheck, DedupeKey: "check_links", MaxAttempts: 2})
-		}
+		err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error { return s.requestChecks(ctx, tx, []int64{resID}, id) })
 	case "hide":
 		_, err = s.Pool.Exec(ctx, `WITH l AS (UPDATE resource_links SET status='hidden' WHERE id=$1 RETURNING provider, identity)
 			INSERT INTO suppressions (provider, identity, reason, created_by) SELECT provider, identity, 'admin_hide_link', $2 FROM l ON CONFLICT DO NOTHING`, id, adminName(r))
@@ -1098,3 +1136,30 @@ func (s *Server) adminIntegrations(w http.ResponseWriter, r *http.Request) {
 }
 
 var _ = linkid.Magnet
+
+func (s *Server) requestChecks(ctx context.Context, tx pgx.Tx, resources []int64, id int64) error {
+	if !s.st(ctx).LinkCheckEnabled {
+		return errors.New("链接检查已关闭")
+	}
+	var providers []string
+	for k := range linkcheck.Supported {
+		providers = append(providers, k)
+	}
+	tag, err := tx.Exec(ctx, `UPDATE resource_links SET manual_check_at=coalesce(manual_check_at,now()),check_due_at=now() WHERE resource_id=ANY($1) AND ($2::bigint=0 OR id=$2) AND status='active' AND provider=ANY($3) AND manual_check_at IS NULL`, resources, id, providers)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return errors.New("目标不支持检查、已隐藏或已排队")
+	}
+	_, _, err = jobs.Enqueue(ctx, tx, jobs.Spec{Kind: "check_links", Lane: jobs.LaneCheck, Priority: 10, DedupeKey: "check_links:manual", MaxAttempts: 2})
+	return err
+}
+
+func (s *Server) diagnostics(ctx context.Context) string {
+	var data string
+	if err := s.Pool.QueryRow(ctx, "select jsonb_pretty(payload) from core_diagnostics").Scan(&data); err != nil {
+		return "统计暂不可用"
+	}
+	return data
+}

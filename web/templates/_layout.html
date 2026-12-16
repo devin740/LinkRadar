@@ -62,6 +62,7 @@
     <a class="side-link" href="/admin/collect" {{if hasPrefix .Path "/admin/collect"}}aria-current="page"{{end}}>{{template "icon-gear"}}{{t "采集设置"}}</a>
     <a class="side-link" href="/admin/federation" {{if hasPrefix .Path "/admin/federation"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="m8.6 10.6 6.8-3.2M8.6 13.4l6.8 3.2"/></svg>{{t "数据共享"}}</a>
     <a class="side-link" href="/admin/backups" {{if hasPrefix .Path "/admin/backups"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>{{t "数据备份"}}</a>
+    <a class="side-link" href="/admin/saved" {{if eq .Path "/admin/saved"}}aria-current="page"{{end}}>{{t "保存的搜索"}}</a>
     <a class="side-link" href="/admin/jobs" {{if or (hasPrefix .Path "/admin/jobs") (hasPrefix .Path "/admin/runs")}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h10M4 18h7"/><circle cx="18" cy="17" r="3"/></svg>{{t "任务中心"}}</a>
     <a class="side-link" href="/admin/events" {{if hasPrefix .Path "/admin/events"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 8v5l3 2"/><circle cx="12" cy="12" r="9"/></svg>{{t "事件日志"}}</a>
     <div class="side-group">{{t "内容"}}</div>
@@ -114,7 +115,7 @@
       </div>{{end}}
     </nav>
     <div class="topbar-tools">
-      <form class="quick-search" action="/search" method="get" role="search">
+      <form class="quick-search" action="/search" method="post" role="search"><input type="hidden" name="request_id" value="{{intent}}">
         <label class="sr" for="hq">{{t "搜索资源"}}</label>
         {{template "icon-search"}}
         <input id="hq" type="search" name="q" value="{{.Query.Get "q"}}" placeholder="{{t "搜索资源…"}}" maxlength="4096" autocomplete="off">
@@ -206,12 +207,12 @@
     <h3 class="rc-title" title="{{.Title}}"><span class="rc-ico" aria-hidden="true">{{template "glyph" (resourceIcon .Category)}}</span>{{.Title}}</h3>
     {{if .Summary}}<p class="rc-desc">{{.Summary}}</p>{{end}}
     <div class="rc-meta">{{range .Providers}}{{template "provbadge" .}}{{end}}
-      {{if gt .Valid 0}}<span class="chk ok rc-chk">✓ {{t "有效"}}</span>{{else if gt .Invalid 0}}<span class="chk bad rc-chk">× {{t "已失效"}}</span>{{end}}</div>
+      {{if gt .Valid 0}}<span class="chk ok rc-chk">✓ {{t "有效"}} {{.Valid}}/{{.Active}}</span>{{else if and (gt .Invalid 0) (eq .Active .Invalid)}}<span class="chk bad rc-chk">× {{t "已失效"}}</span>{{else if .States}}<span class="chk rc-chk">{{range .States}}{{checkLabel .}} {{end}}</span>{{end}}{{if .CheckedAt}}<small>{{ago .CheckedAt}}</small>{{end}}</div>
     <div class="rc-foot">
       <a class="pill cat" href="/c/{{.Category}}">{{t .CategoryName}}</a>
       {{range $i, $t := .Tags}}{{if lt $i 2}}<span class="tag">{{t $t}}</span>{{end}}{{end}}
       {{if .IsTest}}<span class="pill warn">{{t "测试数据"}}</span>{{end}}
-      <span class="rc-time">{{if gt .Size 0}}{{size .Size}} · {{end}}<time title="{{t "本站首次发现时间"}}">{{ago .FirstSeen}}</time></span>
+      <span class="rc-time">{{if gt .Size 0}}{{size .Size}} · {{end}}<time title="{{if .Round}}{{t "本轮发现时间"}}{{else}}{{t "本站首次发现时间"}}{{end}}">{{ago .FirstSeen}}</time></span>
     </div>
   </li>
 {{end}}
@@ -320,7 +321,7 @@
 </section>
 
 <section class="panel section">
-  <div class="panel-head"><h2>{{t "搜刮统计"}}</h2><span class="sub">{{t "全网爬虫、网盘搜索引擎与链接检查"}}</span></div>
+  <div class="panel-head"><h2>{{t "搜刮统计"}}</h2><span class="sub">{{t "全网爬虫"}} · {{t "联网搜索"}} · {{t "链接检查"}}</span></div>
   <div class="panel-body">
     <div class="kpis gauges">
       <div class="kpi"><div class="k-label">{{t "近 1 小时抓取"}}</div><div class="k-value">{{compact .Pages1h}}<small class="unit"> {{t "页"}}</small></div><div class="k-foot"><span class="small">{{t "24 小时"}} {{compact .Pages24h}}</span></div></div>
@@ -328,12 +329,12 @@
       <div class="kpi"><div class="k-label">{{t "24 小时资源页"}}</div><div class="k-value">{{compact .ResourcePages24h}}</div><div class="k-foot"><span class="small">{{t "含网盘 / 磁力链接的页面"}}</span></div></div>
       <div class="kpi"><div class="k-label">{{t "待抓取队列"}}</div><div class="k-value">{{compact .CrawlQueue}}</div><div class="k-foot"><span class="small">{{t "按优先级逐步抓取"}}</span></div></div>
       <div class="kpi"><div class="k-label">{{t "24 小时搜索"}}</div><div class="k-value">{{compact .Searches24h}}</div><div class="k-foot"><span class="small">{{t "联网搜索任务"}} {{.SearchTasks24h}}</span></div></div>
-      <div class="kpi"><div class="k-label">{{t "搜索引擎"}}</div><div class="k-value">{{len .Engines}}</div><div class="k-foot"><span class="small">{{t "每个对应一个外部网站"}}</span></div></div>
+      <div class="kpi"><div class="k-label">DHT · {{t "24 小时新增"}}</div><div class="k-value">{{compact .DHTLinks24h}}</div><div class="k-foot"><span class="small">{{t "磁力链接"}}</span></div></div>
     </div>
     <div class="grid-2" style="margin-top:14px">
       <div>
         <h3 class="sub-h">{{t "近 14 天新增资源来源"}}</h3>
-        <div class="table-wrap"><table><thead><tr><th>{{t "日期"}}</th><th class="num">{{t "站点采集"}}</th><th class="num">{{t "全网爬虫"}}</th><th class="num">{{t "网盘搜索"}}</th><th class="num">{{t "其他"}}</th><th class="num">{{t "合计"}}</th></tr></thead><tbody>
+        <div class="table-wrap"><table><thead><tr><th>{{t "日期"}}</th><th class="num">{{t "站点采集"}}</th><th class="num">{{t "全网爬虫"}}</th><th class="num">{{t "联网搜索"}}</th><th class="num">{{t "其他"}}</th><th class="num">{{t "合计"}}</th></tr></thead><tbody>
           {{range .Origins}}<tr><td>{{date .Day}}</td><td class="num">{{.Site}}</td><td class="num">{{.Web}}</td><td class="num">{{.Search}}</td><td class="num">{{.Other}}</td><td class="num"><strong>{{.Total}}</strong></td></tr>{{else}}<tr><td colspan="6" class="faint">{{t "暂无"}}</td></tr>{{end}}
         </tbody></table></div>
       </div>
@@ -344,11 +345,6 @@
         {{if .Checks7d}}{{hbars .Checks7d 8 ""}}{{else}}<p class="faint">{{t "暂无检查记录"}}</p>{{end}}
       </div>
     </div>
-    <h3 class="sub-h">{{t "网盘搜索引擎（24 小时）"}}</h3>
-    <div class="table-wrap"><table><thead><tr><th>{{t "引擎"}}</th><th>{{t "状态"}}</th><th class="num">{{t "调用"}}</th><th class="num">{{t "成功率"}}</th><th class="num">{{t "结果"}}</th><th class="num">{{t "平均耗时"}}</th></tr></thead><tbody>
-      {{range .Engines}}<tr><td>{{.Name}}</td><td>{{if not .Enabled}}<span class="faint">{{t "已停用"}}</span>{{else if eq .Status "cooldown"}}<span class="warn">{{t "冷却中"}}</span>{{else if eq .Status "degraded"}}<span class="warn">{{t "不稳定"}}</span>{{else}}<span class="ok">{{t "正常"}}</span>{{end}}</td>
-        <td class="num">{{.Calls}}</td><td class="num">{{pct .OK .Calls}}</td><td class="num">{{.Results}}</td><td class="num">{{if .AvgMS}}{{printf "%.1f" (msToS .AvgMS)}} s{{else}}—{{end}}</td></tr>{{end}}
-    </tbody></table></div>
   </div>
 </section>
 {{end}}{{end}}

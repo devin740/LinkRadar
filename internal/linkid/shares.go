@@ -14,6 +14,13 @@ type shareRoute struct {
 }
 
 var routes = []shareRoute{
+	{"cloud.mail.ru", "mailru", "Облако Mail", regexp.MustCompile("^/public/([a-zA-Z0-9_-]{3,32}/[a-zA-Z0-9_-]{5,64})/?$")},
+	{"swisstransfer.com", "swisstransfer", "SwissTransfer", regexp.MustCompile("^/d/([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})/?$")},
+	{"we.tl", "wetransfer", "WeTransfer", regexp.MustCompile("^/t-([a-zA-Z0-9]{6,32})/?$")},
+	{"workupload.com", "workupload", "Workupload", regexp.MustCompile("^/((?:file|archive)/[a-zA-Z0-9_-]{6,32})/?$")},
+	{"drive.proton.me", "protondrive", "Proton Drive", regexp.MustCompile("^/urls/([a-zA-Z0-9_-]{8,64})/?$")},
+	{"icloud.com", "icloud", "iCloud Drive", regexp.MustCompile("^/iclouddrive/([a-zA-Z0-9_-]{12,80})/?$")},
+	{"koofr.eu", "koofr", "Koofr", regexp.MustCompile("^/links/([a-zA-Z0-9_-]{8,64})/?$")},
 	{"gofile.io", "gofile", "GoFile", regexp.MustCompile("^/d/([a-zA-Z0-9_-]{4,64})/?$")},
 	{"pixeldrain.com", "pixeldrain", "Pixeldrain", regexp.MustCompile("^/([ul]/[a-zA-Z0-9_-]{5,64})/?$")},
 	{"mediafire.com", "mediafire", "MediaFire", regexp.MustCompile("^/(?:file|folder|download)/([a-zA-Z0-9]{6,64})(?:/|$)")},

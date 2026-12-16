@@ -125,6 +125,7 @@ func (s *Server) aiResourceDetail(ctx context.Context, r *http.Request, id int64
 			a.ValidLinks++
 		}
 	}
+	v.publicOccurrences()
 	for _, o := range v.Occurrences {
 		src := aiSource{Name: o.SourceName}
 		if o.PageIsWeb {

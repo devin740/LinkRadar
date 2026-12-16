@@ -117,6 +117,27 @@ func (p *Pipeline) IngestBatch(ctx context.Context, cands []Candidate) []ItemRes
 // Ingest writes one candidate atomically. It is idempotent: re-ingesting the same candidate
 // only refreshes last_seen timestamps.
 func (p *Pipeline) Ingest(ctx context.Context, c Candidate) (ItemResult, error) {
+	var out ItemResult
+	err := pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+		var err error
+		out, err = p.IngestTx(ctx, tx, c)
+		return err
+	})
+	if err != nil {
+		return ItemResult{ItemKey: c.ItemKey}, err
+	}
+	p.AfterCommit(ctx, out)
+	return out, nil
+}
+
+func (p *Pipeline) AfterCommit(ctx context.Context, res ItemResult) {
+	if res.Uncertain && p.OnUncertain != nil && res.ResourceID > 0 {
+		p.OnUncertain(ctx, res.ResourceID)
+	}
+}
+
+// IngestTx keeps the candidate and its receipt under the caller's commit boundary.
+func (p *Pipeline) IngestTx(ctx context.Context, tx pgx.Tx, c Candidate) (ItemResult, error) {
 	res := ItemResult{ItemKey: c.ItemKey}
 	if c.SourceID == "" || c.ItemKey == "" {
 		return res, errors.New("source_id and item_key are required")
@@ -166,21 +187,9 @@ func (p *Pipeline) Ingest(ctx context.Context, c Candidate) (ItemResult, error) 
 	sort.Slice(links, func(i, j int) bool {
 		return links[i].l.Provider+links[i].l.Identity < links[j].l.Provider+links[j].l.Identity
 	})
-	eng := p.Engine()
-	opt := p.options()
-	var uncertain bool
-	err := pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
-		var err error
-		uncertain, err = p.ingestTx(ctx, tx, eng, opt, c, links, &res)
-		return err
-	})
-	if err != nil {
-		return res, err
-	}
-	if uncertain && p.OnUncertain != nil && res.ResourceID > 0 {
-		p.OnUncertain(ctx, res.ResourceID)
-	}
-	return res, nil
+	var err error
+	res.Uncertain, err = p.ingestTx(ctx, tx, p.Engine(), p.options(), c, links, &res)
+	return res, err
 }
 
 func (p *Pipeline) ingestTx(ctx context.Context, tx pgx.Tx, eng *classify.Engine, opt Options, c Candidate, links []parsedLink, res *ItemResult) (bool, error) {
@@ -230,6 +239,19 @@ func (p *Pipeline) ingestTx(ctx context.Context, tx pgx.Tx, eng *classify.Engine
 		return false, err
 	}
 	ownPage := resourceID != 0
+	conflict := false
+	var first int64
+	for _, e := range known {
+		if first != 0 && first != e.resourceID {
+			conflict = true
+		}
+		first = e.resourceID
+	}
+	if conflict {
+		c.Meta = Meta{}
+		c.SourceCategory = ""
+		c.PublishedAt = nil
+	}
 	if resourceID == 0 {
 		var ids []int64
 		for _, e := range known {
@@ -245,7 +267,9 @@ func (p *Pipeline) ingestTx(ctx context.Context, tx pgx.Tx, eng *classify.Engine
 			ids = append(ids, e.resourceID)
 		}
 		sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-		if len(ids) > 0 {
+		if conflict && len(known) < len(links) {
+			resourceID = 0
+		} else if len(ids) > 0 {
 			resourceID = ids[0]
 		} else if len(known) > 0 && len(known) == len(links) {
 			// A page containing only repeated boilerplate adds occurrences, but
@@ -271,7 +295,9 @@ func (p *Pipeline) ingestTx(ctx context.Context, tx pgx.Tx, eng *classify.Engine
 	created := false
 	if resourceID == 0 {
 		status, reason := "published", ""
-		if !opt.AutoPublish {
+		if conflict {
+			status, reason = "pending", "ambiguous_link_owners"
+		} else if !opt.AutoPublish {
 			status, reason = "pending", "awaiting_review"
 		}
 		for _, pl := range links {
@@ -395,6 +421,7 @@ func (p *Pipeline) ingestTx(ctx context.Context, tx pgx.Tx, eng *classify.Engine
 				return false, err
 			}
 		}
+		res.LinkIDs = append(res.LinkIDs, linkID)
 		_, err := tx.Exec(ctx, `INSERT INTO link_occurrences (link_id, source_id, page_url, source_item_id, raw_title, raw_uri, raw_code, evidence, source_category, source_published_at)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
 			ON CONFLICT (link_id, source_id, page_url) DO UPDATE SET last_seen_at=now(), seen_count=link_occurrences.seen_count+1,
@@ -522,6 +549,9 @@ func mergeMeta(cur, in Meta, authoritative bool) Meta {
 	}
 	if authoritative {
 		out := in
+		if out.PageLanguage == "" {
+			out.PageLanguage = cur.PageLanguage
+		}
 		if out.Cover == "" {
 			out.Cover = cur.Cover
 		}
@@ -529,6 +559,9 @@ func mergeMeta(cur, in Meta, authoritative bool) Meta {
 			out.Files = cur.Files
 		}
 		return out
+	}
+	if cur.PageLanguage == "" {
+		cur.PageLanguage = in.PageLanguage
 	}
 	if cur.Size == 0 {
 		cur.Size = in.Size

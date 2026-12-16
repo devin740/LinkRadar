@@ -61,6 +61,15 @@ func (c *Crawler) freeSlots(priority bool) int {
 	return max(0, limit-int(c.queueSize.Load()))
 }
 
+// Keep a small admission window for the next seed batch. Otherwise a
+// single large sitemap can reclaim every slot before the next prepare.
+func (c *Crawler) followSlots(priority bool) int {
+	if !priority {
+		return c.freeSlots(false)
+	}
+	return max(0, c.freeSlots(true)-min(512, c.Cfg.QueueCap/100))
+}
+
 // A pending site might have been discovered while the queue was full or
 // from a non-home seed. Supply a small, bounded backlog of missing home pages.
 func (c *Crawler) recoverHomes(ctx context.Context) error {
@@ -68,8 +77,10 @@ func (c *Crawler) recoverHomes(ctx context.Context) error {
         SELECT s.url,s.host,s.id,0,least(85,58+s.inbound),true FROM sites s
         WHERE s.status='pending' AND NOT EXISTS (SELECT 1 FROM crawl_frontier f WHERE f.url=s.url)
         ORDER BY s.inbound DESC,s.first_seen_at
-        LIMIT greatest(0, $1 - (SELECT count(*) FROM crawl_frontier WHERE state='queued' AND is_home AND fetched_at IS NULL))
-        ON CONFLICT DO NOTHING`, min(1000, max(1, c.Cfg.QueueCap/20)))
+        LIMIT greatest(0,least(
+        $2::int - (SELECT count(*) FROM crawl_frontier WHERE state='queued'),
+        $1::int - (SELECT count(*) FROM crawl_frontier WHERE state='queued' AND is_home AND fetched_at IS NULL)))
+        ON CONFLICT DO NOTHING`, min(1000, max(1, c.Cfg.QueueCap/20)), c.Cfg.QueueCap)
 	return err
 }
 

@@ -105,6 +105,11 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 		b, _ := io.ReadAll(resp.Body)
 		return string(b)
 	}
+	// Mobile status rows repeat the table headers in the selected language.
+	if b := langGet("/status", "en"); !strings.Contains(b, `class="source-health"`) ||
+		!strings.Contains(b, `data-label="Last success"`) || !strings.Contains(b, `data-label="Runs (24 h)"`) {
+		t.Fatal("status page missing localized mobile source labels")
+	}
 	if b := langGet("/", "en-US,en;q=0.9"); !strings.Contains(b, `<html lang="en"`) || !strings.Contains(b, ">Home<") {
 		t.Fatal("Accept-Language en not applied")
 	}
@@ -152,8 +157,8 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 		t.Fatal("home lacks live status strip or activity chart")
 	}
 	// hot searches come from real searches that returned results
-	if !strings.Contains(get("/search?q="+url.QueryEscape("繁花")), "繁花") || !strings.Contains(get("/"), `href="/search?q=%e7%b9%81%e8%8a%b1"`) {
-		t.Fatal("hot search not recorded")
+	if !strings.Contains(get("/search?q="+url.QueryEscape("繁花")), "繁花") || strings.Contains(get("/"), `value="繁花"`) {
+		t.Fatal("passive GET must not add a hot search")
 	}
 	// RSS and sitemap are well-formed XML containing the resource
 	var rss struct {

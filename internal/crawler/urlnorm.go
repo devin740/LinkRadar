@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/devin740/LinkRadar/internal/linkid"
+	"golang.org/x/net/idna"
 	"golang.org/x/net/publicsuffix"
 )
 
@@ -85,6 +86,17 @@ func Normalize(base *url.URL, href string) string {
 	}
 	u.Fragment, u.RawFragment = "", ""
 	u.Host = strings.ToLower(u.Host)
+	if h := u.Hostname(); net.ParseIP(h) == nil {
+		ascii, err := idna.Lookup.ToASCII(h)
+		if err != nil || len(ascii) > 254 || ascii == "" || ascii == "." {
+			return ""
+		}
+		ascii = strings.TrimSuffix(ascii, ".")
+		if p := u.Port(); p != "" {
+			ascii = net.JoinHostPort(ascii, p)
+		}
+		u.Host = ascii
+	}
 	if (u.Scheme == "http" && u.Port() == "80") || (u.Scheme == "https" && u.Port() == "443") {
 		u.Host = u.Hostname()
 	}

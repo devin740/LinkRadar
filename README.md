@@ -2,9 +2,9 @@
 
 <a href="https://linkradar.net"><img src="docs/images/banner.webp" alt="LinkRadar" width="100%"></a>
 
-<h3>A self-hosted crawler and search engine for shared resources.</h3>
+<h3>A self-hosted web crawler and search engine for online resources</h3>
 
-<p>LinkRadar discovers cloud shares, magnets, direct downloads, websites and GitHub projects around the clock.<br>Search your local index, stream fresh web results and optionally discover torrent metadata directly over DHT.</p>
+<p>LinkRadar crawls the web 24/7 for cloud storage shares, magnet links, ed2k links, direct downloads, open-source projects and websites.<br>It removes duplicates, sorts resources and checks links automatically. Local lookups take milliseconds. Live search finds the latest results.</p>
 
 **English** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt-BR.md)
 
@@ -19,17 +19,21 @@
 
 [**Website**](https://linkradar.net) · [**Quick start**](#-quick-start) · [**At a glance**](#-at-a-glance) · [**Features**](#-features) · [**AI & API**](#-ai-mcp--api) · [**Docs**](docs/ARCHITECTURE.md)
 
+<p><strong>Powerful web crawling + resource search + automatic organization</strong></p>
+
 <img src="docs/images/home-en.png" alt="LinkRadar home page" width="100%">
 
 </div>
 
 > [!TIP]
-> One command, about a minute, and your own resource radar is online:
+> Start building your own searchable library with one command.
 > ```bash
 > curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | bash
 > ```
 
 ## ⚡ At a glance
+
+**From a single link to a library of your own.** Before you type a query, LinkRadar is already looking. Give it a public course catalog and it follows links to lecture videos, notes and sample code. If several lessons link to the same shared folder, it appears just once in your library. On return visits, the crawler picks up new material.
 
 <table>
   <tr>
@@ -38,15 +42,15 @@
     <th width="33%">🔍 Search</th>
   </tr>
   <tr valign="top">
-    <td>Crawls the open web around the clock from 778 seed URLs, discovers new sites on its own, reads sitemaps and feeds, renders JavaScript pages and harvests GitHub.</td>
+    <td>Crawls the open web around the clock from 870 fixed entry points and 36,700 rotating hostnames, discovers new sites on its own, reads sitemaps and feeds, renders JavaScript pages and harvests GitHub.</td>
     <td>Extracts links for 35+ cloud drives, magnet, ed2k and direct downloads, deduplicates them by share ID, sorts them into 40+ categories (214 for code) and checks that they still work.</td>
-    <td>Answers from your own index in milliseconds while a live web search runs alongside. Comes with a web UI in 12 languages, an MCP server for AI agents and a JSON API.</td>
+    <td>Local index lookups can take just milliseconds. Live results appear in batches as sources respond. When LinkRadar confirms it’s offline, it switches to the local index. Includes a web UI in 12 languages, an MCP server and a JSON API.</td>
   </tr>
 </table>
 
 <div align="center">
 
-**778** seed URLs · **35+** link providers · **40+** categories · **214** code categories · **12** languages · **1** command to install
+**37,570** seed URLs · **35+** link providers · **40+** categories · **214** code categories · **12** languages · **1** command to install
 
 </div>
 
@@ -58,7 +62,7 @@ See the [collection report](docs/DISCOVERY.md) for tested listings, feeds and so
 
 - **Optional native DHT discovery.** Set `LR_NATIVE_DHT=true` in `.env`, run `docker compose run --rm --no-deps migrate` with the database running, then `docker compose up -d --no-deps worker`. The worker uses outbound IPv4 UDP and TCP. Public nodes and peers can see your egress IP. It checks v1 info hashes against the metadata, skips private torrents and indexes file names and sizes. It never downloads or serves content pieces. No published P2P port is needed. You can still sync a separate bitmagnet index with `LR_BITMAGNET_URL`.
 
-- **Not tied to any site.** Starting from 778 built-in seeds (directories, resource blogs, software, film, book, game, course and music sites), it discovers new websites by itself and keeps expanding its map of the web.
+- **Not tied to any site.** The crawler rotates through [international directories](docs/DISCOVERY.md) hourly, follows public links and recognizes multilingual downloads, cloud shares, magnets, ed2k and direct files. Reach depends on connectivity, site policies and crawl budgets.
 - **Crawls like a professional.** It follows robots.txt, adapts its speed to each site (AutoThrottle), skips unchanged pages (ETag and Last-Modified), avoids trap URLs, and reads sitemaps and RSS/Atom feeds to find every detail page and new post.
 - **Gets smarter as it runs.** Sites that yield resources are crawled deeper and more often, and their feeds are subscribed automatically. Headless Chrome renders JavaScript-only pages.
 - **Collects every kind of link**: 35+ cloud drives (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox and more), magnet (BTIH v1, BTMH v2 and hybrid), ed2k, and direct downloads (archives, installers, ISOs, APKs, e-books, audio, video, `thunder://`).
@@ -67,7 +71,8 @@ See the [collection report](docs/DISCOVERY.md) for tested listings, feeds and so
 
 ### 🔍 A search engine that is always fresh
 
-- **Local and live search.** Keyword searches use the local index and can stream new results from online sources. Use `"Open Data" -preview` to require a title phrase and exclude a word. These filters, pasted share links and magnet hashes stay local.
+- **Live search.** Each submission starts a fresh search. Only links observed in this round are shown. Paging and refresh are read-only. Positive keywords in `"Open Data" -preview` go to enabled providers. Title filters apply within the round. Exact links and hashes stay local. Only confirmed loss of connectivity enables fallback.
+- **Private alerts.** Admins can save filters at `/admin/saved`. New public matches generate in-app alerts. Running the saved query again sends its keywords to enabled providers.
 - **Clean results.** Links are keyed by platform and share ID, magnets are normalised (hex and Base32), the same work from different sites is merged, and copy suffixes, adverts and navigation junk are filtered out.
 - **Organised for browsing.** LinkRadar weighs titles, file extensions, file sizes and source labels to distinguish series, courses, music, software and datasets. Browse by genre, region and year. Uncertain matches stay unclassified. Enable adult categories in Settings to show them in Video and Sites.
 - **Project discovery** combines three levels of categories with language, platform, and topic filters. Search by GitHub URL or keyword. Project details show classification signals, licenses, observed star history and related projects.
@@ -128,7 +133,9 @@ git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
 docker compose up -d     # add --build to build from source
 ```
 
-Open `http://<server>:7373`. The admin panel is at `/admin`. The first sign-in is **admin / linkradar**, and you must choose a new password right away.
+Open `http://<server>:7373/admin`. Sign in as `admin` using the generated `LR_ADMIN_PASSWORD` in your local `.env` and change it immediately. Existing accounts are preserved. Recover locally using `docker compose run --rm migrate admin reset --username admin`.
+
+For a browser-free install use `docker compose -f compose.yaml -f compose.light.yaml up -d`. Set `LR_PRIVATE_MODE=true` for session-only access (default off). Stop old workers and web processes and verify a backup before migration. See [operations](docs/OPERATIONS.md) and [validation](docs/CORE_ACCEPTANCE.md).
 
 <details>
 <summary><b>Upgrade, back up, uninstall</b></summary>
@@ -150,7 +157,7 @@ Backups can also be made, downloaded and scheduled from **Admin → Backups**.
 ```mermaid
 flowchart LR
     subgraph Discover
-      A[Web crawler<br/>778 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      A[Web crawler<br/>37570 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
       DHT[Optional native DHT<br/>BEP 51 · BEP 9] --> S
       B[Live web search] --> S
       C[GitHub harvester] --> R[(Repos & stars)]

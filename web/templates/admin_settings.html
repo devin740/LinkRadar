@@ -36,7 +36,8 @@
     <label class="wide">站点公告 <textarea name="notice" rows="2" maxlength="300" placeholder="显示在所有页面顶部（纯文本）">{{$s.Notice}}</textarea></label>
     <label class="wide">页脚说明 <textarea name="footer_text" rows="2" maxlength="300" placeholder="留空使用默认免责声明">{{$s.FooterText}}</textarea></label>
     <label class="check"><input type="checkbox" name="public_status" {{if $s.PublicStatus}}checked{{end}}> 公开“运行状态”页与状态条</label>
-    <label class="check"><input type="checkbox" name="show_hot_searches" {{if $s.ShowHotSearches}}checked{{end}}> 显示热门搜索</label>
+    <label class="check"><input type="checkbox" name="show_hot_searches" {{if $s.ShowHotSearches}}checked{{end}}> 记录并显示热门搜索</label>
+<label class="check"><input type="checkbox" name="reuse_searches" {{if $s.ReuseSearches}}checked{{end}}> 后台采集复用近期热门搜索</label>
     <div class="wide"><button type="submit" class="primary">保存</button></div>
   </form>
 </section>

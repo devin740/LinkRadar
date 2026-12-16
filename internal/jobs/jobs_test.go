@@ -41,7 +41,7 @@ func TestQueueLifecycle(t *testing.T) {
 		t.Fatalf("reclaim %+v", j2)
 	}
 	// The crashed worker's late completion must not overwrite the new owner's lease.
-	q1.Complete(ctx, id1, "succeeded", nil)
+	q1.Complete(ctx, j, "succeeded", nil)
 	var state string
 	pool.QueryRow(ctx, `SELECT state FROM jobs WHERE id=$1`, id1).Scan(&state)
 	if state != "running" {
@@ -64,7 +64,7 @@ func TestQueueLifecycle(t *testing.T) {
 	if j3 == nil || j3.Attempts != 1 {
 		t.Fatalf("retry claim %+v", j3)
 	}
-	if err := q2.Complete(ctx, j3.ID, "partial", map[string]int{"n": 1}); err != nil {
+	if err := q2.Complete(ctx, j3, "partial", map[string]int{"n": 1}); err != nil {
 		t.Fatal(err)
 	}
 	pool.QueryRow(ctx, `SELECT state FROM jobs WHERE id=$1`, id1).Scan(&state)

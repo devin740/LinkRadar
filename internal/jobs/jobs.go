@@ -33,6 +33,7 @@ type Querier interface {
 }
 
 type Job struct {
+	Generation  int64
 	ID          int64
 	Kind        string
 	Lane        string
@@ -99,12 +100,12 @@ type Queue struct {
 // Claim leases the next ready job of a lane.
 func (q *Queue) Claim(ctx context.Context, lane string) (*Job, error) {
 	var j Job
-	err := q.Pool.QueryRow(ctx, `UPDATE jobs SET state='running', lease_owner=$2, lease_until=now() + $3 * interval '1 second',
+	err := q.Pool.QueryRow(ctx, `UPDATE jobs SET generation=generation+1,state='running', lease_owner=$2, lease_until=now() + $3 * interval '1 second',
 			attempts=attempts+1, started_at=now(), updated_at=now()
 		WHERE id = (SELECT id FROM jobs WHERE state='queued' AND lane=$1 AND run_after <= now()
 			ORDER BY priority DESC, run_after, id FOR UPDATE SKIP LOCKED LIMIT 1)
-		RETURNING id, kind, lane, priority, payload, dedupe_key, attempts, max_attempts, created_at`,
-		lane, q.Owner, int(q.Lease.Seconds())).Scan(&j.ID, &j.Kind, &j.Lane, &j.Priority, &j.Payload, &j.DedupeKey, &j.Attempts, &j.MaxAttempts, &j.CreatedAt)
+		RETURNING generation,id, kind, lane, priority, payload, dedupe_key, attempts, max_attempts, created_at`,
+		lane, q.Owner, int(q.Lease.Seconds())).Scan(&j.Generation, &j.ID, &j.Kind, &j.Lane, &j.Priority, &j.Payload, &j.DedupeKey, &j.Attempts, &j.MaxAttempts, &j.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -115,9 +116,9 @@ func (q *Queue) Claim(ctx context.Context, lane string) (*Job, error) {
 }
 
 // Heartbeat extends the lease; it fails if the lease was lost (reaped and re-claimed).
-func (q *Queue) Heartbeat(ctx context.Context, id int64) error {
+func (q *Queue) Heartbeat(ctx context.Context, j *Job) error {
 	tag, err := q.Pool.Exec(ctx, `UPDATE jobs SET lease_until=now() + $3 * interval '1 second', updated_at=now()
-		WHERE id=$1 AND state='running' AND lease_owner=$2`, id, q.Owner, int(q.Lease.Seconds()))
+		WHERE id=$1 AND state='running' AND lease_owner=$2 AND generation=$4 AND lease_until>clock_timestamp()`, j.ID, q.Owner, int(q.Lease.Seconds()), j.Generation)
 	if err != nil {
 		return err
 	}
@@ -128,13 +129,16 @@ func (q *Queue) Heartbeat(ctx context.Context, id int64) error {
 }
 
 // Complete marks a job finished with state succeeded or partial.
-func (q *Queue) Complete(ctx context.Context, id int64, state string, result any) error {
+func (q *Queue) Complete(ctx context.Context, j *Job, state string, result any) error {
 	if state != "partial" {
 		state = "succeeded"
 	}
 	b, _ := json.Marshal(result)
-	_, err := q.Pool.Exec(ctx, `UPDATE jobs SET state=$3, result=$4, finished_at=now(), lease_until=NULL, updated_at=now(), last_error=''
-		WHERE id=$1 AND lease_owner=$2 AND state='running'`, id, q.Owner, state, b)
+	tag, err := q.Pool.Exec(ctx, `UPDATE jobs SET state=$3, result=$4, finished_at=now(), lease_until=NULL, updated_at=now(), last_error=''
+		WHERE id=$1 AND lease_owner=$2 AND state='running' AND generation=$5 AND lease_until>clock_timestamp()`, j.ID, q.Owner, state, b, j.Generation)
+	if err == nil && tag.RowsAffected() != 1 {
+		return errors.New("lease lost")
+	}
 	return err
 }
 
@@ -159,16 +163,22 @@ func (q *Queue) Fail(ctx context.Context, j *Job, cause error, retryable bool, r
 		if retryAfter > d {
 			d = retryAfter
 		}
-		_, err := q.Pool.Exec(ctx, `UPDATE jobs SET state='queued', last_error=$3, run_after=now() + $4 * interval '1 second',
-			lease_owner='', lease_until=NULL, updated_at=now() WHERE id=$1 AND lease_owner=$2`, j.ID, q.Owner, msg, int(d.Seconds()))
+		tag, err := q.Pool.Exec(ctx, `UPDATE jobs SET state='queued', last_error=$3, run_after=now() + $4 * interval '1 second',
+			lease_owner='', lease_until=NULL, updated_at=now() WHERE id=$1 AND lease_owner=$2 AND state='running' AND lease_until>clock_timestamp() AND generation=$5`, j.ID, q.Owner, msg, int(d.Seconds()), j.Generation)
+		if err == nil && tag.RowsAffected() != 1 {
+			return errors.New("lease lost")
+		}
 		return err
 	}
 	state := "failed"
 	if retryable {
 		state = "dead"
 	}
-	_, err := q.Pool.Exec(ctx, `UPDATE jobs SET state=$3, last_error=$4, finished_at=now(), lease_owner='', lease_until=NULL, updated_at=now()
-		WHERE id=$1 AND lease_owner=$2`, j.ID, q.Owner, state, msg)
+	tag, err := q.Pool.Exec(ctx, `UPDATE jobs SET state=$3, last_error=$4, finished_at=now(), lease_owner='', lease_until=NULL, updated_at=now()
+		WHERE id=$1 AND lease_owner=$2 AND state='running' AND lease_until>clock_timestamp() AND generation=$5`, j.ID, q.Owner, state, msg, j.Generation)
+	if err == nil && tag.RowsAffected() != 1 {
+		return errors.New("lease lost")
+	}
 	return err
 }
 
@@ -183,13 +193,16 @@ func Reap(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return tag.RowsAffected(), nil
+	_, err = pool.Exec(ctx, `UPDATE search_tasks t SET status='failed',reason_code='orphan',updated_at=now(),finished_at=now()
+ WHERE t.finished_at IS NULL AND NOT EXISTS(SELECT FROM jobs j WHERE j.id=t.job_id AND
+ (j.state='running' AND j.lease_until>now() OR j.state='queued' AND t.expires_at>now()))`)
+	return tag.RowsAffected(), err
 }
 
 // Retry re-queues a failed/dead/partial job (admin action).
 func Retry(ctx context.Context, pool *pgxpool.Pool, id int64) error {
 	tag, err := pool.Exec(ctx, `UPDATE jobs SET state='queued', attempts=0, run_after=now(), updated_at=now(), finished_at=NULL
-		WHERE id=$1 AND state IN ('failed','dead','partial','cancelled')`, id)
+		WHERE id=$1 AND kind<>'online_search' AND state IN ('failed','dead','partial','cancelled')`, id)
 	if err != nil {
 		return err
 	}
@@ -201,6 +214,6 @@ func Retry(ctx context.Context, pool *pgxpool.Pool, id int64) error {
 
 // Cancel cancels a queued job.
 func Cancel(ctx context.Context, pool *pgxpool.Pool, id int64) error {
-	_, err := pool.Exec(ctx, `UPDATE jobs SET state='cancelled', finished_at=now(), updated_at=now() WHERE id=$1 AND state='queued'`, id)
+	_, err := pool.Exec(ctx, `UPDATE jobs SET state='cancelled', finished_at=now(), updated_at=now() WHERE id=$1 AND (state='queued' OR (kind='online_search' AND state='running'))`, id)
 	return err
 }

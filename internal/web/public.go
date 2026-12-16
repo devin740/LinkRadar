@@ -1,12 +1,11 @@
 package web
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
+
 	"net/http"
 	"net/url"
 	"regexp"
@@ -14,14 +13,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/devin740/LinkRadar/internal/classify"
 	"github.com/devin740/LinkRadar/internal/ingest"
-	"github.com/devin740/LinkRadar/internal/jobs"
+
 	"github.com/devin740/LinkRadar/internal/textsearch"
 )
 
@@ -85,7 +82,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "home", "", map[string]any{
 		"Categories": cats, "Recent": distinctCards(recent.Cards, 18), "Updated": distinctCards(updated.Cards, 8), "Stats": s.libraryStats(ctx), "Providers": s.providers(ctx),
 		"Overview": o, "Hot": s.hotSearches(ctx, 12), "PublicStatus": st.PublicStatus,
-		"Activity": s.activity(ctx).Localized(lang), "OnlineSearch": st.OnlineSearchEnabled, "Engines": s.engineCount(ctx), "Collect": s.collectStats(ctx),
+		"Activity": s.activity(ctx).Localized(lang), "OnlineSearch": st.OnlineSearchEnabled, "Collect": s.collectStats(ctx),
 	})
 }
 
@@ -230,68 +227,6 @@ func (s *Server) topTagsDB(ctx context.Context, cats []string) []string {
 		out = append(out, t)
 	}
 	return out
-}
-
-func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	st := s.st(ctx)
-	f := filterFromQuery(r.URL.Query())
-	f.PerPage = pageSize(r, st.PageSize)
-	f.Public = true
-	limit := 60
-	local := localOnly(f.Query)
-	if local {
-		limit = 160
-		if strings.Contains(f.Query, "://") || strings.Contains(strings.ToLower(f.Query), "magnet:") {
-			limit = 4096
-		}
-	}
-	if utf8.RuneCountInString(f.Query) > limit {
-		f.Query = string([]rune(f.Query)[:limit])
-	}
-	// Live refreshes of the result list (sent by the page while its online search runs) only
-	// read the database: they never start upstream work and do not count as a search.
-	partial := r.Header.Get("X-LR-Partial") == "1"
-	if !s.allow(ctx, "local:"+s.clientIP(r), st.LocalSearchPerMinute, time.Minute) {
-		w.WriteHeader(http.StatusTooManyRequests)
-		s.render(w, r, "error", "请求过于频繁", map[string]string{"Message": "搜索过于频繁，请稍后再试。"})
-		return
-	}
-	if f.Sort == "" && f.Query == "" {
-		f.Sort = "new"
-	}
-	// Online search runs by default for every keyword search: the page starts (or reuses) a
-	// durable search task and refreshes its list as the worker files new results.
-	var online onlineState
-	if f.Query != "" && !local && !textsearch.ParseQuery(f.Query).Empty() && st.OnlineSearchEnabled {
-		online.Enabled = true
-		if partial || f.Page > 1 {
-			online.TaskID, online.Status = s.findOnlineTask(ctx, queryKey(f.Query))
-		} else {
-			online.TaskID, online.Status, online.Note = s.ensureOnlineTask(ctx, f.Query, s.clientIP(r))
-		}
-		f.TaskID = online.TaskID
-	}
-	qctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	l, err := s.list(qctx, f)
-	cancel()
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if f.Query != "" && !local && f.Page == 1 && !l.Empty && !partial {
-		s.recordSearch(ctx, f.Query, l.Total)
-	}
-	cats, _ := s.publicCategories(ctx)
-	s.render(w, r, "search", cmp.Or(f.Query, "全部资源"), map[string]any{"Listing": l, "Filter": f, "Categories": cats, "Providers": s.providers(ctx),
-		"Online": online, "Hot": s.hotSearches(ctx, 12), "OnlineSearch": st.OnlineSearchEnabled, "Engines": s.engineCount(ctx)})
-}
-
-type onlineState struct {
-	Enabled bool
-	TaskID  string
-	Status  string
-	Note    string // why no task was started (rate limit, queue full)
 }
 
 type LinkView struct {
@@ -451,6 +386,7 @@ func (s *Server) handleResource(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	v.Links = active
+	v.publicOccurrences()
 	s.render(w, r, "resource", v.Title, v)
 }
 
@@ -460,141 +396,23 @@ func queryKey(q string) string {
 	return strings.Join(strings.Fields(textsearch.Normalize(q)), " ")
 }
 
-func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	if !sameOrigin(r) {
-		writeJSON(w, 403, map[string]string{"error": "跨站请求被拒绝"})
-		return
-	}
-	q := strings.TrimSpace(r.FormValue("q"))
-	if q == "" {
-		var body struct {
-			Q string `json:"q"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		q = strings.TrimSpace(body.Q)
-	}
-	if n := utf8.RuneCountInString(q); n == 0 || n > 40 || localOnly(q) || textsearch.ParseQuery(q).Empty() {
-		writeJSON(w, 400, map[string]string{"error": "关键词无效（1-40 个字符）"})
-		return
-	}
-	if !s.st(ctx).OnlineSearchEnabled {
-		writeJSON(w, 503, map[string]string{"error": "在线搜索未启用"})
-		return
-	}
-	id, status, note := s.ensureOnlineTask(ctx, q, s.clientIP(r))
-	if id == "" {
-		writeJSON(w, 429, map[string]string{"error": note})
-		return
-	}
-	writeJSON(w, 202, map[string]any{"task_id": id, "status": status})
-}
-
-// onlineReuseWindow: a finished online search that found results is reused this long
-// so repeated visits cause no new upstream traffic.
-const onlineReuseWindow = "30 minutes"
-
-func (s *Server) findOnlineTask(ctx context.Context, key string) (id, status string) {
-	// an empty or failed search is retried after a few minutes rather than reused for long
-	_ = s.Pool.QueryRow(ctx, `SELECT id::text, status FROM search_tasks WHERE query_key=$1 AND
-		(status IN ('queued','running')
-		 OR finished_at > now() - interval '`+onlineReuseWindow+`' AND found > 0 AND status <> 'failed'
-		 OR finished_at > now() - interval '3 minutes')
-		ORDER BY created_at DESC LIMIT 1`, key).Scan(&id, &status)
-	return id, status
-}
-
-// ensureOnlineTask returns the running or recent task for q, or starts a new one. When no
-// task can be started (rate limit, busy queue) it returns an empty id and a reason.
-func (s *Server) ensureOnlineTask(ctx context.Context, q, ip string) (id, status, note string) {
-	if utf8.RuneCountInString(q) > 40 {
-		q = string([]rune(q)[:40])
-	}
-	key := queryKey(q)
-	if id, status = s.findOnlineTask(ctx, key); id != "" {
-		return id, status, ""
-	}
-	if !s.allow(ctx, "online:"+ip, s.st(ctx).OnlineSearchPerMinute, time.Minute) {
-		return "", "", "联网搜索过于频繁，本次只显示本地结果，请稍后再试"
-	}
-	var active int
-	_ = s.Pool.QueryRow(ctx, `SELECT count(*) FROM search_tasks WHERE status IN ('queued','running')`).Scan(&active)
-	if active >= 30 {
-		return "", "", "联网搜索队列繁忙，本次只显示本地结果"
-	}
-	id = uuid.NewString()
-	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		jobID, created, err := jobs.Enqueue(ctx, tx, jobs.Spec{Kind: "online_search", Lane: jobs.LaneInteractive, Priority: 20,
-			Payload: map[string]string{"task_id": id}, DedupeKey: "online_search:" + key, MaxAttempts: 2})
-		if err != nil {
-			return err
-		}
-		if !created {
-			// A concurrent request created the job first; point at its task.
-			return tx.QueryRow(ctx, `SELECT payload->>'task_id' FROM jobs WHERE id=$1`, jobID).Scan(&id)
-		}
-		_, err = tx.Exec(ctx, `INSERT INTO search_tasks (id, query_key, keyword, job_id) VALUES ($1,$2,$3,$4)`, id, key, q, jobID)
-		return err
-	})
-	if err != nil {
-		slog.Error("create online search task", "err", err)
-		return "", "", "联网搜索暂时不可用，本次只显示本地结果"
-	}
-	return id, "queued", ""
-}
-
-func (s *Server) handleSearchTask(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	id := r.PathValue("id")
-	if _, err := uuid.Parse(id); err != nil {
-		writeJSON(w, 404, map[string]string{"error": "not found"})
-		return
-	}
-	var t struct {
-		Status   string           `json:"status"`
-		Keyword  string           `json:"keyword"`
-		Found    int              `json:"found"`
-		NewLinks int              `json:"new_links"`
-		Progress json.RawMessage  `json:"progress"`
-		Error    string           `json:"error,omitempty"`
-		Created  time.Time        `json:"created_at"`
-		Finished *time.Time       `json:"finished_at,omitempty"`
-		Results  []map[string]any `json:"results"`
-	}
-	err := s.Pool.QueryRow(ctx, `SELECT status, keyword, found, new_links, progress, error, created_at, finished_at FROM search_tasks WHERE id=$1`, id).
-		Scan(&t.Status, &t.Keyword, &t.Found, &t.NewLinks, &t.Progress, &t.Error, &t.Created, &t.Finished)
-	if err != nil {
-		writeJSON(w, 404, map[string]string{"error": "not found"})
-		return
-	}
-	rows, err := s.Pool.Query(ctx, `SELECT `+cardCols+` FROM search_task_results t JOIN resources r ON r.id=t.resource_id JOIN categories c ON c.slug=r.category
-		WHERE t.task_id=$1 AND r.status='published' AND NOT ($2 AND r.category='adult') ORDER BY t.created_at LIMIT 100`, id, s.st(ctx).HideAdult)
-	if err == nil {
-		cards, _ := scanCards(rows)
-		for _, c := range cards {
-			names := []string{}
-			for _, p := range c.Providers {
-				names = append(names, funcs["provider"].(func(string) string)(p))
-			}
-			t.Results = append(t.Results, map[string]any{"id": c.ID, "title": c.Title, "category": c.CategoryName, "providers": names,
-				"check": checkSummary(c), "first_seen": ago(c.FirstSeen)})
-		}
-	}
-	if t.Results == nil {
-		t.Results = []map[string]any{}
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, 200, t)
-}
-
 func checkSummary(c Card) string {
 	switch {
 	case c.Valid > 0:
-		return "有效"
-	case c.Invalid > 0 && c.Valid == 0:
+		return fmt.Sprintf("有效 %d/%d", c.Valid, c.Active)
+	case c.Active == 0:
+		return "无可见链接"
+	case c.Invalid == c.Active:
 		return "已失效"
 	}
-	return "待检查"
+	if len(c.Providers) == 1 && c.Providers[0] == "magnet" {
+		return "磁力元数据，未验证可下载性"
+	}
+	var names []string
+	for _, v := range c.States {
+		names = append(names, checkLabel(v))
+	}
+	return strings.Join(names, " · ")
 }
 
 // apiResources is a small read-only JSON API over the local library.

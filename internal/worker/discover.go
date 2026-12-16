@@ -43,7 +43,7 @@ func (rt *Runtime) directIngest(runID int64) func(ctx context.Context, cands []i
 				failed = append(failed, r.ItemKey+": "+r.Error)
 			}
 		}
-		rt.addRunStats(ctx, runID, agg, newLinks)
+		addRunStats(ctx, rt.Pool, runID, agg, newLinks)
 		if len(failed) > 0 {
 			return newLinks, fmt.Errorf("%d/%d items failed to ingest, first: %s", len(failed), len(results), failed[0])
 		}
@@ -51,11 +51,11 @@ func (rt *Runtime) directIngest(runID int64) func(ctx context.Context, cands []i
 	}
 }
 
-func (rt *Runtime) addRunStats(ctx context.Context, runID int64, agg map[string]int, newLinks int) {
+func addRunStats(ctx context.Context, db jobs.Querier, runID int64, agg map[string]int, newLinks int) error {
 	if runID == 0 {
-		return
+		return nil
 	}
-	_, _ = rt.Pool.Exec(ctx, `UPDATE crawl_runs SET stats = stats || jsonb_build_object(
+	tag, err := db.Exec(ctx, `UPDATE crawl_runs SET stats = stats || jsonb_build_object(
 		'created', coalesce((stats->>'created')::int,0) + $2::int,
 		'updated', coalesce((stats->>'updated')::int,0) + $3::int,
 		'unchanged', coalesce((stats->>'unchanged')::int,0) + $4::int,
@@ -63,6 +63,10 @@ func (rt *Runtime) addRunStats(ctx context.Context, runID int64, agg map[string]
 		'ingest_failed', coalesce((stats->>'ingest_failed')::int,0) + $6::int,
 		'new_links', coalesce((stats->>'new_links')::int,0) + $7::int) WHERE id=$1`,
 		runID, agg["created"], agg["updated"], agg["unchanged"], agg["rejected"], agg["failed"], newLinks)
+	if err == nil && tag.RowsAffected() == 0 {
+		return errors.New("missing crawl run")
+	}
+	return err
 }
 
 // BuildAdapter constructs the adapter for a source.
@@ -115,7 +119,7 @@ func (rt *Runtime) acquireCursor(ctx context.Context, sourceID, lane, holder str
 	var cur json.RawMessage
 	err := rt.Pool.QueryRow(ctx, `UPDATE source_cursors c SET lease_owner=$3, lease_until=now() + interval '30 minutes', updated_at=now()
 		WHERE c.source_id=$1 AND c.lane=$2 AND (c.lease_until IS NULL OR c.lease_until < now() OR c.lease_owner=$3 OR c.lease_owner = ''
-			OR NOT EXISTS (SELECT 1 FROM jobs j WHERE j.state='running' AND j.lease_until > now() AND (j.lease_owner || '#' || j.id::text) = c.lease_owner))
+			OR NOT EXISTS (SELECT 1 FROM jobs j WHERE j.state='running' AND j.lease_until > now() AND (j.lease_owner || '#' || j.id::text || '#' || j.generation::text) = c.lease_owner))
 		RETURNING c.cursor`, sourceID, lane, holder).Scan(&cur)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
@@ -156,7 +160,7 @@ func (rt *Runtime) handleDiscover(ctx context.Context, j *jobs.Job) (Outcome, er
 	if cooling && j.Priority < 50 {
 		return Outcome{State: "succeeded", Result: map[string]string{"skipped": "source in cooldown"}}, nil
 	}
-	holder := fmt.Sprintf("%s#%d", rt.Owner, j.ID)
+	holder := fmt.Sprintf("%s#%d#%d", rt.Owner, j.ID, j.Generation)
 	lane := p.Mode
 	cursor, ok, err := rt.acquireCursor(ctx, src.ID, lane, holder)
 	if err != nil {
@@ -223,7 +227,10 @@ func (rt *Runtime) handleDiscover(ctx context.Context, j *jobs.Job) (Outcome, er
 	// Persist candidates into the staging area, item bookkeeping and the cursor in ONE
 	// transaction: the cursor never advances past items that were not durably recorded.
 	staged := 0
-	err = pgx.BeginFunc(context.Background(), rt.Pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, rt.Pool, func(tx pgx.Tx) error {
+		if err := fenceJob(ctx, tx, j); err != nil {
+			return err
+		}
 		for _, c := range res.Candidates {
 			b, _ := json.Marshal(c)
 			if _, err := tx.Exec(ctx, `INSERT INTO staged_items (source_id, item_key, run_id, payload) VALUES ($1,$2,$3,$4)`, src.ID, c.ItemKey, runID, b); err != nil {
@@ -242,9 +249,11 @@ func (rt *Runtime) handleDiscover(ctx context.Context, j *jobs.Job) (Outcome, er
 			}
 		}
 		if len(res.Cursor) > 0 && (derr == nil || len(res.Candidates) > 0 || src.Kind == "netsearch") {
-			if _, err := tx.Exec(ctx, `UPDATE source_cursors SET cursor=$3, updated_at=now() WHERE source_id=$1 AND lane=$2 AND lease_owner=$4`,
+			if tag, err := tx.Exec(ctx, `UPDATE source_cursors SET cursor=$3, updated_at=now() WHERE source_id=$1 AND lane=$2 AND lease_owner=$4`,
 				src.ID, lane, []byte(res.Cursor), holder); err != nil {
 				return err
+			} else if tag.RowsAffected() != 1 {
+				return errors.New("cursor lease lost")
 			}
 		}
 		if staged > 0 {
@@ -356,6 +365,11 @@ func (rt *Runtime) finishRun(ctx context.Context, runID int64, src sources.Sourc
 	if kind == sources.ZeroRestricted || kind == sources.ZeroRateLimited || kind == sources.ZeroLoginRequired || failures >= 3 {
 		mult := 1 << max(0, min(failures-1, 6))
 		d := cooldown * time.Duration(mult)
+		// UDP routing may recover long before the normal site backoff expires.
+		// Keep the operator's minimum interval and any explicit Retry-After.
+		if src.Kind == "native_dht" && kind == sources.ZeroNetwork {
+			d = min(d, max(cooldown, 30*time.Minute))
+		}
 		if d > 24*time.Hour {
 			d = 24 * time.Hour
 		}
@@ -378,74 +392,83 @@ func (rt *Runtime) handleIngestStaged(ctx context.Context, j *jobs.Job) (Outcome
 		filter = p.SourceID
 	}
 	total := map[string]int{}
-	for round := 0; round < 40 && ctx.Err() == nil; round++ {
-		n := 0
+	for range 2000 {
+		state := ""
 		err := pgx.BeginFunc(ctx, rt.Pool, func(tx pgx.Tx) error {
-			rows, err := tx.Query(ctx, `SELECT id, run_id, payload, attempts FROM staged_items WHERE state='pending' AND ($1::text='' OR source_id=$1) AND (attempts = 0 OR now() - created_at > attempts * interval '2 minutes') ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED`, filter)
+			var id int64
+			var run *int64
+			var payload []byte
+			var attempts int
+			err := tx.QueryRow(ctx, `SELECT id,run_id,payload,attempts FROM staged_items WHERE state='pending' AND next_attempt_at<=now() AND ($1::text='' OR source_id=$1) ORDER BY next_attempt_at,id LIMIT 1 FOR UPDATE SKIP LOCKED`, filter).Scan(&id, &run, &payload, &attempts)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			}
 			if err != nil {
 				return err
 			}
-			type row struct {
-				id       int64
-				runID    *int64
-				payload  []byte
-				attempts int
-			}
-			var batch []row
-			for rows.Next() {
-				var r row
-				if err := rows.Scan(&r.id, &r.runID, &r.payload, &r.attempts); err != nil {
-					rows.Close()
-					return err
-				}
-				batch = append(batch, r)
-			}
-			rows.Close()
-			n = len(batch)
-			perRun := map[int64]map[string]int{}
-			perRunLinks := map[int64]int{}
-			for _, r := range batch {
+			var result ingest.ItemResult
+			// A savepoint rolls back all candidate effects while retaining the claim.
+			err = pgx.BeginFunc(ctx, tx, func(sub pgx.Tx) error {
 				var c ingest.Candidate
-				var res ingest.ItemResult
-				err := json.Unmarshal(r.payload, &c)
-				if err == nil {
-					res, err = rt.Pipeline.Ingest(ctx, c)
+				if e := json.Unmarshal(payload, &c); e != nil {
+					return e
 				}
-				if err != nil {
-					state := "pending"
-					if r.attempts+1 >= 5 {
-						state = "failed"
-					}
-					if _, e := tx.Exec(ctx, `UPDATE staged_items SET attempts=attempts+1, last_error=$2, state=$3 WHERE id=$1`, r.id, err.Error(), state); e != nil {
+				r, e := rt.Pipeline.IngestTx(ctx, sub, c)
+				if e != nil {
+					return e
+				}
+				result = r
+				if r.Uncertain && r.ResourceID > 0 && rt.LLM.Enabled() {
+					if _, _, e = jobs.Enqueue(ctx, sub, jobs.Spec{Kind: "classify_model", Lane: jobs.LaneMaintenance, Payload: map[string]int64{"resource_id": r.ResourceID}, DedupeKey: fmt.Sprintf("classify_model:%d", r.ResourceID), MaxAttempts: 2}); e != nil {
 						return e
 					}
-					total["failed"]++
-					continue
 				}
-				rb, _ := json.Marshal(res)
-				if _, err := tx.Exec(ctx, `UPDATE staged_items SET state='done', processed_at=now(), result=$2, attempts=attempts+1 WHERE id=$1`, r.id, rb); err != nil {
-					return err
+				data, e := json.Marshal(r)
+				if e != nil {
+					return e
 				}
-				total[res.Status]++
-				if r.runID != nil {
-					if perRun[*r.runID] == nil {
-						perRun[*r.runID] = map[string]int{}
+				if _, e = sub.Exec(ctx, `UPDATE staged_items SET state='done',processed_at=now(),attempts=attempts+1,last_error='',result=$2 WHERE id=$1`, id, data); e != nil {
+					return e
+				}
+				if run != nil {
+					return addRunStats(ctx, sub, *run, map[string]int{r.Status: 1}, r.NewLinks)
+				}
+				return nil
+			})
+			if err != nil {
+				state = "retry"
+				next := "pending"
+				if attempts >= 4 {
+					state = "failed"
+					next = "failed"
+					if run != nil {
+						if e := addRunStats(ctx, tx, *run, map[string]int{"failed": 1}, 0); e != nil {
+							return e
+						}
 					}
-					perRun[*r.runID][res.Status]++
-					perRunLinks[*r.runID] += res.NewLinks
 				}
+				if _, e := tx.Exec(ctx, `UPDATE staged_items SET attempts=attempts+1,last_error=left($2,500),state=$3,next_attempt_at=clock_timestamp()+(attempts+1)*interval '2 minutes' WHERE id=$1`, id, err.Error(), next); e != nil {
+					return e
+				}
+			} else {
+				state = result.Status
 			}
-			for runID, agg := range perRun {
-				rt.addRunStats(ctx, runID, agg, perRunLinks[runID])
-			}
-			return nil
+			return fenceJob(ctx, tx, j)
 		})
 		if err != nil {
 			return Outcome{}, &HandlerError{Err: err, Retryable: true}
 		}
-		if n == 0 {
+		if state == "" {
 			break
 		}
+		total[state]++
 	}
 	return Outcome{State: "succeeded", Result: total}, nil
+}
+func fenceJob(ctx context.Context, tx pgx.Tx, j *jobs.Job) error {
+	if j == nil || j.ID == 0 {
+		return nil
+	}
+	var ok int
+	return tx.QueryRow(ctx, `SELECT 1 FROM jobs WHERE id=$1 AND generation=$2 AND state='running' AND lease_until>clock_timestamp() FOR SHARE`, j.ID, j.Generation).Scan(&ok)
 }

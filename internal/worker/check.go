@@ -63,6 +63,21 @@ type dueLink struct {
 	claim    time.Time
 }
 
+// Limit the ranking window, keeping explicit requests and the oldest due
+// link first. A large mirror import should not monopolize a whole batch.
+const dueChecksSQL = `WITH due AS (
+ SELECT id, manual_check_at, check_due_at,
+ CASE WHEN provider='direct' THEN lower(split_part(canonical_url,'/',3)) ELSE provider END AS host
+ FROM resource_links WHERE status='active' AND provider = ANY($1) AND check_due_at <= now()
+ ORDER BY manual_check_at NULLS LAST,check_due_at,id LIMIT ($2::int * 12)
+), ranked AS (
+ SELECT id, row_number() OVER (PARTITION BY host ORDER BY check_due_at,id) AS seq FROM due
+)
+SELECT l.id,l.provider,l.canonical_url,l.raw_uri,l.share_code
+FROM ranked JOIN resource_links l USING(id)
+WHERE l.status='active' AND l.check_due_at<=now() AND l.provider=ANY($1)
+ORDER BY l.manual_check_at NULLS LAST,ranked.seq,l.check_due_at,l.id LIMIT $2 FOR UPDATE OF l SKIP LOCKED`
+
 // handleCheckLinks checks a bounded batch of due share links. It has its own lane and
 // worker count so checking never starves discovery. A batch where almost everything comes
 // back "invalid" is treated as a checker failure and not applied.
@@ -77,9 +92,7 @@ func (rt *Runtime) handleCheckLinks(ctx context.Context, j *jobs.Job) (Outcome, 
 		for p := range checkable {
 			provs = append(provs, p)
 		}
-		rows, err := tx.Query(ctx, `SELECT id, provider, canonical_url, raw_uri, share_code FROM resource_links
-			WHERE status='active' AND provider = ANY($1) AND check_due_at <= now()
-			ORDER BY (check_state='unchecked') DESC, check_due_at LIMIT $2 FOR UPDATE SKIP LOCKED`, provs, st.CheckBatch)
+		rows, err := tx.Query(ctx, dueChecksSQL, provs, st.CheckBatch)
 		if err != nil {
 			return err
 		}
@@ -187,7 +200,7 @@ func (rt *Runtime) applyCheck(ctx context.Context, d dueLink, r linkcheck.Result
 		check_state=CASE WHEN $6 THEN $2 ELSE check_state END,
 		check_reason=CASE WHEN $6 THEN $3 ELSE check_reason END,
 		checked_at=CASE WHEN $6 THEN now() ELSE checked_at END,
-		check_due_at=now()+$7::int*interval '1 second',updated_at=now()
+		manual_check_at=NULL,check_due_at=now()+$7::int*interval '1 second',updated_at=now()
 	WHERE id=$1 AND status='active' AND check_due_at=$8 AND canonical_url=$9 AND share_code=$10 RETURNING id)
 	INSERT INTO check_records(link_id,state,reason,checker,checker_version,raw,applied)
 	SELECT id,$2,$3,'linkcheck',$4,$5,$6 FROM changed`, d.id, state, r.Summary, checkerVersion, raw, apply, int(delay.Seconds()), d.claim, d.url, d.code)

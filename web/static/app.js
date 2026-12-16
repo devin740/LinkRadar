@@ -91,7 +91,7 @@
   var prefetched = {};
   function prefetch(a) {
     if (!a || a.origin !== location.origin || a.target || a.hasAttribute("download")) return;
-    if (/^\/(admin|lang|api|internal|feed\.xml)/.test(a.pathname)) return;
+    if (/^\/(search|admin|lang|api|internal|feed\.xml)/.test(a.pathname)) return;
     var u = a.href.split("#")[0];
     if (prefetched[u] || u === location.href.split("#")[0]) return;
     prefetched[u] = 1;
@@ -340,67 +340,86 @@
     }, secs * 1000);
   }
 
-  // ---------- live online search (starts automatically with every keyword search) ----------
-  var live = document.getElementById("live-search");
-  if (!live || !live.dataset.task) return;
-  var task = live.dataset.task;
-  var lsText = document.getElementById("ls-text");
-  var lsMeta = document.getElementById("ls-meta");
-  var lsBar = document.getElementById("ls-bar");
-  var lastFound = -1, lastRefresh = 0, refreshing = false;
-  var finalStates = { completed: 1, partial: 1, timeout: 1, failed: 1 };
-
-  function refreshResults(force) {
-    if (refreshing || (!force && Date.now() - lastRefresh < 2500)) return;
-    refreshing = true; lastRefresh = Date.now();
-    fetch(location.href, { credentials: "same-origin", headers: { "X-LR-Partial": "1" } })
-      .then(function (r) { return r.ok ? r.text() : null; })
-      .then(function (html) {
-        refreshing = false;
-        if (!html) return;
-        var doc = new DOMParser().parseFromString(html, "text/html");
-        var next = doc.getElementById("results"), cur = document.getElementById("results");
-        if (next && cur) cur.innerHTML = next.innerHTML; // same-origin server-rendered markup (escaped by html/template)
-      })
-      .catch(function () { refreshing = false; });
+  // A rendered POST form owns one intent until navigation finishes.
+  var busy = false;
+  document.addEventListener("submit", function (event) {
+    if (!event.target.matches('form[action="/search"][method="post"]')) return;
+    if (busy) { event.preventDefault(); return; }
+    busy = true;
+    stopRound();
+  });
+  var root = $("#round"), input = $("#sq"), epoch = 0, request, timer, failures = 0;
+  var address = location.href, changed = false, replayed = false;
+  function stopRound() {
+    epoch++;
+    clearTimeout(timer);
+    if (request) request.abort();
   }
-
-  function show(t) {
-    var budget = (t.progress && t.progress.budget_seconds) || 90;
-    var engines = (t.progress && t.progress.engines) || [];
-    var reports = (t.progress && t.progress.reports) || [];
-    var done = !!finalStates[t.status];
-    var elapsed = (Date.now() - new Date(t.created_at).getTime()) / 1000;
-    lsBar.style.width = (done ? 100 : Math.min(95, Math.max(6, elapsed / budget * 100))) + "%";
-    live.classList.toggle("is-done", done);
-    if (!done) lsText.textContent = T("正在实时检索全网…");
-    else if (t.status === "failed") lsText.textContent = T("联网搜索失败，已显示本地结果");
-    else lsText.textContent = T("联网搜索完成");
-    var parts = [];
-    if (t.found) parts.push(T("合并 %d 个资源", t.found));
-    if (t.new_links) parts.push(T("新增链接 %d 条", t.new_links));
-    if (!done) parts.push(T("已用 %d 秒", Math.round(elapsed)));
-    lsMeta.textContent = parts.join(" · ");
-    if (t.found !== lastFound) {
-      var first = lastFound < 0;
-      lastFound = t.found;
-      if (!first || t.found > 0) refreshResults(done);
-    } else if (done) {
-      refreshResults(true);
-    }
+  window.addEventListener("pageshow", function (e) {
+    if (!e.persisted) return;
+    busy = false;
+    $$('input[name="request_id"]').forEach(function (field) {
+      field.value = Array.from(crypto.getRandomValues(new Uint8Array(16)), function (n) { return n.toString(16).padStart(2, "0"); }).join("");
+    });
+    if (root) syncRound();
+  });
+  if (!root || !input || (!root.dataset.task && root.dataset.scope !== "offline")) return;
+  input.addEventListener("input", function () { changed = true; });
+  function showError(msg, clear) {
+    if (clear) root.replaceChildren();
+    root.hidden = false;
+    var label = $("#ls-text", root);
+    if (!label) { label = document.createElement("p"); label.setAttribute("role","alert"); root.prepend(label); }
+    label.textContent = T(msg);
   }
-
-  function poll(delay) {
-    fetch("/api/search/tasks/" + encodeURIComponent(task), { credentials: "same-origin" })
-      .then(function (r) { return r.json(); })
-      .then(function (t) {
-        show(t);
-        if (!finalStates[t.status]) setTimeout(function () { poll(Math.min(delay * 1.2, 3000)); }, delay);
-      })
-      .catch(function () { setTimeout(function () { poll(4000); }, 4000); });
+  function syncRound() {
+    stopRound();
+    if (document.hidden || busy || location.href !== address) return;
+    var id = epoch, controller = request = new AbortController(), delay = 0;
+    var limit = setTimeout(function () { controller.abort(); }, 9000);
+    fetch(address, {headers: {"X-LR-Partial": "1"}, cache: "no-store", signal: controller.signal})
+      .then(function (response) {
+        if (epoch !== id) return;
+        if ([401,403,404,410].includes(response.status)) {
+          stopRound(); showError("该搜索已失效，请重新搜索", true); return;
+        }
+        if (response.status === 429) {
+          var wait = response.headers.get("Retry-After");
+          delay = Math.max(1000, Number(wait)*1000 || Date.parse(wait)-Date.now() || 5000);
+        }
+        if (!response.ok) throw Error();
+        return response.text();
+      }).then(function (html) {
+        if (epoch !== id || document.hidden || location.href !== address) return;
+        var node = new DOMParser().parseFromString(html || "", "text/html").querySelector("#round");
+        if (!node || node.dataset.task !== root.dataset.task ||
+            !/^(online|offline)$/.test(node.dataset.scope) ||
+            (node.dataset.scope !== "offline" && !/^(queued|running|completed|failed|partial|timeout)$/.test(node.dataset.status))) throw Error();
+        failures = 0;
+        var active = document.activeElement, href = root.contains(active) && active.href;
+        var open = root.querySelector("details[open]");
+        if (root.hidden || root.innerHTML !== node.innerHTML || root.dataset.status !== node.dataset.status) {
+          root.replaceWith(node); root = node;
+          if (open && $("details", root)) $("details", root).open = true;
+          if (href) { var link = Array.from(root.querySelectorAll("a")).find(function (a) { return a.href === href; }); if (link) link.focus({preventScroll:true}); }
+        }
+        if (node.dataset.scope === "offline") {
+          if (node.dataset.recovered === "true" && !replayed && !changed && input.value === input.defaultValue) {
+            replayed = true;
+            input.form.requestSubmit(); return;
+          }
+          if (!changed) timer = setTimeout(syncRound, 3000);
+        } else if (/^(running|queued)$/.test(node.dataset.status)) timer = setTimeout(syncRound, 900);
+      }).catch(function () {
+        if (epoch !== id || document.hidden || location.href !== address) return;
+        showError("结果刷新失败，请刷新结果", false);
+        if (++failures <= 4) timer = setTimeout(syncRound, delay || 1000 * Math.pow(2, failures));
+      }).finally(function () { clearTimeout(limit); });
   }
-  if (finalStates[live.dataset.status]) { live.classList.add("is-done"); lsBar.style.width = "100%"; poll(0); }
-  else poll(800);
+  function hideRound() { stopRound(); root.hidden = true; }
+  window.addEventListener("pagehide", hideRound);
+  document.addEventListener("visibilitychange", function () { if (document.hidden) hideRound(); else syncRound(); });
+  if (/^(running|queued)$/.test(root.dataset.status) || root.dataset.scope === "offline") timer = setTimeout(syncRound, 350);
 })();
 
 /* hourly chart tooltip */

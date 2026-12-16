@@ -1,6 +1,7 @@
 package web
 
 import (
+	"github.com/jackc/pgx/v5"
 	"regexp"
 	"slices"
 	"sort"
@@ -28,6 +29,10 @@ type Card struct {
 	Updated         time.Time
 	SourcePublished *time.Time
 	Valid, Invalid  int
+	Active          int
+	States          []string
+	CheckedAt       *time.Time
+	Round           bool
 	IsTest          bool
 	Status          string
 	Summary         string // first sentences of the description ("" when there is none)
@@ -77,9 +82,10 @@ type Filter struct {
 	Page         int
 	PerPage      int
 	Statuses     []string // default published
-	TaskID       string   // with Query: also include this online search task's results
-	Public       bool     // visitor-facing listing: honours the "hide adult content" setting
-	OriginSource string   // resources created from this source (e.g. "web:<host>")
+	TaskID       string
+	Version      int64
+	Public       bool   // visitor-facing listing: honours the "hide adult content" setting
+	OriginSource string // resources created from this source (e.g. "web:<host>")
 }
 
 type Listing struct {
@@ -95,8 +101,11 @@ type Listing struct {
 const cardCols = `r.id, r.title, r.category, c.name, r.tags, coalesce((r.meta->>'size')::bigint,0), r.first_seen_at, r.content_updated_at,
 	r.source_published_at, r.is_test_data, r.status,
 	coalesce((SELECT array_agg(DISTINCT provider ORDER BY provider) FROM resource_links WHERE resource_id=r.id AND status='active'), '{}'),
-	(SELECT count(*) FROM resource_links WHERE resource_id=r.id AND check_state='valid'),
-	(SELECT count(*) FROM resource_links WHERE resource_id=r.id AND check_state='invalid'), left(r.description, 400)`
+	(SELECT count(*) FROM resource_links WHERE resource_id=r.id AND status='active' AND check_state='valid'),
+	(SELECT count(*) FROM resource_links WHERE resource_id=r.id AND status='active' AND check_state='invalid'),
+ (SELECT array_agg(DISTINCT check_state) FROM resource_links WHERE resource_id=r.id AND status='active'),
+ (SELECT count(*) FROM resource_links WHERE resource_id=r.id AND status='active'),
+ (SELECT max(checked_at) FROM resource_links WHERE resource_id=r.id AND status='active'), left(r.description, 400)`
 
 func scanCards(rows interface {
 	Next() bool
@@ -108,9 +117,10 @@ func scanCards(rows interface {
 	for rows.Next() {
 		var c Card
 		if err := rows.Scan(&c.ID, &c.Title, &c.Category, &c.CategoryName, &c.Tags, &c.Size, &c.FirstSeen, &c.Updated, &c.SourcePublished, &c.IsTest, &c.Status,
-			&c.Providers, &c.Valid, &c.Invalid, &c.Summary); err != nil {
+			&c.Providers, &c.Valid, &c.Invalid, &c.States, &c.Active, &c.CheckedAt, &c.Summary); err != nil {
 			return nil, err
 		}
+
 		c.Summary = cardSummary(c.Summary, c.Title)
 		out = append(out, c)
 	}
@@ -153,7 +163,7 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	if f.Page < 1 {
 		f.Page = 1
 	}
-	if !f.BrowseCategory && f.Page > 200 {
+	if f.TaskID == "" && !f.BrowseCategory && f.Page > 200 {
 		f.Page = 200
 	}
 	var where []string
@@ -177,12 +187,9 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 			res.Empty = true
 			return res, nil
 		}
-		p := arg(q.TSQuery())
-		if f.TaskID != "" && !filters.Advanced() {
-			// results the online search linked to this query may not repeat the keyword verbatim
-			// a UNION keeps both sides on their indexes (an OR would scan every resource)
-			where = append(where, "r.id IN (SELECT id FROM resources WHERE search_tsv @@ "+p+"::tsquery UNION SELECT resource_id FROM search_task_results WHERE task_id="+arg(f.TaskID)+"::uuid)")
-		} else {
+		p := "TASK_RANK"
+		if f.TaskID == "" {
+			p = arg(q.TSQuery())
 			where = append(where, "r.search_tsv @@ "+p+"::tsquery")
 		}
 		// Apply literal title filters to the full-text shortlist. strpos makes
@@ -216,7 +223,13 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		}
 	}
 	// A resource may have several mirrors. Both filters must match one link.
-	if f.Provider != "" || f.Check != "" {
+	prefix := ""
+	if f.TaskID != "" {
+		// Shadow the link relation for every predicate and card subquery in this statement.
+		prefix = `WITH resource_links AS MATERIALIZED (SELECT l.*,e.seen FROM public.resource_links l JOIN
+ (SELECT link_id,min(observed_at) seen FROM search_evidence WHERE task_id=` + arg(f.TaskID) + ` AND version<=` + arg(f.Version) + ` GROUP BY link_id) e ON e.link_id=l.id WHERE l.status='active') `
+	}
+	if f.TaskID != "" || f.Provider != "" || f.Check != "" {
 		link := "EXISTS (SELECT 1 FROM resource_links l WHERE l.resource_id=r.id AND l.status='active'"
 		if f.Provider != "" {
 			link += " AND l.provider=" + arg(f.Provider)
@@ -242,34 +255,51 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	// Cap broad searches, but keep every page reachable when browsing a category.
 	const capN = 2000
 	countSQL := `SELECT count(*) FROM resources r WHERE ` + w
-	if !f.BrowseCategory {
+	if f.TaskID == "" && !f.BrowseCategory {
 		countSQL = `SELECT count(*) FROM (SELECT 1 FROM resources r WHERE ` + w + ` LIMIT ` + fmt.Sprint(capN+1) + `) x`
 	}
-	if err := s.Pool.QueryRow(ctx, countSQL, args...).Scan(&res.Total); err != nil {
+	tx, err := s.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
 		return nil, err
 	}
-	if !f.BrowseCategory && res.Total > capN {
+	defer tx.Rollback(ctx)
+	if err := tx.QueryRow(ctx, prefix+countSQL, args...).Scan(&res.Total); err != nil {
+		return nil, err
+	}
+	if f.TaskID == "" && !f.BrowseCategory && res.Total > capN {
 		res.Total, res.Capped = capN, true
 	}
 	res.Pages = (res.Total + f.PerPage - 1) / f.PerPage
 	res.Page = min(res.Page, max(1, res.Pages))
 	if rank != "0" && (f.Sort == "" || f.Sort == "relevance") {
+		if f.TaskID != "" {
+			order = strings.Replace(order, "TASK_RANK", arg(textsearch.ParseQuery(queryTitle).TSQuery()), 1)
+		}
 		q := arg(queryTitle)
 		order = "CASE WHEN lower(r.title)=lower(" + q + ") THEN 2 WHEN strpos(lower(r.title),lower(" + q + "))=1 THEN 1.5 WHEN strpos(lower(r.title),lower(" + q + "))>0 THEN 1 ELSE 0 END DESC, " + order
 	}
 	window := ` ORDER BY ` + order + fmt.Sprintf(" LIMIT %d OFFSET %d", f.PerPage, (res.Page-1)*f.PerPage)
 	cardsSQL := `SELECT ` + cardCols + ` FROM resources r JOIN categories c ON c.slug=r.category `
-	if f.BrowseCategory {
+	if f.BrowseCategory || res.Page > 1 {
 		// Fetch link summaries for just the current page, even for deep offsets.
 		cardsSQL += `JOIN (SELECT r.id FROM resources r WHERE ` + w + window + `) p ON p.id=r.id ORDER BY ` + order
 	} else {
 		cardsSQL += `WHERE ` + w + window
 	}
-	rows, err := s.Pool.Query(ctx, cardsSQL, args...)
+	if f.TaskID != "" {
+		cardsSQL = strings.Replace(cardsSQL, "r.first_seen_at,", "(select min(seen) from resource_links where resource_id=r.id),", 1)
+	}
+	rows, err := tx.Query(ctx, prefix+cardsSQL, args...)
 	if err != nil {
 		return nil, err
 	}
 	res.Cards, err = scanCards(rows)
+	for i := range res.Cards {
+		res.Cards[i].Round = f.TaskID != ""
+	}
+	if err == nil {
+		err = rows.Err()
+	}
 	return res, err
 }
 

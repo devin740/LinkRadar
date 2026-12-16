@@ -129,7 +129,7 @@ ${c_ok}${c_b}LinkRadar is running.${c_0}
 
   Site    http://$ip:$PORT/
   Admin   http://$ip:$PORT/admin
-          user ${c_b}admin${c_0} / password ${c_b}linkradar${c_0}  — you will be asked to change it at first login
+          admin / see LR_ADMIN_PASSWORD in .env for the first login
 
   Collection starts by itself; the first resources appear within minutes.
 

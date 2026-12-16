@@ -56,7 +56,7 @@ func (*NativeDHT) Discover(ctx context.Context, env *Env, mode string, raw json.
 		res.ZeroReason = ZeroNoUpdates
 		if stat.Replies == 0 {
 			res.ZeroReason = ZeroNetwork
-			return res, &fetch.Error{Kind: fetch.KindNetwork, Err: fmt.Errorf("DHT bootstrap: no valid replies to %d UDP requests (%d datagrams received)", stat.Queries, stat.Datagrams)}
+			return res, &fetch.Error{Kind: fetch.KindNetwork, Err: fmt.Errorf("DHT bootstrap: no valid replies to %d UDP requests (%d datagrams received, %d send errors)", stat.Queries, stat.Datagrams, stat.SendErrors)}
 		}
 	}
 	now := time.Now().UTC()

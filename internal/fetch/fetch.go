@@ -449,6 +449,23 @@ func DetectChallenge(body []byte) bool {
 	return false
 }
 
+type observeKey struct{}
+
+func Observe(ctx context.Context, fn func(string, error)) context.Context {
+	return context.WithValue(ctx, observeKey{}, fn)
+}
+
+type observedTransport struct {
+	http.RoundTripper
+	observe func(string, error)
+}
+
+func (t observedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := t.RoundTripper.RoundTrip(r)
+	t.observe(r.URL.Hostname(), err)
+	return resp, err
+}
+
 func (f *Fetcher) Do(ctx context.Context, raw string, opt Options) (*Response, error) {
 	u, err := f.ValidateURL(raw, opt.AllowedHosts)
 	if err != nil {
@@ -491,6 +508,9 @@ func (f *Fetcher) Do(ctx context.Context, raw string, opt Options) (*Response, e
 		}
 	}
 	client := *f.client
+	if obs, ok := ctx.Value(observeKey{}).(func(string, error)); ok {
+		client.Transport = observedTransport{client.Transport, obs}
+	}
 	redirects := 0
 	client.CheckRedirect = func(r *http.Request, via []*http.Request) error {
 		redirects++

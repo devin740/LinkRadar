@@ -24,7 +24,11 @@ func (rt *Runtime) handleClassifyModel(ctx context.Context, j *jobs.Job) (Outcom
 	var p struct {
 		ResourceID int64 `json:"resource_id"`
 	}
-	_ = json.Unmarshal(j.Payload, &p)
+	if len(j.Payload) > 0 {
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return Outcome{}, err
+		}
+	}
 	var title, desc, cat string
 	var locks []string
 	var metaRaw []byte
@@ -125,10 +129,15 @@ func nonNil(s []string) []string {
 
 func (rt *Runtime) handleReclassify(ctx context.Context, j *jobs.Job) (Outcome, error) {
 	var p struct {
+		Target  string  `json:"target"`
 		AfterID int64   `json:"after_id"`
 		IDs     []int64 `json:"ids"`
 	}
-	_ = json.Unmarshal(j.Payload, &p)
+	if len(j.Payload) > 0 {
+		if err := json.Unmarshal(j.Payload, &p); err != nil {
+			return Outcome{}, err
+		}
+	}
 	if err := rt.Pipeline.ReloadRules(ctx); err != nil {
 		return Outcome{}, &HandlerError{Err: err, Retryable: true}
 	}
@@ -139,26 +148,50 @@ func (rt *Runtime) handleReclassify(ctx context.Context, j *jobs.Job) (Outcome, 
 			return Outcome{}, &HandlerError{Err: err, Retryable: true}
 		}
 	}
-	var ids []int64
-	if len(p.IDs) > 0 {
-		ids = p.IDs
-	} else {
-		rows, err := rt.Pool.Query(ctx, `SELECT id FROM resources WHERE id > $1 AND status <> 'merged' ORDER BY id LIMIT 500`, p.AfterID)
-		if err != nil {
-			return Outcome{}, &HandlerError{Err: err, Retryable: true}
-		}
-		ids, err = pgx.CollectRows(rows, pgx.RowTo[int64])
-		if err != nil {
-			return Outcome{}, &HandlerError{Err: err, Retryable: true}
-		}
+	v := eng.Version()
+	full := len(p.IDs) == 0
+	if full && p.Target != "" && p.Target != v {
+		return Outcome{}, nil
 	}
-	changed := 0
-	for _, id := range ids {
-		err := pgx.BeginFunc(ctx, rt.Pool, func(tx pgx.Tx) error {
-			var title, desc string
+	var processed, changed, locked int
+	err := pgx.BeginFunc(ctx, rt.Pool, func(tx pgx.Tx) error {
+		ids := p.IDs
+		var cursor, ceiling int64
+		if full {
+			if p.Target == "" {
+				if _, err := tx.Exec(ctx, `INSERT INTO classifier_progress(target,ceiling) SELECT $1,coalesce(max(id),0) FROM resources ON CONFLICT(singleton) DO UPDATE SET cursor_id=0,ceiling=excluded.ceiling,processed=0,changed=0,locked=0,failures=0,completed_at=null WHERE classifier_progress.target=excluded.target AND classifier_progress.completed_at IS NOT NULL`, v); err != nil {
+					return err
+				}
+			}
+			err := tx.QueryRow(ctx, `SELECT cursor_id,ceiling FROM classifier_progress WHERE target=$1 AND completed_at IS NULL FOR UPDATE`, v).Scan(&cursor, &ceiling)
+			if err == pgx.ErrNoRows {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if p.Target != "" && cursor != p.AfterID {
+				return nil
+			}
+			rows, err := tx.Query(ctx, `SELECT id FROM resources WHERE id>$1 AND id<=$2 ORDER BY id LIMIT 500`, cursor, ceiling)
+			if err != nil {
+				return err
+			}
+			ids, err = pgx.CollectRows(rows, pgx.RowTo[int64])
+			if err != nil {
+				return err
+			}
+		}
+		for _, id := range ids {
+			cursor = id
+			var old, title, desc string
+			var tags []string
 			var locks []string
 			var metaRaw []byte
-			if err := tx.QueryRow(ctx, `SELECT title, description, manual_locks, meta FROM resources WHERE id=$1 FOR UPDATE`, id).Scan(&title, &desc, &locks, &metaRaw); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT title, description, manual_locks, meta,category,tags FROM resources WHERE id=$1 AND status<>'merged' FOR UPDATE`, id).Scan(&title, &desc, &locks, &metaRaw, &old, &tags); err != nil {
+				if err == pgx.ErrNoRows {
+					continue
+				}
 				return err
 			}
 			var meta ingest.Meta
@@ -179,24 +212,47 @@ func (rt *Runtime) handleReclassify(ctx context.Context, j *jobs.Job) (Outcome, 
 			if err != nil {
 				return err
 			}
-			changed++
-			return ingest.UpdateSearchVector(ctx, tx, id)
-		})
-		if err != nil {
-			return Outcome{}, &HandlerError{Err: err, Retryable: true}
+
+			if lockCat || lockTags {
+				locked++
+			}
+			var diff bool
+			if err := tx.QueryRow(ctx, `select category<>$2 or tags is distinct from $3::text[] from resources where id=$1`, id, old, tags).Scan(&diff); err != nil {
+				return err
+			}
+			if diff {
+				changed++
+			}
+			processed++
+			if err := ingest.UpdateSearchVector(ctx, tx, id); err != nil {
+				return err
+			}
 		}
-	}
-	if len(p.IDs) == 0 && len(ids) == 500 {
-		after := ids[len(ids)-1]
-		_, _, err := jobs.Enqueue(ctx, rt.Pool, jobs.Spec{
-			Kind: "reclassify", Lane: jobs.LaneMaintenance, Payload: map[string]int64{"after_id": after},
-			DedupeKey: fmt.Sprintf("reclassify:%s:%d", eng.Version(), after),
-		})
-		if err != nil {
-			return Outcome{}, &HandlerError{Err: err, Retryable: true}
+		if err := fenceJob(ctx, tx, j); err != nil {
+			return err
 		}
+		if !full {
+			return nil
+		}
+		if len(ids) < 500 {
+			cursor = ceiling
+		}
+		if _, err := tx.Exec(ctx, `UPDATE classifier_progress SET cursor_id=$1,processed=processed+$2,changed=changed+$3,locked=locked+$4,completed_at=CASE WHEN ceiling<=$1 THEN now() END WHERE target=$5`, cursor, processed, changed, locked, v); err != nil {
+			return err
+		}
+		if cursor < ceiling {
+			return queueClassification(ctx, tx, v)
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO settings(key,value) VALUES('classifier_version',to_jsonb($1::text)) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, v)
+		return err
+	})
+	if err != nil {
+		if full {
+			_, _ = rt.Pool.Exec(ctx, `update classifier_progress set failures=failures+1 where target=$1 and completed_at is null`, v)
+		}
+		return Outcome{}, &HandlerError{Err: err, Retryable: true}
 	}
-	return Outcome{State: "succeeded", Result: map[string]int{"processed": changed}}, nil
+	return Outcome{State: "succeeded", Result: map[string]int{"processed": processed, "changed": changed, "locked": locked}}, nil
 }
 
 // backfillNameKeys refreshes missing and obsolete work keys before voting.
@@ -269,7 +325,11 @@ func (rt *Runtime) handleRetention(ctx context.Context, j *jobs.Job) (Outcome, e
 		{"jobs_failed", `DELETE FROM jobs WHERE state IN ('failed','dead') AND finished_at < now() - interval '30 days'`, nil},
 		{"raw_samples", `DELETE FROM raw_samples WHERE id NOT IN (SELECT id FROM raw_samples ORDER BY captured_at DESC LIMIT $1)`, []any{rt.Cfg.RawSampleMaxRows}},
 		{"staged_done", `DELETE FROM staged_items WHERE state='done' AND processed_at < now() - interval '3 days'`, nil},
-		{"search_tasks", `DELETE FROM search_tasks WHERE expires_at < now() - interval '1 day'`, nil},
+		{"search_buckets", `DELETE FROM search_buckets WHERE bucket<now()-interval '8 days'`, nil},
+		{"hot_minutes", `DELETE FROM hot_minutes WHERE bucket<now()-interval '7 days'`, nil},
+		{"search_exits", `DELETE FROM search_exits WHERE checked<now()-interval '1 day'`, nil},
+		{"offline_intents", `DELETE FROM offline_intents WHERE nonce IN (SELECT nonce FROM offline_intents WHERE expires_at < now() ORDER BY expires_at LIMIT 500 FOR UPDATE SKIP LOCKED)`, nil},
+		{"search_tasks", `DELETE FROM search_tasks WHERE id IN (SELECT id FROM search_tasks WHERE expires_at < now() ORDER BY expires_at LIMIT 500 FOR UPDATE SKIP LOCKED)`, nil},
 		{"rate_counters", `DELETE FROM rate_counters WHERE window_start < now() - interval '2 hours'`, nil},
 		{"sessions", `DELETE FROM sessions WHERE expires_at < now()`, nil},
 		{"check_records", `DELETE FROM check_records WHERE checked_at < now() - interval '180 days'`, nil},
@@ -279,11 +339,16 @@ func (rt *Runtime) handleRetention(ctx context.Context, j *jobs.Job) (Outcome, e
 	}
 	out := map[string]int64{}
 	for _, s := range stmts {
-		tag, err := rt.Pool.Exec(ctx, s.sql, s.args...)
-		if err != nil {
-			return Outcome{}, &HandlerError{Err: fmt.Errorf("%s: %w", s.name, err), Retryable: true}
+		for range 20 {
+			tag, err := rt.Pool.Exec(ctx, s.sql, s.args...)
+			if err != nil {
+				return Outcome{}, &HandlerError{Err: fmt.Errorf("%s: %w", s.name, err), Retryable: true}
+			}
+			out[s.name] += tag.RowsAffected()
+			if (s.name != "search_tasks" && s.name != "offline_intents") || tag.RowsAffected() < 500 {
+				break
+			}
 		}
-		out[s.name] = tag.RowsAffected()
 	}
 	return Outcome{State: "succeeded", Result: out}, nil
 }

@@ -2,13 +2,52 @@
 
 2026-12-16 · 本地开发验证 · 首次对比基线 `901d7bd`
 
-## 先看实际产出
+## 国际入口与轮换
+
+2026-12-16 首版快照含 **830 个固定入口**与 **36,540 个轮换主机名**。固定入口包括本次从东京对 137 个候选网址做 HTTPS HEAD 检查后选出的 52 个新增页面，覆盖 [eMule](https://www.emule-project.net/download/)、[Wikisource 语言目录](https://wikisource.org/wiki/Wikisource:Languages)、[OpenSLR](https://www.openslr.org/resources.php)、[SuperTuxKart](https://supertuxkart.net/Download) 等。HEAD 成功仅说明当时可以连接。
+
+[轮换清单](../internal/crawler/domains.txt) 只保存主机名，过滤非 HTTPS、非标准端口、IP、登录凭据、短链和已知不可抓取的网盘端点，合并 www 别名并去掉固定入口中的重复主机。清单来源按去重后的新增量统计。
+
+| 来源与署名 | 主机名 | 选取方式 |
+| --- | ---: | --- |
+| [Dateno Data Portals Registry](https://github.com/datenoio/dataportals-registry) 及贡献者，按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 使用与整理 | 33,688 | 标记活跃、仅开放访问、接口未标记停用的目录 |
+| [Ebook Foundation 和 Free Programming Books 贡献者](https://github.com/EbookFoundation/free-programming-books)，按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 使用与整理 | 2,491 | 多语种书籍、课程、播客与学习资料的链接 |
+| [Arch Linux 公共镜像状态](https://archlinux.org/mirrors/status/) | 361 | 活跃、有同步记录且检查成功率至少 98% 的 HTTPS 镜像 |
+
+清单按主机名摘要排序，分为 168 个小时批次，加入多语种入口后每小时选择 218 或 219 个入口。持续调度一周可轮到整份清单。相同小时内重启仍使用同一批次。已排队、正在抓取或最近一天访问过的页面跳过。关闭内置种子后只注入自定义入口。过滤、站点限速、robots.txt、深度限制和排队预算继续生效。多个主机可能对应同一网站，不能用入口数代替可达站点数或资源数。
+
+网站语言优先读取 HTML 和区域元数据。缺少标注时，正文样本至少含 48 个字母或文字字符才交给 [whatlanggo](https://github.com/abadojack/whatlanggo) 在本地推断，低置信度留空。识别下载按钮、翻页和资源类别使用独立词表，语种覆盖不同。队列接近满载时，每个尚未产出资源的新站入口最多借用两个空余位置追踪明确的下载目标。磁力网络仍由原生 DHT 独立采集。
+
+### 更新快照
+
+维护者可在项目根目录执行以下命令。运行中的服务不会自动信任上游清单变更。更新后检查域名差异、统计和来源条款，再构建发布。
+
+```sh
+set -eu
+work=$(mktemp -d)
+curl -fLsS https://archlinux.org/mirrors/status/json/ -o "$work/arch"
+curl -fLsS https://codeload.github.com/EbookFoundation/free-programming-books/tar.gz/refs/heads/main -o "$work/books.tar.gz"
+curl -fLsS https://raw.githubusercontent.com/datenoio/dataportals-registry/main/data/datasets/catalogs.jsonl.zst -o "$work/catalog.zst"
+zstd -dc "$work/catalog.zst" > "$work/catalog"
+python3 scripts/refresh-seeds.py "$work"
+go test ./internal/crawler -run 'InternationalRotation|ResourceDirectories' -v
+```
+
+## 多语种入口增补
+
+当前内置 870 个固定入口、36,700 个轮换入口。2026-12-16 从东京检查 200 个候选 URL，91 个直接返回 HTTP 200，去除已有地址后加入 40 个固定入口。HEAD 成功只表示当时有响应。实际抓取仍检查 robots、排除规则和站点预算。
+
+另从 Wikimedia 的 [Wikisource](https://noc.wikimedia.org/conf/dblists/wikisource.dblist)、[Wikibooks](https://noc.wikimedia.org/conf/dblists/wikibooks.dblist)、[Wikiversity](https://noc.wikimedia.org/conf/dblists/wikiversity.dblist) 项目列表扣除[已关闭项目](https://noc.wikimedia.org/conf/dblists/closed.dblist)、非语言入口及重复地址，将 160 个语言版网址存入 `internal/crawler/learning.txt`。列表按周分时加入，不按服务器所在地区限制。它们未逐站验证。地区及语言版数量不能用作成功采集语言数。
+
+页面语言保存在新采集资源的 `meta.page_language` 中，表示来源页面标记或文本推断。它不代表文件的配音或字幕。公开状态页按采集方式汇总，单个引擎明细保留在后台。公开搜索任务响应的 `progress` 返回 `completed` 和 `total` 计数，`sources` 为完成比例。
+
+## 早期采集基线
 
 这次通过局域网只读查看了旧实例的状态。观测时资源库有 79,926 条资源、135,083 条链接、17 个已启用来源。状态页显示成功访问的 1,370 个网站中，83 个产出过资源链接。接口与页面有各自的缓存。网站按主域归并，一家站也可以同时有列表、订阅和搜索入口。
 
-默认内置 778 个去重网址，所有地区使用相同的发现流程。可在采集设置中关闭内置种子、补充自己的网址或排除域名。网络代理在系统设置中配置。原生 DHT 使用独立队列，不依赖网页种子。
+默认内置 37,570 个去重网址，所有地区使用相同的发现流程。可在采集设置中关闭内置种子、补充自己的网址或排除域名。网络代理在系统设置中配置。原生 DHT 使用独立队列，不依赖网页种子。
 
-本轮将原来单独开关内的 27 个独有网址合并到默认列表，并在东京测试机对 169 个新增候选入口发起 HTTPS HEAD 请求，从成功响应中选用 [96 个入口](../internal/crawler/seeds.go)。它们包括 [NetBSD 镜像](https://www.netbsd.org/mirrors/torrents/)、[Academic Torrents 数据集](https://academictorrents.com/collections.php)、[日本国立国会图书馆](https://www.ndl.go.jp/dlib/standards/opendataset) 和 [Blender 开放影片](https://orange.blender.org/download/)。响应成功仅代表测试时可连接。实际入队和读取仍遵守 robots.txt、站点访问间隔与排除规则。
+此前将原来单独开关内的 27 个独有网址合并到默认列表，并在东京测试机对 169 个新增候选入口发起 HTTPS HEAD 请求，从成功响应中选用 [96 个入口](../internal/crawler/seeds.go)。它们包括 [NetBSD 镜像](https://www.netbsd.org/mirrors/torrents/)、[Academic Torrents 数据集](https://academictorrents.com/collections.php)、[日本国立国会图书馆](https://www.ndl.go.jp/dlib/standards/opendataset) 和 [Blender 开放影片](https://orange.blender.org/download/)。响应成功仅代表测试时可连接。实际入队和读取仍遵守 robots.txt、站点访问间隔与排除规则。
 
 此前开发机抽查了 296 个候选网址。先检查 robots.txt，再读取允许访问的网页。网络错误或超时时部分网址通过开发机已有网络配置复核。156 个网址返回了至少 4 个可跟进的网址或至少 1 个资源链接。复核标题和已有采集器后，排除了登录页、异常页和已有专用采集器处理的两个入口。按用途分组的清单见 [resourceDirectories](../internal/crawler/seeds.go)。
 

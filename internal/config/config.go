@@ -50,6 +50,7 @@ type Config struct {
 	LLMBaseURL      string
 	LLMTimeout      time.Duration
 	LLMDailyBudget  int
+	PrivateMode     bool
 	BootstrapAdmin  string
 	BootstrapPasswd string
 }
@@ -135,6 +136,7 @@ func Load() (*Config, error) {
 		LLMBaseURL:            strings.TrimRight(env("LLM_BASE_URL", ""), "/"),
 		LLMTimeout:            envDur("LLM_TIMEOUT", 20*time.Second),
 		LLMDailyBudget:        envInt("LLM_DAILY_BUDGET", 200),
+		PrivateMode:           envBool("LR_PRIVATE_MODE", false),
 		BootstrapAdmin:        env("LR_ADMIN_USER", ""),
 		BootstrapPasswd:       env("LR_ADMIN_PASSWORD", ""),
 	}

@@ -18,7 +18,6 @@ type pageTarget struct {
 
 var nextPath = regexp.MustCompile("(?i)(?:/page/|/index[_-])([0-9]{1,5})(?:/|[.]html?)?$")
 var listNoise = regexp.MustCompile("(?i)^/(?:bookmark|wp-content|author|users?|profile|favorites?|cdn-cgi|member|comments?|out|go|redirect|share|download/count)(?:[./]|$)|[?&](?:developers|publishers|order_by|sort_by|share_url|reply|redirect_uri)=")
-var resourceText = regexp.MustCompile("(?i)下载|磁[力链]|网盘|云盘|资源|合集|[0-9]{3,4}p|download|torrent|release|dataset|ebook|epub|软件|开源|分享")
 
 func pageNumber(u *url.URL) int {
 	q := u.Query()
@@ -40,9 +39,12 @@ func scorePage(it item, u *url.URL, a *goquery.Selection, prio func(int) int) pa
 		return t
 	}
 	label := strings.TrimSpace(a.Text())
+	if label == "" {
+		label = strings.TrimSpace(a.AttrOr("aria-label", a.AttrOr("title", "")))
+	}
 	if n := pageNumber(u); n > 1 && n <= 1000 {
 		from, err := url.Parse(it.URL)
-		explicit := strings.Contains(a.AttrOr("rel", ""), "next") || strings.Contains(label, "下一页") || strings.EqualFold(label, "next")
+		explicit := strings.Contains(a.AttrOr("rel", ""), "next") || nextLabel.MatchString(strings.Trim(label, " ‹›«»<>←→"))
 		if err == nil && n == pageNumber(from)+1 && (explicit || nextPath.MatchString(u.Path) || u.Path == from.Path && u.Query().Get("p") == "") {
 			// A sequential next page is a sibling, leaving depth for its
 			// detail links. The site budget and the page ceiling still apply.
@@ -64,7 +66,7 @@ func linkRelevance(u *url.URL, a *goquery.Selection) int {
 			break
 		}
 	}
-	if resourceText.MatchString(a.Text()) || resourceText.MatchString(a.AttrOr("title", "")) {
+	if downloadTarget(u, a) {
 		score += 9
 	}
 	if a.Closest("article,main,h2,h3,.entry-title,.post-title").Length() > 0 {

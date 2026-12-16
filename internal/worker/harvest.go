@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"log/slog"
+	"strings"
 
 	"github.com/devin740/LinkRadar/internal/textsearch"
 )
@@ -32,17 +33,24 @@ func (rt *Runtime) seedHarvestTopics(ctx context.Context) {
 	}
 }
 
-func topicKey(kw string) string { return textsearch.Normalize(kw) }
+func topicKey(kw string) string { return strings.Join(strings.Fields(textsearch.Normalize(kw)), " ") }
 
 // refreshHarvestTopics adds new hot searches and names of newly collected works.
 func (rt *Runtime) refreshHarvestTopics(ctx context.Context, manual []string) {
+	var keys = []string{}
+	for _, kw := range manual {
+		keys = append(keys, topicKey(kw))
+	}
+	_, _ = rt.Pool.Exec(ctx, `DELETE FROM harvest_topics WHERE origin='manual' AND prior_origin IS NULL AND NOT(query_key=ANY($1))`, keys)
+	_, _ = rt.Pool.Exec(ctx, `UPDATE harvest_topics SET origin=prior_origin,prior_origin=null WHERE origin='manual' AND prior_origin IS NOT NULL AND NOT(query_key=ANY($1))`, keys)
 	for _, kw := range manual {
 		_, _ = rt.Pool.Exec(ctx, `INSERT INTO harvest_topics (query_key, keyword, origin) VALUES ($1,$2,'manual')
-			ON CONFLICT (query_key) DO UPDATE SET origin='manual', enabled=true`, topicKey(kw), kw)
+			ON CONFLICT (query_key) DO UPDATE SET prior_origin=case when harvest_topics.origin='manual' then harvest_topics.prior_origin else harvest_topics.origin end,origin='manual', enabled=true`, topicKey(kw), kw)
 	}
-	_, _ = rt.Pool.Exec(ctx, `INSERT INTO harvest_topics (query_key, keyword, origin)
-		SELECT query_key, keyword, 'hot' FROM search_queries WHERE last_at > now() - interval '7 days' AND char_length(keyword) BETWEEN 2 AND 30
-		ORDER BY count DESC, last_at DESC LIMIT 100 ON CONFLICT DO NOTHING`)
+	st := rt.Settings.Get(ctx)
+	if st.ReuseSearches && st.ShowHotSearches {
+		_, _ = rt.Pool.Exec(ctx, `INSERT INTO harvest_topics(query_key,keyword,origin) SELECT query_key,keyword,'hot' FROM recent_hot ORDER BY uses DESC,last_seen DESC LIMIT 100 ON CONFLICT DO NOTHING`)
+	}
 	rows, err := rt.Pool.Query(ctx, `SELECT title FROM resources WHERE created_at > now() - interval '3 days' AND status='published'
 		AND origin_source NOT LIKE 'search-%' AND origin_source NOT IN ('dht','native-dht')
 		AND category IN (SELECT slug FROM categories WHERE coalesce(parent,slug) IN ('video','software','course','book','game','music','comic','dataset'))
@@ -81,12 +89,17 @@ func (rt *Runtime) pickHarvestTopics(ctx context.Context, n int, manual []string
 	}
 	var out []string
 	seen := map[string]bool{}
+	st := rt.Settings.Get(ctx)
 	for _, q := range quota {
+		if q.origins[0] == "hot" && (!st.ShowHotSearches || !st.ReuseSearches) {
+			continue
+		}
 		want := min(q.n, n-len(out))
 		if want <= 0 {
 			break
 		}
-		rows, err := rt.Pool.Query(ctx, `SELECT query_key, keyword FROM harvest_topics WHERE enabled AND origin = ANY($1)
+		rows, err := rt.Pool.Query(ctx, `SELECT query_key, keyword FROM harvest_topics WHERE enabled AND origin = ANY($1) AND (claimed_until IS NULL OR claimed_until<now())
+ AND (origin<>'hot' OR query_key IN (SELECT query_key FROM recent_hot))
 			AND (last_at IS NULL OR last_at < now() - interval '`+q.due+`')
 			ORDER BY (origin='manual') DESC, last_at NULLS FIRST, created_at DESC LIMIT $2`, q.origins, want)
 		if err != nil {
@@ -101,13 +114,19 @@ func (rt *Runtime) pickHarvestTopics(ctx context.Context, n int, manual []string
 		}
 		rows.Close()
 	}
-	// claim them now so an overlapping run does not pick the same words
+	var claimed []string
 	for _, kw := range out {
-		_, _ = rt.Pool.Exec(ctx, `UPDATE harvest_topics SET last_at=now(), runs=runs+1 WHERE query_key=$1`, topicKey(kw))
+		tag, e := rt.Pool.Exec(ctx, `UPDATE harvest_topics SET claimed_until=now()+interval '15 minutes' WHERE query_key=$1 AND (claimed_until IS NULL OR claimed_until<now())`, topicKey(kw))
+		if e != nil {
+			return nil, e
+		}
+		if tag.RowsAffected() == 1 {
+			claimed = append(claimed, kw)
+		}
 	}
-	return out, nil
+	return claimed, nil
 }
 
 func (rt *Runtime) harvestDone(ctx context.Context, kw string, found int) {
-	_, _ = rt.Pool.Exec(ctx, `UPDATE harvest_topics SET last_found=$2, total_found=total_found+$2 WHERE query_key=$1`, topicKey(kw), found)
+	_, _ = rt.Pool.Exec(ctx, `UPDATE harvest_topics SET claimed_until=null,runs=runs+1,last_at=now(),last_found=$2, total_found=total_found+$2 WHERE query_key=$1`, topicKey(kw), found)
 }

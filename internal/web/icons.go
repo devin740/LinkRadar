@@ -114,11 +114,15 @@ func (s *Server) handleIcon(w http.ResponseWriter, r *http.Request) {
 	})
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if len(entry.body) == 0 {
-		w.Header().Set("Cache-Control", "public, max-age=300")
+		if !s.Cfg.PrivateMode {
+			w.Header().Set("Cache-Control", "public, max-age=300")
+		}
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	w.Header().Set("Cache-Control", "public, max-age=86400")
+	if !s.Cfg.PrivateMode {
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+	}
 	w.Header().Set("Content-Type", entry.mime)
 	w.Write(entry.body)
 }

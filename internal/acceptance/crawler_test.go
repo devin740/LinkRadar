@@ -148,7 +148,7 @@ func TestAdultContentToggle(t *testing.T) {
 		t.Helper()
 		s, _ := web.New(pool, testConfig(t))
 		h := s.Handler()
-		for _, path := range []string{"/search?q=" + "成人影片", "/", fmt.Sprintf("/r/%d", r.ResourceID)} {
+		for _, path := range []string{"/api/v1/resources?q=" + "成人影片", "/", fmt.Sprintf("/r/%d", r.ResourceID)} {
 			req := httptest.NewRequest("GET", path, nil)
 			req.Header.Set("X-LR-Partial", "1")
 			rec := httptest.NewRecorder()

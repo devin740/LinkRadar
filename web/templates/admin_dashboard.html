@@ -7,6 +7,9 @@
   <span class="small faint" data-live-age data-ts="{{$o.GeneratedAt.Unix}}">数据更新于 {{datetime $o.GeneratedAt}}</span>
 </div>
 
+<p class="muted">{{if .Migrated}}数据库迁移完成{{else}}请检查迁移状态{{end}} ·
+{{if not .Known}}搜索来源未知{{else if not .Settings.OnlineSearchEnabled}}在线搜索已关闭{{else if not .Engines}}<a href="/admin/sources">请启用来源或检查冷却状态</a>{{else if not $o.WorkersAlive}}等待 Worker 上线{{else}}可调度搜索来源 {{.Engines}} · <a href="/search">试搜</a>{{end}}
+{{if not $o.Resources}} · 暂无已发布资源，<a href="/admin/sources">检查首批采集</a>{{end}}</p>
 <div class="overall lvl-{{$o.Level}}">
   <span class="overall-symbol">{{template "icon-pulse"}}</span>
   <div>

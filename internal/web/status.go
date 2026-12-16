@@ -7,7 +7,7 @@ import (
 	"github.com/devin740/LinkRadar/internal/i18n"
 	"github.com/devin740/LinkRadar/internal/metrics"
 	"net/http"
-	"slices"
+
 	"strings"
 	"time"
 )
@@ -39,6 +39,13 @@ func (s *Server) handleStatusPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	oc := *o
+	oc.Sources = publicSources(o.Sources)
+	oc.SiteSources = nil
+	for _, site := range o.SiteSources {
+		if !searchHosts[site.Key] {
+			oc.SiteSources = append(oc.SiteSources, site)
+		}
+	}
 	oc.Detail = s.detail(ctx)
 	lang, _ := langOf(r)
 	s.render(w, r, "status", "运行状态", struct {
@@ -71,7 +78,7 @@ func (s *Server) handleStatusAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	lang, _ := langOf(r)
 	var srcs []src
-	for _, x := range o.Sources {
+	for _, x := range publicSources(o.Sources) {
 		if x.Enabled {
 			srcs = append(srcs, src{i18n.T(lang, x.Name), x.Level, i18n.T(lang, x.LevelText), x.LastSuccess, x.Created24h})
 		}
@@ -94,25 +101,12 @@ func (s *Server) handleStatusAPI(w http.ResponseWriter, r *http.Request) {
 
 // ---------------- search statistics ----------------
 
-func (s *Server) recordSearch(ctx context.Context, q string, results int) {
-	key := queryKey(q)
-	if key == "" || len([]rune(key)) > 40 {
-		return
-	}
-	_, _ = s.Pool.Exec(ctx, `INSERT INTO search_queries (query_key, keyword, last_results) VALUES ($1,$2,$3)
-		ON CONFLICT (query_key) DO UPDATE SET count = search_queries.count + 1, last_results = $3, last_at = now(), keyword = $2`, key, strings.TrimSpace(q), results)
-	if results > 0 && !slices.Contains(s.hotSearches(ctx, 12), strings.TrimSpace(q)) {
-		s.invalidate("hot:") // a term that may now be hot: refresh the list
-	}
-}
-
 // hotSearches: most searched terms of the last 7 days that returned results.
 func (s *Server) hotSearchesDB(ctx context.Context, n int) []string {
 	if !s.st(ctx).ShowHotSearches {
 		return nil
 	}
-	rows, err := s.Pool.Query(ctx, `SELECT keyword FROM search_queries WHERE last_at > now() - interval '7 days' AND last_results > 0
-		ORDER BY count DESC, last_at DESC LIMIT $1`, n)
+	rows, err := s.Pool.Query(ctx, `SELECT keyword FROM recent_hot ORDER BY uses DESC,last_seen DESC LIMIT $1`, n)
 	if err != nil {
 		return nil
 	}

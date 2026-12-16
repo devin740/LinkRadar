@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/devin740/LinkRadar/internal/jobs"
+	"github.com/jackc/pgx/v5"
 	"strings"
 	"sync"
 	"time"
@@ -74,7 +76,11 @@ func (rt *Runtime) netsearchIngest(ctx context.Context, kw string, engines []net
 				}
 			}
 		}
-		rt.recordEngineRun(e, kw, started, rep, len(cands), links, agg, o.New)
+		bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Second)
+		defer cancel()
+		if err := pgx.BeginFunc(bg, rt.Pool, func(tx pgx.Tx) error { return recordEngineRun(bg, tx, started, rep, len(cands), links, agg, o.New) }); err != nil {
+			o.Report.Error = "storage"
+		}
 		mu.Lock()
 		outs = append(outs, o)
 		mu.Unlock()
@@ -85,9 +91,8 @@ func (rt *Runtime) netsearchIngest(ctx context.Context, kw string, engines []net
 	return outs
 }
 
-func (rt *Runtime) recordEngineRun(e netsearch.Engine, kw string, started time.Time, rep netsearch.EngineReport, cands, links int, agg map[string]int, newLinks int) {
-	bg := context.Background()
-	src := netsearch.SourceID(e.ID())
+func recordEngineRun(bg context.Context, db jobs.Querier, started time.Time, rep netsearch.EngineReport, cands, links int, agg map[string]int, newLinks int) error {
+	src := netsearch.SourceID(rep.Engine)
 	status, zero := "completed", ""
 	if rep.Error != "" {
 		status, zero = "failed", sources.ZeroNetwork
@@ -103,20 +108,24 @@ func (rt *Runtime) recordEngineRun(e netsearch.Engine, kw string, started time.T
 	} else if cands == 0 {
 		status, zero = "no_updates", sources.ZeroNoUpdates
 	}
-	stats, _ := json.Marshal(map[string]any{"requests": 1, "candidates": cands, "links": links, "created": agg["created"], "updated": agg["updated"],
-		"unchanged": agg["unchanged"], "new_links": newLinks, "took_ms": int64(rep.Took), "notes": []string{fmt.Sprintf("关键词「%s」%d 条，%d ms", kw, rep.Hits, int64(rep.Took))}})
-	_, _ = rt.Pool.Exec(bg, `INSERT INTO crawl_runs (source_id, mode, status, zero_reason, stats, error, started_at, finished_at)
+	stats, _ := json.Marshal(map[string]any{"requests": rep.Requests, "raw_hits": rep.Raw, "candidates": cands, "links": links, "created": agg["created"], "updated": agg["updated"],
+		"rejected": agg["rejected"], "unchanged": agg["unchanged"], "new_links": newLinks, "took_ms": int64(rep.Took), "notes": []string{fmt.Sprintf("%d 条，%d ms", rep.Hits, int64(rep.Took))}})
+	_, err := db.Exec(bg, `INSERT INTO crawl_runs (source_id, mode, status, zero_reason, stats, error, started_at, finished_at)
 		VALUES ($1,'search',$2,$3,$4,$5,$6,now())`, src, status, zero, stats, rep.Error, started)
+	if err != nil {
+		return err
+	}
 	if status == "failed" {
 		// Restrictions rest immediately. Other failures rest after three attempts: the engine rests (doubling, up to a day) like any source
-		_, _ = rt.Pool.Exec(bg, `UPDATE sources SET consecutive_failures=consecutive_failures+1, last_error=$2, last_error_kind=$3, last_run_at=now(),
+		_, err = db.Exec(bg, `UPDATE sources SET consecutive_failures=consecutive_failures+1, last_error=$2, last_error_kind=$3, last_run_at=now(),
 			status = CASE WHEN $4 OR consecutive_failures+1 >= 3 THEN 'cooldown' ELSE 'degraded' END,
 			cooldown_until = CASE WHEN $4 OR consecutive_failures+1 >= 3 THEN now() + least(cooldown_seconds * power(2, greatest(0,least(consecutive_failures-2, 6))), 86400) * interval '1 second' ELSE cooldown_until END,
 			updated_at=now() WHERE id=$1`, src, rep.Error, zero, zero == sources.ZeroRestricted || zero == sources.ZeroRateLimited)
-		return
+		return err
 	}
-	_, _ = rt.Pool.Exec(bg, `UPDATE sources SET status='ok', consecutive_failures=0, last_error='', last_error_kind='', last_run_at=now(), last_success_at=now(),
+	_, err = db.Exec(bg, `UPDATE sources SET status='ok', consecutive_failures=0, last_error='', last_error_kind='', last_run_at=now(), last_success_at=now(),
 		cooldown_until=NULL, updated_at=now() WHERE id=$1`, src)
+	return err
 }
 
 // ---------------- keyword harvesting through the aggregate search ----------------
@@ -176,12 +185,18 @@ func (a *harvestAdapter) Discover(ctx context.Context, env *sources.Env, mode st
 			}
 		}
 		a.rt.harvestDone(ctx, kw, found)
-		res.Stats.Requests += len(outs)
+		for _, o := range outs {
+			res.Stats.Requests += o.Report.Requests
+		}
+		if failed == len(outs) && failed > 0 {
+			res.Partial = true
+			res.ZeroReason = sources.ZeroNetwork
+		}
 		res.Stats.Candidates += found
 		res.Stats.NewItems += newLinks
-		res.Notes = append(res.Notes, fmt.Sprintf("关键词「%s」：%d 个引擎，%d 条结果，新链接 %d，失败引擎 %d", kw, len(outs), found, newLinks, failed))
+		res.Notes = append(res.Notes, fmt.Sprintf("%d 个引擎，%d 条结果，新链接 %d，失败引擎 %d", len(outs), found, newLinks, failed))
 	}
-	if res.Stats.Candidates == 0 {
+	if res.Stats.Candidates == 0 && res.ZeroReason == "" {
 		res.ZeroReason = sources.ZeroNoUpdates
 	}
 	return res, nil

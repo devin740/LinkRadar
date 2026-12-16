@@ -34,6 +34,7 @@ import (
 const Version = version.Version
 
 type Runtime struct {
+	Probe     func(context.Context) string
 	Pool      *pgxpool.Pool
 	Cfg       *config.Config
 	Queue     *jobs.Queue
@@ -94,6 +95,7 @@ func New(pool *pgxpool.Pool, cfg *config.Config) *Runtime {
 		}
 	}
 	rt.handlers = map[string]Handler{
+		"saved_matches":  rt.handleSaved,
 		"discover":       rt.handleDiscover,
 		"ingest_staged":  rt.handleIngestStaged,
 		"online_search":  rt.handleOnlineSearch,
@@ -124,22 +126,29 @@ func (rt *Runtime) Event(ctx context.Context, level, kind, source, msg string, d
 // adds subcategories. Manually locked categories are kept by the reclassify job.
 func (rt *Runtime) reclassifyOnRuleChange(ctx context.Context) {
 	v := rt.Pipeline.Engine().Version()
-	var last string
-	_ = rt.Pool.QueryRow(ctx, `SELECT value #>> '{}' FROM settings WHERE key='classifier_version'`).Scan(&last)
-	if last == v {
-		return
-	}
-	var resources int
-	_ = rt.Pool.QueryRow(ctx, `SELECT count(*) FROM resources`).Scan(&resources)
-	if resources > 0 { // an empty library has nothing to reclassify
-		if _, _, err := jobs.Enqueue(ctx, rt.Pool, jobs.Spec{Kind: "reclassify", Lane: jobs.LaneMaintenance, Payload: map[string]int64{"after_id": 0}, DedupeKey: "reclassify_all"}); err != nil {
-			slog.Warn("queue reclassify", "err", err)
-			return
+	err := pgx.BeginFunc(ctx, rt.Pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO classifier_progress(target,ceiling) SELECT $1,coalesce(max(id),0) FROM resources
+ ON CONFLICT(singleton) DO UPDATE SET target=excluded.target,ceiling=excluded.ceiling,cursor_id=0,processed=0,changed=0,locked=0,failures=0,completed_at=null WHERE classifier_progress.target<>excluded.target`, v)
+		if err != nil {
+			return err
 		}
-		rt.Event(ctx, "info", "reclassify_queued", "", "分类规则已变化，已排队重新分类全部资源", map[string]string{"from": last, "to": v})
+		return queueClassification(ctx, tx, v)
+	})
+	if err != nil {
+		slog.Warn("queue reclassify", "err", err)
 	}
-	_, _ = rt.Pool.Exec(ctx, `INSERT INTO settings (key, value) VALUES ('classifier_version', to_jsonb($1::text))
-		ON CONFLICT (key) DO UPDATE SET value=excluded.value`, v)
+}
+func queueClassification(ctx context.Context, tx pgx.Tx, v string) error {
+	var after int64
+	err := tx.QueryRow(ctx, `SELECT cursor_id FROM classifier_progress WHERE target=$1 AND completed_at IS NULL`, v).Scan(&after)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, _, err = jobs.Enqueue(ctx, tx, jobs.Spec{Kind: "reclassify", Lane: jobs.LaneMaintenance, Priority: -1, Payload: map[string]any{"target": v, "after_id": after}, DedupeKey: fmt.Sprintf("reclassify:%s:%d", v, after)})
+	return err
 }
 
 func (rt *Runtime) lanes() map[string]int {
@@ -163,6 +172,7 @@ func (rt *Runtime) Run(ctx context.Context) error {
 	}
 	rt.reclassifyOnRuleChange(ctx)
 	rt.seedHarvestTopics(ctx)
+	go rt.MonitorExit(ctx)
 	rt.Event(ctx, "info", "worker_start", "", "worker started "+rt.Owner, map[string]any{"version": Version})
 	var wg sync.WaitGroup
 	lanes := rt.lanes()
@@ -237,7 +247,7 @@ func (rt *Runtime) runJob(parent context.Context, j *jobs.Job) {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				if err := rt.Queue.Heartbeat(context.Background(), j.ID); err != nil {
+				if err := rt.Queue.Heartbeat(ctx, j); err != nil {
 					slog.Warn("lease lost, cancelling job", "job", j.ID, "err", err)
 					cancel()
 					return
@@ -254,7 +264,8 @@ func (rt *Runtime) runJob(parent context.Context, j *jobs.Job) {
 		}()
 		return h(ctx, j)
 	}()
-	bg := context.Background()
+	bg, stop := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stop()
 	if err != nil {
 		var he *HandlerError
 		retry, after := true, time.Duration(0)
@@ -264,14 +275,14 @@ func (rt *Runtime) runJob(parent context.Context, j *jobs.Job) {
 		if parent.Err() != nil {
 			// Shutting down: give the job back immediately.
 			_, _ = rt.Pool.Exec(bg, `UPDATE jobs SET state='queued', attempts=greatest(attempts-1,0), lease_owner='', lease_until=NULL, run_after=now()
-				WHERE id=$1 AND lease_owner=$2`, j.ID, rt.Owner)
+				WHERE id=$1 AND lease_owner=$2 AND generation=$3 AND state='running' AND lease_until>clock_timestamp()`, j.ID, rt.Owner, j.Generation)
 			return
 		}
 		slog.Warn("job failed", "job", j.ID, "kind", j.Kind, "attempt", j.Attempts, "err", err)
 		_ = rt.Queue.Fail(bg, j, err, retry, after)
 		return
 	}
-	if err := rt.Queue.Complete(bg, j.ID, out.State, out.Result); err != nil {
+	if err := rt.Queue.Complete(bg, j, out.State, out.Result); err != nil {
 		slog.Warn("complete failed", "job", j.ID, "err", err)
 	}
 	slog.Debug("job done", "job", j.ID, "kind", j.Kind, "took", time.Since(start))
@@ -320,6 +331,7 @@ type periodic struct {
 func (rt *Runtime) periodics() []periodic {
 	always := func() bool { return true }
 	return []periodic{
+		{"saved_matches", time.Minute, jobs.Spec{Kind: "saved_matches", Lane: jobs.LaneMaintenance, DedupeKey: "saved_matches"}, always},
 		{"ingest_staged", time.Minute, jobs.Spec{Kind: "ingest_staged", Lane: jobs.LaneBackground, Priority: stagingPriority, DedupeKey: "ingest_staged"}, always},
 		{"check_links", 10 * time.Minute, jobs.Spec{Kind: "check_links", Lane: jobs.LaneCheck, DedupeKey: "check_links", MaxAttempts: 2}, always},
 		{"retention", time.Hour, jobs.Spec{Kind: "retention", Lane: jobs.LaneMaintenance, DedupeKey: "retention", MaxAttempts: 2}, always},
@@ -381,6 +393,9 @@ func (rt *Runtime) scheduleTick(ctx context.Context) error {
 			dues = append(dues, d)
 		}
 		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
 		for _, d := range dues {
 			if d.incremental {
 				lane := jobs.LaneBackground

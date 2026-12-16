@@ -2,9 +2,9 @@
 
 <a href="https://linkradar.net"><img src="docs/images/banner.webp" alt="LinkRadar" width="100%"></a>
 
-<h3>Um poderoso rastreador web e um mecanismo de busca, em uma única solução auto-hospedada.</h3>
+<h3>Rastreador web e mecanismo de busca de recursos no seu próprio servidor</h3>
 
-<p>O LinkRadar rastreia a web 24 horas por dia e coleta cada compartilhamento em nuvem, link magnet e ed2k, download direto, repositório do GitHub e site que encontra.<br>Tudo é deduplicado, classificado e verificado, então cada busca responde na hora a partir do seu próprio índice e completa ao vivo com o que há de novo na web.</p>
+<p>O LinkRadar percorre a web 24 horas por dia em busca de arquivos compartilhados na nuvem, links magnet e ed2k, downloads diretos, projetos de código aberto e sites.<br>Ele remove duplicatas, classifica os recursos e verifica os links automaticamente. Consultas locais levam milissegundos. A busca em tempo real encontra as novidades.</p>
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · **Português**
 
@@ -19,17 +19,21 @@
 
 [**Site oficial**](https://linkradar.net) · [**Início rápido**](#-início-rápido) · [**Em resumo**](#-em-resumo) · [**Recursos**](#-recursos) · [**IA e API**](#-ia-mcp-e-api) · [**Docs**](docs/ARCHITECTURE.md)
 
+<p><strong>Rastreamento contínuo da web + busca de recursos + análise e organização automáticas</strong></p>
+
 <img src="docs/images/home-en.png" alt="LinkRadar" width="100%">
 
 </div>
 
 > [!TIP]
-> Um comando, cerca de um minuto, e o seu próprio radar de recursos está no ar:
+> Inicie o rastreador com um único comando e monte sua própria biblioteca.
 > ```bash
 > curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | bash
 > ```
 
 ## ⚡ Em resumo
+
+**De um único link à sua própria biblioteca.** Antes mesmo de você pesquisar, o LinkRadar já está procurando. Indique um catálogo público de cursos e ele seguirá os links até encontrar videoaulas, apostilas e exemplos de código. Se várias aulas indicarem a mesma pasta compartilhada, ela aparecerá uma única vez. Na próxima visita, o rastreador encontrará os materiais novos.
 
 <table>
   <tr>
@@ -38,15 +42,15 @@
     <th width="33%">🔍 Buscar</th>
   </tr>
   <tr valign="top">
-    <td>Rastreia a web aberta sem parar a partir de 778 URLs semente, descobre novos sites sozinho, lê sitemaps e feeds, renderiza páginas JavaScript e coleta o GitHub.</td>
+    <td>Rastreia a web aberta sem parar a partir de 37570 URLs semente, descobre novos sites sozinho, lê sitemaps e feeds, renderiza páginas JavaScript e coleta o GitHub.</td>
     <td>Extrai links de mais de 35 nuvens, magnet, ed2k e downloads diretos, deduplica por ID de compartilhamento, organiza em mais de 40 categorias (214 para código) e verifica se ainda funcionam.</td>
-    <td>Responde em milissegundos a partir do seu índice enquanto uma busca web ao vivo roda em paralelo. Interface web em 12 idiomas, servidor MCP para agentes de IA e API JSON.</td>
+    <td>O índice local pode responder em milissegundos. Na busca online, os resultados aparecem à medida que as fontes respondem. Se a falta de conexão for confirmada, o LinkRadar passa a usar o índice local. Inclui interface web em 12 idiomas, servidor MCP e API JSON.</td>
   </tr>
 </table>
 
 <div align="center">
 
-**778** URLs semente · **35+** provedores de links · **40+** categorias · **214** categorias de código · **12** idiomas · **1** comando para instalar
+**37570** URLs semente · **35+** provedores de links · **40+** categorias · **214** categorias de código · **12** idiomas · **1** comando para instalar
 
 </div>
 
@@ -55,14 +59,14 @@
 ### 🕷️ Um rastreador que nunca dorme
 
 - [**DHT**](docs/DISCOVERY.md) · `LR_NATIVE_DHT=true` · A coleta DHT opcional verifica o hash e indexa nomes e tamanhos dos arquivos sem transferir seu conteúdo. Os pares veem o IP público do servidor.
-- **Um rastreador web incansável**, sem depender de nenhum site específico. A partir de 778 sementes embutidas, descobre novos sites sozinho, respeita o robots.txt e o intervalo de acesso de cada site, lê sitemaps e feeds RSS/Atom, e rastreia com mais profundidade e frequência os sites produtivos.
+- **Um rastreador web incansável**, sem depender de nenhum site específico. A partir de 37570 sementes embutidas, descobre novos sites sozinho, respeita o robots.txt e o intervalo de acesso de cada site, lê sitemaps e feeds RSS/Atom, e rastreia com mais profundidade e frequência os sites produtivos.
 - **Todos os tipos de link**: mais de 35 nuvens (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox e outras), magnet (BTIH v1 e v2), ed2k e downloads diretos comuns (arquivos compactados, instaladores, ISOs, APKs, e-books, áudio e vídeo, `thunder://`).
 - **Radar de código aberto**: coleta continuamente repositórios públicos do GitHub (em janelas de estrelas e datas para superar o limite de 1.000 resultados), organiza-os em uma taxonomia de 3 níveis com 214 categorias e acompanha as estrelas diariamente para mostrar as tendências da semana.
 - **Operação em tempo real**: console de rastreamento ao vivo, atividade de 48 horas, saúde de cada fonte e uso de CPU, memória, disco, rede e banco de dados, em uma página de status pública que pode ser desativada.
 
 ### 🔍 Um buscador sempre atualizado
 
-- **Busca ao vivo em cada consulta**: os resultados indexados aparecem na hora enquanto uma busca ao vivo percorre a web; novos resultados chegam à página e à biblioteca conforme surgem.
+- **Busca em tempo real.** Cada envio de palavras-chave inicia uma nova busca online e exibe apenas os links encontrados nessa consulta. Atualizar a página ou navegar entre páginas não repete a busca. Links de compartilhamento e hashes são consultados apenas localmente. A busca por palavras-chave só usa o índice local quando a falta de conexão é confirmada.
 - **Deduplicação precisa**: links identificados por plataforma e ID de compartilhamento, hashes magnet (hex e Base32) normalizados, e a mesma obra vinda de sites diferentes é mesclada.
 - **Classificação inteligente**: regras no banco de dados, características estruturais dos títulos (ano, especificações do release, temporadas, versões, séries escolares, formatos) e indícios do site de origem organizam tudo em 10 seções e mais de 40 subcategorias, com filtros por gênero, região e ano. Mudanças nas regras reclassificam automaticamente.
 - **Diretório de sites**: cada site alcançado pelo rastreador é descrito e classificado (mais de 20 categorias); um diretório web curado, de brinde.
@@ -118,7 +122,7 @@ git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
 docker compose up -d     # adicione --build para compilar a partir do código-fonte
 ```
 
-Abra `http://<server>:7373`. O painel administrativo fica em `/admin`. O primeiro login é **admin / linkradar**, e você precisa definir uma nova senha logo em seguida.
+Abra `http://<server>:7373`. O painel administrativo fica em `/admin`. O primeiro login é **admin / `LR_ADMIN_PASSWORD` (.env)**, e você precisa definir uma nova senha logo em seguida.
 
 <details>
 <summary><b>Atualizar, fazer backup, desinstalar</b></summary>
@@ -140,7 +144,7 @@ Backups também podem ser criados, baixados e agendados em **Admin → Backups**
 ```mermaid
 flowchart LR
     subgraph Discover
-      A[Web crawler<br/>778 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      A[Web crawler<br/>37570 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
       DHT[Optional native DHT<br/>BEP 51 · BEP 9] --> S
       B[Live web search] --> S
       C[GitHub harvester] --> R[(Repos & stars)]

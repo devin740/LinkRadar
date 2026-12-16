@@ -126,6 +126,9 @@ func (s *Server) topTags(ctx context.Context, cats []string) []string {
 }
 
 func (s *Server) hotSearches(ctx context.Context, n int) []string {
+	if !s.st(ctx).ShowHotSearches {
+		return nil
+	}
 	return cached(s, "hot:"+strconv.Itoa(n), time.Minute, func(ctx context.Context) ([]string, error) { return s.hotSearchesDB(ctx, n), nil })
 }
 
@@ -167,15 +170,6 @@ func (s *Server) warm() {
 	s.codeLanguages(ctx, "")
 	_, _ = s.growthLeaders(ctx)
 	s.detail(ctx)
-}
-
-// engineCount is the number of enabled online search engines.
-func (s *Server) engineCount(ctx context.Context) int {
-	return cached(s, "engines", time.Minute, func(ctx context.Context) (int, error) {
-		var n int
-		err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM sources WHERE kind='search' AND enabled`).Scan(&n)
-		return n, err
-	})
 }
 
 // seedCount is how many seed URLs the web crawler starts from.

@@ -1,5 +1,6 @@
 {{define "admin_sources.html"}}{{template "top" .}}
 {{with .Data}}
+<details><summary>采集与检索指标 · 最近 1,440 分钟及 7 天</summary><pre>{{.Diagnostics}}</pre></details>
 <div class="row" style="margin-bottom:16px">
   <h1>来源</h1>
   <span class="muted small">已启用的来源由 Worker 按间隔自动调度，不依赖网页访问或用户搜索。</span>

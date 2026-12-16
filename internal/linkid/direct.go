@@ -22,9 +22,11 @@ var DirectExts = map[string]bool{
 	"exe": true, "msi": true, "msix": true, "appx": true, "apk": true, "xapk": true, "apks": true, "ipa": true, "dmg": true, "pkg": true,
 	"deb": true, "rpm": true, "appimage": true, "flatpak": true, "snap": true, "jar": true,
 	"torrent": true, "cbz": true, "cbr": true, "djvu": true, "fb2": true, "m4b": true,
+	"arrow": true, "osm": true, "pbf": true, "nc": true, "fits": true, "cb7": true, "oga": true, "ogv": true, "aiff": true, "alac": true, "aab": true, "qcow2": true,
 	"parquet": true, "jsonl": true, "hdf5": true, "ndjson": true, "geojson": true,
 	"m4a": true, "ogg": true, "wav": true, "opus": true, "aac": true,
 	"epub": true, "mobi": true, "azw3": true,
+	"webm": true, "m4v": true, "mov": true, "zim": true, "gpkg": true, "h5": true,
 	"mkv": true, "mp4": true, "avi": true, "rmvb": true, "flac": true, "ape": true, "mp3": true,
 }
 
