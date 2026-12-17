@@ -228,7 +228,7 @@ func TestBatchMatchesOutOfOrderReplies(t *testing.T) {
 func TestRetryBudgetAndCancellation(t *testing.T) {
 	q := []pending{{Hash: "r", Attempts: 1}, {Hash: "a"}, {Hash: "b"}, {Hash: "c"}, {Hash: "d"}}
 	var order string
-	for _, v := range ordered(q, 4) {
+	for _, v := range ordered(q, 4, false) {
 		order += v.Hash
 	}
 	next, dropped := trimRetries([]pending{{Hash: "old", Attempts: 1}, {Hash: "fresh"}, {Hash: "recent", Attempts: 1}}, 1)
@@ -415,7 +415,7 @@ func TestSamplerPipeline(t *testing.T) {
 	var cur Cursor
 	out, st, err := crawl(t.Context(), Options{Samples: 4, Lookups: size, Timeout: 8 * time.Second}, &cur, func(a netip.AddrPort) bool { return allowed[a] }, func(context.Context) []node { return []node{{addr: root}} }, 300*time.Millisecond)
 	t.Logf("verified %d/%d, UDP %d, TCP %d", st.Verified, size, st.Queries, st.Connections)
-	if err != nil || len(out) != size || st.SamplerHits != size || st.Verified != size || st.Connections != size || st.Queries != size+2 || len(cur.Queue) != 0 || len(cur.Routes) != 1 || !cur.Routes[0].Sampler {
+	if err != nil || len(out) != size || st.SamplerHits != size || st.Verified != size || st.Connections != size || st.Queries != size+2 || len(cur.Queue) != 0 || len(cur.Routes) != 1 || !cur.Routes[0].Sampler || !cur.Routes[0].Productive {
 		t.Fatalf("%+v %v", st, err)
 	}
 	for range size {
@@ -429,7 +429,7 @@ func TestInterleaveSamplers(t *testing.T) {
 	a, b := netip.MustParseAddrPort("192.0.2.1:1"), netip.MustParseAddrPort("192.0.2.2:1")
 	q := []pending{{Hash: "a", From: a}, {Hash: "b", From: a}, {Hash: "c", From: a}, {Hash: "d", From: b}, {Hash: "e", From: b}}
 	var got string
-	for _, v := range ordered(q, 5) {
+	for _, v := range ordered(q, 5, false) {
 		got += v.Hash
 	}
 	if got != "adbec" {
@@ -509,7 +509,7 @@ func TestFreshLookupsAndLiveRetryShare(t *testing.T) {
 	for i := 0; i < 96; i++ {
 		tasks = append(tasks, pending{Hash: fmt.Sprint(i)}, pending{Hash: fmt.Sprint(i + 100), Attempts: 1}, pending{Hash: fmt.Sprint(i + 200), Attempts: 1, HadPeers: true})
 	}
-	orderedTasks := ordered(tasks, 96)
+	orderedTasks := ordered(tasks, 96, false)
 	seen := map[string]bool{}
 	fresh, live := 0, 0
 	for i, v := range orderedTasks {
@@ -571,5 +571,79 @@ func TestContinuousLookupWindow(t *testing.T) {
 	c.resolve(ctx, &cur, Options{}, 40)
 	if c.stats.Queries != 40 || c.stats.RetryQueries != 1 || c.stats.Timeouts != 0 || len(cur.Queue) != 40 {
 		t.Fatalf("blocked or lost work: %+v queue=%d", c.stats, len(cur.Queue))
+	}
+}
+
+func TestRetryYieldWindowAndRecovery(t *testing.T) {
+	cur := Cursor{}
+	s := Stats{Lookups: 96, RetryLookups: 12, Verified: 5, RetryQueries: 46}
+	cur.recordYield(s)
+	if cur.lowRetryYield() {
+		t.Fatal("insufficient sample")
+	}
+	cur.recordYield(s)
+	raw, err := json.Marshal(cur)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var next Cursor
+	if err = json.Unmarshal(raw, &next); err != nil || !next.lowRetryYield() {
+		t.Fatal(err, next.Yield)
+	}
+	var tasks []pending
+	for i := range 96 {
+		tasks = append(tasks, pending{Hash: fmt.Sprint(i)}, pending{Hash: fmt.Sprint(i + 100), Attempts: 1, HadPeers: true}, pending{Hash: fmt.Sprint(i + 200), Attempts: 1})
+	}
+	reordered := ordered(tasks, 96, next.lowRetryYield())
+	fresh, live := 0, 0
+	for _, v := range reordered[:96] {
+		if v.Attempts == 0 {
+			fresh++
+		}
+		if v.HadPeers {
+			live++
+		}
+	}
+	if fresh != 93 || live != 2 || len(reordered) != len(tasks) {
+		t.Fatal(fresh, live, len(reordered))
+	}
+	for range 12 {
+		next.recordYield(Stats{Lookups: 96, RetryLookups: 3, Verified: 5, RetryVerified: 1, RetryQueries: 6})
+	}
+	if next.lowRetryYield() || len(next.Yield) != 8 || retryReserve(96, next.lowRetryYield()) != 12 {
+		t.Fatal("failed to restore retry share", next.Yield)
+	}
+}
+
+func TestShortRetryBound(t *testing.T) {
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	for _, short := range []bool{true, false} {
+		c := client{conn: conn, id: strings.Repeat("a", 20), nodes: map[netip.Addr]node{}, allow: func(ap netip.AddrPort) bool { return ap.Addr().IsLoopback() }, stats: &Stats{}, wait: 10 * time.Millisecond, shortRetry: short}
+		var routers []*net.UDPConn
+		for i := 1; i <= 4; i++ {
+			router, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			routers = append(routers, router)
+			// Distinct routing keys, with packets confined to local sockets.
+			ip := netip.AddrFrom4([4]byte{127, 0, 1, byte(i)})
+			c.nodes[ip] = node{strings.Repeat(fmt.Sprint(i), 20), router.LocalAddr().(*net.UDPAddr).AddrPort()}
+		}
+		c.peerBatch(t.Context(), []pending{{Hash: strings.Repeat("a", 40), From: netip.MustParseAddrPort("127.0.0.2:1234"), Attempts: 1}})
+		for _, router := range routers {
+			router.Close()
+		}
+		want := 4
+		if short {
+			want = 2
+		}
+		if c.stats.Queries != want || c.stats.RetryQueries != want {
+			t.Fatal(short, c.stats)
+		}
 	}
 }

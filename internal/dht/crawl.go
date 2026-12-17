@@ -28,22 +28,24 @@ type pending struct {
 }
 
 type routeHint struct {
-	ID      string         `json:"id"`
-	Addr    netip.AddrPort `json:"addr"`
-	Seen    int64          `json:"seen"`
-	Sampler bool           `json:"sampler,omitempty"`
+	ID         string         `json:"id"`
+	Addr       netip.AddrPort `json:"addr"`
+	Seen       int64          `json:"seen"`
+	Sampler    bool           `json:"sampler,omitempty"`
+	Productive bool           `json:"productive,omitempty"`
 }
 
 // Cursor holds a bounded queue and routing hints. Peer endpoints and the
 // contents of torrent files are never persisted.
 type Cursor struct {
+	Yield    []lookupYield    `json:"lookup_yield,omitempty"`
 	Routes   []routeHint      `json:"routes,omitempty"`
 	Queue    []pending        `json:"queue,omitempty"`
 	Cooldown map[string]int64 `json:"cooldown,omitempty"`
 	Routers  []netip.AddrPort `json:"routers,omitempty"`
 }
 type Stats struct {
-	RetryQueries, RetryVerified                  int
+	RetryQueries, RetryVerified, RetryReserve    int
 	BootstrapReplies, Sampled, HashMismatch      int
 	Connected, Negotiated, Private, RetryLookups int
 	Queries, SendErrors, Datagrams, Replies      int
@@ -230,7 +232,11 @@ func crawl(ctx context.Context, opts Options, cur *Cursor, allow func(netip.Addr
 			opts.Known = func(_ context.Context, h string) bool { return known[h] }
 		}
 	}
+	c.shortRetry = limit >= 32 && cur.lowRetryYield()
 	out := c.resolve(ctx, cur, opts, limit)
+	if ctx.Err() == nil && stats.Replies > 0 && stats.Lookups > 0 {
+		cur.recordYield(stats)
+	}
 	// Only carry confirmed KRPC responders, never third-party referrals.
 	cur.Routes = nil
 	for _, hint := range c.routes {
@@ -272,7 +278,48 @@ func interleave(tasks []pending) []pending {
 	return out
 }
 
-func ordered(queue []pending, limit int) []pending {
+// Keep only aggregate counts over eight complete discovery runs. A fresh
+// sample uses one direct get_peers. Account for the actual fan-out on retry.
+// No per-peer history, metadata, or refresh/search traffic enters the window.
+type lookupYield struct {
+	Fresh, FreshVerified, RetryQueries, RetryVerified uint16
+}
+
+func (c *Cursor) recordYield(s Stats) {
+	if n := len(c.Yield); n >= 8 {
+		c.Yield = c.Yield[n-7:]
+	}
+	c.Yield = append(c.Yield, lookupYield{
+		Fresh: uint16(s.Lookups - s.RetryLookups), FreshVerified: uint16(s.Verified - s.RetryVerified),
+		RetryQueries: uint16(s.RetryQueries), RetryVerified: uint16(s.RetryVerified),
+	})
+}
+
+func (c *Cursor) lowRetryYield() bool {
+	if len(c.Yield) > 8 {
+		return false
+	}
+	var fresh, verified, retries, hits int64
+	for _, r := range c.Yield {
+		fresh += int64(r.Fresh)
+		verified += int64(r.FreshVerified)
+		retries += int64(r.RetryQueries)
+		hits += int64(r.RetryVerified)
+	}
+	return fresh >= 96 && verified >= 4 && retries >= 32 && 2*hits*fresh < verified*retries
+}
+
+func retryReserve(limit int, limited bool) int {
+	if limit < 4 {
+		return 0
+	}
+	if limited {
+		return (limit + 31) / 32
+	}
+	return (limit + 7) / 8
+}
+
+func ordered(queue []pending, limit int, limited bool) []pending {
 	var fresh, retry, silent []pending
 	for _, t := range queue {
 		if t.Attempts == 0 {
@@ -290,10 +337,7 @@ func ordered(queue []pending, limit int) []pending {
 	// Fresh queries go directly to a sampler. One retry can take four
 	// datagrams. Prefer retrying live swarms, while keeping a slot for
 	// silent hashes and allowing either class to fill unused capacity.
-	reserve := (limit + 7) / 8
-	if limit < 4 {
-		reserve = 0
-	}
+	reserve := retryReserve(limit, limited)
 	n := min(len(fresh), limit-reserve)
 	retry, silent = interleave(retry), interleave(silent)
 	live := min(len(retry), max(1, limit-n-1))
@@ -317,7 +361,8 @@ func (c *client) resolve(ctx context.Context, cur *Cursor, opts Options, limit i
 	defer tick.Stop()
 	results := make(chan result, limit)
 	slots := make(chan struct{}, min(12, limit))
-	cur.Queue = ordered(cur.Queue, limit)
+	c.stats.RetryReserve = retryReserve(limit, c.shortRetry)
+	cur.Queue = ordered(cur.Queue, limit, c.shortRetry)
 	submitted := 0
 	for len(cur.Queue) > 0 && c.stats.Lookups < limit && c.remaining() > 0 && ctx.Err() == nil {
 		// pump already limits in-flight packets. Keep filling its window
@@ -373,6 +418,9 @@ func (c *client) resolve(ctx context.Context, cur *Cursor, opts Options, limit i
 			c.stats.Verified++
 			if r.task.Attempts > 0 {
 				c.stats.RetryVerified++
+			} else if hint, ok := c.routes[r.task.From.Addr()]; ok && hint.Addr == r.task.From && hint.Sampler {
+				hint.Productive = true
+				c.routes[r.task.From.Addr()] = hint
 			}
 			out = append(out, r.meta)
 		} else if r.stats.Private == 0 && (r.interrupted || r.task.Attempts == 0) {
@@ -506,6 +554,14 @@ func (c *client) sample(ctx context.Context, budget int, cur *Cursor, seen map[s
 		// Give known BEP 51 responders a chance after their interval.
 		// Keep at least half the window open for exploring new nodes.
 		var batch []node
+		// Prefer proven samplers for at most two slots, still respecting
+		// their advertised interval and leaving room for new routers.
+		for ip, hint := range c.routes {
+			if hint.Sampler && hint.Productive && !asked[ip] && len(batch) < min(2, budget/2) {
+				batch = append(batch, c.nodes[ip])
+				asked[ip] = true
+			}
+		}
 		for ip, hint := range c.routes {
 			if hint.Sampler && !asked[ip] && len(batch) < min(4, budget/2) {
 				batch = append(batch, c.nodes[ip])

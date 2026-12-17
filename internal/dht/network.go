@@ -42,6 +42,7 @@ type client struct {
 	stats         *Stats
 	dialTick      <-chan time.Time
 	budget        int
+	shortRetry    bool
 	routes        map[netip.Addr]routeHint
 }
 
@@ -113,7 +114,8 @@ func (c *client) learn(r answer) {
 	if c.routes != nil {
 		prev := c.routes[r.addr.Addr()]
 		id := hex.EncodeToString([]byte(r.id))
-		c.routes[r.addr.Addr()] = routeHint{ID: id, Addr: r.addr, Seen: time.Now().Unix(), Sampler: prev.Sampler && prev.ID == id && prev.Addr == r.addr}
+		sameSampler := prev.Sampler && prev.ID == id && prev.Addr == r.addr
+		c.routes[r.addr.Addr()] = routeHint{ID: id, Addr: r.addr, Seen: time.Now().Unix(), Sampler: sameSampler, Productive: sameSampler && prev.Productive}
 	}
 	buf, _ := r.r["nodes"].(string)
 	if len(buf)%26 != 0 {
@@ -304,9 +306,9 @@ func (c *client) lookup(ctx context.Context, tasks []pending, ready func(pending
 		var batch []query
 		for _, t := range tasks {
 			// Try the sampler directly. Defer alternatives to the retry lane.
-			// Limit their retry to four datagrams. A targeted local hash lookup
-			// has no sampler and retains the full traversal depth.
-			if len(peers[t.Hash]) > 0 || (hop > 0 && (t.Attempts == 0 || hop > 1) && c.allow(t.From)) {
+			// When retry yield is low, retain the first two alternatives
+			// and skip the second hop. Targeted lookups keep full depth.
+			if len(peers[t.Hash]) > 0 || (hop > 0 && (t.Attempts == 0 || hop > 1 || c.shortRetry) && c.allow(t.From)) {
 				continue
 			}
 			visited := asked[t.Hash]
