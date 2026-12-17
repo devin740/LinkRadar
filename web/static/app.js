@@ -113,7 +113,17 @@
         if (expanded && e.detail === 0 && firstHidden) firstHidden.focus();
         else button.focus({preventScroll:true});
       });
-      new ResizeObserver(function () { if (width !== row.clientWidth) layout(); }).observe(row);
+      // Changing the number of visible chips also resizes the observed
+      // row. Defer writes until after WebKit finishes delivering this frame.
+      var scheduled = false;
+      new ResizeObserver(function () {
+        if (scheduled || width === row.clientWidth || !row.clientWidth) return;
+        scheduled = true;
+        requestAnimationFrame(function () {
+          scheduled = false;
+          if (row.isConnected && width !== row.clientWidth) layout();
+        });
+      }).observe(row);
       layout();
     });
   }
