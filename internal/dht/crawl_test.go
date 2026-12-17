@@ -647,3 +647,45 @@ func TestShortRetryBound(t *testing.T) {
 		}
 	}
 }
+
+func TestShortRetryCapsBackfillWhenSamplesRunOut(t *testing.T) {
+	c := client{shortRetry: true, stats: &Stats{}, allow: func(netip.AddrPort) bool { return false }}
+	cur := Cursor{}
+	for i := range 96 {
+		task := pending{Hash: fmt.Sprintf("%040x", i+1)}
+		if i >= 20 {
+			task.Attempts = 1
+		}
+		cur.Queue = append(cur.Queue, task)
+	}
+	c.resolve(t.Context(), &cur, Options{}, 96)
+	if c.stats.RetryReserve != 3 || c.stats.RetryLookups != 12 || c.stats.Lookups != 32 || len(cur.Queue) != 84 {
+		t.Fatalf("unexpected backfill %+v remaining=%d", c.stats, len(cur.Queue))
+	}
+}
+
+func TestProductiveHintsSurviveCooldown(t *testing.T) {
+	cur := Cursor{Cooldown: map[string]int64{}}
+	routes := map[netip.Addr]routeHint{}
+	for i := range 130 {
+		ip := netip.AddrFrom4([4]byte{127, 0, 0, byte(i + 1)})
+		routes[ip] = routeHint{Addr: netip.AddrPortFrom(ip, 5000), Seen: int64(5000 + i), Sampler: i < 30, Productive: i < 30}
+		cur.Cooldown[routerKey(ip)] = 5600
+		if i == 29 {
+			cur.Cooldown[routerKey(ip)] = 9000
+		}
+	}
+	cur.retainRoutes(routes)
+	n := 0
+	for _, h := range cur.Routes {
+		if h.Productive {
+			n++
+		}
+		if h.Seen == 5029 {
+			t.Fatal("retained unusable sampler at expense of a fresh route")
+		}
+	}
+	if n != 24 || len(cur.Routes) != 96 || cur.Routes[24].Seen != 5129 {
+		t.Fatal(n, len(cur.Routes))
+	}
+}

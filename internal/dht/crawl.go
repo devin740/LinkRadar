@@ -238,12 +238,7 @@ func crawl(ctx context.Context, opts Options, cur *Cursor, allow func(netip.Addr
 		cur.recordYield(stats)
 	}
 	// Only carry confirmed KRPC responders, never third-party referrals.
-	cur.Routes = nil
-	for _, hint := range c.routes {
-		cur.Routes = append(cur.Routes, hint)
-	}
-	sort.Slice(cur.Routes, func(i, j int) bool { return cur.Routes[i].Seen > cur.Routes[j].Seen })
-	cur.Routes = cur.Routes[:min(96, len(cur.Routes))]
+	cur.retainRoutes(c.routes)
 	if stats.Replies == 0 && stats.Queries > 0 && stats.Reused > 0 && ctx.Err() == nil {
 		// A dead routing table must not prevent fresh bootstrapping.
 		cur.Routes = nil
@@ -252,6 +247,26 @@ func crawl(ctx context.Context, opts Options, cur *Cursor, allow func(netip.Addr
 		stats.BootstrapReplies += stats.Replies - before
 	}
 	return out, stats, nil
+}
+
+// Save up to a quarter of the routing table for productive samplers
+// that will be eligible again within the 30-minute hint lifetime. Otherwise
+// get_peers traffic can evict them before their BEP 51 interval expires.
+func (cur *Cursor) retainRoutes(routes map[netip.Addr]routeHint) {
+	var proven, recent []routeHint
+	for ip, h := range routes {
+		if h.Sampler && h.Productive && cur.Cooldown[routerKey(ip)] <= h.Seen+1800 {
+			proven = append(proven, h)
+		} else {
+			recent = append(recent, h)
+		}
+	}
+	newest := func(h []routeHint) { sort.Slice(h, func(i, j int) bool { return h[i].Seen > h[j].Seen }) }
+	newest(proven)
+	n := min(len(proven), 24)
+	recent = append(recent, proven[n:]...)
+	newest(recent)
+	cur.Routes = append(proven[:n:n], recent[:min(len(recent), 96-n)]...)
 }
 
 // Reserve part of each run for retries without delaying new samples behind
@@ -363,6 +378,13 @@ func (c *client) resolve(ctx context.Context, cur *Cursor, opts Options, limit i
 	slots := make(chan struct{}, min(12, limit))
 	c.stats.RetryReserve = retryReserve(limit, c.shortRetry)
 	cur.Queue = ordered(cur.Queue, limit, c.shortRetry)
+	// A reservation alone doesn't bound retries when BEP 51 returns
+	// few new hashes. Keep excess work for a later run within trimRetries.
+	var deferred []pending
+	maxRetry := limit
+	if c.shortRetry {
+		maxRetry = retryReserve(limit, false)
+	}
 	submitted := 0
 	for len(cur.Queue) > 0 && c.stats.Lookups < limit && c.remaining() > 0 && ctx.Err() == nil {
 		// pump already limits in-flight packets. Keep filling its window
@@ -380,6 +402,10 @@ func (c *client) resolve(ctx context.Context, cur *Cursor, opts Options, limit i
 				continue
 			}
 			if task.Attempts > 0 {
+				if c.stats.RetryLookups >= maxRetry {
+					deferred = append(deferred, task)
+					continue
+				}
 				c.stats.RetryLookups++
 			}
 			c.stats.Lookups++
@@ -403,6 +429,7 @@ func (c *client) resolve(ctx context.Context, cur *Cursor, opts Options, limit i
 			}
 		}
 	}
+	cur.Queue = append(cur.Queue, deferred...)
 	var out []Metadata
 	for i := 0; i < submitted; i++ {
 		r := <-results
