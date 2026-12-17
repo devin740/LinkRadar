@@ -1,4 +1,7 @@
 {
+ "这项选择同时设置界面语言和资源语言偏好，之后可在设置中分别修改。": "Diese Auswahl legt die Sprache der Oberfläche und der bevorzugten Inhalte fest. In den Einstellungen können Sie beide getrennt ändern.",
+ "优先采集、搜索和展示所选语言的资源。英语始终采集，其他语言仍可查看。": "Diese Sprache hat beim Sammeln, Suchen und Anzeigen Vorrang. Englisch wird immer erfasst. Andere Sprachen bleiben sichtbar.",
+ "优先搜索和展示所选语言的资源。登录管理员后可调整采集偏好，英语始终采集。": "Suche und Anzeige bevorzugen diese Sprache. Die Erfassung lässt sich im Administratorkonto ändern. Englisch wird immer erfasst.",
  "保存后将优先采集该语言的网站和资源，其他语言仍会采集。": "Nach dem Speichern werden Websites und Ressourcen in dieser Sprache bevorzugt. Andere Sprachen werden weiterhin erfasst.",
  "总计": "Gesamt",
  "1 小时": "1 Std.",

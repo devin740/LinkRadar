@@ -380,7 +380,7 @@ func (s *Server) growthLeaders(ctx context.Context) (*growthSet, error) {
 func (s *Server) handleCode(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	lang, _ := langOf(r)
+	lang, _ := s.uiLanguage(r)
 	v := r.URL.Query()
 	cat, language, q, sortBy := v.Get("cat"), v.Get("lang"), strings.TrimSpace(v.Get("q")), v.Get("sort")
 	if _, ok := codecat.Get(cat); !ok {

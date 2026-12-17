@@ -326,7 +326,7 @@ func TestFeedAndSitemapDiscovery(t *testing.T) {
 	home, _ := url.Parse(srv.URL + "/")
 	c := Crawler{Fetch: fetch.New(nil, 1<<20, "LinkRadar", true), AllowLocal: true}
 	rb := ParseRobots("User-agent: *\nDisallow: /hidden/", "linkradar")
-	pages, verified := c.feedPages(context.Background(), home, []string{srv.URL + "/bad.xml", srv.URL + "/feed"}, rb, 0, 5)
+	pages, verified, _ := c.feedPages(context.Background(), home, []string{srv.URL + "/bad.xml", srv.URL + "/feed"}, rb, 0, 5)
 	if verified != srv.URL+"/feed" || strings.Join(pages, " ") != srv.URL+"/index/p/1" {
 		t.Fatalf("feed: %v %s", pages, verified)
 	}

@@ -359,6 +359,7 @@ type page struct {
 	ResourceLangs      []resourceLang
 	FirstVisit         bool
 	PrefCSRF           string
+	DisplayLanguage    string
 	LangSet            bool // chosen explicitly (cookie) rather than from the browser
 	Langs              []i18n.Lang
 	JS                 map[string]string // translations for strings that scripts display
@@ -406,7 +407,7 @@ func (s *Server) handleLang(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, title string, data any) {
-	lang, set := langOf(r)
+	lang, set := s.uiLanguage(r)
 	if name == "setup" {
 		lang = "en"
 	}
@@ -426,9 +427,10 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, tit
 	p.Repo = RepoURL
 	p.Version = version.Version
 	p.ResourceLangs = localizedLanguages(lang)
+	p.DisplayLanguage = s.displayLanguage(r)
 	if !strings.HasPrefix(r.URL.Path, "/admin") {
 		_, err := r.Cookie("lr-guided")
-		p.FirstVisit = err != nil && !set && !s.st(r.Context()).Guided && (r.URL.Path == "/" || strings.HasPrefix(r.URL.Path, "/c/"))
+		p.FirstVisit = err != nil && !set && (r.URL.Path == "/" || strings.HasPrefix(r.URL.Path, "/c/"))
 		if a := s.currentAdmin(r); a != nil && !a.MustChange {
 			p.PrefCSRF = a.CSRF
 		}
@@ -448,6 +450,9 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, tit
 		if !a.MustChange {
 			p.PrefCSRF = a.CSRF
 		}
+	}
+	if p.PrefCSRF != "" {
+		p.DisplayLanguage = s.defaultResourceLanguage(r)
 	}
 	switch path := r.URL.Path; {
 	case path == "/":

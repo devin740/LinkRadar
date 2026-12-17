@@ -1,4 +1,7 @@
 {
+ "这项选择同时设置界面语言和资源语言偏好，之后可在设置中分别修改。": "Esta opción define el idioma de la interfaz y el de los recursos. Podrás cambiarlos por separado en los ajustes.",
+ "优先采集、搜索和展示所选语言的资源。英语始终采集，其他语言仍可查看。": "La recopilación, la búsqueda y la vista dan prioridad a este idioma. El inglés siempre se recopila. Los demás idiomas siguen visibles.",
+ "优先搜索和展示所选语言的资源。登录管理员后可调整采集偏好，英语始终采集。": "La búsqueda y la vista dan prioridad a este idioma. Inicia sesión como administrador para ajustar la recopilación. El inglés siempre se recopila.",
  "保存后将优先采集该语言的网站和资源，其他语言仍会采集。": "Al guardar, se dará prioridad a los sitios y recursos en este idioma. Se seguirán recopilando los de otros idiomas.",
  "总计": "Total",
  "1 小时": "1 h",

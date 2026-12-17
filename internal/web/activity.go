@@ -225,7 +225,7 @@ func (s *Server) handleActivityAPI(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "status page disabled"})
 		return
 	}
-	lang, _ := langOf(r)
+	lang, _ := s.uiLanguage(r)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, s.activity(r.Context()).Localized(lang))
 }

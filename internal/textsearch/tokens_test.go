@@ -32,3 +32,16 @@ func TestQuery(t *testing.T) {
 		t.Error("expected empty")
 	}
 }
+
+func TestReleaseTitleClosingPunctuationIsNotAnExclusion(t *testing.T) {
+	for _, title := range []string{"4th ONE-MAN LIVE「UNITY - Our Resonance -」「thinkr」", "演奏会 -】特典", "Concert -- live"} {
+		f := ParseFilters(title)
+		if f.Advanced() || f.Keywords != title {
+			t.Errorf("parsed title as filter: %+v", f)
+		}
+	}
+	f := ParseFilters(`title -予告 -trailer -1080p -"short clip"`)
+	if f.Keywords != "title" || !slices.Equal(f.Exclude, []string{"予告", "trailer", "1080p", "short clip"}) {
+		t.Fatal(f)
+	}
+}

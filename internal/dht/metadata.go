@@ -213,7 +213,7 @@ func (c *client) metadata(ctx context.Context, peer netip.AddrPort, hash string)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	conn, err := (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "tcp4", peer.String())
+	conn, err := (&net.Dialer{Timeout: 1250 * time.Millisecond}).DialContext(ctx, "tcp4", peer.String())
 	if err != nil {
 		return Metadata{}, err
 	}
@@ -224,7 +224,14 @@ func (c *client) metadata(ctx context.Context, peer netip.AddrPort, hash string)
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
 	deadline, _ := ctx.Deadline()
-	conn.SetDeadline(deadline)
+	// Keep the full transfer deadline for peers that negotiate BEP 9.
+	// Silent sockets otherwise tie up both peer slots for five seconds.
+	if handshake := time.Now().Add(1600 * time.Millisecond); handshake.Before(deadline) {
+		conn.SetDeadline(handshake)
+	} else {
+		conn.SetDeadline(deadline)
+	}
+	window := 8
 	h := make([]byte, 68)
 	copy(h, "\x13BitTorrent protocol")
 	h[25] = 0x10
@@ -282,6 +289,10 @@ func (c *client) metadata(ctx context.Context, peer netip.AddrPort, hash string)
 			if c.stats != nil {
 				c.stats.Negotiated++
 			}
+			conn.SetDeadline(deadline)
+			if reqq, ok := m["reqq"].(int64); ok && reqq > 0 && reqq < int64(window) {
+				window = int(reqq)
+			}
 			total, id = int(n), byte(code)
 			data = make([]byte, total)
 			got = make([]bool, (total+blockSize-1)/blockSize)
@@ -301,7 +312,7 @@ func (c *client) metadata(ctx context.Context, peer netip.AddrPort, hash string)
 				return parseInfo(data, hash)
 			}
 		}
-		for requested < len(got) && requested-next < 4 {
+		for requested < len(got) && requested-next < window {
 			err = sendExtension(conn, id, dict{"msg_type": 0, "piece": requested})
 			if err != nil {
 				return Metadata{}, err

@@ -120,23 +120,15 @@
         {{template "icon-search"}}
         <input id="hq" type="search" name="q" value="{{.Query.Get "q"}}" placeholder="{{t "搜索资源…"}}" maxlength="4096" autocomplete="off">
       </form>
-      <details class="menu lang-menu">
-        <summary class="icon-btn" title="{{t "语言"}}" aria-label="{{t "语言"}}">{{template "icon-globe"}}</summary>
-        <div class="menu-pop">
-          <a href="/lang?l=auto&amp;next={{.Path}}" {{if not .LangSet}}aria-current="true"{{end}}>{{t "跟随系统"}}</a>
-          {{range .Langs}}<a href="/lang?l={{.Code}}&amp;next={{$.Path}}" lang="{{.Code}}" {{if and $.LangSet (eq .Code $.L)}}aria-current="true"{{end}}>{{.Name}}</a>{{end}}
-        </div>
-      </details>
-      {{if .PrefCSRF}}<form hidden id="collection-language" method="post" action="/admin/preferences"><input type="hidden" name="csrf" value="{{.PrefCSRF}}"></form>{{end}}
       {{template "theme-choice"}}
       {{if .Site.PublicStatus}}<a class="icon-btn status-icon" href="/status" title="{{t "运行状态"}}" aria-label="{{t "运行状态"}}"{{if eq .Nav "status"}} aria-current="page"{{end}}>{{template "icon-pulse"}}{{with .Status}}<span class="dot {{.Level}}" aria-hidden="true"></span>{{end}}</a>{{end}}
       <a class="icon-btn" href="{{.Repo}}" target="_blank" rel="noopener" title="{{t "开源项目 · GitHub"}}" aria-label="GitHub">{{template "icon-github"}}</a>
-      <a class="icon-btn" href="/admin/settings" title="{{t "设置"}}" aria-label="{{t "设置"}}">{{template "icon-gear"}}</a>
+      <a class="icon-btn" href="/admin/settings" {{if not .PrefCSRF}}data-open-preferences{{end}} title="{{t "设置"}}" aria-label="{{t "设置"}}">{{template "icon-gear"}}</a>
       <button class="icon-btn nav-toggle" type="button" aria-controls="main-nav" aria-expanded="false" data-nav-toggle aria-label="{{t "菜单"}}">{{template "icon-menu"}}</button>
     </div>
   </div>
 </header>
-{{if .FirstVisit}}{{template "welcome" .}}{{end}}
+{{if .FirstVisit}}{{template "welcome" .}}{{else if not .PrefCSRF}}{{template "personalPreferences" .}}{{end}}
 {{with .Status}}
 <div class="pulsebar" data-live-status>
   <div class="wrap pulsebar-row">
@@ -184,11 +176,6 @@
     <div class="footer-bottom">
       <span>© {{.Year}} {{.Site.Name}} · v{{.Version}}</span>
       <span class="footer-note">{{if .Site.Footer}}{{.Site.Footer}}{{else}}{{t "本站仅索引公开页面上出现的分享链接与磁力链接，不存储任何文件；可用性以检查结果为准，“待检查”或“未知”不代表可下载。"}}{{end}}</span>
-      <label class="footer-lang">{{template "icon-globe"}}<span class="sr">{{t "语言"}}</span>
-        <select data-lang-select aria-label="{{t "语言"}}">
-          <option value="/lang?l=auto&amp;next={{.Path}}" {{if not .LangSet}}selected{{end}}>{{t "跟随系统"}}</option>
-          {{range .Langs}}<option value="/lang?l={{.Code}}&amp;next={{$.Path}}" {{if and $.LangSet (eq .Code $.L)}}selected{{end}}>{{.Name}}</option>{{end}}
-        </select></label>
     </div>
   </div>
 </footer>

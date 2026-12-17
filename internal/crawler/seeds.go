@@ -291,25 +291,39 @@ func (c Config) seedsAt(now time.Time) []string {
 	if c.PreferredLanguage == "" {
 		return seeds
 	}
-	// Interleave preferred seeds 2:1 at admission, leaving the rotating
-	// corpus intact even when most sites are in other languages.
-	var preferred, other []string
+	// Spread each class through the bounded admission window. Keep
+	// English present even if the selected language has a large backlog.
+	var chosen, english, other []string
 	for _, raw := range seeds {
 		u, err := url.Parse(raw)
-		if err == nil && c.preferredSeed(u) {
-			preferred = append(preferred, raw)
-		} else {
+		lang := ""
+		if err == nil {
+			lang = seedLanguage(u)
+		}
+		switch lang {
+		case c.PreferredLanguage:
+			chosen = append(chosen, raw)
+		case "en":
+			english = append(english, raw)
+		default:
 			other = append(other, raw)
 		}
 	}
 	out := make([]string, 0, len(seeds))
-	for len(preferred) > 0 && len(other) > 0 {
-		n := min(2, len(preferred))
-		out = append(out, preferred[:n]...)
-		out = append(out, other[0])
-		preferred, other = preferred[n:], other[1:]
+	for len(out) < len(seeds) {
+		n := min(2, len(chosen))
+		out = append(out, chosen[:n]...)
+		chosen = chosen[n:]
+		if len(english) > 0 {
+			out = append(out, english[0])
+			english = english[1:]
+		}
+		if len(other) > 0 {
+			out = append(out, other[0])
+			other = other[1:]
+		}
 	}
-	return append(append(out, preferred...), other...)
+	return out
 }
 
 // CustomSeeds strips only the exact legacy default list, never edited lists.

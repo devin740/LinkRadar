@@ -18,13 +18,13 @@ func TestOPDSRotation(t *testing.T) {
 		if i == 3 {
 			pref = "ja"
 		}
-		url, next, local, err := f.KiwixRequest(c, pref, 20)
-		if err != nil || url != f.Endpoint+"?"+want || local != (i != 2) {
+		url, next, local, err := f.DistributionRequest(c, pref, 20)
+		if err != nil || url != f.Endpoint+"?"+want || (local == metadata.PreferredPage) != (i != 2) {
 			t.Fatal(i, url, err)
 		}
 		c = next
 	}
-	result, err := (&catalogAdapter{}).kiwixPage(&sources.Env{}, []byte("<feed/>"), c, true, &sources.Result{})
+	result, err := (&catalogAdapter{feed: f}).distributionPage(&sources.Env{}, []byte("<feed/>"), c, metadata.PreferredPage, &sources.Result{})
 	c = metadata.Cursor{} // each worker run decodes the persisted cursor from scratch
 	if err != nil || json.Unmarshal(result.Cursor, &c) != nil || c.PreferredOffset != 0 || c.Offset != 320 || c.PreferredTurns != 2 {
 		t.Fatal(c, err)
@@ -36,10 +36,11 @@ func TestOPDSOnlyPublisherDeclaredDistributions(t *testing.T) {
 	const entry = `<entry><title>Orbital mechanics</title><language>eng,jpn,eng</language>
 	<link href="https://browse.library.kiwix.org/content/orbit_2026-10"/>
 	<link rel="http://opds-spec.org/acquisition/open-access" type="application/x-zim" href="https://lb.download.kiwix.org/zim/books/orbit_2026-10.zim.meta4"/></entry>`
-	a := &catalogAdapter{}
+	f, _ := metadata.Find("meta-kiwix")
+	a := &catalogAdapter{feed: f}
 	read := func(body string) *sources.Result {
 		t.Helper()
-		res, err := a.kiwixPage(env, []byte("<feed>"+body+"</feed>"), metadata.Cursor{}, false, &sources.Result{})
+		res, err := a.distributionPage(env, []byte("<feed>"+body+"</feed>"), metadata.Cursor{}, metadata.GlobalPage, &sources.Result{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -78,5 +79,43 @@ func TestOPDSOnlyPublisherDeclaredDistributions(t *testing.T) {
 	AND l.codes=ARRAY['en','ja'] AND m.provider='direct' AND m.status='active'`).Scan(&n)
 	if err != nil || n != 1 {
 		t.Fatal(n, err)
+	}
+}
+
+func TestEnglishAndWorldwideRotation(t *testing.T) {
+	f, _ := metadata.Find("meta-kiwix")
+	c := metadata.Cursor{Offset: 40}
+	for i, want := range []string{"lang=jpn&start=0", "lang=jpn&start=10", "lang=eng&start=0", "count=10&start=40", "lang=jpn&start=20", "lang=jpn&start=30", "lang=eng&start=10"} {
+		u, next, _, err := f.DistributionRequest(c, "ja", 10)
+		if err != nil || !strings.HasSuffix(u, want) {
+			t.Fatal(i, u, err)
+		}
+		c = next
+	}
+	c.Rewind(metadata.EnglishPage)
+	if c.EnglishOffset != 0 || c.Offset != 50 || c.PreferredOffset != 40 {
+		t.Fatal(c)
+	}
+}
+
+func TestLibriVoxOnlyExplicitDownloads(t *testing.T) {
+	f, err := metadata.Find("meta-librivox")
+	if err != nil {
+		t.Fatal(err)
+	}
+	uri, c, lane, err := f.DistributionRequest(metadata.Cursor{Offset: 30}, "ja", 10)
+	if err != nil || !strings.Contains(uri, "offset=30") || lane != metadata.GlobalPage || c.Offset != 40 {
+		t.Fatal(uri, c, err)
+	}
+	const book = `{"books":[{"title":"Count of Monte Cristo","language":"English","url_librivox":"https://librivox.org/a/","url_zip_file":"https://archive.org/compress/cristo/formats=64KBPS MP3&file=/cristo.zip"}]}`
+	for i, s := range []string{book, strings.Replace(book, "cristo.zip", "other.zip", 1), strings.Replace(book, "archive.org", "bad.example", 1), strings.Replace(book, "cristo.zip", "../cristo.zip", 1), strings.Replace(book, "cristo.zip", "cristo.zip?token=x", 1)} {
+		a := catalogAdapter{feed: f}
+		res, err := a.distributionPage(&sources.Env{Source: sources.Source{ID: "meta-librivox"}}, []byte(s), c, lane, &sources.Result{})
+		if err != nil || len(a.docs) != 1 || a.docs[0].Language != "en" || (len(res.Candidates) > 0) != (i == 0) {
+			t.Fatal(i, err, res)
+		}
+	}
+	if _, err := f.Distributions([]byte(`{"error":"retry later"}`)); err == nil {
+		t.Fatal("unexpected error became an empty page")
 	}
 }

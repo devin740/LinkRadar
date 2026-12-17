@@ -32,7 +32,7 @@ func (s *Server) handleStatusPage(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	lang, _ := langOf(r)
+	lang, _ := s.uiLanguage(r)
 	// Run at most one cold distribution scan alongside the other panels.
 	// cached coalesces concurrent requests and bounds the query lifetime.
 	series := make(chan *resourceDistribution, 1)
@@ -97,7 +97,7 @@ func (s *Server) handleStatusAPI(w http.ResponseWriter, r *http.Request) {
 		LastSuccess *time.Time `json:"last_success,omitempty"`
 		Created24h  int        `json:"created_24h"`
 	}
-	lang, _ := langOf(r)
+	lang, _ := s.uiLanguage(r)
 	var srcs []src
 	for _, x := range publicSources(o.Sources) {
 		if x.Enabled {

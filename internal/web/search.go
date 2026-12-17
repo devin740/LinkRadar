@@ -213,7 +213,7 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 		fail(400, "无效请求")
 		return
 	}
-	ui, _ := langOf(r)
+	ui := s.displayLanguage(r)
 	plan := netsearch.NewPlan(q, ui, b.Language, b.Category, b.Platform)
 	key := queryKey(q)
 	// Domain-separated tags cannot correlate the same offline term across intents.
@@ -419,8 +419,10 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.Query = o.Keyword
-		if o.Language != "" {
-			f.Language = o.Language
+		// Route sources by query script, but rank using the resource
+		// preference. A single Latin product name need not mean English.
+		if o.Preference != "" && o.Preference != "auto" {
+			f.Language = o.Preference
 		}
 		if o.Scope == "online" {
 			f.TaskID = o.TaskID
@@ -454,8 +456,8 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		f.NativeDHT = local.Scope == "dht"
 		if local.Scope == "offline" {
 			o.Language, o.Preference = local.Language, local.Preference
-			if o.Language != "" {
-				f.Language = local.Language
+			if local.Preference != "" && local.Preference != "auto" {
+				f.Language = local.Preference
 			}
 		}
 	} else if f.Query != "" {

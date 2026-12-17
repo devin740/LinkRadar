@@ -36,13 +36,17 @@ func (c *Crawler) claim(ctx context.Context, turn int64) (item, bool, error) {
 		lanes = []string{" AND NOT is_home AND priority<70 ORDER BY next_at", normal}
 	}
 	var it item
-	// Three turns for language, two for yield. All empty, stale or busy
-	// reservations fall through to the ordinary lanes in the same turn.
-	if turn%2 == 0 || turn%8 == 5 {
-		local := turn%4 == 0 || turn%8 == 5
+	// Four language turns, an English turn and one yield turn. New
+	// domains and older pages keep their slots. Reservations never
+	// bypass the running-host check or block the normal queue.
+	if turn%8 != 1 && turn%8 != 3 {
+		local := turn%8 != 2
 		lane, condition := &c.productive, " AND NOT is_home AND fetched_at IS NULL"
 		if local {
 			lane, condition = &c.localized, ""
+			if turn%8 == 6 && c.Cfg.PreferredLanguage != "en" {
+				lane = &c.english
+			}
 		}
 		if host, raw := lane.next(exclude); raw != "" {
 			err := c.Pool.QueryRow(ctx, start+` AND host=$2 AND url=$3 `+condition+end, exclude, host, raw).Scan(&it.URL, &it.Host, &it.SiteID, &it.Depth, &it.Priority, &it.IsHome, &it.Attempts)

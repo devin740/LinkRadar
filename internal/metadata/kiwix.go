@@ -2,8 +2,6 @@ package metadata
 
 import (
 	"encoding/xml"
-	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/devin740/LinkRadar/internal/linkid"
@@ -31,7 +29,7 @@ func ParseKiwix(body []byte) ([]KiwixRecord, error) {
 			} `xml:"link"`
 		} `xml:"entry"`
 	}
-	if xml.Unmarshal(body, &feed) != nil || len(feed.Entries) > 100 {
+	if xml.Unmarshal(body, &feed) != nil || len(feed.Entries) > kiwixPageSize {
 		return nil, errFormat
 	}
 	var out []KiwixRecord
@@ -70,36 +68,4 @@ func ParseKiwix(body []byte) ([]KiwixRecord, error) {
 		return nil, errFormat
 	}
 	return out, nil
-}
-
-// Rotate two locale-specific pages with an unfiltered page. Keep the
-// global position across preference changes. Poll one page per run.
-func (f Feed) KiwixRequest(c Cursor, preferred string, limit int) (string, Cursor, bool, error) {
-	if f.ID != "kiwix" || c.Offset < 0 || c.Offset > 10000000 || c.PreferredOffset < 0 || c.PreferredOffset > 10000000 || c.PreferredTurns < 0 || c.PreferredTurns > 2 {
-		return "", c, false, errFormat
-	}
-	if limit < 1 || limit > 100 {
-		limit = 100
-	}
-	b, err := language.ParseBase(preferred)
-	if err != nil || len(b.String()) != 2 {
-		preferred = ""
-	}
-	if c.Preferred != preferred {
-		c.Preferred, c.PreferredOffset, c.PreferredTurns = preferred, 0, 0
-	}
-	c.ETag, c.Modified = "", ""
-	q := url.Values{"count": {strconv.Itoa(limit)}}
-	local := preferred != "" && c.PreferredTurns < 2
-	if local {
-		q.Set("lang", b.ISO3())
-		q.Set("start", strconv.Itoa(c.PreferredOffset))
-		c.PreferredOffset += limit
-		c.PreferredTurns++
-	} else {
-		q.Set("start", strconv.Itoa(c.Offset))
-		c.Offset += limit
-		c.PreferredTurns = 0
-	}
-	return f.Endpoint + "?" + q.Encode(), c, local, nil
 }

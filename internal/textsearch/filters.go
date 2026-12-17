@@ -16,6 +16,10 @@ func (f Filters) Advanced() bool { return len(f.Phrases)+len(f.Exclude) > 0 }
 
 var queryPart = regexp.MustCompile(`(^|\s)(-?)(?:"([^"]+)"|(\S+))`)
 
+// A dash before a closing bracket or a second dash is part of the
+// release title. In particular, "-」「..." must not exclude the artist.
+var titleSeparator = regexp.MustCompile(`^[-\p{Pe}\p{Pf}]`)
+
 func ParseFilters(q string) Filters {
 	var out Filters
 	q = strings.NewReplacer("“", "\"", "”", "\"", "　", " ").Replace(q)
@@ -26,6 +30,8 @@ func ParseFilters(q string) Filters {
 			continue
 		}
 		switch {
+		case m[2] == "-" && m[3] == "" && titleSeparator.MatchString(word):
+			words = append(words, "-"+word)
 		case m[2] == "-":
 			out.Exclude = append(out.Exclude, Normalize(word))
 		default:

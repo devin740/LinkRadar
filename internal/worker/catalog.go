@@ -40,9 +40,9 @@ func (a *catalogAdapter) Discover(ctx context.Context, env *sources.Env, mode st
 		return nil, errors.New("unsupported catalog mode")
 	}
 	path, next, err := a.feed.Request(cur)
-	var preferredPage bool
-	if a.feed.ID == "kiwix" {
-		path, next, preferredPage, err = a.feed.KiwixRequest(cur, a.preferred, env.Source.ItemBudget)
+	var lane metadata.PageLane
+	if a.feed.HasDistributions() {
+		path, next, lane, err = a.feed.DistributionRequest(cur, a.preferred, env.Source.ItemBudget)
 		cur.ETag, cur.Modified = "", ""
 	}
 	if err != nil {
@@ -81,8 +81,8 @@ func (a *catalogAdapter) Discover(ctx context.Context, env *sources.Env, mode st
 	if resp.Status != 200 {
 		return out, errors.New("catalog response must be HTTP 200")
 	}
-	if a.feed.ID == "kiwix" {
-		return a.kiwixPage(env, resp.Body, next, preferredPage, out)
+	if a.feed.HasDistributions() {
+		return a.distributionPage(env, resp.Body, next, lane, out)
 	}
 	docs, err := a.feed.Parse(ctx, resp.Body)
 	if err != nil {
@@ -145,39 +145,34 @@ func (a *catalogAdapter) Discover(ctx context.Context, env *sources.Env, mode st
 }
 
 // Preserve references in the local catalogue. Stage only explicit
-// open-access descriptors, without trying to fetch a ZIM or its mirrors.
-func (a *catalogAdapter) kiwixPage(env *sources.Env, body []byte, next metadata.Cursor, preferredPage bool, out *sources.Result) (*sources.Result, error) {
-	records, err := metadata.ParseKiwix(body)
+// publisher-declared downloads. Never fetch the resource itself.
+func (a *catalogAdapter) distributionPage(env *sources.Env, body []byte, next metadata.Cursor, lane metadata.PageLane, out *sources.Result) (*sources.Result, error) {
+	records, err := a.feed.Distributions(body)
 	if err != nil {
 		return out, err
 	}
 	if n := env.Source.ItemBudget; n > 0 && len(records) > n {
-		return out, errors.New("Kiwix page exceeds item budget")
+		return out, errors.New("catalog page exceeds item budget")
 	}
 	out.Stats.ListPages = 1
 	out.Stats.ListItems = len(records)
 	if len(records) == 0 {
-		if preferredPage {
-			next.PreferredOffset = 0
-			next.PreferredTurns = 2
-		} else {
-			next.Offset = 0
-		}
+		next.Rewind(lane)
 		out.ZeroReason = sources.ZeroNoUpdates
 	}
 	a.docs = nil
 	for _, r := range records {
 		a.docs = append(a.docs, r.Document)
-		if r.Metalink == "" {
+		if r.Download == "" {
 			continue
 		}
-		name := path.Base(r.Metalink)
+		name := path.Base(r.Download)
 		var m ingest.Meta
 		for _, code := range r.Codes {
-			m.Languages = append(m.Languages, ingest.LanguageEvidence{Aspect: "resource", Language: code, Source: "opds_language", Confidence: 95})
+			m.Languages = append(m.Languages, ingest.LanguageEvidence{Aspect: r.Aspect, Language: code, Source: r.LanguageSource, Confidence: 95})
 		}
-		c := ingest.Candidate{SourceID: env.Source.ID, ItemKey: r.Key, PageURL: r.Page, Title: r.Title + " [Kiwix Metalink]", SourceCategory: "数据集", Description: name, Meta: m, UpdateExisting: true,
-			Links: []ingest.CandidateLink{{URI: r.Metalink, Evidence: "opds_open_access", Label: "Metalink"}}}
+		c := ingest.Candidate{SourceID: env.Source.ID, ItemKey: r.Key, PageURL: r.Page, Title: r.Title + r.Suffix, SourceCategory: r.Category, Description: name, Meta: m, UpdateExisting: true,
+			Links: []ingest.CandidateLink{{URI: r.Download, Evidence: r.Evidence, Label: r.Label}}}
 		out.Candidates = append(out.Candidates, c)
 		out.Items = append(out.Items, sources.ItemFetch{ItemKey: r.Key, PageURL: r.Page, Title: r.Title, State: "ok"})
 	}

@@ -144,7 +144,7 @@ func (c *client) round(ctx context.Context, method, target string, batch []node)
 // One UDP socket, one small window of outstanding requests. Never reply to
 // queries or accept a response from a different address or transaction.
 func (c *client) exchange(ctx context.Context, method string, batch []query) []answer {
-	return c.pump(ctx, method, batch, nil)
+	return c.pump(ctx, method, batch, nil, nil)
 }
 
 func (c *client) remaining() int {
@@ -156,7 +156,7 @@ func (c *client) remaining() int {
 
 // Interleave reads with paced writes. A silent router occupies one slot
 // until its own deadline, without holding up replies from other swarms.
-func (c *client) pump(ctx context.Context, method string, batch []query, receive func(answer)) []answer {
+func (c *client) pump(ctx context.Context, method string, batch []query, retries map[string]bool, receive func(answer)) []answer {
 	type flight struct {
 		query
 		until time.Time
@@ -193,6 +193,9 @@ func (c *client) pump(ctx context.Context, method string, batch []query, receive
 				b := encode(dict{"t": tx, "y": "q", "ro": 1, "q": method, "a": args})
 				c.next = now.Add(c.spacing)
 				c.stats.Queries++
+				if retries[n.target] {
+					c.stats.RetryQueries++
+				}
 				if _, err := c.conn.WriteToUDPAddrPort(b, n.addr); err == nil {
 					pending[tx] = flight{n, now.Add(c.wait)}
 				} else {
@@ -292,6 +295,7 @@ func (c *client) lookup(ctx context.Context, tasks []pending, ready func(pending
 		}
 	}
 	asked := map[string]map[netip.Addr]bool{}
+	retries := map[string]bool{}
 	for _, t := range tasks {
 		byHash[t.Hash] = t
 		asked[t.Hash] = map[netip.Addr]bool{}
@@ -308,6 +312,9 @@ func (c *client) lookup(ctx context.Context, tasks []pending, ready func(pending
 			visited := asked[t.Hash]
 			raw, _ := hex.DecodeString(t.Hash)
 			target := string(raw)
+			if t.Attempts > 0 {
+				retries[target] = true
+			}
 			if hop == 0 && c.allow(t.From) && (t.Attempts == 0 || len(c.nodes) == 0) {
 				visited[t.From.Addr()] = true
 				batch = append(batch, query{t.From, target})
@@ -327,7 +334,7 @@ func (c *client) lookup(ctx context.Context, tasks []pending, ready func(pending
 		if len(batch) == 0 {
 			break
 		}
-		c.pump(ctx, "get_peers", batch, func(ans answer) {
+		c.pump(ctx, "get_peers", batch, retries, func(ans answer) {
 			key := hex.EncodeToString([]byte(ans.target))
 			if delivered[key] {
 				return

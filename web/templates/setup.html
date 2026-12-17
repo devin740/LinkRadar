@@ -5,7 +5,7 @@
     {{template "welcomeBanner" .}}
     <div class="welcome-body">
     <h1 lang="en">Welcome to LinkRadar</h1>
-    <p lang="en">Choose a language for the interface and the default category filter. You can still browse all languages.</p>
+    <p lang="en">This choice sets both the interface and preferred resource language. You can change them separately in Settings. Collection, search and browsing prioritize your choice. English is always collected.</p>
     {{if .Data.Error}}<p role="alert" class="bad">{{.Data.Error}}</p>{{end}}
     <form method="post" action="/setup">
       {{template "prefFields" .}}

@@ -527,3 +527,49 @@ func TestFreshLookupsAndLiveRetryShare(t *testing.T) {
 		t.Fatal(len(seen), fresh, live)
 	}
 }
+
+func TestContinuousLookupWindow(t *testing.T) {
+	listen := func() *net.UDPConn {
+		c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		return c
+	}
+	conn, router := listen(), listen()
+	cur := Cursor{}
+	for i := range 40 {
+		cur.Queue = append(cur.Queue, pending{Hash: fmt.Sprintf("%040x", i+1), From: router.LocalAddr().(*net.UDPAddr).AddrPort()})
+	}
+	cur.Queue[39].Attempts = 1
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	id := strings.Repeat("r", 20)
+	// Drop the very first request. Cancel on packet 40, before its timeout.
+	go func() {
+		for i := range 40 {
+			var buf [512]byte
+			n, addr, err := router.ReadFromUDP(buf[:])
+			if err != nil {
+				return
+			}
+			if i == 0 {
+				continue
+			}
+			q, _, err := decode(buf[:n])
+			if err != nil {
+				return
+			}
+			if i == 39 {
+				cancel()
+			}
+			router.WriteToUDP(encode(dict{"t": q["t"], "y": "r", "r": dict{"id": id}}), addr)
+		}
+	}()
+	c := client{conn: conn, id: strings.Repeat("a", 20), nodes: map[netip.Addr]node{}, allow: func(ap netip.AddrPort) bool { return ap.Addr().IsLoopback() }, stats: &Stats{}, wait: 3 * time.Second}
+	c.resolve(ctx, &cur, Options{}, 40)
+	if c.stats.Queries != 40 || c.stats.RetryQueries != 1 || c.stats.Timeouts != 0 || len(cur.Queue) != 40 {
+		t.Fatalf("blocked or lost work: %+v queue=%d", c.stats, len(cur.Queue))
+	}
+}

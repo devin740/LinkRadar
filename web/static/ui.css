@@ -498,6 +498,7 @@ tr.pinned td { background: color-mix(in srgb, var(--accent-weak) 45%, transparen
 @media (max-width: 860px) { .res-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 520px) { .res-grid { grid-template-columns: 1fr; } }
 /* list mode: one per row, same order of rows, compact height */
+@media (width > 640px) {
 .res-wrap.is-list .res-grid { grid-template-columns: 1fr; gap: 8px; }
 /* list mode: title, one line of description, then ONE row: category + tags on the left,
    link types right-aligned just before the time */
@@ -508,7 +509,7 @@ tr.pinned td { background: color-mix(in srgb, var(--accent-weak) 45%, transparen
 .res-wrap.is-list .rc-foot > * { order: 3; }
 .res-wrap.is-list .rc-meta { order: 4; margin: 0 0 0 auto; height: auto; flex-wrap: nowrap; overflow: visible; }
 .res-wrap.is-list .rc-foot > .rc-time { order: 5; margin-left: 0; font-size: .78rem; color: var(--text-3); }
-@media (max-width: 640px) { .res-wrap.is-list .rc-meta { flex: 1 1 100%; margin-left: 0; } }
+}
 /* home: the recent list sits beside the side column */
 .home-grid .res-wrap:not(.is-list) .res-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 1200px) { .home-grid .res-wrap:not(.is-list) .res-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -826,4 +827,15 @@ body:has(.welcome[open]) {overflow:hidden}
   .lr-count-table td::before {display:block; content:attr(data-label);font-size:.7rem;font-weight:450;color:var(--text-3)}
   .lr-count-table tbody td:nth-child(3) {text-align:left}
   .lr-count-table tbody td:nth-child(4),.lr-count-table tbody td:nth-child(5) {text-align:center}
+}
+
+.language-settings { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:14px; margin:18px 0 10px; }
+.language-settings label { font-weight:600; display:grid; gap:6px; min-width:0; margin:0; }
+.language-settings select { width:100%; min-width:0; padding:9px 12px; min-height:44px; font-weight:400; font-size:1rem; }
+.language-settings + p { margin:0 0 16px; line-height:1.6; }
+@media (max-width:640px) {
+  .result-head .view-toggle, .section-head .view-toggle { display:none; }
+  .result-head .view-toggle + .sort-tabs { margin-left:0; }
+  .section-head .view-toggle + .more { margin-left:auto; }
+  .res-wrap .res-grid, .home-grid .res-wrap:not(.is-list) .res-grid { grid-template-columns:1fr; }
 }

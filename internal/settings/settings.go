@@ -19,6 +19,7 @@ import (
 var PageSizes = []int{24, 32, 48, 60, 80, 100, 120, 144, 180, 200}
 
 type Settings struct {
+	UILanguage         string `json:"ui_language,omitempty"`
 	CollectionLanguage string `json:"collection_language,omitempty"`
 	ResourceLanguage   string `json:"resource_language"`
 	Guided             bool   `json:"guided"`

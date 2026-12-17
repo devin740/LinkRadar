@@ -28,9 +28,36 @@ func localizedLanguages(locale string) []resourceLang {
 	return list
 }
 
+func (s *Server) uiLanguage(r *http.Request) (string, bool) {
+	ui, explicit := langOf(r)
+	if !explicit && s.Settings != nil {
+		if saved := s.Settings.Get(r.Context()).UILanguage; i18n.Valid(saved) {
+			return saved, false
+		}
+	}
+	return ui, explicit
+}
+
+// A visitor can change their own ordering without changing the shared worker.
+// Old installations may have only collection_language.
 func (s *Server) displayLanguage(r *http.Request) string {
-	l, _ := langOf(r)
-	return l
+	if c, err := r.Cookie("lr-display"); err == nil && c.Value != "" && validLanguage(c.Value) {
+		return c.Value
+	}
+	return s.defaultResourceLanguage(r)
+}
+
+func (s *Server) defaultResourceLanguage(r *http.Request) string {
+	if s.Settings != nil {
+		st := s.Settings.Get(r.Context())
+		for _, code := range []string{st.ResourceLanguage, st.CollectionLanguage} {
+			if code != "" && validLanguage(code) {
+				return code
+			}
+		}
+	}
+	ui, _ := s.uiLanguage(r)
+	return collectionLanguage(ui)
 }
 
 func categoryLanguage(selected string) string {
@@ -82,21 +109,30 @@ func (s *Server) preferences(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid language", 400)
 			return
 		}
+		if lang == "" {
+			// First visit has a single control. Initialize both preferences.
+			choice := ui
+			if choice == "auto" {
+				choice = i18n.Match(r.Header.Get("Accept-Language"))
+				if choice == "" {
+					choice = i18n.Source
+				}
+			}
+			lang = collectionLanguage(choice)
+		}
 		_, admin := r.Context().Value(adminKey{}).(*adminCtx)
 		if admin {
 			st := s.st(r.Context())
-			st.ResourceLanguage, st.Guided = "", true
+			st.UILanguage, st.ResourceLanguage, st.CollectionLanguage, st.Guided = ui, lang, lang, true
 			if ui == "auto" {
-				st.CollectionLanguage = collectionLanguage(i18n.Match(r.Header.Get("Accept-Language")))
-			} else {
-				st.CollectionLanguage = collectionLanguage(ui)
+				st.UILanguage = ""
 			}
 			if _, err := s.Settings.Save(r.Context(), st); err != nil {
 				s.fail(w, r, err)
 				return
 			}
 		}
-		set("lr-display", "", true)
+		set("lr-display", lang, admin)
 		set("lr-lang", ui, ui == "auto")
 	}
 	set("lr-guided", "1", false)

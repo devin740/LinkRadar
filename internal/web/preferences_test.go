@@ -48,7 +48,7 @@ func TestPreferenceScope(t *testing.T) {
 	for _, c := range guest.Cookies() {
 		r.AddCookie(c)
 	}
-	if lang, _ := langOf(r); lang != "en" || s.displayLanguage(r) != "en" || s.st(ctx).Guided {
+	if lang, _ := langOf(r); lang != "en" || s.displayLanguage(r) != "ja" || s.st(ctx).Guided {
 		t.Fatal("guest preferences changed instance or ignored UI choice")
 	}
 	post("/admin/preferences", "csrf=testtoken&ui=en", true, 204)
@@ -57,12 +57,21 @@ func TestPreferenceScope(t *testing.T) {
 		t.Fatal("collection language must follow only the administrator")
 	}
 	post("/admin/preferences", "csrf=testtoken&ui=auto&display=fr", true, 204)
-	if !s.st(ctx).Guided || s.displayLanguage(httptest.NewRequest("GET", "/", nil)) != "zh-CN" || s.displayLanguage(r) != "en" {
+	if !s.st(ctx).Guided || s.displayLanguage(httptest.NewRequest("GET", "/", nil)) != "fr" || s.displayLanguage(r) != "ja" {
 		t.Fatal("default or guest preference lost")
 	}
 	post("/admin/preferences", "csrf=testtoken&ui=auto&display=", true, 204)
-	if s.st(ctx).ResourceLanguage != "" {
+	if s.st(ctx).ResourceLanguage != "zh" {
 		t.Fatal("cannot follow interface language")
+	}
+	post("/admin/preferences", "csrf=testtoken&ui=de&display=ja", true, 204)
+	newVisitor := httptest.NewRequest("GET", "/", nil)
+	if ui, _ := s.uiLanguage(newVisitor); ui != "de" || s.displayLanguage(newVisitor) != "ja" || s.st(ctx).CollectionLanguage != "ja" {
+		t.Fatal("interface and shared resource preferences coupled")
+	}
+	post("/preferences", "ui=fr&display=ru", false, 204)
+	if s.st(ctx).CollectionLanguage != "ja" {
+		t.Fatal("guest changed worker preference")
 	}
 }
 

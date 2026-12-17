@@ -83,6 +83,7 @@ func Find(source string) (Feed, error) {
 
 type Cursor struct {
 	Preferred       string `json:"preferred,omitempty"`
+	EnglishOffset   int    `json:"english_offset,omitempty"`
 	PreferredOffset int    `json:"preferred_offset,omitempty"`
 	PreferredTurns  int    `json:"preferred_turns,omitempty"`
 	Offset          int    `json:"offset,omitempty"`

@@ -117,14 +117,14 @@ type Crawler struct {
 	// AllowLocal lets tests crawl 127.0.0.1 test servers (never set in production).
 	AllowLocal bool
 
-	mu                    sync.Mutex
-	robots                map[string]*Robots
-	blocked               map[string]time.Time
-	latency               sync.Map                  // host -> smoothed response time
-	boiler                map[string]map[string]int // host -> link identity -> pages in this run
-	queueSize             atomic.Int64
-	productive, localized siteRotation
-	exclude               []string
+	mu                             sync.Mutex
+	robots                         map[string]*Robots
+	blocked                        map[string]time.Time
+	latency                        sync.Map                  // host -> smoothed response time
+	boiler                         map[string]map[string]int // host -> link identity -> pages in this run
+	queueSize                      atomic.Int64
+	productive, localized, english siteRotation
+	exclude                        []string
 }
 
 func (c *Crawler) Capabilities() []string {
@@ -207,6 +207,12 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _
 	c.productive = siteRotation{batches: batches}
 	languageCtx, stopLanguage := context.WithTimeout(ctx, 4*time.Second)
 	localized, languageErr := c.languageSites(languageCtx, budget)
+	c.english = siteRotation{}
+	if c.Cfg.PreferredLanguage != "en" && languageErr == nil {
+		var en []siteBatch
+		en, languageErr = c.sitesForLanguage(languageCtx, budget/3, "en")
+		c.english = siteRotation{batches: en}
+	}
 	stopLanguage()
 	c.localized = siteRotation{batches: localized}
 	evidence := &sources.WebYield{EligibleSites: len(batches), LanguageSites: len(localized), LoadFailed: scheduleErr != nil || languageErr != nil}
@@ -706,8 +712,8 @@ func (c *Crawler) queueSitemap(ctx context.Context, it item, site siteInfo, home
 	if room <= 0 && (site.ResourcePages == 0 || len(feeds) == 0) {
 		return
 	}
-	urls, verified := c.feedPages(ctx, home, feeds, rb, interval, max(1, min(room+64, 200)))
-	if site.ResourcePages > 0 && verified != "" {
+	urls, verified, attached := c.feedPages(ctx, home, feeds, rb, interval, max(1, min(room+64, 200)))
+	if (site.ResourcePages > 0 || attached) && verified != "" {
 		c.registerFeed(ctx, it.Host, home, site, verified)
 	}
 	if room <= 0 {

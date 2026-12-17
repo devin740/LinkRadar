@@ -175,7 +175,8 @@ func announcedFeeds(base *url.URL, doc *goquery.Document, rb *Robots) []string {
 }
 
 // feedPages returns same-site articles and the first feed that actually contained entries.
-func (c *Crawler) feedPages(ctx context.Context, home *url.URL, feeds []string, rb *Robots, interval time.Duration, limit int) ([]string, string) {
+func (c *Crawler) feedPages(ctx context.Context, home *url.URL, feeds []string, rb *Robots, interval time.Duration, limit int) ([]string, string, bool) {
+	var attached bool
 	var verified string
 	hostKey := HostKey(home)
 	seen := map[string]bool{}
@@ -196,9 +197,9 @@ func (c *Crawler) feedPages(ctx context.Context, home *url.URL, feeds []string, 
 		if err != nil || final.Host != home.Host || final.Scheme != home.Scheme || !rb.Allowed(final.RequestURI()) {
 			continue
 		}
-		posts, valid := sources.FeedPostLinks(resp.Body)
-		if valid && verified == "" {
-			verified = f
+		posts, valid, download := sources.InspectFeed(resp.Body)
+		if valid && (verified == "" || download && !attached) {
+			verified, attached = f, download
 		}
 		for _, p := range posts {
 			n := Normalize(final, p)
@@ -213,7 +214,7 @@ func (c *Crawler) feedPages(ctx context.Context, home *url.URL, feeds []string, 
 			}
 		}
 	}
-	return out, verified
+	return out, verified, attached
 }
 
 // Feed endpoints intentionally end in .xml or /feed/ and cannot go through

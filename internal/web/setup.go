@@ -75,7 +75,9 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st := s.st(ctx)
+	st.UILanguage, st.Guided = ui, true
 	st.CollectionLanguage = collectionLanguage(ui)
+	st.ResourceLanguage = st.CollectionLanguage
 	if _, err := s.Settings.Save(ctx, st); err != nil {
 		s.fail(w, r, err)
 		return

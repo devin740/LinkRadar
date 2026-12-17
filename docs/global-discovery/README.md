@@ -1,6 +1,8 @@
 # LinkRadar 全球发现升级验收
 
-[最新双机部署与实测，语言产出、Kiwix 和原生 DHT](next-yield.md) · 2026-12-18 · 迁移 0046
+[手机卡片、语言偏好与采集验证](language-preferences.md) · 2026-12-18 · 沿用迁移 0046
+
+[上一阶段双机实测，语言产出、Kiwix 和原生 DHT](next-yield.md) · 2026-12-18 · 迁移 0046
 
 [按语言采集、状态页、双机实测与升级说明](language-status.md) · 2026-12-18
 

@@ -122,10 +122,14 @@ func (c *Crawler) productiveSites(ctx context.Context, budget int64) ([]siteBatc
 		sum(successes)::float8 ok, sum(elapsed_ms)::float8 ms
 		FROM crawl_site_yield WHERE day BETWEEN (now() AT TIME ZONE 'UTC')::date-6 AND (now() AT TIME ZONE 'UTC')::date
 		GROUP BY site_id HAVING sum(new_searchable)>0
-	), leaders AS MATERIALIZED (
+	), known AS (
+        SELECT site_id,sum(hits)::float8 AS hits FROM crawl_language_yield
+        WHERE code=$1 AND day BETWEEN (now() AT TIME ZONE 'UTC')::date-6 AND (now() AT TIME ZONE 'UTC')::date
+        GROUP BY site_id
+    ), leaders AS MATERIALIZED (
 		SELECT s.id,s.host, (least(n,4*a)/(a+8)) * ((ok+2)/(a+2)) / (1+ms/(5000*a))
-			* CASE WHEN $1<>'' AND split_part(lower(replace(s.lang,'_','-')),'-',1)=$1 THEN 1.25 ELSE 1 END AS score
-		FROM recent JOIN sites s ON s.id=site_id
+			* (1+4*coalesce(hits,0)/(n+8)) AS score
+		FROM recent LEFT JOIN known USING(site_id) JOIN sites s ON s.id=site_id
 		WHERE s.status IN ('ok','pending') AND a>0
 		AND EXISTS(SELECT FROM crawl_frontier q WHERE q.host=s.host AND q.state='queued')
 		ORDER BY score DESC,s.id LIMIT 64
@@ -181,7 +185,10 @@ func (r *siteRotation) next(excluded []string) (string, string) {
 // Select from the existing queue only. Language switches affect the next run
 // even when a large backlog would otherwise prevent new seeds being admitted.
 func (c *Crawler) languageSites(ctx context.Context, budget int64) ([]siteBatch, error) {
-	lang := c.Cfg.PreferredLanguage
+	return c.sitesForLanguage(ctx, budget, c.Cfg.PreferredLanguage)
+}
+
+func (c *Crawler) sitesForLanguage(ctx context.Context, budget int64, lang string) ([]siteBatch, error) {
 	if lang == "" {
 		return nil, nil
 	}
@@ -189,7 +196,7 @@ func (c *Crawler) languageSites(ctx context.Context, budget int64) ([]siteBatch,
 	var paths []string
 	for _, raw := range c.Cfg.AllSeeds() {
 		u, err := url.Parse(raw)
-		if err != nil || !c.Cfg.preferredSeed(u) {
+		if err != nil || seedLanguage(u) != lang {
 			continue
 		}
 		// HostKey groups subdomains for politeness. A localized subdomain

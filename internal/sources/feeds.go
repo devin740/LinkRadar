@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
+	"golang.org/x/text/language"
 
 	"github.com/devin740/LinkRadar/internal/ingest"
 	"github.com/devin740/LinkRadar/internal/linkid"
@@ -405,16 +406,29 @@ type feedItem map[string]string
 // FeedPostLinks uses the same article selection as scheduled subscriptions.
 // The crawler resolves relative links against the final feed URL.
 func FeedPostLinks(body []byte) ([]string, bool) {
+	links, valid, _ := InspectFeed(body)
+	return links, valid
+}
+
+// InspectFeed also recognizes a resource-bearing feed on a site where
+// the HTML links to episode pages but no downloadable media.
+func InspectFeed(body []byte) ([]string, bool, bool) {
 	items, _ := decodeFeed(body, 500)
+	download := false
 	var links []string
 	seen := make(map[string]bool)
 	for _, it := range items {
+		if !download && strings.TrimSpace(it["title"]) != "" && it["enclosure"] != "" {
+			if _, err := linkid.Parse(it["enclosure"]); err == nil {
+				download = true
+			}
+		}
 		if link := it["link"]; link != "" && !seen[link] {
 			seen[link] = true
 			links = append(links, link)
 		}
 	}
-	return links, len(items) > 0
+	return links, len(items) > 0, download
 }
 
 func parseFeed(body []byte) ([]feedItem, error) {
@@ -447,7 +461,7 @@ func readFeedLink(cur feedItem, attrs []xml.Attr) {
 		}
 	case "enclosure":
 		if cur["enclosure"] == "" {
-			cur["enclosure"], cur["length"] = href, length
+			cur["enclosure"], cur["length"], cur["media_type"] = href, length, typ
 		}
 	}
 }
@@ -459,6 +473,7 @@ func decodeFeed(body []byte, limit int) ([]feedItem, error) {
 	var items []feedItem
 	var cur feedItem
 	var permalink bool
+	var channelLanguage string
 	var field string
 	var buf strings.Builder
 	depth := 0
@@ -476,8 +491,16 @@ func decodeFeed(body []byte, limit int) ([]feedItem, error) {
 		switch t := tok.(type) {
 		case xml.StartElement:
 			name := t.Name.Local
+			if cur == nil && name == "language" {
+				var value string
+				if err := dec.DecodeElement(&value, &t); err != nil {
+					return nil, err
+				}
+				channelLanguage = strings.TrimSpace(value)
+				continue
+			}
 			if cur == nil && (name == "item" || name == "entry") {
-				cur = feedItem{}
+				cur = feedItem{"channel_language": channelLanguage}
 				permalink = name == "item"
 				depth = 0
 				continue
@@ -516,6 +539,8 @@ func decodeFeed(body []byte, limit int) ([]feedItem, error) {
 						for _, at := range t.Attr {
 							if at.Name.Local == "url" {
 								cur["enclosure"] = at.Value
+							} else if at.Name.Local == "type" {
+								cur["media_type"] = at.Value
 							} else if at.Name.Local == "length" {
 								cur["length"] = at.Value
 							}
@@ -677,6 +702,15 @@ func (a *rssAdapter) Discover(ctx context.Context, env *Env, mode string, raw js
 			v := it[k]
 			if parsed, err := linkid.Parse(v); err == nil && !(parsed.Provider == linkid.Direct && (it["infohash"] != "" || it["infoHash"] != "")) {
 				c.Links = append(c.Links, ingest.CandidateLink{URI: v, Evidence: "rss_" + k})
+				if k == "enclosure" && parsed.Provider == linkid.Direct && strings.HasPrefix(strings.ToLower(it["media_type"]), "audio/") {
+					raw := firstNonEmpty(it["language"], it["channel_language"])
+					if tag, err := language.Parse(raw); err == nil {
+						base, _, _ := tag.Raw()
+						if code := base.String(); len(code) == 2 {
+							c.Meta.Languages = append(c.Meta.Languages, ingest.LanguageEvidence{Aspect: "audio", Language: code, Source: "rss_audio", Confidence: 85})
+						}
+					}
+				}
 			}
 		}
 		if h := firstNonEmpty(it["infoHash"], it["infohash"]); h != "" {

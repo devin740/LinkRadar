@@ -192,7 +192,7 @@ func (rt *Runtime) pickHarvestTopics(ctx context.Context, n int, manual []string
               row_number() OVER(PARTITION BY origin,script ORDER BY last_at NULLS FIRST,created_at DESC,query_key) pos
             FROM history WHERE (claimed_until IS NULL OR claimed_until<now()) AND (last_at IS NULL OR last_at < now()-$3::text::interval)
         ), ranked AS (
-            SELECT *, row_number() OVER(PARTITION BY origin,preferred ORDER BY pos,last_used NULLS FIRST,created_at DESC,query_key)-1 idx
+            SELECT *, row_number() OVER(PARTITION BY origin,preferred ORDER BY pos,last_used NULLS FIRST,(script='en') DESC,created_at DESC,query_key)-1 idx
             FROM due
         )
         SELECT query_key,keyword FROM ranked

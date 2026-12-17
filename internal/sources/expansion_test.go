@@ -216,3 +216,35 @@ func TestAtomEntryAndEnclosure(t *testing.T) {
 		t.Fatalf("unexpected candidate: %+v", c)
 	}
 }
+
+func TestAudioFeedLanguageAndDiscovery(t *testing.T) {
+	const xml = `<rss><channel><language>en-US</language>
+	<item><title>Orbit</title><enclosure type="audio/mpeg" url="https://example.org/1.mp3"/></item>
+	<item><title>Pluie</title><language>fr</language><enclosure type="audio/mpeg" url="https://example.org/2.mp3"/></item>
+	<item><title>Code</title><enclosure type="application/zip" url="https://example.org/3.zip"/></item>
+	</channel></rss>`
+	if _, valid, attached := InspectFeed([]byte(xml)); !valid || !attached {
+		t.Fatal("missed RSS media")
+	}
+	if _, _, attached := InspectFeed([]byte(`<rss><channel><item><title>Essay</title><link>https://example.org/page</link></item></channel></rss>`)); attached {
+		t.Fatal("article only")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, xml) }))
+	defer srv.Close()
+	env := fixtureEnv(srv.URL)
+	env.Source.Config, _ = json.Marshal(RSSConfig{FeedURL: srv.URL + "/podcast.xml"})
+	a, err := NewRSSAdapter(env.Source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := a.Discover(t.Context(), env, "incremental", nil)
+	if err != nil || len(r.Candidates) != 3 {
+		t.Fatal(err, r)
+	}
+	for i, lang := range []string{"en", "fr", ""} {
+		got := r.Candidates[i].Meta.Languages
+		if lang == "" && len(got) > 0 || lang != "" && (len(got) != 1 || got[0].Language != lang) {
+			t.Fatal(i, got)
+		}
+	}
+}

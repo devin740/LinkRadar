@@ -1,5 +1,6 @@
 -- Read only. psql -v seconds=300 -f scripts/language-yield.sql
--- Full equal windows on each side of migration 0046. Allow 45 s for
+-- For a rollout without a migration add -v rollout=2026-12-17T22:16:07Z
+-- (UTC after the old worker stopped). Defaults to migration 0046. Allow 45 s for
 -- draining the old workers. A later re-run may reflect link rechecks,
 -- language corrections and expiry of staged items. Empty = not ready.
 \if :{?seconds}
@@ -10,7 +11,11 @@ WITH deployment AS (
   SELECT applied_at - interval '45 seconds' AS stopped,
          (SELECT min(started_at) FROM crawl_runs WHERE started_at > applied_at) AS resumed,
          make_interval(secs => :'seconds'::int) AS span
+\if :{?rollout}
+  FROM (SELECT :'rollout'::timestamptz AS applied_at) AS release
+\else
   FROM schema_migrations WHERE version = '0046_crawl_language_yield'
+\endif
 ), windows AS (
   SELECT label, lo, hi FROM deployment CROSS JOIN LATERAL (VALUES
     ('before', stopped-span, stopped), ('after', resumed, resumed+span)
@@ -30,11 +35,11 @@ WITH deployment AS (
                 AND x.status='active' AND x.check_state<>'invalid')
   GROUP BY w.label
 ), runs AS MATERIALIZED (
-  SELECT w.label, c.id, c.stats->'dht' AS d FROM windows w JOIN crawl_runs c
+  SELECT w.label, c.id, c.stats->'dht' AS d, c.finished_at-c.started_at AS elapsed FROM windows w JOIN crawl_runs c
     ON c.started_at >= w.lo AND c.finished_at <= w.hi
   WHERE c.source_id='native-dht' AND c.stats->'dht' IS NOT NULL
 ), totals AS (
-  SELECT label, count(*) AS jobs, sum((d->>'Queries')::int) AS udp,
+  SELECT label, count(*) AS jobs, round(avg(extract(epoch FROM elapsed)),2) AS avg_seconds, sum((d->>'Queries')::int) AS udp,
          sum((d->>'Replies')::int) AS replies,
          sum((d->>'RetryQueries')::int) AS retries,
          sum((d->>'Lookups')::int) AS lookups, sum((d->>'Verified')::int) AS verified
@@ -54,6 +59,6 @@ WITH deployment AS (
 SELECT w.*,coalesce(web,0) AS web,coalesce(dht,0) AS dht,coalesce(kiwix,0) AS kiwix,
        coalesce(zh,0) AS zh,coalesce(en,0) AS en,
        jobs,udp,replies,retries,lookups,verified,coalesce(dht_indexed,0) AS dht_indexed,
-       round(1000.0*coalesce(dht_indexed,0)/nullif(udp,0),2) AS new_per_1000
+       round(1000.0*coalesce(dht_indexed,0)/nullif(udp,0),2) AS new_per_1000,avg_seconds
 FROM windows w LEFT JOIN library USING(label) LEFT JOIN totals USING(label)
 LEFT JOIN retained USING(label) ORDER BY w.lo;

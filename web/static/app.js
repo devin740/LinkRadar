@@ -16,7 +16,7 @@
     document.cookie = "lr-per-page=" + input.value + "; path=/; max-age=31536000; samesite=lax";
     input.form.requestSubmit();
   });
-  var welcome = $("#lr-welcome");
+  var welcome = $("#lr-welcome") || $("#lr-personal");
   if (welcome && welcome.showModal) {
     var prefForm = $("form", welcome);
     var showPrefs = function () {
@@ -30,6 +30,16 @@
         prefForm.requestSubmit($("[name=skip]", welcome));
       });
       showPrefs();
+    } else {
+      $$("[data-open-preferences]").forEach(function (link) {
+        link.addEventListener("click", function (e) {
+          if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+          e.preventDefault();
+          prefForm.reset();
+          welcome.showModal();
+        });
+      });
+      $("[data-close-preferences]", welcome).addEventListener("click", function () { welcome.close(); });
     }
     prefForm.addEventListener("submit", async function (e) {
       e.preventDefault();
@@ -249,30 +259,6 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.classList.remove("show"); }, 1600);
   }
-
-  // Only an authenticated administrator can change the instance's crawl preference.
-  var languageForm = $("#collection-language");
-  async function switchLanguage(href) {
-    if (!languageForm) { location.href = href; return; }
-    var target = new URL(href, location.href);
-    var body = new FormData(languageForm);
-    body.set("ui", target.searchParams.get("l"));
-    try {
-      var response = await fetch(languageForm.action, {method:"POST", body:body, headers:{Accept:"application/json"}});
-      if (response.status !== 204) throw new Error("preferences");
-      location.reload();
-    } catch (_) { location.href = href; }
-  }
-  if (languageForm) $$('a[href^="/lang?"]').forEach(function (a) {
-    a.addEventListener("click", function (e) {
-      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-      e.preventDefault();
-      switchLanguage(a.href);
-    });
-  });
-  $$("[data-lang-select]").forEach(function (sel) {
-    sel.addEventListener("change", function () { switchLanguage(sel.value); });
-  });
 
   // ---------- mobile nav ----------
   $$("[data-nav-toggle]").forEach(function (b) {

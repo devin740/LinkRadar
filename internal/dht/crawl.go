@@ -313,19 +313,18 @@ func (c *client) resolve(ctx context.Context, cur *Cursor, opts Options, limit i
 	}
 	// Only the caller owns the UDP socket, routing table, stats and cursor.
 	// Each worker has a private counter and shares the TCP pacing clock.
-	tick := time.NewTicker(max(80*time.Millisecond, c.spacing))
+	tick := time.NewTicker(max(50*time.Millisecond, c.spacing))
 	defer tick.Stop()
 	results := make(chan result, limit)
 	slots := make(chan struct{}, min(12, limit))
 	cur.Queue = ordered(cur.Queue, limit)
 	submitted := 0
 	for len(cur.Queue) > 0 && c.stats.Lookups < limit && c.remaining() > 0 && ctx.Err() == nil {
+		// pump already limits in-flight packets. Keep filling its window
+		// instead of waiting for the slowest node every 32 hashes.
 		var tasks []pending
-		for len(cur.Queue) > 0 && len(tasks) < min(32, c.remaining()) && c.stats.Lookups < limit && ctx.Err() == nil {
+		for len(cur.Queue) > 0 && len(tasks) < c.remaining() && c.stats.Lookups < limit && ctx.Err() == nil {
 			task := cur.Queue[0]
-			if len(tasks) > 0 && tasks[0].Attempts != task.Attempts {
-				break
-			}
 			cur.Queue = cur.Queue[1:]
 			h, err := hex.DecodeString(task.Hash)
 			if err != nil || len(h) != 20 {
@@ -342,7 +341,6 @@ func (c *client) resolve(ctx context.Context, cur *Cursor, opts Options, limit i
 			tasks = append(tasks, task)
 		}
 		submitted += len(tasks)
-		priorQueries := c.stats.Queries
 		peers := c.lookup(ctx, tasks, func(task pending, addrs []netip.AddrPort) {
 			c.stats.WithPeers++
 			worker := client{allow: c.allow, spacing: c.spacing, stats: &Stats{}, dialTick: tick.C}
@@ -354,9 +352,6 @@ func (c *client) resolve(ctx context.Context, cur *Cursor, opts Options, limit i
 				results <- result{t, m, *worker.stats, ctx.Err() != nil}
 			}(task, addrs)
 		})
-		if len(tasks) > 0 && tasks[0].Attempts > 0 {
-			c.stats.RetryQueries += c.stats.Queries - priorQueries
-		}
 		for _, task := range tasks {
 			if len(peers[task.Hash]) == 0 {
 				results <- result{task: task, interrupted: ctx.Err() != nil || c.remaining() <= 0}

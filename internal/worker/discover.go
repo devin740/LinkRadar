@@ -191,7 +191,7 @@ func (rt *Runtime) handleDiscover(ctx context.Context, j *jobs.Job) (Outcome, er
 	}
 	_, _ = rt.Pool.Exec(ctx, `UPDATE sources SET last_run_at=now() WHERE id=$1`, src.ID)
 	adapter, err := rt.BuildAdapter(src, runID)
-	if catalog, ok := adapter.(*catalogAdapter); ok && catalog.feed.ID == "kiwix" {
+	if catalog, ok := adapter.(*catalogAdapter); ok && catalog.feed.HasDistributions() {
 		catalog.preferred = rt.Settings.Get(ctx).CollectionLanguage
 	}
 	if web, ok := adapter.(*crawler.Crawler); ok {

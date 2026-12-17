@@ -8,11 +8,10 @@
 <div class="stack" style="gap:18px">
 
 <section class="panel" id="preferences">
-  <div class="panel-head"><h2>{{t "界面语言"}}</h2></div>
+  <div class="panel-head"><h2>{{t "语言偏好"}}</h2></div>
   <form method="post" action="/admin/preferences" class="panel-body">
     {{template "csrf" $}}<input type="hidden" name="next" value="/admin/settings">
-    {{template "prefFields" $}}
-    <p class="small faint">{{t "保存后将优先采集该语言的网站和资源，其他语言仍会采集。"}}</p>
+    {{template "languageSettings" $}}
     <button class="primary" type="submit">{{t "保存"}}</button>
   </form>
 </section>

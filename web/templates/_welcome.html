@@ -17,14 +17,42 @@
     <input type="hidden" name="next" value="{{.Path}}">
     {{template "welcomeBanner" .}}
     <div class="welcome-body">
-      <h2 id="welcome-title" lang="en">Welcome to LinkRadar</h2>
-      <p id="welcome-text" lang="en">Choose your language. Categories show all languages, with yours first.</p>
+      <h2 id="welcome-title">{{t "欢迎使用 LinkRadar"}}</h2>
+      <p id="welcome-text">{{t "这项选择同时设置界面语言和资源语言偏好，之后可在设置中分别修改。"}}</p>
+      <p class="small muted">{{if .PrefCSRF}}{{t "优先采集、搜索和展示所选语言的资源。英语始终采集，其他语言仍可查看。"}}{{else}}{{t "优先搜索和展示所选语言的资源。登录管理员后可调整采集偏好，英语始终采集。"}}{{end}}</p>
       {{template "prefFields" .}}
       <p class="pref-note" role="status"></p>
       <div class="welcome-actions">
-        <button type="submit" name="skip" value="1" class="btn ghost">Skip</button>
-        <button class="btn primary" type="submit">Continue</button>
+        <button type="submit" name="skip" value="1" class="btn ghost">{{t "跳过"}}</button>
+        <button class="btn primary" type="submit">{{t "开始使用"}}</button>
       </div>
+    </div>
+  </form>
+</dialog>
+{{end}}
+
+{{define "languageSettings"}}
+<div class="language-settings">
+  <label>{{t "界面语言"}}
+    <select name="ui" required>{{range .Langs}}<option lang="{{.Code}}" value="{{.Code}}" {{if eq $.L .Code}}selected{{end}}>{{.Name}}</option>{{end}}</select>
+  </label>
+  <label>{{t "资源语言"}}
+    <select name="display" required>{{range .ResourceLangs}}<option value="{{.Code}}" {{if eq $.DisplayLanguage .Code}}selected{{end}}>{{.Name}}</option>{{end}}</select>
+  </label>
+</div>
+<p class="small muted">{{if .PrefCSRF}}{{t "优先采集、搜索和展示所选语言的资源。英语始终采集，其他语言仍可查看。"}}{{else}}{{t "优先搜索和展示所选语言的资源。登录管理员后可调整采集偏好，英语始终采集。"}}{{end}}</p>
+{{end}}
+
+{{define "personalPreferences"}}
+<dialog class="welcome" id="lr-personal" aria-labelledby="personal-title">
+  <form action="/preferences" method="post" class="welcome-body">
+    <h2 id="personal-title">{{t "语言偏好"}}</h2>
+    {{template "languageSettings" .}}
+    <a href="/admin/settings#preferences">{{t "系统设置"}} ↗</a>
+    <p class="pref-note" role="status"></p>
+    <div class="welcome-actions">
+      <button type="button" class="btn ghost" data-close-preferences>{{t "取消"}}</button>
+      <button class="btn primary" type="submit">{{t "保存"}}</button>
     </div>
   </form>
 </dialog>

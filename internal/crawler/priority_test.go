@@ -98,3 +98,22 @@ func TestLanguageHistorySurvivesUnrelatedRecentTraffic(t *testing.T) {
 		t.Fatal(b, err)
 	}
 }
+
+func TestEnglishReservationWithOtherPreference(t *testing.T) {
+	ctx := t.Context()
+	c := &Crawler{Pool: testdb.New(t), Cfg: Config{PreferredLanguage: "ja", NoBuiltinSeeds: true}}
+	_, err := c.Pool.Exec(ctx, `INSERT INTO sites(host,url,status,lang) VALUES
+	('global.test','https://global.test/','ok','en-US'), ('local.test','https://local.test/','ok','ja');
+	INSERT INTO crawl_frontier(url,host,site_id,priority) SELECT url||'work',host,id,CASE WHEN lang='ja' THEN 95 ELSE 10 END FROM sites WHERE status='ok'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.english.batches, err = c.sitesForLanguage(ctx, 128, "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	it, ok, err := c.claim(ctx, 6)
+	if err != nil || !ok || it.Host != "global.test" || !it.Localized {
+		t.Fatal(it, ok, err)
+	}
+}
