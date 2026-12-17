@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/devin740/LinkRadar/internal/jobs"
+	"github.com/devin740/LinkRadar/internal/metrics"
 	"github.com/devin740/LinkRadar/internal/settings"
 )
 
@@ -54,7 +55,14 @@ func (s *Server) adminOverviewAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Write(o.JSON())
+	counts := cached(s, "admin-source-counts", time.Minute, s.Metrics.SourceResourceCounts)
+	copyOverview := *o
+	copyOverview.Sources = append([]metrics.SourceHealth(nil), o.Sources...)
+	for i := range copyOverview.Sources {
+		source := &copyOverview.Sources[i]
+		source.Resources = counts[source.ID]
+	}
+	w.Write(copyOverview.JSON())
 }
 
 func (s *Server) adminEvents(w http.ResponseWriter, r *http.Request) {

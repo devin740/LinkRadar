@@ -98,7 +98,10 @@ func ToolCorrection(s string) string {
 }
 func Versions(s string) []string {
 	var v []string
-	for _, m := range dotted.FindAllStringSubmatch(Normalize(s), 3) {
+	// A filename separator is a word character to the regexp. Without
+	// this normalization "tool_v1.2.34" yields the spurious version 2.34.
+	s = strings.ReplaceAll(Normalize(s), "_", " ")
+	for _, m := range dotted.FindAllStringSubmatch(s, 3) {
 		v = append(v, strings.ReplaceAll(m[1], ".", "[.]"))
 	}
 	return v

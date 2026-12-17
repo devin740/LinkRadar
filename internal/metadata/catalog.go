@@ -82,10 +82,13 @@ func Find(source string) (Feed, error) {
 }
 
 type Cursor struct {
-	Offset   int    `json:"offset,omitempty"`
-	Page     int    `json:"page,omitempty"`
-	ETag     string `json:"etag,omitempty"`
-	Modified string `json:"modified,omitempty"`
+	Preferred       string `json:"preferred,omitempty"`
+	PreferredOffset int    `json:"preferred_offset,omitempty"`
+	PreferredTurns  int    `json:"preferred_turns,omitempty"`
+	Offset          int    `json:"offset,omitempty"`
+	Page            int    `json:"page,omitempty"`
+	ETag            string `json:"etag,omitempty"`
+	Modified        string `json:"modified,omitempty"`
 }
 
 var repoID = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)

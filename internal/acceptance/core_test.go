@@ -434,6 +434,11 @@ func TestOfflineRecheck(t *testing.T) {
 }
 func TestIntentPrivacy(t *testing.T) {
 	f := setup(t)
+	filename := "2026software01os22" + strings.Repeat("example", 7)
+	local := f.send("POST", "/api/search/online", "q="+filename, "a", false)
+	if local.Code != 200 || !strings.Contains(local.Body.String(), `"scope":"library"`) || strings.Contains(local.Body.String(), filename) || count(t, f.pool, `SELECT count(*) FROM search_tasks`) != 0 {
+		t.Fatal("long identifier must remain local", local.Code)
+	}
 	for _, q := range []string{"提取码 4567", "token=fixture", "abc Bearer xxx", strings.Repeat("字", 61)} {
 		if r := f.send("POST", "/api/search/online", "q="+url.QueryEscape(q), "a", false); r.Code != 400 {
 			t.Fatalf("unsafe input HTTP %d", r.Code)
@@ -804,4 +809,23 @@ func TestExplicitLocalSearchScopes(t *testing.T) {
 	if count(t, f.pool, "SELECT count(*) FROM search_tasks") != 0 {
 		t.Fatal("local search created task")
 	}
+}
+
+func TestStatusBreakdownBrowser(t *testing.T) {
+	if os.Getenv("LR_CORE_BROWSER") == "" {
+		t.Skip("set LR_CORE_BROWSER with local playwright and Chrome")
+	}
+	f := setup(t)
+	if _, err := f.pool.Exec(t.Context(), `WITH a AS (
+       INSERT INTO resources(title,name_key,created_at) SELECT 'book '||i,'bk'||i,now()-i*interval '3 hours' FROM generate_series(0,71)i RETURNING id)
+       INSERT INTO resource_languages(resource_id,codes) SELECT id,CASE WHEN id%3=0 THEN ARRAY['en','zh'] ELSE ARRAY['zh'] END FROM a`); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(f.h)
+	defer srv.Close()
+	out, err := exec.CommandContext(t.Context(), "node", "testdata/status.cjs", srv.URL).CombinedOutput()
+	if err != nil {
+		t.Fatal(string(out), err)
+	}
+	t.Log(string(out))
 }

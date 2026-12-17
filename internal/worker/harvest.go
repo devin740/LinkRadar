@@ -102,24 +102,40 @@ func (rt *Runtime) refreshHarvestTopics(ctx context.Context, manual []string) {
 		AND origin_source NOT LIKE 'search-%' AND origin_source NOT IN ('dht','native-dht')
 		AND category IN (SELECT slug FROM categories WHERE coalesce(parent,slug) IN ('video','software','course','book','game','music','comic','dataset'))
 		ORDER BY created_at DESC,id DESC LIMIT 1800)
-        SELECT title FROM recent
+        SELECT title,coalesce(l.codes[1],'und') FROM recent r LEFT JOIN resource_languages l ON l.resource_id=r.id
         ORDER BY row_number() OVER(PARTITION BY origin_source ORDER BY created_at DESC,id DESC),created_at DESC,id DESC LIMIT 300`)
 	if err != nil {
 		slog.Warn("harvest titles", "err", err)
 		return
 	}
-	var names []string
+	var names, keysByTitle, languages []string
+	seen := map[string]bool{}
 	for rows.Next() {
-		var t string
-		if rows.Scan(&t) == nil {
+		var t, lang string
+		if rows.Scan(&t, &lang) == nil {
 			if n := topicFromTitle(t); n != "" {
+				key := topicKey(n)
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
 				names = append(names, n)
+				keysByTitle = append(keysByTitle, key)
+				languages = append(languages, lang)
 			}
 		}
 	}
 	rows.Close()
-	for _, n := range names {
-		_, _ = rt.Pool.Exec(ctx, `INSERT INTO harvest_topics (query_key, keyword, origin) VALUES ($1,$2,'title') ON CONFLICT DO NOTHING`, topicKey(n), n)
+	if len(names) == 0 {
+		return
+	}
+	// Write the new topics in one transaction. Preserve curated and manual labels.
+	_, err = rt.Pool.Exec(ctx, `INSERT INTO harvest_topics AS h (query_key,keyword,origin,lang)
+        SELECT k,kw,'title',lang FROM unnest($1::text[],$2::text[],$3::text[]) AS t(k,kw,lang)
+        ON CONFLICT (query_key) DO UPDATE SET lang=excluded.lang
+        WHERE h.origin='title' AND h.lang='und' AND excluded.lang<>'und'`, keysByTitle, names, languages)
+	if err != nil {
+		slog.Warn("harvest topic batch", "err", err)
 	}
 }
 
@@ -169,12 +185,19 @@ func (rt *Runtime) pickHarvestTopics(ctx context.Context, n int, manual []string
             AND (origin<>'hot' OR query_key IN (SELECT query_key FROM recent_hot))
         ), history AS (
             SELECT *,max(last_at) OVER(PARTITION BY origin,script) last_used FROM topics
+        ), due AS (
+            SELECT *, (script=$5 OR ($5='zh' AND script='han') OR ($5='ja' AND script='kana')
+              OR ($5='ko' AND script='hangul') OR ($5='ru' AND script='cyrillic')
+              OR ($5='th' AND script='thai') OR ($5='en' AND script='latin')) preferred,
+              row_number() OVER(PARTITION BY origin,script ORDER BY last_at NULLS FIRST,created_at DESC,query_key) pos
+            FROM history WHERE (claimed_until IS NULL OR claimed_until<now()) AND (last_at IS NULL OR last_at < now()-$3::text::interval)
+        ), ranked AS (
+            SELECT *, row_number() OVER(PARTITION BY origin,preferred ORDER BY pos,last_used NULLS FIRST,created_at DESC,query_key)-1 idx
+            FROM due
         )
-        SELECT query_key,keyword FROM history
-        WHERE (claimed_until IS NULL OR claimed_until<now()) AND (last_at IS NULL OR last_at < now()-$3::text::interval)
+        SELECT query_key,keyword FROM ranked
         ORDER BY (origin='manual') DESC,
-            row_number() OVER(PARTITION BY origin,script ORDER BY last_at NULLS FIRST,created_at DESC,query_key),
-            (script=$5 OR ($5='zh' AND script='han') OR ($5='ja' AND script='kana') OR ($5='ko' AND script='hangul') OR ($5='ru' AND script='cyrillic') OR ($5='th' AND script='thai') OR ($5='en' AND script='latin')) DESC,last_used NULLS FIRST,created_at DESC,query_key LIMIT $2`, q.origins, want, q.due, packVersion, preference)
+            idx/(CASE WHEN preferred THEN 2 ELSE 1 END), preferred DESC, idx LIMIT $2`, q.origins, want, q.due, packVersion, preference)
 		if err != nil {
 			return nil, err
 		}
@@ -248,25 +271,46 @@ func (rt *Runtime) backgroundEngines(ctx context.Context, pool []netsearch.Engin
 	}
 	var run int64
 	_ = rt.Pool.QueryRow(ctx, "SELECT coalesce(sum(runs),0) FROM harvest_topics").Scan(&run)
-	slots := "sgsesgssge"
+	return selectEngines(pool, scores, run)
+}
+
+// Keep the five-engine budget. The pool has already passed authorization,
+// cooldown, category and query checks. Missing families release their slots.
+func selectEngines(pool []netsearch.Engine, scores map[string]float64, run int64) []netsearch.Engine {
+	matches := func(e netsearch.Engine, slot rune) bool {
+		switch slot {
+		case 'g':
+			return netsearch.International(e.ID())
+		case 'm':
+			return slices.Contains([]string{"xcili", "lemonto", "nyaa", "webtorrent", "ubuntu"}, e.ID())
+		case 'c':
+			return slices.Contains([]string{"melost", "yunso", "1lou", "xykmovie", "meitizy", "dyyjpro", "hjzhencai", "kkv", "5266ys"}, e.ID())
+		}
+		return true
+	}
 	var chosen []netsearch.Engine
 	pool = slices.Clone(pool)
-	for len(pool) > 0 && len(chosen) < 5 {
-		slot := slots[(int(run)*5+len(chosen))%len(slots)]
-		best := -1
+	for _, slot := range "sgmce" {
+		if len(pool) == 0 {
+			break
+		}
+		if slices.ContainsFunc(chosen, func(e netsearch.Engine) bool { return matches(e, slot) }) && slot != 'e' {
+			slot = 's'
+		}
+		best, fallback := -1, 0
 		for i, e := range pool {
-			if slot == 'g' && !netsearch.International(e.ID()) {
-				continue
+			if scores[e.ID()] > scores[pool[fallback].ID()] {
+				fallback = i
 			}
-			if best < 0 || (slot == 's' && scores[e.ID()] > scores[pool[best].ID()]) {
+			if matches(e, slot) && (best < 0 || scores[e.ID()] > scores[pool[best].ID()]) {
 				best = i
 			}
 		}
 		if slot == 'e' {
-			best = int(run/2) % len(pool)
+			best = int(run % int64(len(pool)))
 		}
 		if best < 0 {
-			best = 0
+			best = fallback
 		}
 		chosen = append(chosen, pool[best])
 		pool = slices.Delete(pool, best, best+1)

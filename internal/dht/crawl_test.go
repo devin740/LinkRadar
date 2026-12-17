@@ -503,3 +503,27 @@ func WorkerNetwork(t *testing.T) func(context.Context, Options, *Cursor) ([]Meta
 		return crawl(ctx, opts, cur, func(a netip.AddrPort) bool { return a == peer || a == root }, func(context.Context) []node { return []node{{addr: root}} }, 200*time.Millisecond)
 	}
 }
+
+func TestFreshLookupsAndLiveRetryShare(t *testing.T) {
+	var tasks []pending
+	for i := 0; i < 96; i++ {
+		tasks = append(tasks, pending{Hash: fmt.Sprint(i)}, pending{Hash: fmt.Sprint(i + 100), Attempts: 1}, pending{Hash: fmt.Sprint(i + 200), Attempts: 1, HadPeers: true})
+	}
+	orderedTasks := ordered(tasks, 96)
+	seen := map[string]bool{}
+	fresh, live := 0, 0
+	for i, v := range orderedTasks {
+		seen[v.Hash] = true
+		if i < 96 {
+			if v.Attempts == 0 {
+				fresh++
+			}
+			if v.HadPeers {
+				live++
+			}
+		}
+	}
+	if len(seen) != len(tasks) || fresh != 84 || live != 11 {
+		t.Fatal(len(seen), fresh, live)
+	}
+}

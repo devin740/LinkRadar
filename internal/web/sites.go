@@ -59,16 +59,17 @@ func (c SiteCard) Name() string {
 }
 
 type SiteFilter struct {
-	Query    string
-	Category string
-	Tag      string
-	Sort     string // popular | new | resource
-	Resource bool
-	Page     int
-	PerPage  int
-	Statuses []string // default ok
-	Public   bool
-	preview  bool // first page of an unpaginated directory section
+	Preferred string
+	Query     string
+	Category  string
+	Tag       string
+	Sort      string // popular | new | resource
+	Resource  bool
+	Page      int
+	PerPage   int
+	Statuses  []string // default ok
+	Public    bool
+	preview   bool // first page of an unpaginated directory section
 }
 
 type SiteListing struct {
@@ -145,6 +146,9 @@ func (s *Server) siteList(ctx context.Context, f SiteFilter) (*SiteListing, erro
 		}
 		res.Pages = (res.Total + f.PerPage - 1) / f.PerPage
 		res.Page = min(res.Page, max(1, res.Pages))
+	}
+	if f.Preferred != "" && (f.Sort == "" || f.preview) && f.Query == "" {
+		order = "(split_part(lower(replace(s.lang,'_','-')),'-',1)=" + arg(f.Preferred) + ") DESC, " + order
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT `+siteCols+` FROM sites s JOIN site_categories c ON c.slug=s.category WHERE `+w+
 		` ORDER BY `+order+fmt.Sprintf(" LIMIT %d OFFSET %d", f.PerPage, (res.Page-1)*f.PerPage), args...)
@@ -229,7 +233,7 @@ func (s *Server) directoryStatsDB(ctx context.Context) DirectoryStats {
 func (s *Server) handleSites(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := r.URL.Query()
-	f := SiteFilter{Query: strings.TrimSpace(q.Get("q")), Category: q.Get("cat"), Tag: q.Get("tag"), Sort: q.Get("sort"), Resource: q.Get("resource") == "1",
+	f := SiteFilter{Preferred: collectionLanguage(s.displayLanguage(r)), Query: strings.TrimSpace(q.Get("q")), Category: q.Get("cat"), Tag: q.Get("tag"), Sort: q.Get("sort"), Resource: q.Get("resource") == "1",
 		PerPage: pageSize(r, 24), Page: atoiDefault(q.Get("page"), 1), Public: true}
 	if utf8.RuneCountInString(f.Query) > 60 {
 		f.Query = string([]rune(f.Query)[:60])
@@ -273,6 +277,7 @@ func (s *Server) handleSites(w http.ResponseWriter, r *http.Request) {
 			{"ResourceSites", SiteFilter{Resource: true, Sort: "resource", PerPage: 12}},
 			{"Recent", SiteFilter{Sort: "new", PerPage: 12}},
 		} {
+			section.filter.Preferred = f.Preferred
 			section.filter.Public, section.filter.preview = true, true
 			listing, err := s.siteList(ctx, section.filter)
 			if err != nil {

@@ -124,46 +124,124 @@ var seedLanguages = func() map[string]string {
 		"es": "bibliotecanacional.gob.cl gob.mx",
 		"de": "heise.de hoerspielprojekt.de media.ccc.de",
 		"pt": "dados.gov.br opendata.bcb.gov.br",
-		"zh": "sopanya.com 3dmgame.com pan.quark.cn",
+		"zh": "sopanya.com 3dmgame.com pan.quark.cn zhihu.com douban.com jianshu.com 36kr.com hellogithub.com oschina.net gitee.com baidu.com",
+		"ja": "nyaa.si aozora.gr.jp vector.co.jp forest.watch.impress.co.jp jmooc.jp",
+		"ko": "kmooc.kr mirror.kakao.com",
+		"ru": "habr.com opennet.ru",
+		"it": "dati.gov.it",
+		"th": "data.go.th",
 	} {
 		for _, host := range strings.Fields(hosts) {
 			out[host] = lang
 		}
 	}
+	// The built-in Chinese directory and cloud-share lists are curated
+	// separately from the global corpus. Respect explicit editions first.
+	for _, raw := range concat(navSeeds, resourceNavSeeds) {
+		if u, e := url.Parse(raw); e == nil && u.Host != "" {
+			h := strings.TrimPrefix(u.Hostname(), "www.")
+			if out[h] == "" && h != "curlie.org" {
+				out[h] = "zh"
+			}
+		}
+	}
+	for _, h := range strings.Fields("cdimage.debian.org cdimage.ubuntu.com netbsd.org archlinux32.org kubuntu.org get.opensuse.org rockylinux.org download.rockylinux.org archive.org mirror.linux.org.au mirrors.kernel.org opendatahandbook.org openslr.org tensorflow.org openculture.com openstax.org standardebooks.org libregamewiki.org supertuxkart.net godotengine.org freebsd.org videolan.org opensource.com digilibraries.com freecodecamp.org") {
+		out[strings.ToLower(h)] = "en"
+	}
 	return out
 }()
 
-func (c Config) preferred(host, observed string) bool {
-	if c.PreferredLanguage == "" {
-		return false
-	}
-	base, _, _ := strings.Cut(strings.ToLower(observed), "-")
+// Site-level scheduling evidence. Never treat a seed hint as the language
+// of a resource, subtitle, release or torrent discovered on that site.
+func hostLanguage(host, observed string) string {
+	base, _, _ := strings.Cut(strings.ReplaceAll(strings.ToLower(observed), "_", "-"), "-")
 	if base != "" && base != "und" {
-		return base == c.PreferredLanguage
+		return base
 	}
 	host = strings.TrimPrefix(strings.ToLower(host), "www.")
 	if code := seedLanguages[host]; code != "" {
-		return code == c.PreferredLanguage
+		return code
 	}
 	first, rest, _ := strings.Cut(host, ".")
-	if strings.HasPrefix(rest, "wik") && first == c.PreferredLanguage {
-		return true
+	switch rest {
+	case "wikipedia.org", "wikibooks.org", "wikisource.org", "wikiversity.org", "wikimedia.org", "wiktionary.org", "wikivoyage.org", "wikiquote.org":
+		if len(first) == 2 || len(first) == 3 {
+			return first
+		}
 	}
-	switch host[strings.LastIndexByte(host, '.')+1:] {
+	suffix := host[strings.LastIndexByte(host, '.')+1:]
+	switch suffix {
 	case "cn", "tw", "hk":
-		return c.PreferredLanguage == "zh"
+		return "zh"
 	case "kr":
-		return c.PreferredLanguage == "ko"
+		return "ko"
 	case "jp":
-		return c.PreferredLanguage == "ja"
-	case "uk", "au", "nz":
-		return c.PreferredLanguage == "en"
+		return "ja"
+	case "uk", "au", "nz", "us", "ie", "edu":
+		return "en"
 	case "br":
-		return c.PreferredLanguage == "pt"
+		return "pt"
+	case "at":
+		return "de"
 	case "de", "fr", "es", "it", "pt", "ru", "th":
-		return strings.HasSuffix(host, "."+c.PreferredLanguage)
+		return suffix
 	}
-	return false
+	return ""
+}
+
+func (c Config) preferred(host, observed string) bool {
+	return c.PreferredLanguage != "" && hostLanguage(host, observed) == c.PreferredLanguage
+}
+
+func seedLanguage(u *url.URL) string {
+	host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+	for _, e := range editions {
+		switch host {
+		case "dumps.wikimedia.org":
+			if strings.HasPrefix(u.Path, "/"+e.code+"wiki") {
+				return e.code
+			}
+		case "downloads.tatoeba.org":
+			if strings.HasPrefix(u.Path, "/exports/per_language/"+e.iso3+"/") {
+				return e.code
+			}
+		case "debian.org":
+			if strings.HasSuffix(u.Path, "."+e.code+".html") {
+				return e.code
+			}
+		case "curlie.org", "commonvoice.mozilla.org", "khanacademy.org":
+			if strings.HasPrefix(u.Path, "/"+e.code+"/") {
+				return e.code
+			}
+		}
+	}
+	return hostLanguage(host, "")
+}
+
+func (c Config) preferredSeed(u *url.URL) bool {
+	return c.PreferredLanguage != "" && seedLanguage(u) == c.PreferredLanguage
+}
+
+// SeedLanguageCounts reports entry URLs, not a count of independent hosts.
+func (c Config) SeedLanguageCounts(observed map[string]string) map[string]int {
+	counts := map[string]int{}
+	for _, raw := range c.AllSeeds() {
+		code := ""
+		if u, err := url.Parse(raw); err == nil {
+			code = seedLanguage(u)
+			// Preserve explicit path and subdomain editions. For general
+			// entries prefer the observed homepage to the domain hint.
+			key := HostKey(u)
+			if code == "" || code == hostLanguage(key, "") {
+				code = hostLanguage(key, observed[key])
+			}
+		}
+		if code == "" {
+			code = "und"
+		}
+		counts[code]++
+	}
+	return counts
 }
 
 var fixedSeeds = concat(publisherPages, metadata.WebSeeds, regionalPages, internationalPages, globalDirectories, originalSeeds, directoryHubs)
@@ -205,11 +283,11 @@ var DefaultSeeds = concat(fixedSeeds, registrySeeds)
 const rotationHours = 7 * 24
 
 func (c Config) seedsAt(now time.Time) []string {
-	if c.NoBuiltinSeeds {
-		return c.AllSeeds()
-	}
 	i := int(now.UTC().Unix() / 3600 % rotationHours)
 	seeds := concat(c.CustomSeeds(), fixedSeeds, registrySeeds[i*len(registrySeeds)/rotationHours:(i+1)*len(registrySeeds)/rotationHours])
+	if c.NoBuiltinSeeds {
+		seeds = c.AllSeeds()
+	}
 	if c.PreferredLanguage == "" {
 		return seeds
 	}
@@ -218,7 +296,7 @@ func (c Config) seedsAt(now time.Time) []string {
 	var preferred, other []string
 	for _, raw := range seeds {
 		u, err := url.Parse(raw)
-		if err == nil && c.preferred(u.Hostname(), "") {
+		if err == nil && c.preferredSeed(u) {
 			preferred = append(preferred, raw)
 		} else {
 			other = append(other, raw)

@@ -178,15 +178,33 @@ func (s *Server) warm() {
 	_, _ = s.overview(ctx, s.st(ctx).CollectionPaused)
 }
 
-// seedCount is how many seed URLs the web crawler starts from.
-func (s *Server) seedCount(ctx context.Context) int {
-	return cached(s, "seeds", 5*time.Minute, func(ctx context.Context) (int, error) {
+// seedCounts groups the current starting URLs by their best language hint.
+func (s *Server) seedCounts() map[string]int {
+	return cached(s, "seeds", 5*time.Minute, func(ctx context.Context) (map[string]int, error) {
 		var raw []byte
 		var cfg crawler.Config
 		if err := s.Pool.QueryRow(ctx, `SELECT config FROM sources WHERE id='webcrawl'`).Scan(&raw); err == nil {
 			_ = json.Unmarshal(raw, &cfg)
 		}
-		return len(cfg.AllSeeds()), nil
+		observed := map[string]string{}
+		rows, err := s.Pool.Query(ctx, `SELECT host,lang FROM sites WHERE discovered_from='seed' AND lang NOT IN ('','und')`)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var host, lang string
+			if err := rows.Scan(&host, &lang); err != nil {
+				return nil, err
+			}
+			if code, _, _ := strings.Cut(strings.ToLower(strings.ReplaceAll(lang, "_", "-")), "-"); validLanguage(code) && code != "" {
+				observed[host] = code
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		return cfg.SeedLanguageCounts(observed), nil
 	})
 }
 

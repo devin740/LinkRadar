@@ -4,11 +4,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/devin740/LinkRadar/internal/classify"
 	"github.com/devin740/LinkRadar/internal/testdb"
 )
 
 func TestResourceLanguageSignals(t *testing.T) {
 	for _, tc := range [][2]string{
+		{"Original.Audio_English.DDP5.1.mkv", "en"}, {"Original JPN TrueHD7.1 [sub:fr]", "ja"}, {"Audio:Russian [sub:zh]", "ru"},
+		{"The.Return.1080p.English.Subs", ""}, {"The.Story.of.My.Life.epub", "en"}, {"Source code", ""},
 		{".epub", ""}, {"Python 3.12 x64", ""}, {"Ubuntu [sub:zh]", ""},
 		{"The Art of Programming.epub", "en"}, {"Guide pratique du jardinage", "fr"},
 		{"Introducción a la programación", "es"}, {"Einführung in die Physik", "de"},
@@ -60,5 +63,18 @@ func TestUpgradeOnlyUnknownLanguages(t *testing.T) {
 	var got string
 	if err := pool.QueryRow(ctx, `SELECT string_agg(codes[1],',' ORDER BY resource_id) FROM resource_languages`).Scan(&got); err != nil || got != "zh,fr" {
 		t.Fatal(got, err)
+	}
+}
+
+func TestAudioLanguageFromVerifiedFileOnly(t *testing.T) {
+	m := Meta{Upstream: "native-dht", Files: []classify.File{
+		{Path: "RUS.AAC/test.mkv", Size: 18}, {Path: "test.GER.AAC.srt", Size: 100}, {Path: "test.FRA.AAC.mp4"}, {Path: "x/test_ENG_AC3.mp4", Size: 100},
+	}}
+	if got := strings.Join(languageCodes("DVD", m), ","); got != "en" {
+		t.Fatal(got)
+	}
+	m.Upstream = ""
+	if got := languageCodes("DVD", m); len(got) > 0 {
+		t.Fatal(got)
 	}
 }

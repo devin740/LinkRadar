@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"time"
 
 	"github.com/devin740/LinkRadar/internal/classify"
@@ -23,8 +24,9 @@ import (
 )
 
 type catalogAdapter struct {
-	feed metadata.Feed
-	docs []metadata.Document
+	feed      metadata.Feed
+	docs      []metadata.Document
+	preferred string
 }
 
 func (a *catalogAdapter) Capabilities() []string { return []string{sources.CapSync} }
@@ -38,6 +40,11 @@ func (a *catalogAdapter) Discover(ctx context.Context, env *sources.Env, mode st
 		return nil, errors.New("unsupported catalog mode")
 	}
 	path, next, err := a.feed.Request(cur)
+	var preferredPage bool
+	if a.feed.ID == "kiwix" {
+		path, next, preferredPage, err = a.feed.KiwixRequest(cur, a.preferred, env.Source.ItemBudget)
+		cur.ETag, cur.Modified = "", ""
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -74,6 +81,9 @@ func (a *catalogAdapter) Discover(ctx context.Context, env *sources.Env, mode st
 	if resp.Status != 200 {
 		return out, errors.New("catalog response must be HTTP 200")
 	}
+	if a.feed.ID == "kiwix" {
+		return a.kiwixPage(env, resp.Body, next, preferredPage, out)
+	}
 	docs, err := a.feed.Parse(ctx, resp.Body)
 	if err != nil {
 		return out, err
@@ -83,9 +93,6 @@ func (a *catalogAdapter) Discover(ctx context.Context, env *sources.Env, mode st
 	if a.feed.Full || a.feed.ID == "pypi" || a.feed.ID == "softportal" || (a.feed.Optional() && path == a.feed.Endpoint) {
 		next.ETag = resp.Header.Get("ETag")
 		next.Modified = resp.Header.Get("Last-Modified")
-	}
-	if a.feed.ID == "kiwix" && len(docs) == 0 {
-		next.Offset = 0
 	}
 	out.Cursor, _ = json.Marshal(next)
 	if a.feed.ID == "academic" || a.feed.ID == "knaben" {
@@ -135,6 +142,49 @@ func (a *catalogAdapter) Discover(ctx context.Context, env *sources.Env, mode st
 		out.ZeroReason = sources.ZeroNoUpdates
 	}
 	return out, nil
+}
+
+// Preserve references in the local catalogue. Stage only explicit
+// open-access descriptors, without trying to fetch a ZIM or its mirrors.
+func (a *catalogAdapter) kiwixPage(env *sources.Env, body []byte, next metadata.Cursor, preferredPage bool, out *sources.Result) (*sources.Result, error) {
+	records, err := metadata.ParseKiwix(body)
+	if err != nil {
+		return out, err
+	}
+	if n := env.Source.ItemBudget; n > 0 && len(records) > n {
+		return out, errors.New("Kiwix page exceeds item budget")
+	}
+	out.Stats.ListPages = 1
+	out.Stats.ListItems = len(records)
+	if len(records) == 0 {
+		if preferredPage {
+			next.PreferredOffset = 0
+			next.PreferredTurns = 2
+		} else {
+			next.Offset = 0
+		}
+		out.ZeroReason = sources.ZeroNoUpdates
+	}
+	a.docs = nil
+	for _, r := range records {
+		a.docs = append(a.docs, r.Document)
+		if r.Metalink == "" {
+			continue
+		}
+		name := path.Base(r.Metalink)
+		var m ingest.Meta
+		for _, code := range r.Codes {
+			m.Languages = append(m.Languages, ingest.LanguageEvidence{Aspect: "resource", Language: code, Source: "opds_language", Confidence: 95})
+		}
+		c := ingest.Candidate{SourceID: env.Source.ID, ItemKey: r.Key, PageURL: r.Page, Title: r.Title + " [Kiwix Metalink]", SourceCategory: "数据集", Description: name, Meta: m, UpdateExisting: true,
+			Links: []ingest.CandidateLink{{URI: r.Metalink, Evidence: "opds_open_access", Label: "Metalink"}}}
+		out.Candidates = append(out.Candidates, c)
+		out.Items = append(out.Items, sources.ItemFetch{ItemKey: r.Key, PageURL: r.Page, Title: r.Title, State: "ok"})
+	}
+	out.Stats.Candidates = len(out.Candidates)
+	out.Stats.Links = len(out.Candidates)
+	out.Cursor, err = json.Marshal(next)
+	return out, err
 }
 
 // Store only changed descriptions. The final upsert, snapshot pruning and
@@ -201,7 +251,7 @@ func (a *catalogAdapter) store(ctx context.Context, tx pgx.Tx, engine *classify.
 	}
 	res.Stats.NewItems = len(delta)
 	res.Stats.Skipped = len(a.docs) - len(delta)
-	if len(delta) == 0 {
+	if len(delta) == 0 && len(res.Candidates) == 0 {
 		res.ZeroReason = sources.ZeroNoUpdates
 	}
 	return err

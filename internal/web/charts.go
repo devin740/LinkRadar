@@ -174,16 +174,13 @@ func hourlyChart(tr func(string) string, formatCount func(int) string, points []
 	return template.HTML(b.String())
 }
 
-// hourlyTable is the accessible table view of hourlyChart (non-zero hours only).
+// hourlyTable is the accessible table view of hourlyChart, including quiet hours.
 func hourlyTable(tr func(string) string, points []metrics.HourPoint) template.HTML {
 	var b strings.Builder
 	fmt.Fprintf(&b, `<table class="data-table"><thead><tr><th>%s</th><th>%s</th><th>%s</th></tr></thead><tbody>`, tr("时段"), tr("新增"), tr("更新"))
 	rows := 0
 	for i := len(points) - 1; i >= 0; i-- {
 		p := points[i]
-		if p.Created == 0 && p.Updated == 0 {
-			continue
-		}
 		rows++
 		fmt.Fprintf(&b, `<tr><td>%s</td><td>%d</td><td>%d</td></tr>`, p.Start.In(cst).Format("01-02 15:00"), p.Created, p.Updated)
 	}

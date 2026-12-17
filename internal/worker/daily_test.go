@@ -60,3 +60,47 @@ func TestReleaseCursorAndDuplicate(t *testing.T) {
 		t.Fatal(err, ok)
 	}
 }
+
+func TestBackgroundFamiliesAfterRouting(t *testing.T) {
+	plan := netsearch.NewPlan("Sample", "ja", "ja", "video", "")
+	plan.Sources = []string{"swarm", "torznab", "knaben"}
+	pool := plan.BackgroundPool(netsearch.All())
+	if len(pool) <= 9 {
+		t.Fatal("worker inherited interactive cutoff", len(pool))
+	}
+	for _, e := range pool {
+		switch e.ID() {
+		case "torznab", "bitsearch", "torrentscsv", "knaben", "swarm":
+			t.Fatalf("interactive-only engine %s", e.ID())
+		}
+	}
+	got := selectEngines(pool, map[string]float64{"archive": 5, "melost": 4, "nyaa": 3}, 0)
+	seen := map[string]bool{}
+	for _, e := range got {
+		seen[e.ID()] = true
+	}
+	if len(seen) != 5 || !seen["archive"] || !seen["melost"] || !seen["nyaa"] {
+		t.Fatal(seen)
+	}
+}
+
+func TestHarvestPreferredShare(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.New(t)
+	rt := New(db, &config.Config{})
+	_, err := db.Exec(ctx, `INSERT INTO settings(key,value) VALUES('app','{"collection_language":"de"}') ON CONFLICT(key) DO UPDATE SET value=excluded.value;
+    INSERT INTO harvest_topics(query_key,keyword,origin,lang,pack_version)
+    SELECT lang||i,lang||i,'seed',lang,1 FROM unnest(ARRAY['de','en','fr','zh'])lang,generate_series(1,5)i`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := rt.pickHarvestTopics(ctx, 6, nil)
+	if err != nil || len(got) != 6 {
+		t.Fatal(err, got)
+	}
+	for i, kw := range got {
+		if (kw[:2] == "de") != (i%3 != 2) {
+			t.Fatal(got)
+		}
+	}
+}

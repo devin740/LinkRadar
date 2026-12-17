@@ -32,6 +32,11 @@ func (s *Server) handleStatusPage(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
+	lang, _ := langOf(r)
+	// Run at most one cold distribution scan alongside the other panels.
+	// cached coalesces concurrent requests and bounds the query lifetime.
+	series := make(chan *resourceDistribution, 1)
+	go func() { series <- s.distribution(lang) }()
 	o, err := s.overview(ctx, st.CollectionPaused)
 	if err != nil {
 		s.fail(w, r, err)
@@ -46,13 +51,30 @@ func (s *Server) handleStatusPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	oc.Detail = s.detail(ctx)
-	lang, _ := langOf(r)
+	activity, collect := s.activity(ctx).Localized(lang), s.collectStats(ctx)
+	breakdown := <-series
+	seedCount := 0
+	if breakdown != nil {
+		// The overview is refreshed more often. Use one timestamp for all
+		// resource totals, the delta and the calendar sparkline on this page.
+		oc.Resources, oc.New24h, oc.NewPrev24h = breakdown.All.Total, breakdown.All.Day, breakdown.PreviousDay
+		oc.Daily30 = make([]int, len(breakdown.All.Days))
+		for i, n := range breakdown.All.Days {
+			oc.Daily30[len(oc.Daily30)-1-i] = n
+		}
+		seedCount = breakdown.All.Seeds
+	} else {
+		for _, n := range s.seedCounts() {
+			seedCount += n
+		}
+	}
 	s.render(w, r, "status", "运行状态", struct {
 		*metrics.Overview
-		Activity  Activity
-		SeedCount int
-		Collect   CollectStats
-	}{&oc, s.activity(ctx).Localized(lang), s.seedCount(ctx), s.collectStats(ctx)})
+		Activity     Activity
+		SeedCount    int
+		Collect      CollectStats
+		Distribution *resourceDistribution
+	}{&oc, activity, seedCount, collect, breakdown})
 }
 
 // handleStatusAPI is the public JSON status (no error texts, no internals).
@@ -83,7 +105,7 @@ func (s *Server) handleStatusAPI(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, 200, map[string]any{
+	body := map[string]any{
 		"generated_at": o.GeneratedAt, "level": o.Level, "level_text": i18n.T(lang, o.LevelText), "paused": o.Paused,
 		"resources": o.Resources, "links": o.Links, "new_24h": o.New24h, "updated_24h": o.Updated24h,
 		"last_run": o.LastRun, "last_run_ago": func() string {
@@ -95,7 +117,14 @@ func (s *Server) handleStatusAPI(w http.ResponseWriter, r *http.Request) {
 		"discovered_sites": o.DiscoveredSites, "pending_sites": o.PendingSites, "web_sites": o.WebSites, "resource_sites": o.ResourceSites,
 		"crawl_queue": o.CrawlQueue, "pages_day": o.PagesDay, "pages_hour": o.PagesHour,
 		"workers_alive": o.WorkersAlive, "sources": srcs, "hourly": o.Hourly,
-	})
+	}
+	if r.URL.Query().Get("breakdown") == "1" {
+		if d := s.distribution(lang); d != nil {
+			body["breakdown"] = d
+			body["resources"], body["new_24h"] = d.All.Total, d.All.Day
+		}
+	}
+	writeJSON(w, 200, body)
 }
 
 // ---------------- RSS / sitemap / robots ----------------

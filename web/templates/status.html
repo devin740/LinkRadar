@@ -1,3 +1,6 @@
+{{define "language-count-row"}}
+<tr><th scope="row">{{.Name}}</th><td data-label="{{t "总计"}}">{{.Total}}</td><td data-label="{{t "1 小时"}}">{{.One}}</td><td data-label="{{t "24 小时"}}">{{.Day}}</td><td data-label="{{t "7 天"}}">{{.Week}}</td><td data-label="{{t "30 天"}}">{{.Month}}</td><td data-label="{{t "种子网址"}}">{{.Seeds}}</td></tr>
+{{end}}
 {{define "status.html"}}{{template "top" .}}
 {{with .Data}}
 <div class="page-head row">
@@ -26,6 +29,40 @@
   <div class="kpi"><div class="k-label">{{t "24 小时采集运行"}}</div><div class="k-value">{{.Runs24h}}</div><div class="k-foot"><span class="small">{{tf "其中失败 %d 次" .RunsFailed24h}}</span></div></div>
 </div>
 
+{{with .Distribution}}
+<div class="lr-breakdown section" id="breakdown">
+  <section class="panel">
+    <div class="panel-head"><h2>{{t "资源语言"}}</h2><span class="sub">{{t "数据更新于"}} {{datetime .AsOf}}</span></div>
+    <div class="lr-count-table" tabindex="0" role="region" aria-label="{{t "资源语言"}}">
+      <table>
+        <thead><tr><th>{{t "语言"}}</th><th>{{t "总计"}}</th><th>{{t "1 小时"}}</th><th>{{t "24 小时"}}</th><th>{{t "7 天"}}</th><th>{{t "30 天"}}</th><th>{{t "种子网址"}}</th></tr></thead>
+        <tbody>{{template "language-count-row" .All}}{{range .Languages}}{{template "language-count-row" .}}{{end}}</tbody>
+      </table>
+    </div>
+    <p class="small faint lr-count-note">{{t "各时段为新增数。多语言资源分别计入对应语言，总计只算一次。"}}</p>
+  </section>
+  <section class="panel lr-times">
+    <div class="panel-head"><h2>{{t "分时新增"}}</h2><span class="sub">UTC+8</span>
+      <select aria-label="{{t "资源语言"}}" data-series hidden>
+        <option value="" data-hours="{{.All.Hours}}" data-days="{{.All.Days}}">{{.All.Name}}</option>
+        {{range .Languages}}{{if .Total}}<option value="{{.Code}}" data-hours="{{.Hours}}" data-days="{{.Days}}">{{.Name}}</option>{{end}}{{end}}
+      </select>
+    </div>
+    <div class="lr-time-mode" hidden>
+      <button type="button" data-period="hours" aria-pressed="true">{{t "按小时"}}</button>
+      <button type="button" data-period="days" aria-pressed="false">{{t "按天"}}</button>
+    </div>
+    <div class="lr-time-scroll" tabindex="0" role="region" aria-label="{{t "分时新增"}}">
+      <ol data-window="hours">{{range $i,$time:=.HourStarts}}
+        <li><time>{{$time.Format "01-02 15:04"}}</time><span class="lr-meter"><i></i></span><b>{{index $.Data.Distribution.All.Hours $i}}</b></li>
+      {{end}}</ol>
+      <ol data-window="days" hidden>{{range $i,$time:=.DayStarts}}
+        <li><time>{{$time.Format "2006-01-02"}}</time><span class="lr-meter"><i></i></span><b>{{index $.Data.Distribution.All.Days $i}}</b></li>
+      {{end}}</ol>
+    </div>
+  </section>
+</div>
+{{end}}
 <section class="panel section">
   <div class="panel-head"><h2>{{t "每小时新增与更新"}}</h2><span class="sub">{{t "最近 48 小时 · 北京时间"}}</span>
     <div class="actions legend"><span><span class="sw s1"></span>{{t "新增"}}</span><span><span class="sw s2"></span>{{t "更新"}}</span></div></div>
@@ -62,9 +99,9 @@
     {{if .SiteSources}}{{hbars .SiteSources 15 "/sites?q="}}{{else}}<p class="faint">{{t "爬虫还没有从网站发现资源。"}}</p>{{end}}</div>
 </section>
 
-<div class="grid-3 section">
-  <section class="panel"><div class="panel-head"><h2>{{t "内容分类"}}</h2></div><div class="panel-body">{{hbars .Categories 8 "/c/"}}</div></section>
-  <section class="panel"><div class="panel-head"><h2>{{t "链接平台"}}</h2></div><div class="panel-body">{{hbars .Providers 8 "/search?provider="}}</div></section>
+<div class="grid-3 section lr-class-grid">
+  <section class="panel"><div class="panel-head"><h2>{{t "内容分类"}}</h2></div><div class="panel-body">{{hbars .Categories 100 "/c/"}}</div></section>
+  <section class="panel"><div class="panel-head"><h2>{{t "链接平台"}}</h2></div><div class="panel-body">{{hbars .Providers 100 "/search?provider="}}</div></section>
   <section class="panel"><div class="panel-head"><h2>{{t "网盘链接检查"}}</h2><span class="sub">{{t "不含磁力"}}</span></div><div class="panel-body">{{hbars .CheckStates 8 ""}}
     <p class="small faint" style="margin-top:10px">{{tf "近 7 天检查 %d 次，判定有效 %d 次。" .Checks7d .ChecksValid7d}} {{t "403、限流和验证码不会被判为失效。"}}</p></div></section>
 </div>

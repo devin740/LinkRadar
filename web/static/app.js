@@ -503,3 +503,38 @@
     chart.addEventListener("mouseleave", hide);
   });
 })();
+
+// Status series are newest first and include empty periods. Filtering never
+// starts a new search or another database query.
+(function () {
+  var root = document.getElementById("breakdown");
+  if (!root) return;
+  var select = root.querySelector("[data-series]");
+  var modes = root.querySelector(".lr-time-mode");
+  var period = "hours";
+  function display() {
+    var opt = select.options[select.selectedIndex];
+    var values = opt.dataset[period].slice(1, -1).trim().split(/\s+/).map(Number);
+    var peak = Math.max(1, ...values);
+    root.querySelectorAll("[data-window]").forEach(function (list) {
+      list.hidden = list.dataset.window !== period;
+      if (list.hidden) return;
+      list.querySelectorAll("li").forEach(function (row, i) {
+        row.querySelector("b").textContent = values[i].toLocaleString(document.documentElement.lang);
+        row.querySelector("i").style.width = 100 * values[i] / peak + "%";
+      });
+    });
+    modes.querySelectorAll("button").forEach(function (choice) {
+      choice.setAttribute("aria-pressed", String(period === choice.dataset.period));
+    });
+    root.querySelector(".lr-time-scroll").scrollTop = 0;
+  }
+  select.hidden = modes.hidden = false;
+  select.addEventListener("change", display);
+  modes.addEventListener("click", function (e) {
+    if (!e.target.dataset.period) return;
+    period = e.target.dataset.period;
+    display();
+  });
+  display();
+})();

@@ -34,8 +34,8 @@ func (rt *Runtime) LoadSource(ctx context.Context, id string) (sources.Source, e
 
 // directIngest ingests candidates straight into the library (used by sync sources whose
 // cursor must only move after the page is durably stored).
-func (rt *Runtime) directIngest(runID int64) func(ctx context.Context, cands []ingest.Candidate) (int, error) {
-	return func(ctx context.Context, cands []ingest.Candidate) (int, error) {
+func (rt *Runtime) directIngest(runID int64) func(ctx context.Context, cands []ingest.Candidate) ([]ingest.ItemResult, error) {
+	return func(ctx context.Context, cands []ingest.Candidate) ([]ingest.ItemResult, error) {
 		results := rt.Pipeline.IngestBatch(ctx, cands)
 		newLinks := 0
 		var failed []string
@@ -49,9 +49,9 @@ func (rt *Runtime) directIngest(runID int64) func(ctx context.Context, cands []i
 		}
 		addRunStats(ctx, rt.Pool, runID, agg, newLinks)
 		if len(failed) > 0 {
-			return newLinks, fmt.Errorf("%d/%d items failed to ingest, first: %s", len(failed), len(results), failed[0])
+			return results, fmt.Errorf("%d/%d items failed to ingest, first: %s", len(failed), len(results), failed[0])
 		}
-		return newLinks, nil
+		return results, nil
 	}
 }
 
@@ -191,6 +191,9 @@ func (rt *Runtime) handleDiscover(ctx context.Context, j *jobs.Job) (Outcome, er
 	}
 	_, _ = rt.Pool.Exec(ctx, `UPDATE sources SET last_run_at=now() WHERE id=$1`, src.ID)
 	adapter, err := rt.BuildAdapter(src, runID)
+	if catalog, ok := adapter.(*catalogAdapter); ok && catalog.feed.ID == "kiwix" {
+		catalog.preferred = rt.Settings.Get(ctx).CollectionLanguage
+	}
 	if web, ok := adapter.(*crawler.Crawler); ok {
 		web.Cfg.PreferredLanguage = rt.Settings.Get(ctx).CollectionLanguage
 	}
@@ -387,7 +390,7 @@ func (rt *Runtime) finishRun(ctx context.Context, runID int64, src sources.Sourc
 		}
 	}
 	sb, _ := json.Marshal(map[string]any{"list_pages": stats.ListPages, "list_items": stats.ListItems, "new_items": stats.NewItems, "detail_pages": stats.DetailPages,
-		"dht": stats.DHT, "detail_errors": stats.DetailErrors, "candidates": stats.Candidates, "links": stats.Links, "skipped_known": stats.Skipped, "requests": stats.Requests, "notes": notes})
+		"dht": stats.DHT, "web_yield": stats.WebYield, "detail_errors": stats.DetailErrors, "candidates": stats.Candidates, "links": stats.Links, "skipped_known": stats.Skipped, "requests": stats.Requests, "notes": notes})
 	_, _ = rt.Pool.Exec(ctx, `UPDATE crawl_runs SET status=$2, zero_reason=$3, stats = stats || $4::jsonb, error=$5, finished_at=now() WHERE id=$1`,
 		runID, status, zero, sb, errText)
 

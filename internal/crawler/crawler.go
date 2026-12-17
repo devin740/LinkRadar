@@ -108,7 +108,7 @@ var resourceHint = map[string]string{"video": "影视", "anime": "动漫", "musi
 type Crawler struct {
 	Pool     *pgxpool.Pool
 	Fetch    *fetch.Fetcher
-	Ingest   func(ctx context.Context, cands []ingest.Candidate) (int, error)
+	Ingest   func(ctx context.Context, cands []ingest.Candidate) ([]ingest.ItemResult, error)
 	Classify *SiteClassifier
 	Cfg      Config
 	// Render, when set, loads pages whose static HTML is an empty JavaScript shell in a
@@ -117,13 +117,14 @@ type Crawler struct {
 	// AllowLocal lets tests crawl 127.0.0.1 test servers (never set in production).
 	AllowLocal bool
 
-	mu        sync.Mutex
-	robots    map[string]*Robots
-	blocked   map[string]time.Time
-	latency   sync.Map                  // host -> smoothed response time
-	boiler    map[string]map[string]int // host -> link identity -> pages in this run
-	queueSize atomic.Int64
-	exclude   []string
+	mu                    sync.Mutex
+	robots                map[string]*Robots
+	blocked               map[string]time.Time
+	latency               sync.Map                  // host -> smoothed response time
+	boiler                map[string]map[string]int // host -> link identity -> pages in this run
+	queueSize             atomic.Int64
+	productive, localized siteRotation
+	exclude               []string
 }
 
 func (c *Crawler) Capabilities() []string {
@@ -131,17 +132,19 @@ func (c *Crawler) Capabilities() []string {
 }
 
 type runStats struct {
+	yield                                                                                                                       yieldLog
 	pages, failed, skipped, resourcePages, candidates, links, newSites, newPages, requests, rendered, sitemapPages, notModified atomic.Int64
 }
 
 type item struct {
-	URL      string
-	Host     string
-	SiteID   int64
-	Depth    int
-	Priority int
-	IsHome   bool
-	Attempts int
+	URL                   string
+	Host                  string
+	SiteID                int64
+	Depth                 int
+	Priority              int
+	IsHome                bool
+	Attempts              int
+	Productive, Localized bool
 }
 
 type siteInfo struct {
@@ -197,6 +200,16 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _
 	if budget <= 0 {
 		budget = 2000
 	}
+	// Ranking is optional. An unavailable report must not stop ordinary discovery.
+	scheduleCtx, stopSchedule := context.WithTimeout(ctx, 4*time.Second)
+	batches, scheduleErr := c.productiveSites(scheduleCtx, budget)
+	stopSchedule()
+	c.productive = siteRotation{batches: batches}
+	languageCtx, stopLanguage := context.WithTimeout(ctx, 4*time.Second)
+	localized, languageErr := c.languageSites(languageCtx, budget)
+	stopLanguage()
+	c.localized = siteRotation{batches: localized}
+	evidence := &sources.WebYield{EligibleSites: len(batches), LanguageSites: len(localized), LoadFailed: scheduleErr != nil || languageErr != nil}
 	interval := env.Source.RequestInterval()
 	if interval < time.Second {
 		interval = time.Second
@@ -227,6 +240,12 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _
 					cancel()
 				}
 				if ok {
+					if it.Localized {
+						evidence.LanguageClaims++
+					}
+					if it.Productive {
+						evidence.ReservedClaims++
+					}
 					claimed++
 				}
 				claimMu.Unlock()
@@ -247,7 +266,11 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _
 		}()
 	}
 	wg.Wait()
-	res.Stats = sources.Stats{ListPages: int(st.pages.Load()), DetailPages: int(st.resourcePages.Load()), DetailErrors: int(st.failed.Load()),
+	saveCtx, stopSave := context.WithTimeout(ctx, 8*time.Second)
+	visible, saveErr := c.saveYield(saveCtx, &st.yield)
+	stopSave()
+	evidence.NewSearchable, evidence.SaveFailed = visible, saveErr != nil
+	res.Stats = sources.Stats{WebYield: evidence, ListPages: int(st.pages.Load()), DetailPages: int(st.resourcePages.Load()), DetailErrors: int(st.failed.Load()),
 		Candidates: int(st.candidates.Load()), Links: int(st.links.Load()), NewItems: int(st.newSites.Load()), Requests: int(st.requests.Load()), Skipped: int(st.skipped.Load()),
 		ListItems: int(st.newPages.Load())}
 	res.Notes = append(res.Notes, fmt.Sprintf("读取 %d 页（浏览器渲染 %d、失败 %d、robots 跳过 %d），含资源链接的页面 %d，链接 %d 条，新发现网站 %d 个，新入队页面 %d（其中来自 sitemap %d），未变化跳过 %d",
@@ -320,7 +343,7 @@ func (c *Crawler) prepare(ctx context.Context) error {
 		if err != nil || u.Host == "" || !c.crawlable(u) || c.excluded(HostKey(u)) || c.excluded(u.Hostname()) {
 			continue
 		}
-		if c.Cfg.preferred(HostKey(u), "") {
+		if c.Cfg.preferredSeed(u) {
 			priority += 3
 		}
 		id, _, err := c.ensureSite(ctx, u, "seed")
@@ -491,6 +514,9 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 	}
 	st.requests.Add(1)
 	t0 := time.Now()
+	var ingested []ingest.ItemResult
+	success := false
+	defer func() { st.yield.observe(it, time.Since(t0), success, ingested) }()
 	resp, err := c.Fetch.Do(ctx, it.URL, fetch.Options{Timeout: 15 * time.Second, RequestInterval: iv, MaxWait: 10 * time.Second, MaxBytes: 3 << 20, Header: hdr})
 	if err == nil {
 		c.observeLatency(it.Host, time.Since(t0))
@@ -499,6 +525,7 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 		_, _ = c.Pool.Exec(bg, `UPDATE sites SET next_crawl_at=now()+(CASE WHEN resource_pages>0 THEN $2 ELSE $3 END)::int *interval '1 hour' WHERE id=$1`, it.SiteID, c.Cfg.ResourceRecrawlHours, c.Cfg.RecrawlHours)
 	}
 	if err == nil && resp.Status == http.StatusNotModified {
+		success = true
 		st.notModified.Add(1)
 		c.finish(bg, it, "done", resp.Status, 0, "")
 		_, _ = c.Pool.Exec(bg, `UPDATE sites SET last_crawled_at=now() WHERE id=$1`, it.SiteID)
@@ -584,7 +611,7 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 			return
 		}
 	}
-	nLinks := c.harvestLinks(bg, it, site, base, doc, page, st, c.attachmentProbe(ctx, iv, st))
+	nLinks := c.harvestLinks(bg, it, site, base, doc, page, st, c.attachmentProbe(ctx, iv, st), &ingested)
 	if nLinks >= 0 {
 		if err := c.indexOrigin(bg, it, page); err != nil {
 			c.fail(bg, it, resp.Status, "origin index failed", "ingest_error", st)
@@ -629,6 +656,7 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 	if newTag != etag || newMod != lastMod {
 		_, _ = c.Pool.Exec(bg, `UPDATE crawl_frontier SET etag=$2,last_modified=$3,validator_profile='neutral-v1' WHERE url=$1`, it.URL, newTag, newMod)
 	}
+	success = true
 	c.finish(bg, it, "done", resp.Status, nLinks, "")
 	_, _ = c.Pool.Exec(bg, `UPDATE sites SET pages_crawled=pages_crawled+1, last_crawled_at=now() WHERE id=$1`, it.SiteID)
 }
@@ -923,7 +951,7 @@ var genericLabel = map[string]bool{
 	"百度网盘": true, "夸克网盘": true, "阿里云盘": true, "迅雷网盘": true, "uc网盘": true, "磁力链接": true, "立即下载": true, "本地下载": true}
 
 // harvestLinks extracts netdisk/magnet links from the page into the resource library.
-func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, base *url.URL, doc *goquery.Document, m pageMeta, st *runStats, probe attachmentProbe) int {
+func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, base *url.URL, doc *goquery.Document, m pageMeta, st *runStats, probe attachmentProbe, ingested *[]ingest.ItemResult) int {
 	if reJunkPage.MatchString(m.Title) {
 		return 0
 	}
@@ -960,7 +988,9 @@ func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, base
 		return 0
 	}
 	if c.Ingest != nil {
-		if _, err := c.Ingest(ctx, cands); err != nil {
+		var err error
+		*ingested, err = c.Ingest(ctx, cands)
+		if err != nil {
 			return -1
 		}
 	}

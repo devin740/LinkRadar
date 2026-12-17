@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"net/url"
 	"path"
+	"regexp"
 	"strings"
 )
 
@@ -28,6 +29,14 @@ var DirectExts = map[string]bool{
 	"epub": true, "mobi": true, "azw3": true,
 	"webm": true, "m4v": true, "mov": true, "zim": true, "gpkg": true, "h5": true,
 	"mkv": true, "mp4": true, "avi": true, "rmvb": true, "flac": true, "ape": true, "mp3": true,
+}
+
+// A Kiwix Metalink is a download descriptor, not the ZIM itself.
+// Do not enable arbitrary .meta4 URLs or resolve the listed mirrors.
+var kiwixMetalink = regexp.MustCompile(`^https://lb\.download\.kiwix\.org/zim/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-][a-zA-Z0-9._-]*\.zim\.meta4$`)
+
+func KiwixMetalink(raw string) bool {
+	return len(raw) <= 500 && kiwixMetalink.MatchString(raw)
 }
 
 // ParseDirect recognises a direct download URL (absolute, or already resolved).
@@ -58,7 +67,7 @@ func ParseDirect(raw string) (Link, bool) {
 		p = u.Path
 	}
 	e := strings.ToLower(strings.TrimPrefix(path.Ext(p), "."))
-	if !DirectExts[e] {
+	if !DirectExts[e] && !KiwixMetalink(raw) {
 		return Link{}, false
 	}
 	return directIdentity(u, raw)

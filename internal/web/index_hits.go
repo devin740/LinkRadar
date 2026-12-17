@@ -29,6 +29,30 @@ type indexHits struct {
 	References []indexHit `json:"references,omitempty"`
 }
 
+// A long mixed identifier is indexed only by its digit/letter components.
+// Use selective GIN terms already present on disk and require the literal
+// identifier in the surviving titles. Never send these identifiers online.
+func longIdentifierQuery(q string) string {
+	if len(q) <= 64 || len(q) > 180 || textsearch.SensitiveKeyword(q) {
+		return ""
+	}
+	for _, r := range q {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
+			return ""
+		}
+	}
+	terms := textsearch.DocTokens(q)
+	if len(terms) < 2 {
+		return ""
+	}
+	for _, part := range terms {
+		if len(part) >= 8 {
+			return (textsearch.Query{Terms: terms}).TSQuery()
+		}
+	}
+	return ""
+}
+
 func indexQuery(q, lang string) string {
 	p := netsearch.NewPlan(q, lang, "", "", "")
 	var queries []string

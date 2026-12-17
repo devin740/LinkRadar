@@ -4,6 +4,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/devin740/LinkRadar/internal/testdb"
 )
 
 func TestPreferredSchedulingPreservesInventory(t *testing.T) {
@@ -17,5 +19,82 @@ func TestPreferredSchedulingPreservesInventory(t *testing.T) {
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Fatal("dropped languages")
+	}
+}
+
+func TestLanguageAndYieldClaims(t *testing.T) {
+	ctx := t.Context()
+	c := &Crawler{Pool: testdb.New(t), Cfg: Config{PreferredLanguage: "ja", NoBuiltinSeeds: true, Seeds: []string{"https://example.jp/", "https://archive.org/", "https://dumps.wikimedia.org/jawiki/", "https://unknown.test/"}}}
+	m := c.Cfg.SeedLanguageCounts(nil)
+	if m["ja"] != 2 || m["en"] != 1 || m["und"] != 1 {
+		t.Fatal(m)
+	}
+	_, err := c.Pool.Exec(ctx, `INSERT INTO sites(host,url,status,lang) VALUES
+ ('example.jp','https://example.jp/','ok','de'),('observed.test','https://observed.test/','ok','ja-JP'),
+ ('productive.test','https://productive.test/','ok','en'),('blocked.jp','https://blocked.jp/','blocked','ja');
+ INSERT INTO crawl_frontier(url,host,site_id,priority) SELECT url||'book',host,id, CASE WHEN host='example.jp' THEN 90 ELSE 10 END FROM sites WHERE status='ok';
+ INSERT INTO crawl_site_yield SELECT (now() AT TIME ZONE 'UTC')::date-(CASE WHEN host='productive.test' THEN 1 ELSE 9 END),id,3,3,40,2,0 FROM sites`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.localized.batches, err = c.languageSites(ctx, 128)
+	if err != nil || len(c.localized.batches) != 1 {
+		t.Fatal(c.localized, err)
+	}
+	c.productive.batches, err = c.productiveSites(ctx, 128)
+	if err != nil || len(c.productive.batches) != 1 {
+		t.Fatal(c.productive, err)
+	}
+	for i, h := range []string{"observed.test", "productive.test", "example.jp"} {
+		it, ok, err := c.claim(ctx, int64(2*i))
+		if err != nil || !ok || it.Host != h || it.Localized != (i == 0) || it.Productive != (i == 1) {
+			t.Fatal(it, ok, err)
+		}
+	}
+}
+
+func TestLanguageClaimsPreferRecentResourceEvidence(t *testing.T) {
+	ctx := t.Context()
+	c := &Crawler{Pool: testdb.New(t), Cfg: Config{PreferredLanguage: "en", NoBuiltinSeeds: true}}
+	_, err := c.Pool.Exec(ctx, `INSERT INTO sites(host,url,status,lang) VALUES
+ ('homepage.test','https://homepage.test/','ok','en'),
+ ('multi.test','https://multi.test/','ok','fr'),
+ ('stale.test','https://stale.test/','ok','fr');
+ INSERT INTO crawl_frontier(url,host,site_id) SELECT url||'book',host,id FROM sites WHERE status='ok';
+ WITH a AS (INSERT INTO resources(title,name_key,origin_source,created_at) VALUES
+ ('English handbook','a','web:multi.test',now()),('Old handbook','b','web:stale.test',now()-interval '8 days') RETURNING id)
+ INSERT INTO resource_languages(resource_id,codes) SELECT id,ARRAY['en'] FROM a`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := c.languageSites(ctx, 128)
+	if err != nil || len(b) != 2 || b[0].host != "multi.test" || b[1].host != "homepage.test" {
+		t.Fatal(b, err)
+	}
+}
+
+func TestFileActionUsesSpecificDownloadName(t *testing.T) {
+	items := directoryCandidates(t, "https://example.org/", `<a href="/dist/project-guide-2.5.zip">Source code</a><a href="/book.epub">local copy</a>`)
+	if len(items) != 2 || items[0].Title != "project-guide-2.5.zip" || items[1].Title != "book.epub" {
+		t.Fatal(items)
+	}
+}
+
+func TestLanguageHistorySurvivesUnrelatedRecentTraffic(t *testing.T) {
+	ctx := t.Context()
+	c := &Crawler{Pool: testdb.New(t), Cfg: Config{PreferredLanguage: "en", NoBuiltinSeeds: true}}
+	_, err := c.Pool.Exec(ctx, `INSERT INTO sites(host,url,status,lang) VALUES
+ ('unrelated.test','https://unrelated.test/','ok','fr'),
+ ('multi.test','https://multi.test/','ok','fr'),
+ ('obsolete.test','https://obsolete.test/','ok','fr');
+ INSERT INTO crawl_frontier(url,host,site_id) SELECT url||'book',host,id FROM sites WHERE status='ok';
+ INSERT INTO crawl_site_yield SELECT (now() AT TIME ZONE 'UTC')::date-(CASE WHEN host='obsolete.test' THEN 8 ELSE 2 END),id,10,9,500,4,0 FROM sites;
+ INSERT INTO crawl_language_yield SELECT day,site_id,CASE WHEN host='unrelated.test' THEN 'ja' ELSE 'en' END,4 FROM crawl_site_yield y JOIN sites s ON s.id=y.site_id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := c.languageSites(ctx, 128)
+	if err != nil || len(b) != 1 || b[0].host != "multi.test" {
+		t.Fatal(b, err)
 	}
 }

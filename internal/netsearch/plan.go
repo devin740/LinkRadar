@@ -120,6 +120,22 @@ func NewPlan(q, ui, preferred, cat, platform string) Plan {
 // Route prioritizes engine families. An engine must be enabled at submission and
 // dispatch. A retry cannot expand the snapshot or change the query.
 func (p Plan) Route(engines []Engine) (first, more []Engine) {
+	first = p.eligible(engines)
+	n := min(4, len(first))
+	if p.Sources != nil {
+		return first[:n], first[n:min(12, len(first))]
+	}
+	return first[:n], first[n:min(9, len(first))]
+}
+
+// BackgroundPool leaves selection to the worker's five-engine scheduler.
+// It never inherits the interactive authorization snapshot.
+func (p Plan) BackgroundPool(engines []Engine) []Engine {
+	p.Sources = nil
+	return p.eligible(engines)
+}
+
+func (p Plan) eligible(engines []Engine) (first []Engine) {
 	var backup []Engine
 	for _, e := range engines {
 		if p.Sources != nil && !slices.Contains(p.Sources, e.ID()) {
@@ -171,13 +187,7 @@ func (p Plan) Route(engines []Engine) (first, more []Engine) {
 		}
 		first = append(first, e)
 	}
-	first = append(first, backup...)
-	n := min(4, len(first))
-	if p.Sources != nil {
-		// The snapshot is the administrator-authorized, interactive set.
-		return first[:n], first[n:min(12, len(first))]
-	}
-	return first[:n], first[n:min(9, len(first))]
+	return append(first, backup...)
 }
 
 // MatchesTitle checks a catalog title after a link has been deduplicated.

@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"context"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -31,10 +32,10 @@ var explicitLanguages = []struct {
 // Short book titles are below the prose detector's confidence threshold.
 // Require two distinct clues and leave ties (e.g. shared Romance words) unknown.
 var titleWords = map[string][]string{
-	"en": strings.Fields("the for and with of from into your how guide manual introduction handbook tutorial edition beginners about book history theory science dictionary complete modern practical world foundations course data analysis archive learning advanced to in developer user programming"),
+	"en": strings.Fields("the for and with of from into your how guide manual introduction handbook tutorial edition beginners about book history theory science dictionary complete modern practical world foundations course data analysis archive learning advanced to in developer user programming my his her their you our this that these those why when what where who which they are was were have has but can not before after without under over between through behind inside story last little great first only family journey adventures tales making using"),
 	"fr": strings.Fields("le les une des du pour avec dans sur aux guide pratique français française manuel cours programmation apprentissage"),
-	"de": strings.Fields("der die das ein eine für und mit im des zur zum auf von einführung handbuch grundlagen programmierung anfänger"),
-	"es": strings.Fields("el la los las una para con del en sobre guía español española introducción programación aprendizaje práctico práctica"),
+	"de": strings.Fields("der die das ein eine für und mit im des zur zum auf von wie ist was über nach aus dem den durch geschichte einführung handbuch grundlagen programmierung anfänger"),
+	"es": strings.Fields("el la los las una para con del en sobre guía español española que como por historia introducción programación aprendizaje práctico práctica"),
 	"it": strings.Fields("il gli della delle alla per con nel sulla italiano italiana guida introduzione programmazione apprendimento pratico pratica"),
 	"pt": strings.Fields("os uma para com dos das do da em no na português portuguesa guia introdução programação aprendizagem prático prática"),
 }
@@ -66,8 +67,10 @@ var zhClues = regexp.MustCompile(`中文|简体|简中|简繁|繁中|国语|教�
 // Explicit filenames from multilingual publishers. A directory language or
 // a random two-letter word in an arbitrary filename is not evidence.
 var editionName = regexp.MustCompile(`(?i)\b(?:wikipedia|wiktionary|wikisource|wikibooks|wikiquote|wikivoyage|wikiversity|wikinews|wikihow|gutenberg|ted|teded|khanacademy|vikidia|wikimed|wikikids)_([a-z]{2})[_-]|\b([a-z]{2})(?:wiki(?:books|source|quote|voyage|versity)?|wiktionary)-(?:latest|[0-9]{8})-`)
-var audioCode = regexp.MustCompile(`(?i)\b(ENG|JPN|KOR|RUS|FRA|FRE|DEU|GER|ESP|SPA|ITA|POR|THA|ZHO|CHI|CHS|CHT)[. _-]+(?:aac|flac|ac3|dts|audio|dub(?:bed)?|eac3)\b`)
-var audioNames = map[string]string{"eng": "en", "jpn": "ja", "kor": "ko", "rus": "ru", "fra": "fr", "fre": "fr", "deu": "de", "ger": "de", "esp": "es", "spa": "es", "ita": "it", "por": "pt", "tha": "th", "zho": "zh", "chi": "zh", "chs": "zh", "cht": "zh"}
+var audioCode = regexp.MustCompile(`(?i)\b(eng|jpn|kor|rus|fra|fre|deu|ger|esp|spa|ita|por|tha|zho|chi|chs|cht|english|japanese|korean|russian|french|german|spanish|italian|portuguese|thai|chinese)[. -]+(?:aac|flac|ac3|dts|audio|dub(?:bed)?|eac3|ddp?|truehd|atmos|opus)(?:[0-9](?:[.]?[0-9])?)?\b`)
+var audioPrefix = regexp.MustCompile(`(?i)\b(?:audio|dubbed|dub|voice)[. :-]+(eng|jpn|kor|rus|fra|fre|deu|ger|esp|spa|ita|por|tha|zho|chi|chs|cht|english|japanese|korean|russian|french|german|spanish|italian|portuguese|thai|chinese)\b`)
+var audioNames = map[string]string{
+	"english": "en", "chinese": "zh", "japanese": "ja", "korean": "ko", "french": "fr", "russian": "ru", "german": "de", "spanish": "es", "italian": "it", "portuguese": "pt", "thai": "th", "eng": "en", "jpn": "ja", "kor": "ko", "rus": "ru", "fra": "fr", "fre": "fr", "deu": "de", "ger": "de", "esp": "es", "spa": "es", "ita": "it", "por": "pt", "tha": "th", "zho": "zh", "chi": "zh", "chs": "zh", "cht": "zh"}
 
 // Retrieval evidence only. Never infer a file's language from the page,
 // download platform, user's locale, or the presence of translated subtitles.
@@ -92,8 +95,27 @@ func languageCodes(title string, m Meta) []string {
 	if match := editionName.FindStringSubmatch(title); match != nil {
 		add(match[1] + match[2])
 	}
-	for _, m := range audioCode.FindAllStringSubmatch(title, 8) {
-		add(audioNames[strings.ToLower(m[1])])
+	audio := func(s string) {
+		s = strings.ReplaceAll(s, "_", " ")
+		for _, re := range []*regexp.Regexp{audioCode, audioPrefix} {
+			for _, match := range re.FindAllStringSubmatch(s, 8) {
+				add(audioNames[strings.ToLower(match[1])])
+			}
+		}
+	}
+	audio(title)
+	// Consider only actual media basenames. Subtitle files, directory
+	// names, translated descriptions and page locale are not audio.
+	if m.Upstream == "native-dht" {
+		for _, f := range m.Files[:min(len(m.Files), 100)] {
+			if f.Size <= 0 {
+				continue
+			}
+			switch strings.ToLower(path.Ext(f.Path)) {
+			case ".mkv", ".mp4", ".avi", ".m4v", ".webm", ".m4a", ".mp3", ".flac", ".aac", ".ac3", ".eac3", ".opus":
+				audio(path.Base(f.Path))
+			}
+		}
 	}
 	for _, v := range explicitLanguages {
 		if v.re.MatchString(title) {
@@ -153,9 +175,10 @@ func languageCodes(title string, m Meta) []string {
 func IndexLanguages(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
 	var last, total int64
 	for {
-		rows, err := pool.Query(ctx, `SELECT r.id,r.title,coalesce(meta->>'title_language',''),coalesce(meta->'languages','[]')
+		rows, err := pool.Query(ctx, `SELECT r.id,r.title,coalesce(meta->>'title_language',''),coalesce(meta->'languages','[]'),coalesce(meta->>'upstream',''),
+    CASE WHEN meta->>'upstream'='native-dht' THEN coalesce(meta->'files','[]') ELSE '[]'::jsonb END
     FROM resources r LEFT JOIN resource_languages a ON a.resource_id=r.id
-    WHERE r.id>$1 AND (a.resource_id IS NULL OR (a.revision<2 AND cardinality(a.codes)=0)) ORDER BY r.id LIMIT 1500`, last)
+    WHERE r.id>$1 AND (a.resource_id IS NULL OR (a.revision<3 AND cardinality(a.codes)=0)) ORDER BY r.id LIMIT 1500`, last)
 		if err != nil {
 			return total, err
 		}
@@ -164,7 +187,7 @@ func IndexLanguages(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
 		for rows.Next() {
 			var title string
 			var m Meta
-			if err := rows.Scan(&last, &title, &m.TitleLanguage, &m.Languages); err != nil {
+			if err := rows.Scan(&last, &title, &m.TitleLanguage, &m.Languages, &m.Upstream, &m.Files); err != nil {
 				rows.Close()
 				return total, err
 			}
@@ -177,7 +200,7 @@ func IndexLanguages(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
 		}
 		n, err := pool.Exec(ctx, `INSERT INTO resource_languages(resource_id,codes) SELECT x.id,string_to_array(x.val,',')
    FROM unnest($1::bigint[],$2::text[]) x(id,val) JOIN resources r ON r.id=x.id ON CONFLICT(resource_id) DO UPDATE SET codes=excluded.codes,revision=excluded.revision
-    WHERE resource_languages.revision<2 AND cardinality(resource_languages.codes)=0`, ids, codes)
+    WHERE resource_languages.revision<3 AND cardinality(resource_languages.codes)=0`, ids, codes)
 		if err != nil {
 			return total, err
 		}

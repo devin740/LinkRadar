@@ -44,10 +44,31 @@ type detailCache struct {
 	at time.Time
 }
 
-var dcache detailCache
+type frontierTotals struct{ hour, day, hits, queued, done int }
+
+func (c *Collector) frontier(ctx context.Context) (*frontierTotals, error) {
+	var f frontierTotals
+	err := c.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE fetched_at > now() - interval '1 hour'), count(*) FILTER (WHERE fetched_at > now() - interval '24 hours'),
+		count(*) FILTER (WHERE fetched_at > now() - interval '24 hours' AND found_links > 0), count(*) FILTER (WHERE state='queued'), count(*) FILTER (WHERE state='done')
+		FROM crawl_frontier`).Scan(&f.hour, &f.day, &f.hits, &f.queued, &f.done)
+	return &f, err
+}
+
+func (c *Collector) recentFrontier(ctx context.Context) *frontierTotals {
+	// Reuse the overview scan when the status and detail panels load together.
+	c.mu.Lock()
+	last, at := c.last, c.at
+	c.mu.Unlock()
+	if last != nil && last.frontier != nil && time.Since(at) < time.Minute {
+		return last.frontier
+	}
+	f, _ := c.frontier(ctx)
+	return f
+}
 
 // Detail computes (cached for 30 s) the extended status.
 func (c *Collector) Detail(ctx context.Context) *Detail {
+	dcache := &c.detail
 	dcache.mu.Lock()
 	defer dcache.mu.Unlock()
 	if dcache.d != nil && time.Since(dcache.at) < 30*time.Second {
@@ -80,9 +101,8 @@ func (c *Collector) Detail(ctx context.Context) *Detail {
 		}
 		rows.Close()
 	}
-	_ = p.QueryRow(ctx, `SELECT count(*) FILTER (WHERE fetched_at > now() - interval '1 hour'), count(*) FILTER (WHERE fetched_at > now() - interval '24 hours'),
-		count(*) FILTER (WHERE fetched_at > now() - interval '24 hours' AND found_links > 0), count(*) FILTER (WHERE state='queued'), count(*) FILTER (WHERE state='done')
-		FROM crawl_frontier`).Scan(&d.Pages1h, &d.Pages24h, &d.ResourcePages24h, &d.CrawlQueue, &d.CrawlDone)
+	f := c.recentFrontier(ctx)
+	d.Pages1h, d.Pages24h, d.ResourcePages24h, d.CrawlQueue, d.CrawlDone = f.hour, f.day, f.hits, f.queued, f.done
 	_ = p.QueryRow(ctx, `SELECT count(*) FROM sites WHERE first_seen_at > now() - interval '24 hours'`).Scan(&d.NewSites24h)
 	if rows, err := p.Query(ctx, `SELECT split_part(error, ' ', 1), count(*) FROM crawl_frontier
 		WHERE state IN ('failed','skipped') AND fetched_at > now() - interval '24 hours' GROUP BY 1 ORDER BY 2 DESC LIMIT 8`); err == nil {

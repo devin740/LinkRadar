@@ -220,7 +220,12 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		}
 		p := "TASK_RANK"
 		if f.TaskID == "" {
-			expr := indexQuery(f.Query, f.Language)
+			expr := longIdentifierQuery(queryTitle)
+			if expr != "" {
+				where = append(where, "strpos(lower(r.title),"+arg(strings.ToLower(queryTitle))+")>0")
+			} else {
+				expr = indexQuery(f.Query, f.Language)
+			}
 			if expr == "" {
 				expr = q.TSQuery()
 			}

@@ -89,10 +89,17 @@ func (rt *Runtime) netsearchIngest(ctx context.Context, kw string, engines []net
 	if cat == "all" {
 		cat = ""
 	}
-	plan := netsearch.NewPlan(kw, "en", lang, cat, "")
+	if lang == "" {
+		// Title-derived topics carry the language observed at ingestion.
+		_ = rt.Pool.QueryRow(ctx, `SELECT lang FROM harvest_topics WHERE query_key=$1 AND lang NOT IN ('und','global')`, topicKey(kw)).Scan(&lang)
+	}
+	ui := rt.Settings.Get(ctx).CollectionLanguage
+	if ui == "" {
+		ui = "en"
+	}
+	plan := netsearch.NewPlan(kw, ui, lang, cat, "")
 	client.Language, client.Background, client.Plan, client.Total = plan.Language, true, &plan, netsearch.Budget(24)
-	first, more := plan.Route(engines)
-	engines = rt.backgroundEngines(ctx, append(first, more...), plan.Language)
+	engines = rt.backgroundEngines(ctx, plan.BackgroundPool(engines), plan.Language)
 
 	netsearch.Run(ctx, &client, engines, kw, perEngine, func(e netsearch.Engine, hits []netsearch.Hit, rep netsearch.EngineReport) {
 		o := engineOutcome{Engine: e.ID(), Report: rep}

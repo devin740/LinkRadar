@@ -216,25 +216,13 @@ func (f Feed) Parse(ctx context.Context, body []byte) ([]Document, error) {
 			add(rec)
 		}
 	case "kiwix":
-		var feed struct {
-			XMLName xml.Name `xml:"feed"`
-			Entries []struct {
-				Title    string `xml:"title"`
-				Language string `xml:"language"`
-				Links    []struct {
-					Href string `xml:"href,attr"`
-				} `xml:"link"`
-			} `xml:"entry"`
+
+		records, err := ParseKiwix(body)
+		if err != nil {
+			return nil, err
 		}
-		if xml.Unmarshal(body, &feed) != nil {
-			return nil, errFormat
-		}
-		for _, x := range feed.Entries {
-			for _, l := range x.Links {
-				if page := official(l.Href, "browse.library.kiwix.org", "/content/"); page != "" {
-					add(Document{page, x.Title, "Kiwix", page, x.Language})
-				}
-			}
+		for _, record := range records {
+			add(record.Document)
 		}
 	case "academic", "pypi", "softportal":
 		var feed struct {

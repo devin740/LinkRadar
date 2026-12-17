@@ -24,6 +24,7 @@ type pending struct {
 	Hash     string         `json:"hash"`
 	From     netip.AddrPort `json:"router"`
 	Attempts int            `json:"attempts,omitempty"`
+	HadPeers bool           `json:"had_peers,omitempty"`
 }
 
 type routeHint struct {
@@ -272,20 +273,35 @@ func interleave(tasks []pending) []pending {
 }
 
 func ordered(queue []pending, limit int) []pending {
-	var fresh, retry []pending
+	var fresh, retry, silent []pending
 	for _, t := range queue {
 		if t.Attempts == 0 {
 			fresh = append(fresh, t)
-		} else {
+		} else if t.HadPeers {
 			retry = append(retry, t)
+		} else {
+			silent = append(silent, t)
 		}
 	}
 	// BEP 51 returns hashes in blocks from a single router. Round-robin
 	// across the blocks to avoid hammering one router or spending an entire
 	// run on a stale sample. Give each pending hash at most one retry.
 	fresh = interleave(fresh)
-	n := min(len(fresh), limit-limit/4)
-	return append(append(append([]pending{}, fresh[:n]...), retry...), fresh[n:]...)
+	// Fresh queries go directly to a sampler. One retry can take four
+	// datagrams. Prefer retrying live swarms, while keeping a slot for
+	// silent hashes and allowing either class to fill unused capacity.
+	reserve := (limit + 7) / 8
+	if limit < 4 {
+		reserve = 0
+	}
+	n := min(len(fresh), limit-reserve)
+	retry, silent = interleave(retry), interleave(silent)
+	live := min(len(retry), max(1, limit-n-1))
+	out := append([]pending{}, fresh[:n]...)
+	out = append(out, retry[:live]...)
+	out = append(out, silent...)
+	out = append(out, retry[live:]...)
+	return append(out, fresh[n:]...)
 }
 
 func (c *client) resolve(ctx context.Context, cur *Cursor, opts Options, limit int) []Metadata {
@@ -367,6 +383,7 @@ func (c *client) resolve(ctx context.Context, cur *Cursor, opts Options, limit i
 		} else if r.stats.Private == 0 && (r.interrupted || r.task.Attempts == 0) {
 			if !r.interrupted {
 				r.task.Attempts++
+				r.task.HadPeers = r.stats.Connections > 0
 			}
 			cur.Queue = append(cur.Queue, r.task)
 		}

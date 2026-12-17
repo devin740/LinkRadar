@@ -170,6 +170,14 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 		s.localRedirect(w, r, owner, q, "exact", "", "", v)
 		return
 	}
+	if longIdentifierQuery(q) != "" {
+		scope := "library"
+		if b.Scope == "dht" {
+			scope = "dht"
+		}
+		s.localRedirect(w, r, owner, q, scope, "", "", v)
+		return
+	}
 	if !safeKeyword(q) {
 		fail(400, "请输入 1–60 个字符，移除凭证或使用完整的分享链接")
 		return

@@ -11,6 +11,14 @@ import (
 	"github.com/devin740/LinkRadar/internal/linkid"
 )
 
+func fileAction(s string) bool {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "source code", "local copy", "high-quality", "low-quality", "download source", "original file", "mirror", "source archive":
+		return true
+	}
+	return false
+}
+
 func itemLabel(f linkid.Found) string {
 	choices := []string{f.RowTitle}
 	if f.Link.Magnet != nil {
@@ -25,14 +33,14 @@ func itemLabel(f linkid.Found) string {
 		}
 	}
 	choices = append(choices, f.Label)
-	if f.Link.Provider == linkid.Direct && reFormatLabel.MatchString(strings.TrimSpace(f.Label)) && f.Label != "" {
+	if f.Link.Provider == linkid.Direct && (fileAction(f.Label) || fileAction(f.RowTitle) || reFormatLabel.MatchString(strings.TrimSpace(f.Label)) && f.Label != "") {
 		choices = append(choices, linkid.FileName(f.Link))
 	}
 	for _, v := range choices {
 		s := cleanLabel(v)
 		n := utf8.RuneCountInString(s)
 		low := strings.ToLower(s)
-		if n < 2 || n > 200 || genericLabel[low] || downloadAction.MatchString(s) || strings.HasPrefix(low, "ed2k:") || strings.HasPrefix(low, "http") || reVersionOnly.MatchString(s) || reNavTitle.MatchString(s) || reFormatLabel.MatchString(s) {
+		if n < 2 || n > 200 || genericLabel[low] || f.Link.Provider == linkid.Direct && fileAction(s) || downloadAction.MatchString(s) || strings.HasPrefix(low, "ed2k:") || strings.HasPrefix(low, "http") || reVersionOnly.MatchString(s) || reNavTitle.MatchString(s) || reFormatLabel.MatchString(s) {
 			continue
 		}
 		switch low {

@@ -30,12 +30,32 @@ func (c *Crawler) claim(ctx context.Context, turn int64) (item, bool, error) {
 	const normal = " ORDER BY priority DESC,next_at"
 	lanes := []string{normal}
 	switch turn % 8 {
-	case 1, 5:
+	case 1:
 		lanes = []string{" AND is_home AND fetched_at IS NULL" + normal, normal}
 	case 3:
 		lanes = []string{" AND NOT is_home AND priority<70 ORDER BY next_at", normal}
 	}
 	var it item
+	// Three turns for language, two for yield. All empty, stale or busy
+	// reservations fall through to the ordinary lanes in the same turn.
+	if turn%2 == 0 || turn%8 == 5 {
+		local := turn%4 == 0 || turn%8 == 5
+		lane, condition := &c.productive, " AND NOT is_home AND fetched_at IS NULL"
+		if local {
+			lane, condition = &c.localized, ""
+		}
+		if host, raw := lane.next(exclude); raw != "" {
+			err := c.Pool.QueryRow(ctx, start+` AND host=$2 AND url=$3 `+condition+end, exclude, host, raw).Scan(&it.URL, &it.Host, &it.SiteID, &it.Depth, &it.Priority, &it.IsHome, &it.Attempts)
+			if err == nil {
+				it.Productive, it.Localized = !local, local
+				c.queueSize.Add(-1)
+				return it, true, nil
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return it, false, err
+			}
+		}
+	}
 	for _, lane := range lanes {
 		err := c.Pool.QueryRow(ctx, start+lane+end, exclude).Scan(&it.URL, &it.Host, &it.SiteID, &it.Depth, &it.Priority, &it.IsHome, &it.Attempts)
 		if errors.Is(err, pgx.ErrNoRows) {

@@ -136,17 +136,28 @@ type ItemFetch struct {
 	Error   string
 }
 
+type WebYield struct {
+	LanguageSites  int  `json:"language_sites"`
+	LanguageClaims int  `json:"language_claims"`
+	EligibleSites  int  `json:"eligible_sites"`
+	ReservedClaims int  `json:"reserved_claims"`
+	NewSearchable  int  `json:"new_searchable"`
+	LoadFailed     bool `json:"load_failed,omitempty"`
+	SaveFailed     bool `json:"save_failed,omitempty"`
+}
+
 type Stats struct {
-	DHT          any `json:"dht,omitempty"`
-	ListPages    int `json:"list_pages"`
-	ListItems    int `json:"list_items"`
-	NewItems     int `json:"new_items"`
-	DetailPages  int `json:"detail_pages"`
-	DetailErrors int `json:"detail_errors"`
-	Candidates   int `json:"candidates"`
-	Links        int `json:"links"`
-	Skipped      int `json:"skipped_known"`
-	Requests     int `json:"requests"`
+	WebYield     *WebYield `json:"web_yield,omitempty"`
+	DHT          any       `json:"dht,omitempty"`
+	ListPages    int       `json:"list_pages"`
+	ListItems    int       `json:"list_items"`
+	NewItems     int       `json:"new_items"`
+	DetailPages  int       `json:"detail_pages"`
+	DetailErrors int       `json:"detail_errors"`
+	Candidates   int       `json:"candidates"`
+	Links        int       `json:"links"`
+	Skipped      int       `json:"skipped_known"`
+	Requests     int       `json:"requests"`
 }
 
 // Result of one discovery run.
