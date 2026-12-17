@@ -26,6 +26,7 @@ x-lr: &lr
 
 services:
   postgres:
+    cpus: "${LR_CPUS_PG:-0.42}"
     image: postgres:16.16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37
     environment:
       POSTGRES_USER: linkradar
@@ -48,6 +49,7 @@ services:
 
   # Single migration owner for the library schema. Runs once and exits.
   migrate:
+    cpus: "${LR_CPUS_WORKER:-0.19}"
     <<: *lr
     command: ["migrate"]
     restart: "no"
@@ -55,6 +57,7 @@ services:
       postgres: { condition: service_healthy }
 
   web:
+    cpus: "${LR_CPUS_WEB:-0.10}"
     <<: *lr
     command: ["web"]
     environment:
@@ -73,6 +76,7 @@ services:
       start_period: 20s
 
   worker:
+    cpus: "${LR_CPUS_WORKER:-0.19}"
     <<: *lr
     command: ["worker"]
     environment:
@@ -87,6 +91,7 @@ services:
   # own network shared only with the worker, so pages it loads cannot reach the database or
   # the web service. Set LR_BROWSER_URL= (empty) in .env to disable rendering.
   browser:
+    cpus: "${LR_CPUS_BROWSER:-0.09}"
     image: chromedp/headless-shell:${LR_BROWSER_TAG:-latest}
     command: ["--disable-gpu", "--no-first-run", "--disable-dev-shm-usage", "--blink-settings=imagesEnabled=false"]
     shm_size: 512m

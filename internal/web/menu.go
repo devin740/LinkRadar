@@ -33,35 +33,48 @@ func (s *Server) menu(ctx context.Context) []MenuItem {
 	if hide {
 		key = "menu:filtered"
 	}
-	return cached(s, key, 2*time.Minute, func(ctx context.Context) ([]MenuItem, error) {
-		cats, err := s.publicCategories(ctx)
-		if err != nil {
-			return nil, err
-		}
-		byTop := map[string]CategoryCount{}
-		for _, c := range cats {
-			byTop[c.Slug] = c
-		}
-		var out []MenuItem
-		for _, sec := range sections {
-			it := MenuItem{Key: sec.Slug, Name: sec.Name, Href: "/c/" + sec.Slug}
-			for _, slug := range sec.Cats {
-				top, ok := byTop[slug]
-				if !ok {
-					continue
-				}
-				it.Count += top.Count
-				kids := top.Children
-				if len(sec.Cats) > 1 { // virtual section (文件): its member categories are the entries
-					kids = []CategoryCount{top}
-				}
-				for _, ch := range kids {
-					if ch.Count > 0 || ch.Slug == "adult" {
-						it.Children = append(it.Children, MenuItem{Key: ch.Slug, Name: ch.Name, Href: "/c/" + ch.Slug, Count: ch.Count})
-					}
+	// The first page needs the category links immediately. Build the optional
+	// facet, website and project dropdowns once in the background.
+	full := loadCached(s, key, 5*time.Minute, false, func(ctx context.Context) ([]MenuItem, error) {
+		return s.buildMenu(ctx, hide, true)
+	})
+	if full != nil {
+		return full
+	}
+	basic, _ := s.buildMenu(ctx, hide, false)
+	return basic
+}
+
+func (s *Server) buildMenu(ctx context.Context, hide, details bool) ([]MenuItem, error) {
+	cats, err := s.publicCategories(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byTop := map[string]CategoryCount{}
+	for _, c := range cats {
+		byTop[c.Slug] = c
+	}
+	var out []MenuItem
+	for _, sec := range sections {
+		it := MenuItem{Key: sec.Slug, Name: sec.Name, Href: "/c/" + sec.Slug}
+		for _, slug := range sec.Cats {
+			top, ok := byTop[slug]
+			if !ok {
+				continue
+			}
+			it.Count += top.Count
+			kids := top.Children
+			if len(sec.Cats) > 1 { // virtual section (文件): its member categories are the entries
+				kids = []CategoryCount{top}
+			}
+			for _, ch := range kids {
+				if ch.Count > 0 || ch.Slug == "adult" {
+					it.Children = append(it.Children, MenuItem{Key: ch.Slug, Name: ch.Name, Href: "/c/" + ch.Slug, Count: ch.Count})
 				}
 			}
-			for _, g := range s.facetGroups(ctx, sectionFor(sec.Slug), publicMembers(sec.Cats, hide)) {
+		}
+		if details {
+			for _, g := range s.facetGroups(ctx, sectionFor(sec.Slug), publicMembers(sec.Cats, hide), "") {
 				mg := MenuGroup{Label: g.Label}
 				for i, v := range g.Values {
 					if i >= 14 {
@@ -71,29 +84,36 @@ func (s *Server) menu(ctx context.Context) []MenuItem {
 				}
 				it.Groups = append(it.Groups, mg)
 			}
-			out = append(out, it)
-			if sec.Slug == "software" {
+		}
+		out = append(out, it)
+		if sec.Slug == "software" {
+			if details {
 				out = append(out, s.codeMenu(ctx))
+			} else {
+				out = append(out, MenuItem{Key: "code", Name: "代码", Href: "/code"})
 			}
 		}
-		sites := MenuItem{Key: "sites", Name: "网址", Href: "/sites"}
-		for _, c := range s.siteCategories(ctx, true) {
-			if c.Count == 0 && c.Slug != "adult" {
+	}
+	sites := MenuItem{Key: "sites", Name: "网址", Href: "/sites"}
+	if !details {
+		return append(out, sites), nil
+	}
+	for _, c := range s.siteCategories(ctx, true) {
+		if c.Count == 0 && c.Slug != "adult" {
+			continue
+		}
+		col := MenuItem{Key: c.Slug, Name: c.Name, Href: "/sites?cat=" + url.QueryEscape(c.Slug), Count: c.Count}
+		for i, ch := range c.Children {
+			if ch.Count == 0 || i >= 8 {
 				continue
 			}
-			col := MenuItem{Key: c.Slug, Name: c.Name, Href: "/sites?cat=" + url.QueryEscape(c.Slug), Count: c.Count}
-			for i, ch := range c.Children {
-				if ch.Count == 0 || i >= 8 {
-					continue
-				}
-				col.Children = append(col.Children, MenuItem{Key: ch.Slug, Name: ch.Name, Href: "/sites?cat=" + url.QueryEscape(ch.Slug), Count: ch.Count})
-			}
-			sites.Children = append(sites.Children, col)
-			sites.Count += c.Count
+			col.Children = append(col.Children, MenuItem{Key: ch.Slug, Name: ch.Name, Href: "/sites?cat=" + url.QueryEscape(ch.Slug), Count: ch.Count})
 		}
-		out = append(out, sites)
-		return out, nil
-	})
+		sites.Children = append(sites.Children, col)
+		sites.Count += c.Count
+	}
+	out = append(out, sites)
+	return out, nil
 }
 
 // codeMenu is 代码: the 14 areas as columns with their groups beneath.

@@ -78,7 +78,7 @@ func (s *Server) adminCollect(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, "admin_collect", "采集设置", map[string]any{
 		"Crawler": byID["webcrawl"], "CC": eff, "Seeds": strings.Join(cc.CustomSeeds(), "\n"), "Exclude": strings.Join(cc.ExcludeHosts, "\n"),
-		"SearxReady": netsearch.SearxReady(), "Builtin": len(crawler.DefaultSeeds), "GitHub": byID["github"], "Harvest": byID["netsearch"], "Topics": topics, "Engines": engines, "Sites": sites,
+		"SearxReady": netsearch.SearxReady(), "TorznabReady": netsearch.TorznabURL() != "", "Builtin": len(crawler.DefaultSeeds), "GitHub": byID["github"], "Harvest": byID["netsearch"], "Topics": topics, "Engines": engines, "Sites": sites,
 	})
 }
 

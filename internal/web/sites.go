@@ -95,7 +95,7 @@ func scanSites(rows pgx.Rows) ([]SiteCard, error) {
 }
 
 func (s *Server) siteList(ctx context.Context, f SiteFilter) (*SiteListing, error) {
-	if f.PerPage <= 0 || f.PerPage > 100 {
+	if f.PerPage <= 0 || f.PerPage > 200 {
 		f.PerPage = 30
 	}
 	f.Page = max(1, f.Page)
@@ -230,7 +230,7 @@ func (s *Server) handleSites(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := r.URL.Query()
 	f := SiteFilter{Query: strings.TrimSpace(q.Get("q")), Category: q.Get("cat"), Tag: q.Get("tag"), Sort: q.Get("sort"), Resource: q.Get("resource") == "1",
-		PerPage: pageSize(r, 30), Page: atoiDefault(q.Get("page"), 1), Public: true}
+		PerPage: pageSize(r, 24), Page: atoiDefault(q.Get("page"), 1), Public: true}
 	if utf8.RuneCountInString(f.Query) > 60 {
 		f.Query = string([]rune(f.Query)[:60])
 	}

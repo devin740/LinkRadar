@@ -124,7 +124,7 @@ git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
 docker compose up -d     # --build를 붙이면 소스에서 빌드
 ```
 
-`http://<server>:7373`을 엽니다. 관리자 페이지는 `/admin`입니다. 첫 로그인은 **admin / `LR_ADMIN_PASSWORD` (.env)**이며, 바로 새 비밀번호를 설정해야 합니다.
+신뢰할 수 있는 네트워크에서 `http://<server>:7373`을 엽니다. 서버의 `.env` 파일에서 `LR_SETUP_TOKEN` 값을 입력하고 언어를 선택한 뒤 첫 관리자 계정을 만드세요. 기본 계정은 없습니다. 이후에는 `/admin`에서 로그인하세요. 기존 계정은 유지됩니다.
 
 <details>
 <summary><b>업그레이드, 백업, 제거</b></summary>

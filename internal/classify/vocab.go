@@ -44,9 +44,9 @@ var Sections = map[string][]Dimension{
 			"图像", `photoshop|\bps\b|lightroom|图片|图像|修图|抠图|看图|截图|画图|illustrator|\bai\b绘图|coreldraw|cad|3d\s*max|blender|maya`,
 			"视频", `premiere|\bpr\b|after\s*effects|\bae\b|剪辑|剪映|视频编辑|davinci|达芬奇|会声会影|录屏|格式工厂|转码|camtasia|obs`,
 			"音频", `audition|音频|音乐制作|录音|变声|fl\s*studio|cubase|goldwave|音效|调音`,
-			"影音播放", `播放器|potplayer|vlc|iina|影视盒|tvbox|影视仓|直播|听歌|音乐(软件|app)|酷狗|网易云|qq音乐`,
+			"影音播放", `media player|music player|播放器|potplayer|vlc|iina|影视盒|tvbox|影视仓|直播|听歌|音乐(软件|app)|酷狗|网易云|qq音乐`,
 			"系统工具", `系统|优化|清理|卸载|驱动|激活|重装|pe\b|winpe|分区|磁盘|备份|还原|任务栏|右键|启动|ghost|dism`,
-			"网络工具", `浏览器|下载器|下载工具|idm|迅雷|bt|种子|aria2|代理|加速器|远程|ftp|ssh|网盘客户端|抓包`,
+			"网络工具", `web browser|download manager|浏览器|下载器|下载工具|idm|迅雷|\bbt\b|种子|aria2|代理|加速器|远程|ftp|ssh|网盘客户端|抓包`,
 			"安全", `杀毒|安全|防火墙|加密|解密|密码|隐私|360|火绒|卡巴斯基|eset`,
 			"开发", `ide|vscode|visual studio|jetbrains|idea|pycharm|android studio|xcode|git|数据库|navicat|postman|编程|开发工具|源码`,
 			"阅读学习", `阅读|小说|电子书|词典|翻译|学习|背单词|笔记|知识库|kindle|epub`,
@@ -78,11 +78,26 @@ var Sections = map[string][]Dimension{
 		{Key: "year", Label: "年份"},
 	},
 	"course": {
+		{Key: "level", Label: "学段", Terms: terms(
+			"学前教育", `幼儿园|幼小衔接|学前|早教|preschool|kindergarten|幼稚園|유치원`,
+			"小学", `小学|小學|[一二三四五六1-6]年级|primary school|elementary school|小学校|초등학교|grundschule|école primaire|escuela primaria|scuola primaria|ensino fundamental|начальная школа|ประถมศึกษา`,
+			"初中", `初中|初[一二三]|[七八九789]年级|中考|middle school|junior high|中学校|중학교|collège|escuela secundaria|scuola media|มัธยมต้น`,
+			"高中", `高中|高[一二三]|高考|\bhigh school|senior high|高校生|高等学校|고등학교|lycée|gymnasium|bachillerato|ensino médio|liceo|старшая школа|มัธยมปลาย`,
+			"大学本科", `大学|大學|本科|高等数学|大学生|undergraduate|bachelor|university|universität|université|universidad|universidade|università|бакалавр|대학교|มหาวิทยาลัย`,
+			"研究生", `研究生|考研|硕士|碩士|博士|大学院|대학원|graduate school|postgraduate|doctoral|\bph\.?d\b|master.s degree|doctorat|maestría|mestrado|магистратура|ปริญญาโท`,
+			"职业教育", `职业教育|技校|职高|中职|专科|高职|职业培训|vocational|apprenticeship|berufsausbildung|formation professionnelle|職業訓練`,
+		)},
 		{Key: "genre", Label: "学科", Terms: terms(
-			"编程开发", `编程|python|java|前端|后端|golang|c\+\+|算法|开发|爬虫|数据结构|linux|运维|网络安全`,
-			"人工智能", `人工智能|\bai\b|机器学习|深度学习|大模型|chatgpt|aigc|stable diffusion|midjourney`,
-			"设计", `设计|photoshop|\bps\b|平面|ui|ux|插画|c4d|blender|室内设计|cad`,
-			"摄影剪辑", `摄影|拍摄|剪辑|调色|premiere|\bpr\b|达芬奇|vlog|短视频`, "办公技能", `excel|word|ppt|办公|wps|表格`,
+			"数学", `数学|數學|代数|微积分|几何|概率论|calculus|algebra|geometry|\bmaths?\b|mathematics|mathématiques|matemática|mathematik|수학|математика`,
+			"自然科学", `物理|化学|生物|地球科学|physics|chemistry|biology|chimie|biologie|physik|física|物理学|화학|химия`,
+			"人文社科", `历史|地理|政治|哲学|社会学|法学|geography|philosophy|sociology|world history|histoire|historia|geschichte`,
+			"医学健康", `医学|药学|临床|解剖学|护理|急救|medical|medicine|nursing|first aid|médecine|medicina|의학`,
+			"手工烹饪", `手工|木工|园艺|烘焙|烹饪|面点|烹調|cooking|baking|woodworking|gardening|cuisine|cocina|料理教室`,
+			"工程技术", `电工|焊工|机械工程|建筑工程|电子工程|土木工程|engineering|electronics|robotics|ingénierie|ingeniería|공학`,
+			"编程开发", `programming|computer science|software development|programmation|programación|programmierung|プログラミング|프로그래밍|编程|python|java|前端|后端|golang|c\+\+|算法|开发|爬虫|数据结构|linux|运维|网络安全`,
+			"人工智能", `machine learning|deep learning|artificial intelligence|人工智能|\bai\b|机器学习|深度学习|大模型|chatgpt|aigc|stable diffusion|midjourney`,
+			"设计", `设计|photoshop|\bps\b|平面|\bui\b|\bux\b|插画|c4d|blender|室内设计|cad`,
+			"摄影剪辑", `photography|video editing|摄影|拍摄|剪辑|调色|premiere|\bpr\b|达芬奇|vlog|短视频`, "办公技能", `excel|word|ppt|办公|wps|表格`,
 			"外语", `英语|日语|韩语|法语|德语|口语|雅思|托福|四六级|单词`, "考研", `考研`, "公考", `公务员|考公|事业编|国考|省考|申论|行测`,
 			"职业资格", `会计|cpa|注会|一建|二建|教资|法考|证券|基金|医考|执业`, "中小学", `小学|初中|高中|中考|高考|年级`,
 			"经管理财", `理财|投资|股票|基金|经济|管理|营销|运营|电商|创业|副业`, "心理成长", `心理|情商|沟通|演讲|成长|思维`,
@@ -91,7 +106,7 @@ var Sections = map[string][]Dimension{
 	},
 	"book": {
 		{Key: "genre", Label: "题材", Terms: terms(
-			"文学", `文学|散文|诗|名著|文集`, "小说", `小说|长篇`, "玄幻仙侠", `玄幻|仙侠|修仙|修真`, "言情", `言情|甜宠|总裁|霸道`,
+			"文学", `literature|essays|poetry|文学|散文|诗|名著|文集`, "传记", `自传|回忆录|人物传记|biograph(?:y|ie)|memoirs|biografía|自伝`, "诗歌", `诗歌|诗词|诗集|詩集|poems|poetry|poésie|poesía|gedichte`, "小说", `小说|长篇|小説|소설|novels?|fiction|romanzo|novela|роман`, "玄幻仙侠", `玄幻|仙侠|修仙|修真`, "言情", `言情|甜宠|总裁|霸道`,
 			"科幻", `科幻|三体`, "悬疑推理", `悬疑|推理|侦探|东野圭吾|阿加莎`, "武侠", `武侠|金庸|古龙`, "历史", `历史|史记|朝|帝国|传记`,
 			"哲学", `哲学|思想`, "心理", `心理`, "经管", `经济|管理|商业|营销|投资|理财|金融`, "科普", `科普|科学|宇宙|物理|生物`,
 			"计算机", `编程|计算机|python|java|算法|数据库|linux|人工智能`, "儿童", `儿童|绘本|童话|少儿`, "漫画", `漫画|comic|manga`,
@@ -103,7 +118,7 @@ var Sections = map[string][]Dimension{
 		{Key: "genre", Label: "风格", Terms: terms(
 			"流行", `流行|pop|华语|热歌|新歌`, "摇滚", `摇滚|rock`, "古典", `古典|classical|交响|钢琴曲`, "纯音乐", `纯音乐|轻音乐|instrumental|bgm`,
 			"电子", `电子|edm|dj|电音|remix`, "民谣", `民谣|folk`, "爵士", `爵士|jazz|蓝调|blues`, "说唱", `说唱|rap|hip-?hop|嘻哈`,
-			"影视原声", `原声|ost|主题曲|插曲`, "儿歌", `儿歌|童谣|早教`, "戏曲", `戏曲|京剧|越剧|黄梅戏|昆曲`, "经典老歌", `经典|老歌|怀旧|80年代|90年代`,
+			"影视原声", `原声|\bost\b|soundtrack|テーマ曲|主题曲|插曲`, "儿歌", `儿歌|童谣|早教`, "戏曲", `戏曲|京剧|越剧|黄梅戏|昆曲`, "经典老歌", `经典|老歌|怀旧|80年代|90年代`,
 			"粤语", `粤语|广东歌`, "欧美", `欧美|billboard`, "日韩", `日语|韩语|kpop|jpop|日韩`,
 		)},
 		{Key: "fmt", Label: "格式", Terms: terms("FLAC", `flac`, "APE", `\bape\b`, "WAV", `wav`, "MP3", `mp3`, "DSD", `dsd|dsf|dff`, "Hi-Res", `hi-?res|24bit|192k`)},
@@ -111,8 +126,8 @@ var Sections = map[string][]Dimension{
 	"document": {
 		{Key: "genre", Label: "类型", Terms: terms(
 			"PPT", `ppt|演示|幻灯片|keynote`, "Word", `word|docx?\b`, "Excel", `excel|xlsx?\b|表格`, "PDF", `pdf`,
-			"论文", `论文|毕业设计|开题|文献`, "报告", `报告|白皮书|研报|研究`, "简历", `简历`, "合同", `合同|协议`,
-			"试卷题库", `试卷|真题|题库|习题|答案`, "教案课件", `教案|课件|讲义`, "标准规范", `标准|规范|国标|gb/?t`, "模板", `模板`,
+			"论文", `thesis|research paper|dissertation|論文|논문|论文|毕业设计|开题|文献`, "报告", `report|white paper|rapport annuel|报告|白皮书|研报|研究`, "简历", `简历`, "合同", `合同|协议`,
+			"试卷题库", `exam papers?|question bank|试卷|真题|题库|习题|答案`, "教案课件", `教案|课件|讲义`, "标准规范", `标准|规范|国标|gb/?t`, "模板", `模板`,
 		)},
 	},
 	"material": {
@@ -163,7 +178,10 @@ func TagsFor(in Input, section string) []string {
 			if n >= 3 {
 				break
 			}
-			if t.re.MatchString(title) || (desc != "" && t.re.MatchString(desc)) {
+			if d.Key == "level" && ((t.Tag == "高中" && strings.Contains(title, "junior high school")) || (t.Tag == "大学本科" && strings.Contains(title, "大学院"))) {
+				continue
+			}
+			if t.re.MatchString(title) || (d.Key != "level" && desc != "" && t.re.MatchString(desc)) {
 				add(t.Tag)
 				n++
 			}

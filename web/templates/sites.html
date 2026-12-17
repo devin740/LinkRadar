@@ -27,7 +27,7 @@
     <div class="dir-head">
       <h2>{{if .Filter.Query}}「{{.Filter.Query}}」{{else if .CatName}}{{.CatIcon}} {{t .CatName}}{{else if .Filter.Resource}}{{t "有资源链接的网站"}}{{else if .Filter.Tag}}#{{.Filter.Tag}}{{else}}{{t "全部网站"}}{{end}}
         <small>{{compact .Listing.Total}}</small></h2>
-      {{template "pagesize" (dict "Q" $.Query "Size" .Listing.Filter.PerPage)}}
+
       <nav class="sort-tabs" aria-label="{{t "排序"}}">
         <a href="{{qs $.Query "sort" "" "page" ""}}" {{if not .Filter.Sort}}aria-current="true"{{end}}>{{if .Filter.Query}}{{t "相关度"}}{{else}}{{t "热门"}}{{end}}</a>
         <a href="{{qs $.Query "sort" "new" "page" ""}}" {{if eq .Filter.Sort "new"}}aria-current="true"{{end}}>{{t "最新收录"}}</a>

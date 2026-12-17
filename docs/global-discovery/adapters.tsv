@@ -1,0 +1,117 @@
+区域	适配器	通道	启用	状态	最近错误	资源数	近24h首见	参考数
+cn	academic-rss	rss	t	cooldown	network_error	0	0	0
+cn	github	github	t	degraded	parse_error	0	0	0
+cn	meta-academic	metadata	t	cooldown	network_error	0	0	0
+cn	meta-arxiv	metadata	f	idle		0	0	0
+cn	meta-cask	metadata	t	cooldown	network_error	0	0	7942
+cn	meta-codeberg	metadata	f	idle		0	0	0
+cn	meta-commons	metadata	f	idle		0	0	0
+cn	meta-crates	metadata	f	idle		0	0	0
+cn	meta-crossref	metadata	t	ok		0	0	2131
+cn	meta-datacite	metadata	t	cooldown	network_error	0	0	1000
+cn	meta-fdroid	metadata	f	idle		0	0	0
+cn	meta-fig	metadata	f	idle		0	0	0
+cn	meta-formula	metadata	t	cooldown	network_error	0	0	8789
+cn	meta-fossbt	metadata	f	idle		0	0	0
+cn	meta-gitlab	metadata	f	idle		0	0	0
+cn	meta-gutenberg	metadata	t	ok		0	0	79769
+cn	meta-kiwix	metadata	t	cooldown	network_error	0	0	0
+cn	meta-knaben	metadata	f	idle		0	0	0
+cn	meta-librivox	metadata	f	idle		0	0	0
+cn	meta-mods	metadata	f	idle		0	0	0
+cn	meta-npm	metadata	f	idle		0	0	0
+cn	meta-openalex	metadata	t	ok		0	0	200
+cn	meta-openlib	metadata	f	idle		0	0	0
+cn	meta-pub	metadata	f	idle		0	0	0
+cn	meta-pypi	metadata	t	ok		0	0	500
+cn	meta-ruby	metadata	f	idle		0	0	0
+cn	meta-softportal	metadata	t	ok		0	0	30
+cn	meta-tvmaze	metadata	t	error	network_error	0	0	970
+cn	meta-winget	metadata	f	idle		0	0	0
+cn	meta-zen	metadata	f	idle		0	0	0
+cn	native-dht	native_dht	t	cooldown	network_error	0	0	0
+cn	nyaa-rss	rss	f	idle		0	0	0
+cn	search-1lou	search	t	cooldown	network_error	284	5	0
+cn	search-5266ys	search	t	ok		692	39	0
+cn	search-archive	search	f	idle		0	0	0
+cn	search-bitsearch	search	f	idle		0	0	0
+cn	search-dyyjpro	search	t	ok		840	15	0
+cn	search-hjzhencai	search	t	ok		231	8	0
+cn	search-japan	search	f	idle		0	0	0
+cn	search-kkv	search	t	cooldown	network_error	412	5	0
+cn	search-knaben	search	f	idle		0	0	0
+cn	search-lemonto	search	t	cooldown	access_restricted	0	0	0
+cn	search-meitizy	search	t	cooldown	network_error	1507	0	0
+cn	search-melost	search	t	ok		11916	796	0
+cn	search-nyaa	search	t	cooldown	network_error	0	0	0
+cn	search-origin	search	t	ok		726	240	0
+cn	search-publishers	search	t	ok		123	103	0
+cn	search-releases	search	f	idle		0	0	0
+cn	search-searxng	search	f	idle		0	0	0
+cn	search-swarm	search	t	idle		0	0	0
+cn	search-torrentscsv	search	t	ok		84	84	0
+cn	search-torznab	search	f	idle		0	0	0
+cn	search-ubuntu	search	f	idle		0	0	0
+cn	search-webtorrent	search	f	idle		0	0	0
+cn	search-xcili	search	t	cooldown	network_error	128	2	0
+cn	search-xykmovie	search	t	ok		957	40	0
+cn	search-yunso	search	t	ok		9700	771	0
+cn	webcrawl	webcrawl	t	degraded		0	0	0
+jp	academic-rss	rss	t	ok		31	1	0
+jp	github	github	t	degraded		0	0	0
+jp	meta-academic	metadata	t	ok		3691	3661	0
+jp	meta-arxiv	metadata	f	idle		0	0	0
+jp	meta-cask	metadata	t	ok		0	0	7942
+jp	meta-codeberg	metadata	f	idle		0	0	0
+jp	meta-commons	metadata	f	idle		0	0	0
+jp	meta-crates	metadata	f	idle		0	0	0
+jp	meta-crossref	metadata	t	ok		0	0	2170
+jp	meta-datacite	metadata	t	cooldown	network_error	0	0	1200
+jp	meta-fdroid	metadata	f	idle		0	0	0
+jp	meta-fig	metadata	f	idle		0	0	0
+jp	meta-formula	metadata	t	ok		0	0	8789
+jp	meta-fossbt	metadata	f	idle		0	0	0
+jp	meta-gitlab	metadata	f	idle		0	0	0
+jp	meta-gutenberg	metadata	t	ok		0	0	79769
+jp	meta-kiwix	metadata	t	ok		0	0	500
+jp	meta-knaben	metadata	f	idle		0	0	0
+jp	meta-librivox	metadata	f	idle		0	0	0
+jp	meta-mods	metadata	f	idle		0	0	0
+jp	meta-npm	metadata	f	idle		0	0	0
+jp	meta-openalex	metadata	t	ok		0	0	200
+jp	meta-openlib	metadata	f	idle		0	0	0
+jp	meta-pub	metadata	f	idle		0	0	0
+jp	meta-pypi	metadata	t	ok		0	0	500
+jp	meta-ruby	metadata	f	idle		0	0	0
+jp	meta-softportal	metadata	t	ok		0	0	30
+jp	meta-tvmaze	metadata	t	ok		0	0	1208
+jp	meta-winget	metadata	f	idle		0	0	0
+jp	meta-zen	metadata	f	idle		0	0	0
+jp	native-dht	native_dht	t	ok		5612	4045	0
+jp	nyaa-rss	rss	f	idle		0	0	0
+jp	search-1lou	search	t	cooldown	network_error	236	2	0
+jp	search-5266ys	search	t	ok		116	9	0
+jp	search-archive	search	f	idle		0	0	0
+jp	search-bitsearch	search	f	idle		0	0	0
+jp	search-dyyjpro	search	t	ok		433	17	0
+jp	search-hjzhencai	search	t	ok		56	4	0
+jp	search-japan	search	f	idle		0	0	0
+jp	search-kkv	search	t	cooldown	network_error	171	6	0
+jp	search-knaben	search	f	idle		0	0	0
+jp	search-lemonto	search	t	cooldown	access_restricted	0	0	0
+jp	search-meitizy	search	t	cooldown	rate_limited	158	6	0
+jp	search-melost	search	t	ok		7725	793	0
+jp	search-nyaa	search	t	ok		2235	189	0
+jp	search-origin	search	t	ok		845	405	0
+jp	search-publishers	search	t	ok		144	128	0
+jp	search-releases	search	f	idle		0	0	0
+jp	search-searxng	search	f	idle		0	0	0
+jp	search-swarm	search	t	ok		1	1	0
+jp	search-torrentscsv	search	t	ok		132	132	0
+jp	search-torznab	search	f	idle		0	0	0
+jp	search-ubuntu	search	f	idle		0	0	0
+jp	search-webtorrent	search	f	idle		0	0	0
+jp	search-xcili	search	t	cooldown	network_error	93	2	0
+jp	search-xykmovie	search	t	ok		341	50	0
+jp	search-yunso	search	t	ok		4161	665	0
+jp	webcrawl	webcrawl	t	degraded		0	0	0

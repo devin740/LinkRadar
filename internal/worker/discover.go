@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/devin740/LinkRadar/internal/federation"
 	"log/slog"
 	"os"
 	"strings"
@@ -14,9 +13,11 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/devin740/LinkRadar/internal/crawler"
+	"github.com/devin740/LinkRadar/internal/federation"
 	"github.com/devin740/LinkRadar/internal/fetch"
 	"github.com/devin740/LinkRadar/internal/ingest"
 	"github.com/devin740/LinkRadar/internal/jobs"
+	"github.com/devin740/LinkRadar/internal/metadata"
 	"github.com/devin740/LinkRadar/internal/netsearch"
 	"github.com/devin740/LinkRadar/internal/sources"
 )
@@ -75,7 +76,16 @@ func addRunStats(ctx context.Context, db jobs.Querier, runID int64, agg map[stri
 // BuildAdapter constructs the adapter for a source.
 func (rt *Runtime) BuildAdapter(src sources.Source, runID int64) (sources.Adapter, error) {
 	switch src.Kind {
+	case "metadata":
+		feed, err := metadata.Find(src.ID)
+		if err != nil {
+			return nil, err
+		}
+		return &catalogAdapter{feed: feed}, nil
 	case "native_dht":
+		if rt.Native != nil {
+			return rt.Native, nil
+		}
 		return &sources.NativeDHT{}, nil
 	case "bitmagnet":
 		return sources.NewBitmagnet(os.Getenv("LR_BITMAGNET_URL"))
@@ -122,7 +132,7 @@ func (rt *Runtime) acquireCursor(ctx context.Context, sourceID, lane, holder str
 	var cur json.RawMessage
 	err := rt.Pool.QueryRow(ctx, `UPDATE source_cursors c SET lease_owner=$3, lease_until=now() + interval '30 minutes', updated_at=now()
 		WHERE c.source_id=$1 AND c.lane=$2 AND (c.lease_until IS NULL OR c.lease_until < now() OR c.lease_owner=$3 OR c.lease_owner = ''
-			OR NOT EXISTS (SELECT 1 FROM jobs j WHERE j.state='running' AND j.lease_until > now() AND (j.lease_owner || '#' || j.id::text || '#' || j.generation::text) = c.lease_owner))
+			OR (c.lease_owner NOT LIKE 'snapshot:%' AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.state='running' AND j.lease_until > now() AND (j.lease_owner || '#' || j.id::text || '#' || j.generation::text) = c.lease_owner)))
 		RETURNING c.cursor`, sourceID, lane, holder).Scan(&cur)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
@@ -181,6 +191,9 @@ func (rt *Runtime) handleDiscover(ctx context.Context, j *jobs.Job) (Outcome, er
 	}
 	_, _ = rt.Pool.Exec(ctx, `UPDATE sources SET last_run_at=now() WHERE id=$1`, src.ID)
 	adapter, err := rt.BuildAdapter(src, runID)
+	if web, ok := adapter.(*crawler.Crawler); ok {
+		web.Cfg.PreferredLanguage = rt.Settings.Get(ctx).CollectionLanguage
+	}
 	if err != nil {
 		rt.finishRun(context.Background(), runID, src, p.Mode, nil, err)
 		return Outcome{}, &HandlerError{Err: err}
@@ -254,10 +267,27 @@ func (rt *Runtime) handleDiscover(ctx context.Context, j *jobs.Job) (Outcome, er
 	// transaction: the cursor never advances past items that were not durably recorded.
 	staged := 0
 	err = pgx.BeginFunc(ctx, rt.Pool, func(tx pgx.Tx) error {
+		if a, ok := adapter.(*catalogAdapter); ok && derr == nil && len(a.docs) > 0 {
+			// A disable while a slow feed was being fetched must also fence its write.
+			var enabled bool
+			if err := tx.QueryRow(ctx, "SELECT enabled FROM sources WHERE id=$1 AND kind='metadata' FOR SHARE", src.ID).Scan(&enabled); err != nil {
+				return err
+			}
+			if !enabled {
+				return errors.New("metadata source disabled during discovery")
+			}
+			if err := a.store(ctx, tx, rt.Pipeline.Engine(), res); err != nil {
+				return err
+			}
+		}
 		if err := fenceJob(ctx, tx, j); err != nil {
 			return err
 		}
 		for _, c := range res.Candidates {
+			if src.ID == "native-dht" && src.Kind == "native_dht" {
+				c.Meta.Profile = c.VerifiedProfile
+				c.Meta.ExtraNames = c.VerifiedNames
+			}
 			b, _ := json.Marshal(c)
 			if _, err := tx.Exec(ctx, `INSERT INTO staged_items (source_id, item_key, run_id, payload) VALUES ($1,$2,$3,$4)`, src.ID, c.ItemKey, runID, b); err != nil {
 				return err
@@ -357,7 +387,7 @@ func (rt *Runtime) finishRun(ctx context.Context, runID int64, src sources.Sourc
 		}
 	}
 	sb, _ := json.Marshal(map[string]any{"list_pages": stats.ListPages, "list_items": stats.ListItems, "new_items": stats.NewItems, "detail_pages": stats.DetailPages,
-		"detail_errors": stats.DetailErrors, "candidates": stats.Candidates, "links": stats.Links, "skipped_known": stats.Skipped, "requests": stats.Requests, "notes": notes})
+		"dht": stats.DHT, "detail_errors": stats.DetailErrors, "candidates": stats.Candidates, "links": stats.Links, "skipped_known": stats.Skipped, "requests": stats.Requests, "notes": notes})
 	_, _ = rt.Pool.Exec(ctx, `UPDATE crawl_runs SET status=$2, zero_reason=$3, stats = stats || $4::jsonb, error=$5, finished_at=now() WHERE id=$1`,
 		runID, status, zero, sb, errText)
 
@@ -437,9 +467,10 @@ func (rt *Runtime) handleIngestStaged(ctx context.Context, j *jobs.Job) (Outcome
 		err := pgx.BeginFunc(ctx, rt.Pool, func(tx pgx.Tx) error {
 			var id int64
 			var run *int64
+			var sourceID string
 			var payload []byte
 			var attempts int
-			err := tx.QueryRow(ctx, `SELECT id,run_id,payload,attempts FROM staged_items WHERE state='pending' AND next_attempt_at<=now() AND ($1::text='' OR source_id=$1) ORDER BY next_attempt_at,id LIMIT 1 FOR UPDATE SKIP LOCKED`, filter).Scan(&id, &run, &payload, &attempts)
+			err := tx.QueryRow(ctx, `SELECT id,run_id,payload,attempts,source_id FROM staged_items WHERE state='pending' AND next_attempt_at<=now() AND ($1::text='' OR source_id=$1) ORDER BY next_attempt_at,id LIMIT 1 FOR UPDATE SKIP LOCKED`, filter).Scan(&id, &run, &payload, &attempts, &sourceID)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil
 			}
@@ -452,6 +483,10 @@ func (rt *Runtime) handleIngestStaged(ctx context.Context, j *jobs.Job) (Outcome
 				var c ingest.Candidate
 				if e := json.Unmarshal(payload, &c); e != nil {
 					return e
+				}
+				if sourceID == "native-dht" && c.SourceID == sourceID {
+					c.VerifiedProfile = c.Meta.Profile
+					c.VerifiedNames = c.Meta.ExtraNames
 				}
 				r, e := rt.Pipeline.IngestTx(ctx, sub, c)
 				if e != nil {

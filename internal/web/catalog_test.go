@@ -39,7 +39,10 @@ func TestIconCacheCoalescesAndCachesMisses(t *testing.T) {
 }
 
 func TestCatalogControls(t *testing.T) {
-	for input, want := range map[string]int{"1": 24, "12": 12, "20": 20, "50": 50, "100": 100, "101": 24, "-2": 24, "many": 24} {
+	if len(perOptions(24)) != 10 {
+		t.Fatal(pageSizes)
+	}
+	for input, want := range map[string]int{"1": 24, "12": 24, "20": 24, "50": 24, "48": 48, "180": 180, "184": 24, "200": 200, "204": 24, "100": 100, "101": 24, "-2": 24, "many": 24} {
 		if got := pageSize(httptest.NewRequest("GET", "/code?per_page="+input, nil), 24); got != want {
 			t.Errorf("per_page=%s got %d", input, got)
 		}

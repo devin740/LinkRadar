@@ -100,13 +100,11 @@ func TestPackUpgrade(t *testing.T) {
 	}
 }
 
-func TestInstanceLanguageKeepsOtherHarvestTopics(t *testing.T) {
+func TestExplicitTopicLanguageKeepsOtherHarvestTopics(t *testing.T) {
 	ctx := t.Context()
 	db := testdb.New(t)
 	rt := New(db, &config.Config{})
-	st := rt.Settings.Get(ctx)
-	st.ResourceLanguage = "ja"
-	if _, err := rt.Settings.Save(ctx, st); err != nil {
+	if _, err := db.Exec(ctx, `INSERT INTO sources(id,name,kind,config) VALUES('netsearch','test','netsearch','{"topic_language":"ja"}')`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(ctx, `INSERT INTO harvest_topics(query_key,keyword,origin,lang,pack_version) VALUES

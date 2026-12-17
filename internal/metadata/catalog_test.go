@@ -1,0 +1,65 @@
+package metadata
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestInventory(t *testing.T) {
+	if len(strings.Split(strings.TrimSpace(inventory), "\n")) != 3572 {
+		t.Fatal("incomplete inventory")
+	}
+	for id, n := range map[string]int{"openalex": 2470, "datacite": 2133} {
+		f, _ := Find("meta-" + id)
+		var c Cursor
+		hits := map[string]bool{}
+		for c.Page == 0 {
+			u, next, err := f.Request(c)
+			if err != nil || !strings.HasPrefix(u, f.Endpoint+"?") || c == next {
+				t.Fatal(c, next, err)
+			}
+			for _, key := range repositories[id][c.Offset:min(len(repositories[id]), c.Offset+10)] {
+				if !strings.Contains(u, key) || hits[key] {
+					t.Fatal("missing or repeated", key)
+				}
+				hits[key] = true
+			}
+			c = next
+		}
+		if len(hits) != n || c.Offset != 0 {
+			t.Fatal(id, len(hits), c)
+		}
+	}
+	if !slices.Contains(WebSeeds, "https://f-droid.org/packages/") || strings.Contains(strings.Join(WebSeeds, " "), "rutracker.org") {
+		t.Fatal("seed selection")
+	}
+}
+
+func TestPublishers(t *testing.T) {
+	for id, body := range map[string]string{
+		"academic":   `<rss><channel><item><infohash>0123456789012345678901234567890123456789</infohash><title>Data</title><link>https://academictorrents.com/details/0123456789012345678901234567890123456789</link></item></channel></rss>`,
+		"formula":    `[{"name":"zsh","desc":"Shell"},{"name":"../untrusted"},{"name":"zsh"}]`,
+		"cask":       `[{"name":["Firefox"],"token":"firefox"}]`,
+		"pypi":       `<rss><channel><item><title>Pkg</title><link>https://pypi.org/project/p/</link></item><item><title>Wrong</title><link>https://pypi.org@bad.invalid/project/p/</link></item></channel></rss>`,
+		"softportal": `<rss><channel><item><title>Привет</title><link>https://www.softportal.com/app</link></item></channel></rss>`,
+		"kiwix":      `<feed><entry><title>Docs</title><link href="https://browse.library.kiwix.org/content/test"/></entry></feed>`,
+		"gutenberg":  "Text#,Title,Authors,Language\n1,Title,Name,en\n",
+		"openalex":   `{"results":[{"id":"https://openalex.org/W123","display_name":"Article"}]}`,
+		"datacite":   `{"data":[{"id":"10.1234/Ab","attributes":{"titles":[{"title":"Article"}]}}]}`,
+		"crossref":   `{"message":{"items":[{"DOI":"10.1234/Ab","title":["Article"]}]}}`,
+		"tvmaze":     `[{"id":1,"name":"Show","url":"https://www.tvmaze.com/shows/1/show"}]`,
+	} {
+		f, err := Find("meta-" + id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		docs, err := f.Parse(t.Context(), []byte(body))
+		if err != nil || len(docs) != 1 || !strings.HasPrefix(docs[0].Page, "https://") {
+			t.Fatalf("%s: %+v %v", id, docs, err)
+		}
+		if _, err = f.Parse(t.Context(), []byte("<html>error</html>")); err == nil {
+			t.Fatal(id)
+		}
+	}
+}

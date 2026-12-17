@@ -38,6 +38,7 @@ type Rule struct {
 	Pattern  string
 	Weight   float64
 	re       *regexp.Regexp
+	needle   string // normalized once when loading literal keywords
 }
 
 type File struct {
@@ -83,10 +84,12 @@ type Result struct {
 }
 
 type Engine struct {
-	site    bool
-	rules   []Rule
-	parent  map[string]string // subcategory -> top-level category
-	version string
+	site      bool
+	rules     []Rule
+	ageRules  []Rule
+	ageParent bool
+	parent    map[string]string // subcategory -> top-level category
+	version   string
 }
 
 func NewEngine(rules []Rule) *Engine { return NewEngineWithTree(rules, nil) }
@@ -132,6 +135,7 @@ func newEngine(rules []Rule, parents map[string]string, site bool) *Engine {
 		}
 		return rules[i].Pattern < rules[j].Pattern
 	})
+	var ageRules []Rule
 	for i := range rules {
 		r := &rules[i]
 		r.Pattern = strings.TrimSpace(r.Pattern)
@@ -140,12 +144,25 @@ func newEngine(rules []Rule, parents map[string]string, site bool) *Engine {
 				r.re = re
 			}
 		}
+		if r.Kind == "keyword" && r.re == nil {
+			r.needle = textsearch.Normalize(r.Pattern)
+		}
+		if r.Category == "adult" {
+			ageRules = append(ageRules, *r)
+		}
 		fmt.Fprintf(h, "%s|%s|%s|%.3f\n", r.Category, r.Kind, r.Pattern, r.Weight)
 	}
 	if parents == nil {
 		parents = map[string]string{}
 	}
-	return &Engine{site: site, rules: rules, parent: parents, version: "rules-" + hex.EncodeToString(h.Sum(nil))[:12]}
+	ageParent := false
+	for _, parent := range parents {
+		if parent == "adult" {
+			ageParent = true
+			break
+		}
+	}
+	return &Engine{site: site, rules: rules, ageRules: ageRules, ageParent: ageParent, parent: parents, version: "rules-" + hex.EncodeToString(h.Sum(nil))[:12]}
 }
 
 func (e *Engine) Version() string { return e.version }
@@ -217,14 +234,47 @@ var (
 	adultMedia       = regexp.MustCompile(`(?i)成人\s*(?:视频|視頻|影片|电影|電影|影视|影視|色情|无码|無碼|写真|寫真|动漫|動漫|漫画|漫畫|网站|網站|直播|内容|內容)|色情(?:片|视频|網站|网站)|アダルト(?:動画|ビデオ)|成人向け|吃瓜\s*91\s*(?:视频|視頻)|91porn|(?:18禁|里番|福利姬)(?:视频|動畫|动画|合集|影片)|国产自拍|无码(?:视频|影片)|(?:性爱|性交)(?:视频|录像)|\b(?:nsfw|pornhub|xvideos|onlyfans|adult[- .]+(?:videos?|movies?|films?|content|porn)|porn(?:ographic)?|hentai|xxx[- .]+(?:videos?|movies?))\b`)
 )
 
+func (r *Rule) matches(text string) bool {
+	if r.re != nil {
+		return r.re.MatchString(text)
+	}
+	return r.needle != "" && containsToken(text, r.needle)
+}
+
+// ReferenceAdult only receives title and byline. No source hints, library,
+// files or upstream types are supplied. Resolve possible rule hits through
+// Classify so education exceptions, ties and custom overrides stay identical.
+func (e *Engine) ReferenceAdult(title, byline string) bool {
+	in := Input{Title: title, Description: byline}
+	name := textsearch.Normalize(title)
+	if adultMedia.MatchString(strings.ReplaceAll(name, "_", " ")) {
+		return true
+	}
+	if e.ageParent || ext(strings.TrimSuffix(strings.TrimSpace(name), ".torrent")) != "" {
+		return e.Classify(in).Adult
+	}
+	desc := normalizedDescription(byline)
+	for _, r := range e.ageRules {
+		if r.Kind == "keyword" && (r.matches(name) || r.matches(desc)) {
+			return e.Classify(in).Adult
+		}
+	}
+	return false
+}
+
+func normalizedDescription(text string) string {
+	desc := textsearch.Normalize(text)
+	if len([]rune(desc)) > 2000 {
+		desc = string([]rune(desc)[:2000])
+	}
+	return desc
+}
+
 // Classify runs the rules. It never forces a category: below threshold or without a clear
 // lead the result is 未分类 with the best guess kept as evidence.
 func (e *Engine) Classify(in Input) Result {
 	title := textsearch.Normalize(in.Title)
-	desc := textsearch.Normalize(in.Description)
-	if len([]rune(desc)) > 2000 {
-		desc = string([]rune(desc)[:2000])
-	}
+	desc := normalizedDescription(in.Description)
 	scores := map[string]float64{}
 	var ev []Evidence
 	var files FileProfile
@@ -260,22 +310,10 @@ func (e *Engine) Classify(in Input) Result {
 			if r.Category == "adult" && (r.Pattern == "成人" || r.Pattern == "sex") && (education || educationContext.MatchString(desc) || educationExam.MatchString(desc)) {
 				continue
 			}
-			if r.re != nil {
-				if r.re.MatchString(title) {
-					s = r.Weight
-				} else if r.re.MatchString(desc) {
-					s = r.Weight / 2
-				}
-			} else {
-				p := textsearch.Normalize(r.Pattern)
-				if p == "" {
-					continue
-				}
-				if containsToken(title, p) {
-					s = r.Weight
-				} else if containsToken(desc, p) {
-					s = r.Weight / 2
-				}
+			if r.matches(title) {
+				s = r.Weight
+			} else if r.matches(desc) {
+				s = r.Weight / 2
 			}
 		case "source_hint":
 			if education && r.Category == "adult" && r.Pattern == "成人" {

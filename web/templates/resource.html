@@ -68,6 +68,9 @@
   <aside class="stack">
     <section class="panel"><div class="panel-head"><h2>{{t "资源信息"}}</h2></div>
       <div class="panel-body"><dl class="info-list">
+        {{if .Links}}<div><dt>{{t "链接状态"}}</dt><dd class="detail-checks">
+          {{range .Links}}<div>{{template "provbadge" .Provider}} · {{if eq .Provider "magnet"}}{{if .TorrentState.metadata_fetched_at}}{{t "元数据已获取"}}{{else}}{{t "元数据未知"}}{{end}}{{else}}{{checkLabel .CheckState}}{{if .CheckedAt}} · {{ago .CheckedAt}}{{end}}{{end}}</div>{{end}}
+        </dd></div>{{end}}
         <div><dt>{{t "大小"}}</dt><dd>{{size .Meta.Size}}</dd></div>
         <div><dt>{{t "文件数"}}</dt><dd>{{if .Meta.FilesCount}}{{.Meta.FilesCount}}{{else}}{{t "未知"}}{{end}}</dd></div>
         {{if .Meta.Year}}<div><dt>{{t "年份"}}</dt><dd>{{.Meta.Year}}</dd></div>{{end}}

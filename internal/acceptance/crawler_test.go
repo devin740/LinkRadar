@@ -171,3 +171,48 @@ func TestAdultContentToggle(t *testing.T) {
 	}
 	visible(true)
 }
+
+// No ordinary anchor points at either file. The budget is identical on
+// both revisions and includes a duplicate and a robots-blocked path.
+func TestCatalogFrontier(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := t.Context()
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		switch r.URL.Path {
+		case "/robots.txt":
+			w.Header().Set("Content-Type", "text/plain")
+			fmt.Fprint(w, "User-agent: *\nDisallow: /private/\n")
+		case "/":
+			fmt.Fprint(w, `<html lang="en"><title>Open dataset repository</title><body><h1>Data</h1><script type="application/ld+json">{"@type":"ItemList","itemListElement":[{"item":{"url":"/dataset/one"}},{"url":"/dataset/two"},{"url":"/dataset/one"},{"url":"/private/one"},{"url":"https://foreign.invalid/detail"}]}</script></body></html>`)
+		case "/dataset/one":
+			fmt.Fprint(w, `<html><title>GeoArchive Maps</title><body><h1>GeoArchive Maps</h1><a href="https://pan.quark.cn/s/aabbcc112233">GeoArchive Maps</a></body></html>`)
+		case "/dataset/two":
+			fmt.Fprint(w, `<html><title>GeoArchive Images</title><body><h1>GeoArchive Images</h1><script type="application/ld+json">{"@type":"Dataset","name":"GeoArchive Images","distribution":{"contentUrl":"magnet:?xt=urn:btih:1234567890abcdef1234567890abcdef12345678"}}</script></body></html>`)
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer site.Close()
+	p := ingest.New(pool, ingest.Options{AutoPublish: true, HideAdult: true})
+	if e := p.ReloadRules(ctx); e != nil {
+		t.Fatal(e)
+	}
+	c := &crawler.Crawler{Pool: pool, Fetch: fetch.New(pool, 1<<20, "LinkRadar/1.0", true), Ingest: func(ctx context.Context, cands []ingest.Candidate) (int, error) {
+		n := 0
+		for _, r := range p.IngestBatch(ctx, cands) {
+			n += r.NewLinks
+		}
+		return n, nil
+	}, Classify: &crawler.SiteClassifier{}, AllowLocal: true, Cfg: crawler.Config{Seeds: []string{site.URL + "/"}, NoBuiltinSeeds: true, NoRender: true, IdleSeconds: 2, RunMinutes: 1, SitePages: 6, CandidatePages: 10}}
+	out, err := c.Discover(ctx, &sources.Env{Source: sources.Source{ID: "webcrawl", MaxConcurrency: 1, PageBudget: 6, RequestIntervalMS: 250}}, "incremental", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := count(t, pool, `select count(*) from resources where status='published' and search_tsv @@ 'geoarchive'::tsquery`)
+	t.Log("published searchable", n, out.Notes)
+	if n != 2 || count(t, pool, `select count(*) from crawl_frontier where host like '%foreign.invalid'`) != 0 {
+		t.Fatal("unexpected frontier")
+	}
+}

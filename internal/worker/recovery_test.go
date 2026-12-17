@@ -254,3 +254,47 @@ func TestReceiptRetention(t *testing.T) {
 		t.Fatal(err, ok)
 	}
 }
+
+func TestIsolatedRouteFailureIsNotAnOutage(t *testing.T) {
+	now := time.Now()
+	var d signals
+	if d.observe(now, "blocked.invalid", syscall.ENETUNREACH, false) == "offline" {
+		t.Fatal("single network unreachable")
+	}
+	if d.observe(now, "cdn.blocked.invalid", syscall.ENETUNREACH, false) == "offline" {
+		t.Fatal("shared domain")
+	}
+	if d.observe(now, "independent.example", syscall.ENETUNREACH, false) != "offline" {
+		t.Fatal("independent routes")
+	}
+	d.observe(now, "reachable.example", nil, false)
+	d.observe(now, "a.example", syscall.ENETUNREACH, false)
+	if d.observe(now, "b.example", syscall.EHOSTUNREACH, false) != "online" {
+		t.Fatal("late failure hid success")
+	}
+}
+
+func TestOriginReusedLinksFollowCanonicalOwner(t *testing.T) {
+	ctx := t.Context()
+	pool := testdb.New(t)
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	var ids []int64
+	for _, title := range []string{"generic installer", "Blender release", "archive"} {
+		var id int64
+		err = tx.QueryRow(ctx, `WITH r AS (INSERT INTO resources(title,status) VALUES ($1,'published') RETURNING id)
+  INSERT INTO resource_links(resource_id,provider,identity,canonical_url,raw_uri)
+  SELECT id,'direct',id::text,'https://example.org/file.zip','raw' FROM r RETURNING id`, title).Scan(&id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	got, err := matchingOriginLinks(ctx, tx, ids, "archive", netsearch.NewPlan("Blender", "en", "", "", ""))
+	if err != nil || len(got) != 2 || got[0] == ids[0] || got[1] == ids[0] {
+		t.Fatalf("got %v err %v", got, err)
+	}
+}

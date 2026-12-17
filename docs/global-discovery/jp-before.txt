@@ -1,0 +1,25 @@
+Thu 17 Dec 2026 01:18:57 PM UTC
+BEGIN
+SET
+SET
+0039_metadata
+search-origin|t|86400|1|0|30
+netsearch|t|900|1|0|60
+webcrawl|t|60|800|0|15
+native-dht|t|20|24|96|30
+ref|meta-cask|7942|7942
+ref|meta-crossref|1479|1479
+ref|meta-datacite|1200|1200
+ref|meta-formula|8789|8789
+ref|meta-gutenberg|79769|79769
+ref|meta-kiwix|300|300
+ref|meta-openalex|100|100
+ref|meta-pypi|300|300
+ref|meta-softportal|30|30
+ref|meta-tvmaze|727|727
+workers|webcrawl|308|212369|40654|55816|86861
+workers|native-dht|1818|226006|3800|3800|3833
+searchable|t|t|7|2|7
+searchable|t|f|5271|3779|5271
+searchable|f|t|73855|36615|0
+COMMIT

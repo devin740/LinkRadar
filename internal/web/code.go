@@ -390,7 +390,7 @@ func (s *Server) handleCode(w http.ResponseWriter, r *http.Request) {
 		q = string([]rune(q)[:80])
 	}
 	rank := r.URL.Path == "/code/rank"
-	per := pageSize(r, 20)
+	per := pageSize(r, 24)
 	page := max(1, atoiDefault(v.Get("page"), 1))
 	var args []any
 	arg := func(x any) string { args = append(args, x); return fmt.Sprintf("$%d", len(args)) }

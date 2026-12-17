@@ -1,0 +1,113 @@
+2026-12-17 · Go 1.25 / PostgreSQL 17.11 / Node 24.14 / Chrome
+执行组和退出码
+vet 0
+node 0
+all 0
+race 0
+browser 0
+diff 0
+
+check-all
+?   	github.com/devin740/LinkRadar/cmd/linkradar	[no test files]
+ok  	github.com/devin740/LinkRadar/internal/acceptance	62.569s
+?   	github.com/devin740/LinkRadar/internal/backup	[no test files]
+ok  	github.com/devin740/LinkRadar/internal/classify	0.297s
+ok  	github.com/devin740/LinkRadar/internal/codecat	0.199s
+?   	github.com/devin740/LinkRadar/internal/config	[no test files]
+ok  	github.com/devin740/LinkRadar/internal/crawler	9.517s
+?   	github.com/devin740/LinkRadar/internal/db	[no test files]
+ok  	github.com/devin740/LinkRadar/internal/dht	3.480s
+?   	github.com/devin740/LinkRadar/internal/federation	[no test files]
+ok  	github.com/devin740/LinkRadar/internal/fetch	0.231s
+ok  	github.com/devin740/LinkRadar/internal/i18n	0.156s
+ok  	github.com/devin740/LinkRadar/internal/ingest	6.924s
+ok  	github.com/devin740/LinkRadar/internal/jobs	2.093s
+ok  	github.com/devin740/LinkRadar/internal/linkcheck	0.167s
+ok  	github.com/devin740/LinkRadar/internal/linkid	0.155s
+?   	github.com/devin740/LinkRadar/internal/llm	[no test files]
+ok  	github.com/devin740/LinkRadar/internal/metadata	0.170s
+?   	github.com/devin740/LinkRadar/internal/metrics	[no test files]
+ok  	github.com/devin740/LinkRadar/internal/netsearch	3.273s
+?   	github.com/devin740/LinkRadar/internal/observe	[no test files]
+?   	github.com/devin740/LinkRadar/internal/registry	[no test files]
+ok  	github.com/devin740/LinkRadar/internal/render	0.215s
+ok  	github.com/devin740/LinkRadar/internal/seed	2.233s
+?   	github.com/devin740/LinkRadar/internal/settings	[no test files]
+ok  	github.com/devin740/LinkRadar/internal/sources	1.624s
+ok  	github.com/devin740/LinkRadar/internal/sysstat	0.143s
+?   	github.com/devin740/LinkRadar/internal/testdb	[no test files]
+ok  	github.com/devin740/LinkRadar/internal/textsearch	0.163s
+?   	github.com/devin740/LinkRadar/internal/version	[no test files]
+ok  	github.com/devin740/LinkRadar/internal/web	12.892s
+ok  	github.com/devin740/LinkRadar/internal/worker	12.684s
+?   	github.com/devin740/LinkRadar/migrations	[no test files]
+?   	github.com/devin740/LinkRadar/web	[no test files]
+check-race
+ok  	github.com/devin740/LinkRadar/internal/dht	6.854s
+ok  	github.com/devin740/LinkRadar/internal/sources	5.135s
+ok  	github.com/devin740/LinkRadar/internal/netsearch	5.632s
+ok  	github.com/devin740/LinkRadar/internal/crawler	10.918s
+ok  	github.com/devin740/LinkRadar/internal/worker	19.801s
+ok  	github.com/devin740/LinkRadar/internal/web	26.537s
+ok  	github.com/devin740/LinkRadar/internal/seed	3.722s
+check-node
+✔ late responses cannot undo the latest complete fragment (3.974666ms)
+✔ revocation 401 (0.794958ms)
+✔ revocation 403 (1.166625ms)
+✔ revocation 404 (0.510542ms)
+✔ revocation 410 (0.409333ms)
+✔ retry then partial (0.585209ms)
+✔ retry then timeout (0.559125ms)
+✔ retry then completed (0.423292ms)
+✔ retry then failed (0.454875ms)
+✔ invalid fragment retry budget (0.595708ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 51.53275
+check-browser
+ok  	github.com/devin740/LinkRadar/internal/acceptance	52.835s
+隔离环境额外验收
+动态懒加载验证通过。Chrome CDP 遇到 Loopback 枚举的解析警告。
+首次延迟合并测试在 4 分钟超时，前两场已完成。慢源单场已重跑通过。
+latency
+    core_test.go:589: idle final n 100 p50/p95 us 800191 823696
+    core_test.go:589: idle local n 100 p50/p95 us 2503 4533
+    core_test.go:589: idle first n 100 p50/p95 us 397329 419340
+    core_test.go:589: writer final n 100 p50/p95 us 799152 830526
+    core_test.go:589: writer local n 100 p50/p95 us 1983 3575
+    core_test.go:589: writer first n 100 p50/p95 us 398904 424638
+latency.slow
+    core_test.go:589: slow first n 100 p50/p95 us 401179 585110
+    core_test.go:589: slow final n 100 p50/p95 us 800053 986287
+    core_test.go:589: slow local n 100 p50/p95 us 1292 3006
+--- PASS: TestRoundLatency (80.73s)
+realweb
+    origin_test.go:62: completed 1 14
+--- PASS: TestLivePublisherOrigin (5.95s)
+lazy2
+--- PASS: TestRemoteLazyPage (4.57s)
+scale
+    quality_test.go:148: 10000 wide  0  first/p50/p95 us 7521 6731 7650
+    quality_test.go:148: 10000 narrow  0  first/p50/p95 us 2586 1913 2586
+    quality_test.go:148: 10000 wide updated 0  first/p50/p95 us 5179 3656 5179
+    quality_test.go:148: 10000 wide  60  first/p50/p95 us 7218 7165 7563
+    quality_test.go:148: 10000 wide  0 quark first/p50/p95 us 1387 457 1387
+    quality_test.go:148: 100000 wide  0  first/p50/p95 us 32377 31475 43631
+    quality_test.go:148: 100000 narrow  0  first/p50/p95 us 22403 20269 24213
+    quality_test.go:148: 100000 wide updated 0  first/p50/p95 us 22494 22223 22937
+    quality_test.go:148: 100000 wide  60  first/p50/p95 us 39685 38661 41588
+    quality_test.go:148: 100000 wide  0 quark first/p50/p95 us 970 264 11258
+--- PASS: TestScale (6.69s)
+cn.diag
+    public_test.go:18: metadata=0 pending=0 stats={RetryQueries:0 RetryVerified:0 BootstrapReplies:0 Sampled:0 HashMismatch:0 Connected:0 Negotiated:0 Private:0 RetryLookups:0 Queries:14 SendErrors:0 Datagrams:0 Replies:0 Samples:0 Hashes:0 Known:0 Lookups:0 WithPeers:0 Peers:0 Connections:0 Verified:0 Expired:0 TCPTimeouts:0 IOErrors:0 InvalidMetadata:0 Timeouts:14 Reused:0 SamplerHits:0}
+    public_test.go:23: no valid DHT replies: 14 queries, 0 send errors, 0 datagrams
+--- FAIL: TestPublicDHT (4.81s)
+jp.diag
+    public_test.go:18: metadata=1 pending=39 stats={RetryQueries:0 RetryVerified:0 BootstrapReplies:5 Sampled:40 HashMismatch:0 Connected:5 Negotiated:1 Private:0 RetryLookups:0 Queries:42 SendErrors:0 Datagrams:34 Replies:34 Samples:2 Hashes:40 Known:0 Lookups:32 WithPeers:18 Peers:31 Connections:31 Verified:1 Expired:0 TCPTimeouts:22 IOErrors:7 InvalidMetadata:1 Timeouts:8 Reused:0 SamplerHits:18}
+--- PASS: TestPublicDHT (10.09s)
+全量测试选择 TEST_DATABASE_URL。数据库测试未跳过。可选公网探针另行执行。

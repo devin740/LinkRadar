@@ -52,14 +52,9 @@ func safeKeyword(q string) bool {
 	return utf8.ValidString(q) && utf8.RuneCountInString(q) <= 60 && !strings.ContainsRune(q, 0) && !textsearch.SensitiveKeyword(q) && !textsearch.ParseQuery(textsearch.ParseFilters(q).Keywords).Empty()
 }
 
-func contentPreference(r *http.Request) string {
-	if c, err := r.Cookie("lr-content"); err == nil && validLanguage(c.Value) {
-		return c.Value
-	}
-	return ""
-}
-
 type searchView struct {
+	Hybrid     bool                  `json:"-"`
+	Indexed    *indexHits            `json:"indexed,omitempty"`
 	Preference string                `json:"preference,omitempty"`
 	Language   string                `json:"language,omitempty"`
 	References []netsearch.Reference `json:"references,omitempty"`
@@ -137,6 +132,7 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 	}
 	owner := s.searchOwner(w, r)
 	var b struct {
+		Scope    string `json:"scope"`
 		Language string `json:"language"`
 		Category string `json:"category"`
 		Platform string `json:"platform"`
@@ -150,6 +146,7 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 			return
 		}
 	} else {
+		b.Scope = r.PostFormValue("scope")
 		b.Language = r.PostFormValue("language")
 		b.Category = r.PostFormValue("category")
 		b.Platform = r.PostFormValue("platform")
@@ -179,18 +176,27 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 	}
 	// A deliberate, local-only action, separate from submitting a live task.
 	// Keep the term out of URLs and share the existing owner-bound local view.
-	if r.URL.Path == "/search" && (r.PostForm.Get("scope") == "library" || r.PostForm.Get("scope") == "dht") {
-		s.localRedirect(w, r, owner, q, r.PostForm.Get("scope"), "", "", v)
+	if b.Scope == "library" || b.Scope == "dht" {
+		s.localRedirect(w, r, owner, q, b.Scope, "", "", v)
 		return
 	}
 	st := s.st(ctx)
-	if !st.OnlineSearchEnabled {
-		fail(503, "在线搜索未启用")
+	if b.Scope != "" && b.Scope != "online" && b.Scope != "hybrid" {
+		fail(400, "无效请求")
 		return
 	}
-	savePreference := r.URL.Path == "/search" && r.PostForm.Has("language")
-	if !savePreference && r.URL.Path == "/search" && b.Language == "" {
-		b.Language = contentPreference(r)
+	hybrid := b.Scope == "hybrid" || (r.URL.Path == "/search" && b.Scope == "" && st.HybridDefault)
+	if !st.OnlineSearchEnabled {
+		if hybrid {
+			s.localRedirect(w, r, owner, q, "local_disabled", "", "", v)
+			return
+		}
+		if r.URL.Path == "/search" {
+			s.localRedirect(w, r, owner, q, "library", "", "", v)
+			return
+		}
+		fail(503, "在线搜索未启用")
+		return
 	}
 	if b.Language == "auto" {
 		b.Language = ""
@@ -209,12 +215,12 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 		return fmt.Sprintf("%x", mac.Sum(nil))
 	}
 	nonce, digest := tag("intent"), tag("query:"+key+"\x00"+plan.Language+"\x00"+plan.Preference+"\x00"+b.Category+"\x00"+b.Platform)
+	if hybrid {
+		digest = tag("hybrid:" + digest)
+	}
 	var offline bool
 	var id, status string
 	reply := func() {
-		if savePreference {
-			http.SetCookie(w, &http.Cookie{Name: "lr-content", Value: b.Language, MaxAge: 31536000, HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteLaxMode, Path: "/"})
-		}
 		if offline {
 			s.localRedirect(w, r, owner, q, "offline", plan.Language, plan.Preference, v)
 			return
@@ -263,6 +269,18 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 	var enabled, available int
 	if err := s.Pool.QueryRow(ctx, `SELECT count(*),count(*) FILTER(WHERE cooldown_until IS NULL OR cooldown_until<=now()) FROM enabled_search_sources`).Scan(&enabled, &available); err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	if hybrid && available == 0 {
+		reason := "local_empty"
+		if enabled > 0 {
+			reason = "local_limited"
+		}
+		s.localRedirect(w, r, owner, q, reason, "", "", v)
+		return
+	}
+	if r.URL.Path == "/search" && available == 0 {
+		s.localRedirect(w, r, owner, q, "library", "", "", v)
 		return
 	}
 	if enabled == 0 {
@@ -319,14 +337,18 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO search_tasks(id,principal,request_id,query_key,keyword,job_id,intent,intent_digest)
- VALUES($1,$2,$3,$4,$5,$6,jsonb_set($7::jsonb,'{sources}',(SELECT coalesce(jsonb_agg(substr(id,8) ORDER BY id),'[]') FROM enabled_search_sources WHERE (cooldown_until IS NULL OR cooldown_until<=now()))),$8)`, id, owner, b.ID, key, q, job, intent, digest)
+		_, err = tx.Exec(ctx, `INSERT INTO search_tasks(id,principal,request_id,query_key,keyword,job_id,intent,intent_digest,hybrid)
+ VALUES($1,$2,$3,$4,$5,$6,jsonb_set($7::jsonb,'{sources}',(SELECT coalesce(jsonb_agg(substr(id,8) ORDER BY id),'[]') FROM enabled_search_sources WHERE (cooldown_until IS NULL OR cooldown_until<=now()))),$8,$9)`, id, owner, b.ID, key, q, job, intent, digest, hybrid)
 		return err
 	})
 	switch err {
 	case nil:
 		reply()
 	case errRate, errBusy:
+		if hybrid {
+			s.localRedirect(w, r, owner, q, "local_limited", "", "", v)
+			return
+		}
 		fail(429, err.Error())
 	case errConflict:
 		fail(409, "提交标识已使用")
@@ -350,14 +372,14 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	api := r.PathValue("id") != ""
 	f.Language = s.displayLanguage(r)
 	if f.Query == "" && f.Sort == "" && !v.Has("task") && !v.Has("view") && !api {
-		f.Sort = "language"
+		f.Sort = "new"
 	}
 	f.Public = true
 	f.PerPage = pageSize(r, st.PageSize)
 	partial := r.Header.Get("X-LR-Partial") == "1"
 	owner := s.searchOwner(w, r)
-	o := searchView{Preference: contentPreference(r), Scope: "catalog", TaskID: v.Get("task"), Results: []map[string]any{}}
-	if v.Get("per_page") == "2" {
+	o := searchView{Scope: "catalog", TaskID: v.Get("task"), Results: []map[string]any{}}
+	if api && v.Get("per_page") == "2" {
 		f.PerPage = 2
 	}
 	if api {
@@ -375,7 +397,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var expired bool
-		err := s.Pool.QueryRow(ctx, `SELECT keyword,status,scope,reason_code,result_version,new_links,progress,error,created_at,updated_at,finished_at,expires_at<=now(),coalesce(intent->>'language',''),coalesce(intent->>'preference','') FROM search_tasks WHERE id=$1 AND principal=$2`, o.TaskID, owner).Scan(&o.Keyword, &o.Status, &o.Scope, &o.Reason, &o.Latest, &o.New, &o.Progress, &o.Error, &o.Created, &o.Updated, &o.Finished, &expired, &o.Language, &o.Preference)
+		err := s.Pool.QueryRow(ctx, `SELECT keyword,status,scope,reason_code,result_version,new_links,progress,error,created_at,updated_at,finished_at,expires_at<=now(),coalesce(intent->>'language',''),coalesce(intent->>'preference',''), hybrid FROM search_tasks WHERE id=$1 AND principal=$2`, o.TaskID, owner).Scan(&o.Keyword, &o.Status, &o.Scope, &o.Reason, &o.Latest, &o.New, &o.Progress, &o.Error, &o.Created, &o.Updated, &o.Finished, &expired, &o.Language, &o.Preference, &o.Hybrid)
 		if errors.Is(err, pgx.ErrNoRows) {
 			deny(404)
 			return
@@ -389,7 +411,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.Query = o.Keyword
-		if o.Language != "" && (o.Preference != "" || s.displayChoice(r) == "") {
+		if o.Language != "" {
 			f.Language = o.Language
 		}
 		if o.Scope == "online" {
@@ -424,7 +446,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		f.NativeDHT = local.Scope == "dht"
 		if local.Scope == "offline" {
 			o.Language, o.Preference = local.Language, local.Preference
-			if o.Preference != "" || s.displayChoice(r) == "" {
+			if o.Language != "" {
 				f.Language = local.Language
 			}
 		}
@@ -467,7 +489,12 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	var l *Listing
 	var err error
 	if o.Scope != "prefill" {
-		l, err = s.list(ctx, f)
+		view := f
+		if o.Hybrid && v.Get("scope") != "online" {
+			o.Scope = "hybrid"
+			view.HybridTask, view.TaskID, view.Before = f.TaskID, "", o.Created
+		}
+		l, err = s.list(ctx, view)
 		if err != nil {
 			deny(503)
 			return
@@ -482,7 +509,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 			for _, p := range c.Providers {
 				names = append(names, funcs["provider"].(func(string) string)(p))
 			}
-			o.Results = append(o.Results, map[string]any{"id": c.ID, "title": c.Title, "cross_language": c.CrossLanguage, "source_host": c.SourceHost, "page_language": c.PageLanguage, "title_language": c.TitleLanguage, "category": c.CategoryName, "providers": names, "check": checkSummary(c), "first_seen": ago(c.FirstSeen)})
+			o.Results = append(o.Results, map[string]any{"id": c.ID, "origin": c.Origin, "native_verified": c.NativeVerified, "observed": c.Observed, "title": c.Title, "cross_language": c.CrossLanguage, "source_host": c.SourceHost, "page_language": c.PageLanguage, "title_language": c.TitleLanguage, "category": c.CategoryName, "providers": names, "check": checkSummary(c), "first_seen": ago(c.FirstSeen)})
 		}
 	}
 	// Offline records are metadata only. Never consult book_catalog for
@@ -517,17 +544,24 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Search the durable index once, independently of live evidence.
+	// Keep the default task API and pinned views strictly round-scoped.
+	if !partial && (!api || v.Get("index") == "1" || o.Scope == "hybrid") && v.Get("fixed") != "1" &&
+		(o.Scope == "hybrid" || strings.HasPrefix(o.Scope, "local_") || o.Scope == "online" || o.Scope == "offline" || o.Scope == "library") {
+		refPage := min(100000, max(1, atoiDefault(v.Get("ref_page"), 1)))
+		o.Indexed = s.indexed(ctx, f, o.Created, refPage, st.HideAdult, st.AutoPublish, o.Scope == "online" && !o.Hybrid && v.Get("scope") != "online")
+	}
 	o.describe()
+	if o.Scope == "hybrid" && o.Status == "completed" && o.Latest == 0 {
+		o.Note = "在线来源未找到匹配结果"
+	}
 	if api {
 		writeJSON(w, 200, o)
 		return
 	}
-	data := map[string]any{"Listing": l, "Filter": f, "Online": o, "OnlineSearch": st.OnlineSearchEnabled}
+	data := map[string]any{"HybridDefault": st.HybridDefault, "Listing": l, "Filter": f, "Online": o, "OnlineSearch": st.OnlineSearchEnabled}
 	{
-		if f.Query == "" && !partial {
-			data["Hot"] = s.hotSearches(ctx, 12)
-		}
-		if f.TaskID == "" {
+		if f.TaskID == "" || o.Scope == "hybrid" {
 			data["Categories"], _ = s.publicCategories(ctx)
 			data["Providers"] = s.providers(ctx)
 		} else {
@@ -552,6 +586,15 @@ func (o *searchView) describe() {
 	progress := o.Progress
 	o.Error, o.Progress = "", nil
 	switch o.Scope {
+	case "local_disabled":
+		o.Note = "在线搜索未启用"
+		return
+	case "local_empty":
+		o.Note = "没有可用来源，请检查来源设置"
+		return
+	case "local_limited":
+		o.Note = "搜索过于频繁，请稍后再试。"
+		return
 	case "library":
 		o.Note = "本机收录库"
 		return
@@ -565,7 +608,7 @@ func (o *searchView) describe() {
 	case "exact":
 		o.Note = "精确标识 · 本地收录"
 		return
-	case "online":
+	case "online", "hybrid":
 	default:
 		return
 	}
@@ -619,7 +662,7 @@ func (o *searchView) describe() {
 func (s *Server) taskFacets(ctx context.Context, f Filter) ([]CategoryCount, []string, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT coalesce(c.parent,c.slug),coalesce(p.name,c.name),count(distinct r.id),array_agg(distinct l.provider)
  FROM search_evidence e JOIN resource_links l ON l.id=e.link_id JOIN resources r ON r.id=l.resource_id JOIN categories c ON c.slug=r.category LEFT JOIN categories p ON p.slug=c.parent
- WHERE e.task_id=$1 AND e.version<=$2 AND l.status='active' AND r.status='published' AND NOT ($3 AND r.category='adult') GROUP BY 1,2 ORDER BY 3 DESC`, f.TaskID, f.Version, s.st(ctx).HideAdult)
+ WHERE e.task_id=$1 AND e.version<=$2 AND l.status='active' AND l.check_state<>'invalid' AND r.status='published' AND NOT ($3 AND r.category='adult') GROUP BY 1,2 ORDER BY 3 DESC`, f.TaskID, f.Version, s.st(ctx).HideAdult)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -19,16 +19,23 @@ import (
 // Unlike a remote keyword adapter, the local index selects destinations, never
 // results. Only a response fetched for this task may produce a Hit.
 type originEngine struct {
-	read func(context.Context, *Client, *url.URL) (*goquery.Document, error)
+	publishers bool
+	read       func(context.Context, *Client, *url.URL) (*goquery.Document, error)
 }
 
-func (originEngine) ID() string   { return "origin" }
-func (originEngine) Name() string { return capabilities["origin"].Name }
-func (originEngine) Home() string { return "" }
+func (e originEngine) ID() string {
+	if e.publishers {
+		return "publishers"
+	}
+	return "origin"
+}
+func (e originEngine) Name() string { return capabilities[e.ID()].Name }
+func (originEngine) Home() string   { return "" }
 
 type originPolicy struct {
-	exclude  []string
-	interval time.Duration
+	exclude   []string
+	interval  time.Duration
+	noBuiltin bool
 }
 
 func loadOriginPolicy(ctx context.Context, pool *pgxpool.Pool) (originPolicy, error) {
@@ -53,51 +60,77 @@ func loadOriginPolicy(ctx context.Context, pool *pgxpool.Pool) (originPolicy, er
 			exclude = append(exclude, crawler.HostKey(u))
 		}
 	}
-	return originPolicy{exclude, time.Duration(ms) * time.Millisecond}, nil
+	return originPolicy{exclude, time.Duration(ms) * time.Millisecond, cfg.NoBuiltinSeeds}, nil
 }
 
-// The second branch lets upgraded instances use previously crawled pages
-// and deep list entries beyond the token limit. SQL omits titles,
-// file links and snippets. Both paths require a successfully crawled page.
-const originRoutes = `WITH matches AS (
- SELECT url,host,found_links,fetched_at FROM crawl_frontier
- WHERE origin_terms IS NOT NULL AND origin_terms @@ $1::tsquery AND state='done' AND http_status IN (200,304)
- UNION
- SELECT f.url,f.host,f.found_links,f.fetched_at FROM
- (SELECT id FROM resources WHERE search_tsv @@ $1::tsquery AND status='published'
-   AND NOT is_test_data AND category<>'adult' LIMIT 160) r
+// Retrieve routing hints only. For scheduled adapters require an active
+// source, exact public origin, a previously observed link and no query
+// string. Never turn a remote search engine's result URL into a direct route.
+const originRoutes = `WITH recent AS MATERIALIZED (
+ SELECT id, CASE WHEN strpos(lower(title),lower($3))>0 THEN 3 ELSE 2 END AS weight
+ FROM resources WHERE search_tsv @@ $1::tsquery AND status='published'
+ AND NOT is_test_data AND category<>'adult' LIMIT 160
+), observed AS MATERIALIZED (
+ SELECT o.source_id,o.page_url,r.weight FROM recent r
  JOIN resource_links l ON l.resource_id=r.id AND l.status='active'
- JOIN link_occurrences o ON o.link_id=l.id AND o.source_id LIKE 'web:%'
+ JOIN link_occurrences o ON o.link_id=l.id
+ WHERE o.page_url LIKE 'https://%' AND o.page_url NOT LIKE '%?%'
+ LIMIT 1200
+), matches AS (
+ (SELECT url,host,found_links,fetched_at,1 AS weight,0 AS ms,false AS adapter FROM crawl_frontier
+ WHERE origin_terms IS NOT NULL AND origin_terms @@ $1::tsquery AND state='done' AND http_status IN (200,304)
+ LIMIT 600)
+ UNION ALL
+ SELECT f.url,f.host,f.found_links,f.fetched_at,o.weight,0,false FROM observed o
  JOIN crawl_frontier f ON f.url=o.page_url AND o.source_id='web:'||f.host
  WHERE f.state='done' AND f.http_status IN (200,304)
+ UNION ALL
+ SELECT o.page_url,regexp_replace(split_part(o.page_url,'/',3),'^www[.]',''),1,NULL,o.weight,a.request_interval_ms,true
+ FROM observed o JOIN sources a ON a.id=o.source_id
+ WHERE $4 AND a.enabled AND a.kind IN ('site','sitemap','rss')
+ AND coalesce(a.cooldown_until<=now(),true)
+ AND a.base_url LIKE 'https://%' AND split_part(o.page_url,'/',3)=split_part(a.base_url,'/',3)
+), best AS (
+ SELECT DISTINCT ON (url) * FROM matches ORDER BY url,weight DESC,ms DESC
 ), ranked AS (
- SELECT m.url,m.host,s.lang,row_number() OVER (PARTITION BY m.host ORDER BY (m.found_links>0) DESC,m.fetched_at DESC,m.url) AS n
- FROM matches m JOIN sites s ON s.host=m.host WHERE s.status IN ('ok','pending') AND s.category<>'adult'
+ SELECT m.url,m.host,s.lang,m.weight,m.found_links,m.ms,
+ row_number() OVER (PARTITION BY m.host ORDER BY m.weight DESC,(m.found_links>0) DESC,m.fetched_at DESC NULLS LAST,m.url) AS n
+ FROM best m LEFT JOIN sites s ON s.host=m.host
+ WHERE (s.status IN ('ok','pending') AND s.category<>'adult') OR (m.adapter AND s.host IS NULL)
 )
-SELECT url,host FROM ranked WHERE n<=3 ORDER BY n,split_part(lower(lang),'-',1)=$2 DESC,url LIMIT 64`
+SELECT url,host,ms FROM ranked WHERE n<=3 ORDER BY n,weight DESC,(found_links>0) DESC,split_part(lower(lang),'-',1)=$2 DESC NULLS LAST,url LIMIT 64`
 
 // Recovery probes use a fixed path on an approved origin, never a query or
 // a previously searched path. No browser or API reads dispatch these probes.
-func OriginProbe(ctx context.Context, pool *pgxpool.Pool) string {
+func OriginProbes(ctx context.Context, pool *pgxpool.Pool) []string {
+	var pages []string
+	var first string
 	p, err := loadOriginPolicy(ctx, pool)
 	if err != nil {
-		return ""
+		return nil
 	}
 	rows, err := pool.Query(ctx, `SELECT url,host FROM sites WHERE status='ok' AND category<>'adult' AND url LIKE 'https://%' ORDER BY id LIMIT 32`)
 	if err != nil {
-		return ""
+		return nil
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var raw, host string
 		if rows.Scan(&raw, &host) != nil {
-			return ""
+			return nil
 		}
 		if u := crawler.OriginURL(raw, host, p.exclude); u != nil {
-			return "https://" + u.Host + "/robots.txt"
+			if host == first {
+				continue
+			}
+			first = host
+			pages = append(pages, "https://"+u.Host+"/robots.txt")
+			if len(pages) == 2 {
+				break
+			}
 		}
 	}
-	return ""
+	return pages
 }
 
 func (e originEngine) Search(ctx context.Context, c *Client, kw string) ([]Hit, error) {
@@ -115,27 +148,21 @@ func (e originEngine) Search(ctx context.Context, c *Client, kw string) ([]Hit, 
 	if err != nil {
 		return nil, err
 	}
-	rows, err := c.Pool.Query(ctx, originRoutes, query, c.Language)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var urls []*url.URL
-	seen := map[string]int{}
-	for len(urls) < 8 && rows.Next() {
-		var raw, host string
-		if err = rows.Scan(&raw, &host); err != nil {
-			return nil, err
+	if e.publishers {
+		urls, err = publisherRoutes(ctx, c.Pool, kw, p)
+	} else {
+		rows, queryErr := c.Pool.Query(ctx, originRoutes, query, c.Language, kw, !p.noBuiltin)
+		if queryErr != nil {
+			return nil, queryErr
 		}
-		u := crawler.OriginURL(raw, host, p.exclude)
-		if u == nil || seen[host] >= 2 {
-			continue
+		limit := 12
+		if !c.Background && c.Plan != nil && len(c.Plan.ForEngine("origin")) == 1 {
+			limit = 18
 		}
-		seen[host]++
-		urls = append(urls, u)
+		urls, err = approvedURLs(rows, &p, limit)
 	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
+	if err != nil {
 		return nil, err
 	}
 	if len(urls) == 0 {
@@ -162,7 +189,7 @@ func (e originEngine) Search(ctx context.Context, c *Client, kw string) ([]Hit, 
 	}
 	results := make([]result, len(urls))
 	var wg sync.WaitGroup
-	slots := make(chan struct{}, 4)
+	slots := make(chan struct{}, 6)
 	for i, u := range urls {
 		wg.Add(1)
 		go func() {
@@ -174,9 +201,17 @@ func (e originEngine) Search(ctx context.Context, c *Client, kw string) ([]Hit, 
 				results[i].err = ctx.Err()
 				return
 			}
+			if e.publishers && e.read == nil && u.String() == crawler.FOSSTorrentPage {
+				results[i].hits, results[i].err = local.torrentFeed(ctx, kw)
+				return
+			}
 			doc, err := read(ctx, &local, u)
 			results[i].err = err
 			if err != nil {
+				return
+			}
+			if e.publishers {
+				results[i].hits = publisherFiles(u, doc, kw)
 				return
 			}
 			probe := crawler.OriginAttachments(ctx, local.Pool, local.Fetch, local.Interval, local.claim)
@@ -204,4 +239,29 @@ func (e originEngine) Search(ctx context.Context, c *Client, kw string) ([]Hit, 
 		return nil, err
 	}
 	return hits, nil
+}
+
+func approvedURLs(rows pgx.Rows, p *originPolicy, limit int) ([]*url.URL, error) {
+	defer rows.Close()
+	var urls []*url.URL
+	seen := map[string]int{}
+	for len(urls) < limit && rows.Next() {
+		var raw, host string
+		var ms int
+		if err := rows.Scan(&raw, &host, &ms); err != nil {
+			return nil, err
+		}
+		u := crawler.OriginURL(raw, host, p.exclude)
+		if u == nil || seen[host] >= 2 {
+			continue
+		}
+		p.interval = max(p.interval, time.Duration(ms)*time.Millisecond)
+		seen[host]++
+		urls = append(urls, u)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return urls, nil
 }

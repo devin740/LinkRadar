@@ -75,50 +75,7 @@ func TestLoopbackDiscoveryAndResume(t *testing.T) {
 		"files": []any{dict{"length": 21, "path": []any{"docs", "说明.pdf"}}, dict{"length": 100, "path": []any{"data.csv"}}}})
 	sum := sha1.Sum(raw)
 	hash := string(sum[:])
-	tcp, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tcp.Close()
-	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer udp.Close()
-	peer := tcp.Addr().(*net.TCPAddr).AddrPort()
-	root := udp.LocalAddr().(*net.UDPAddr).AddrPort()
-	errs := make(chan error, 1)
-	go func() { errs <- fakePeer(tcp, hash, raw) }()
-	go func() {
-		var b [1024]byte
-		for {
-			n, from, err := udp.ReadFromUDPAddrPort(b[:])
-			if err != nil {
-				return
-			}
-			m, _, err := decode(b[:n])
-			if err != nil || m["ro"] != int64(1) {
-				return
-			}
-			r := dict{"id": strings.Repeat("x", 20)}
-			switch m["q"] {
-			case "find_node":
-				r["nodes"] = strings.Repeat("a", 20) + "\x0a\x00\x00\x01\x1a\xe1"
-			case "sample_infohashes":
-				r["interval"] = 3600
-				r["samples"] = hash + hash + strings.Repeat("k", 20)
-			case "get_peers":
-				if m["a"].(dict)["info_hash"] != hash {
-					return
-				}
-				r["values"] = []any{string(binary.BigEndian.AppendUint16([]byte{127, 0, 0, 1}, peer.Port()))}
-			default:
-				return
-			}
-			udp.WriteToUDPAddrPort(encode(dict{"t": "wrong", "y": "r", "r": r}), from)
-			udp.WriteToUDPAddrPort(encode(dict{"t": m["t"], "y": "r", "r": r}), from)
-		}
-	}()
+	tcp, peer, root, errs := fixtureNetwork(t, raw, hash, strings.Repeat("k", 20))
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
 	run := func(cur *Cursor) ([]Metadata, Stats, error) {
@@ -133,6 +90,17 @@ func TestLoopbackDiscoveryAndResume(t *testing.T) {
 	if err = <-errs; err != nil {
 		t.Fatal(err)
 	}
+	t.Run("fresh targeted lookup", func(t *testing.T) {
+		go func() { errs <- fakePeer(tcp, hash, raw) }()
+		snapshot := cur
+		meta, stats, err := crawl(ctx, Options{targets: []string{"invalid", out[0].Hash}, Lookups: 1}, &snapshot, func(a netip.AddrPort) bool { return a == peer || a == root }, nil, 200*time.Millisecond)
+		if err != nil || stats.Samples != 0 || stats.Verified != 1 || len(meta) != 1 || meta[0].Hash != out[0].Hash {
+			t.Fatalf("%+v %v", stats, err)
+		}
+		if err = <-errs; err != nil {
+			t.Fatal(err)
+		}
+	})
 	buf, _ := json.Marshal(cur)
 	var resumed Cursor
 	if err = json.Unmarshal(buf, &resumed); err != nil {
@@ -454,5 +422,84 @@ func TestSamplerPipeline(t *testing.T) {
 		if err = <-errs; err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestInterleaveSamplers(t *testing.T) {
+	a, b := netip.MustParseAddrPort("192.0.2.1:1"), netip.MustParseAddrPort("192.0.2.2:1")
+	q := []pending{{Hash: "a", From: a}, {Hash: "b", From: a}, {Hash: "c", From: a}, {Hash: "d", From: b}, {Hash: "e", From: b}}
+	var got string
+	for _, v := range ordered(q, 5) {
+		got += v.Hash
+	}
+	if got != "adbec" {
+		t.Fatal(got)
+	}
+}
+
+func fixtureNetwork(t *testing.T, raw []byte, hash, extra string) (net.Listener, netip.AddrPort, netip.AddrPort, chan error) {
+	tcp, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { tcp.Close() })
+	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { udp.Close() })
+	peer := tcp.Addr().(*net.TCPAddr).AddrPort()
+	root := udp.LocalAddr().(*net.UDPAddr).AddrPort()
+	errs := make(chan error, 1)
+	go func() { errs <- fakePeer(tcp, hash, raw) }()
+	go func() {
+		var b [1024]byte
+		for {
+			n, from, err := udp.ReadFromUDPAddrPort(b[:])
+			if err != nil {
+				return
+			}
+			m, _, err := decode(b[:n])
+			if err != nil || m["ro"] != int64(1) {
+				return
+			}
+			r := dict{"id": strings.Repeat("x", 20)}
+			switch m["q"] {
+			case "find_node":
+				r["nodes"] = strings.Repeat("a", 20) + "\x0a\x00\x00\x01\x1a\xe1"
+			case "sample_infohashes":
+				r["interval"] = 3600
+				r["samples"] = hash + hash + extra
+			case "get_peers":
+				if m["a"].(dict)["info_hash"] != hash {
+					return
+				}
+				r["values"] = []any{string(binary.BigEndian.AppendUint16([]byte{127, 0, 0, 1}, peer.Port()))}
+			default:
+				return
+			}
+			udp.WriteToUDPAddrPort(encode(dict{"t": "wrong", "y": "r", "r": r}), from)
+			udp.WriteToUDPAddrPort(encode(dict{"t": m["t"], "y": "r", "r": r}), from)
+		}
+	}()
+	return tcp, peer, root, errs
+}
+
+// WorkerNetwork is compiled only into tests. The production crawler never
+// accepts loopback addresses.
+func WorkerNetwork(t *testing.T) func(context.Context, Options, *Cursor) ([]Metadata, Stats, error) {
+	files := make([]any, 101)
+	for i := range files {
+		name := fmt.Sprintf("part%d.csv", i)
+		if i == 100 {
+			name = "astrometrics.csv"
+		}
+		files[i] = dict{"length": 1, "path": []any{name}}
+	}
+	raw := encode(dict{"name": "Open Dataset", "piece length": 1024, "pieces": strings.Repeat("x", 20), "padding": strings.Repeat("x", blockSize), "files": files})
+	sum := sha1.Sum(raw)
+	_, peer, root, _ := fixtureNetwork(t, raw, string(sum[:]), "")
+	return func(ctx context.Context, opts Options, cur *Cursor) ([]Metadata, Stats, error) {
+		return crawl(ctx, opts, cur, func(a netip.AddrPort) bool { return a == peer || a == root }, func(context.Context) []node { return []node{{addr: root}} }, 200*time.Millisecond)
 	}
 }

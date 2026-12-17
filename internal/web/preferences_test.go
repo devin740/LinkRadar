@@ -48,11 +48,16 @@ func TestPreferenceScope(t *testing.T) {
 	for _, c := range guest.Cookies() {
 		r.AddCookie(c)
 	}
-	if lang, _ := langOf(r); lang != "en" || s.displayLanguage(r) != "ja" || s.st(ctx).Guided {
+	if lang, _ := langOf(r); lang != "en" || s.displayLanguage(r) != "en" || s.st(ctx).Guided {
 		t.Fatal("guest preferences changed instance or ignored UI choice")
 	}
+	post("/admin/preferences", "csrf=testtoken&ui=en", true, 204)
+	post("/preferences", "ui=de", false, 204)
+	if s.st(ctx).CollectionLanguage != "en" || collectionLanguage("pt-BR") != "pt" || collectionLanguage("zh-TW") != "zh" {
+		t.Fatal("collection language must follow only the administrator")
+	}
 	post("/admin/preferences", "csrf=testtoken&ui=auto&display=fr", true, 204)
-	if !s.st(ctx).Guided || s.displayLanguage(httptest.NewRequest("GET", "/", nil)) != "fr" || s.displayLanguage(r) != "ja" {
+	if !s.st(ctx).Guided || s.displayLanguage(httptest.NewRequest("GET", "/", nil)) != "zh-CN" || s.displayLanguage(r) != "en" {
 		t.Fatal("default or guest preference lost")
 	}
 	post("/admin/preferences", "csrf=testtoken&ui=auto&display=", true, 204)
@@ -100,7 +105,12 @@ func TestLanguageWindowsAcrossCategories(t *testing.T) {
  FROM generate_series(1,610) i`); err != nil {
 		t.Fatal(err)
 	}
-	for _, lang := range []string{"", "und"} {
+	for _, lang := range []string{"", "und", "en"} {
+		if lang == "en" {
+			if _, err := db.Exec(ctx, `INSERT INTO resource_languages(resource_id,codes) SELECT id,ARRAY['en'] FROM resources`); err != nil {
+				t.Fatal(err)
+			}
+		}
 		for _, p := range []int{6, 7} {
 			got, err := s.list(ctx, Filter{Category: "book", BrowseCategory: true, ResourceLanguage: lang, Language: "en", Sort: "language", Page: p, PerPage: 100})
 			if err != nil {
@@ -109,6 +119,123 @@ func TestLanguageWindowsAcrossCategories(t *testing.T) {
 			if got.Total != 610 || len(got.Cards) != min(100, 610-(p-1)*100) || got.Cards[0].Title != map[int]string{6: "T501", 7: "T601"}[p] {
 				t.Fatalf("language=%s page=%d total=%d count=%d", lang, p, got.Total, len(got.Cards))
 			}
+		}
+	}
+}
+
+func TestCategoryLocaleAndPageBoundaries(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.New(t)
+	s, err := New(db, &config.Config{AutoPublish: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(ctx, `INSERT INTO resources(title,category,status) SELECT '文学散文集 '||i,'book','published' FROM generate_series(1,201) i;
+ INSERT INTO resources(title,category,status) VALUES('The Book of Birds','book','published');
+ INSERT INTO resource_languages SELECT id,ARRAY[case when title like 'The %' then 'en' else 'zh' end] FROM resources`); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []string{"zh-CN", "zh-TW", "en", "pt-BR", "ja", "de", "fr", "ko", "ru", "es", "th", "it"} {
+		list := localizedLanguages(l)
+		if len(list) != 11 || list[1].Name == "" || (l == "zh-CN" && list[1].Name != "英语") {
+			t.Fatalf("%s %+v", l, list)
+		}
+	}
+	for _, tc := range []struct {
+		locale, query string
+		n             int
+	}{
+		{"zh-CN", "per_page=100", 100}, {"zh-TW", "page=2&per_page=100", 100}, {"zh-CN", "per_page=100&page=3", 2},
+		{"en", "per_page=200", 200}, {"en", "per_page=180", 180}, {"pt-BR", "", 24}, {"en", "resource_lang=en", 1}, {"en", "per_page=180&resource_lang=all", 180}, {"en", "per_page=180&resource_lang=zh&page=2", 21},
+	} {
+		r := httptest.NewRequest("GET", "/c/book?"+tc.query, nil)
+		r.AddCookie(&http.Cookie{Name: "lr-lang", Value: tc.locale})
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, r)
+		html := rec.Body.String()
+		if strings.Contains(html, `class="crumbs"`) || !strings.Contains(html, "rc-lang") || strings.Index(html, "data-language-filter") < strings.Index(html, `class="facet-more"`) {
+			t.Error("category controls or language badge")
+		}
+		if tc.locale == "en" && tc.query == "per_page=180" && strings.Index(html, "The Book of Birds") > strings.Index(html, "文学散文集") {
+			t.Error("English should rank first")
+		}
+		if rec.Code != 200 || strings.Count(html, `class="res-card"`) != tc.n || strings.Count(html, "data-page-size") != 1 || strings.Index(html, "data-page-size") < strings.LastIndex(html, `class="res-card"`) {
+			t.Fatalf("locale %s query %s status %d cards %d", tc.locale, tc.query, rec.Code, strings.Count(html, `class="res-card"`))
+		}
+	}
+}
+
+func TestEducationFiltersUseSameLanguageAsCards(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.New(t)
+	s, err := New(db, &config.Config{AutoPublish: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(ctx, `INSERT INTO resources(title,category,status,tags) VALUES
+ ('高一物理课程','k12','published','{高中,自然科学}'),
+ ('小学数学课程','k12','published','{小学,数学}'),
+ ('Elementary school math [language:en]','k12','published','{小学,数学}'),
+ ('Q2','k12','published','{研究生}')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = ingest.IndexLanguages(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		lang         string
+		total, count int
+	}{{"zh", 2, 1}, {"en", 1, 1}, {"und", 1, 0}, {"", 4, 2}} {
+		cats, err := s.publicCategoriesFor(ctx, tc.lang)
+		cat, _ := findCategory(cats, "course")
+		if err != nil || cat == nil || cat.Count != tc.total {
+			t.Fatalf("language %q got %+v %v", tc.lang, cat, err)
+		}
+		got := 0
+		for _, g := range s.facetGroups(ctx, "course", []string{"course"}, tc.lang) {
+			if g.Key == "level" {
+				for _, v := range g.Values {
+					if v.Value == "小学" {
+						got = v.Count
+					}
+				}
+			}
+		}
+		if got != tc.count {
+			t.Errorf("%s primary count %d want %d", tc.lang, got, tc.count)
+		}
+	}
+	req := httptest.NewRequest("GET", "/c/course?level=小学&resource_lang=zh", nil)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != 200 || strings.Count(rec.Body.String(), `class="res-card"`) != 1 || !strings.Contains(rec.Body.String(), "小学数学课程") {
+		t.Error("level selection did not restrict the category")
+	}
+}
+
+func TestInvalidMirrorsInCatalog(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.New(t)
+	s, err := New(db, &config.Config{AutoPublish: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(ctx, `INSERT INTO resources(title,status) VALUES ('dead','published'),('mixed','published');
+ INSERT INTO resource_links(resource_id,provider,identity,canonical_url,raw_uri,check_state)
+ SELECT id,'direct',title,'https://example.org/'||title,'raw','invalid' FROM resources;
+ INSERT INTO resource_links(resource_id,provider,identity,canonical_url,raw_uri,check_state)
+ SELECT id,'direct','second','https://example.org/second','raw','unchecked' FROM resources WHERE title='mixed'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for check, n := range map[string]int{"": 1, "invalid": 2} {
+		l, err := s.list(ctx, Filter{Check: check, PerPage: 24})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(l.Cards) != n || l.Total != n || check == "" && l.Cards[0].Title != "mixed" {
+			t.Fatalf("check %s got %+v", check, l)
 		}
 	}
 }

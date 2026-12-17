@@ -103,3 +103,21 @@ func TestChartNumberLocale(t *testing.T) {
 		}
 	}
 }
+
+func TestStorageNamesFollowInterface(t *testing.T) {
+	s := &Server{}
+	if err := s.loadTemplates(); err != nil {
+		t.Fatal(err)
+	}
+	d := metrics.Detail{Tables: []metrics.NamedCount{{Key: "classifications", Name: "分类记录", Count: 1}, {Key: "repos", Name: "开源项目", Count: 1}, {Key: "future_table", Name: "future_table", Count: 1}}, DBSize: 3}
+	for lang, set := range s.pages {
+		var b bytes.Buffer
+		if err := set["status"].ExecuteTemplate(&b, "sysdetail", d); err != nil {
+			t.Fatal(err)
+		}
+		got := b.String()
+		if !strings.Contains(got, i18n.T(lang, "分类记录")) || strings.Count(got, "future_table") != 1 || !strings.Contains(got, "classifications") {
+			t.Errorf("%s: incorrect translated labels or duplicate table names", lang)
+		}
+	}
+}

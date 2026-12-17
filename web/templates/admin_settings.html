@@ -8,11 +8,10 @@
 <div class="stack" style="gap:18px">
 
 <section class="panel" id="preferences">
-  <div class="panel-head"><h2>{{t "语言偏好"}}</h2></div>
+  <div class="panel-head"><h2>{{t "界面语言"}}</h2></div>
   <form method="post" action="/admin/preferences" class="panel-body">
     {{template "csrf" $}}<input type="hidden" name="next" value="/admin/settings">
     {{template "prefFields" $}}
-    <p class="pref-note">{{t "资源偏好将设为本机默认值。"}}{{t "优先展示你熟悉的语言。其他语言的资源仍会采集，也可以在分类页按语言筛选。"}}</p>
     <button class="primary" type="submit">{{t "保存"}}</button>
   </form>
 </section>
@@ -41,11 +40,12 @@
       <option value="auto" {{if eq $s.Theme "auto"}}selected{{end}}>跟随系统</option>
       <option value="light" {{if eq $s.Theme "light"}}selected{{end}}>浅色</option>
       <option value="dark" {{if eq $s.Theme "dark"}}selected{{end}}>深色</option></select><span class="hint">访客仍可用右上角按钮切换</span></label>
-    <label>每页条数 <input name="page_size" type="number" min="12" max="60" value="{{$s.PageSize}}"></label>
+    <label>{{t "每页"}} <select name="page_size">{{range perOptions $s.PageSize}}<option value="{{.}}" {{if eq . $s.PageSize}}selected{{end}}>{{.}}</option>{{end}}</select></label>
     <label class="wide">站点公告 <textarea name="notice" rows="2" maxlength="300" placeholder="显示在所有页面顶部（纯文本）">{{$s.Notice}}</textarea></label>
     <label class="wide">页脚说明 <textarea name="footer_text" rows="2" maxlength="300" placeholder="留空使用默认免责声明">{{$s.FooterText}}</textarea></label>
     <label class="check"><input type="checkbox" name="public_status" {{if $s.PublicStatus}}checked{{end}}> 公开“运行状态”页与状态条</label>
-    <label class="check"><input type="checkbox" name="show_hot_searches" {{if $s.ShowHotSearches}}checked{{end}}> 记录并显示热门搜索</label>
+    <label class="check"><input type="checkbox" name="show_hot_searches" {{if $s.ShowHotSearches}}checked{{end}}> 记录搜索统计（仅管理员可见）</label>
+    {{with $.Data.Recent}}<details><summary>最近搜索（仅管理员可见）</summary><ol>{{range .}}<li>{{.}}</li>{{end}}</ol></details>{{end}}
 <label class="check"><input type="checkbox" name="reuse_searches" {{if $s.ReuseSearches}}checked{{end}}> 后台采集复用近期热门搜索</label>
     <div class="wide"><button type="submit" class="primary">保存</button></div>
   </form>
@@ -56,6 +56,7 @@
   <form method="post" action="/admin/settings" class="panel-body form-grid">
     {{template "csrf" $}}<input type="hidden" name="section" value="search">
     <label class="check wide"><input type="checkbox" name="online_search_enabled" {{if $s.OnlineSearchEnabled}}checked{{end}}> 搜索时自动联网搜索外部网盘来源</label>
+    <label class="check wide"><input type="checkbox" name="hybrid_default" {{if $s.HybridDefault}}checked{{end}}> {{t "默认综合搜索"}}</label>
     <label>每 IP 每分钟在线搜索 <input name="online_search_per_minute" type="number" min="1" max="60" value="{{$s.OnlineSearchPerMinute}}"></label>
     <label>每 IP 每分钟本地搜索 <input name="local_search_per_minute" type="number" min="10" max="1000" value="{{$s.LocalSearchPerMinute}}"></label>
     <label>单次在线搜索预算（秒） <input name="search_budget_seconds" type="number" min="20" max="300" value="{{$s.SearchBudgetSeconds}}"><span class="hint">超时后任务标记为 timeout，已入库结果保留</span></label>

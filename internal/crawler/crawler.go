@@ -44,6 +44,7 @@ import (
 
 // Config is the crawler source's JSON config (sources.config of the "webcrawl" source).
 type Config struct {
+	PreferredLanguage    string   `json:"-"`
 	Seeds                []string `json:"seeds"`
 	ExcludeHosts         []string `json:"exclude_hosts"`
 	SitePages            int      `json:"site_pages"`             // ordinary website: pages sampled (default 8)
@@ -144,6 +145,7 @@ type item struct {
 }
 
 type siteInfo struct {
+	Lang          string
 	ID            int64
 	Category      string
 	ResourcePages int
@@ -292,33 +294,51 @@ func (c *Crawler) prepare(ctx context.Context) error {
 	}
 	// Avoid an unbounded backlog when a small installation cannot keep up.
 	var pending, queued int
-	if err := c.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE depth=0 AND priority=100),count(*) FROM crawl_frontier WHERE state='queued'`).Scan(&pending, &queued); err != nil {
+	if err := c.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE depth=0 AND priority IN (100,103)),count(*) FROM crawl_frontier WHERE state='queued'`).Scan(&pending, &queued); err != nil {
 		return err
 	}
 	slots := max(0, c.Cfg.QueueCap-queued)
+	// A backlog of rotating home pages must not starve publisher directories.
+	// Reserve a small part of the free space for the current fixed batch,
+	// never beyond the same global queue cap.
+	extra := min(128, slots)
 	for _, s := range norm {
-		if pending >= len(seeds) || slots == 0 {
+		if slots == 0 {
 			break
 		}
 		if fresh[s] {
+			continue
+		}
+		priority := 100
+		if !c.Cfg.NoBuiltinSeeds && publisherSet[s] {
+			priority = 105
+		}
+		if pending >= len(seeds) && (priority == 100 || extra == 0) {
 			continue
 		}
 		u, err := url.Parse(s)
 		if err != nil || u.Host == "" || !c.crawlable(u) || c.excluded(HostKey(u)) || c.excluded(u.Hostname()) {
 			continue
 		}
+		if c.Cfg.preferred(HostKey(u), "") {
+			priority += 3
+		}
 		id, _, err := c.ensureSite(ctx, u, "seed")
 		if err != nil {
 			return err
 		}
-		tag, err := c.Pool.Exec(ctx, `INSERT INTO crawl_frontier (url, host, site_id, depth, priority, is_home) VALUES ($1,$2,$3,0,100,$4)
-			ON CONFLICT (url) DO UPDATE SET state='queued', next_at=now(), priority=100
+		tag, err := c.Pool.Exec(ctx, `INSERT INTO crawl_frontier (url, host, site_id, depth, priority, is_home) VALUES ($1,$2,$3,0,$5,$4)
+			ON CONFLICT (url) DO UPDATE SET state='queued', next_at=now(), priority=excluded.priority
 			WHERE crawl_frontier.state IN ('done','failed','skipped') AND crawl_frontier.fetched_at < now() - interval '24 hours'`,
-			u.String(), HostKey(u), id, u.Path == "/" && u.RawQuery == "")
+			u.String(), HostKey(u), id, u.Path == "/" && u.RawQuery == "", priority)
 		if err != nil {
 			return err
 		}
-		pending += int(tag.RowsAffected())
+		if priority >= 105 {
+			extra -= int(tag.RowsAffected())
+		} else {
+			pending += int(tag.RowsAffected())
+		}
 		slots -= int(tag.RowsAffected())
 	}
 	// home pages due for a revisit
@@ -935,6 +955,7 @@ func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, base
 		return 0
 	}
 	cands := pageCandidates(it, site, kept, m)
+	addKiwixMagnets(base, cands, probe, time.Now().UTC().YearDay())
 	if len(cands) == 0 {
 		return 0
 	}
@@ -967,6 +988,7 @@ var compressedLog = regexp.MustCompile(`(?i)\.log\.(?:gz|bz2|xz|zst)$`)
 // for large mirror directories. An action button is not a resource title.
 func pageLinks(base *url.URL, doc *goquery.Document, probes ...attachmentProbe) []linkid.Found {
 	found := addDistributions(linkid.ExtractPage(doc.Find("body"), base), base, doc, probes...)
+	found = publisherLinks(base, found)
 	out := found[:0]
 	direct := 0
 	for _, f := range found {
@@ -1064,7 +1086,7 @@ func (c *Crawler) followLinks(ctx context.Context, it item, site siteInfo, base 
 	repoSeen := map[string]bool{}
 	// Include pagination described only in the document head and semantic
 	// JS links. Never run handlers or treat arbitrary data attributes as URLs.
-	doc.Find(`a[href],head link[rel~="next"][href],head link[rel~="alternate"][hreflang][href],a[data-href],[role="link"][data-href],a[data-url],[role="link"][data-url],area[href]`).EachWithBreak(func(i int, a *goquery.Selection) bool {
+	catalogTargets(base, doc).AddSelection(doc.Find(`a[href],head link[rel~="next"][href],head link[rel~="alternate"][hreflang][href],a[data-href],[role="link"][data-href],a[data-url],[role="link"][data-url],area[href]`)).EachWithBreak(func(i int, a *goquery.Selection) bool {
 		if i >= 2000 {
 			return false
 		}
@@ -1107,6 +1129,9 @@ func (c *Crawler) followLinks(ctx context.Context, it item, site siteInfo, base 
 			}
 			if t.depth > maxDepth || t.priority < 1 {
 				return true
+			}
+			if c.Cfg.preferred(it.Host, site.Lang) {
+				t.priority = min(99, t.priority+6)
 			}
 			if i, ok := inSeen[n]; ok {
 				if t.priority > targets[i].priority {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/devin740/LinkRadar/internal/metadata"
 	"github.com/devin740/LinkRadar/internal/netsearch"
 	"github.com/devin740/LinkRadar/internal/sources"
 
@@ -49,12 +50,19 @@ func defaults() []src {
 	}
 	if sources.NativeDHTEnabled() {
 		out = append(out, src{ID: "native-dht", Kind: "native_dht", Name: "BitTorrent DHT · 原生元数据", Caps: []string{"latest"}, Config: map[string]any{},
-			Enabled: true, Interval: 60, ReqMS: 125, Pages: 24, Items: 32, Timeout: 50, Cooldown: 300, Concurrency: 1})
+			Enabled: true, Interval: 20, ReqMS: 50, Pages: 24, Items: 96, Timeout: 30, Cooldown: 300, Concurrency: 1})
 	}
 	// The optional local service is never inferred from a crawled URL.
 	if strings.TrimSpace(os.Getenv("LR_BITMAGNET_URL")) != "" {
 		out = append(out, src{ID: "dht", Kind: "bitmagnet", Name: "Bitmagnet · DHT 元数据", Caps: []string{"sync", "latest", "backfill"}, Config: map[string]any{},
 			Enabled: true, Backfill: true, Interval: 180, BackfillInt: 120, ReqMS: 1500, Pages: 4, Items: 200, Timeout: 30, Cooldown: 900})
+	}
+	for _, f := range metadata.Feeds {
+		timeout := 45
+		if f.Full {
+			timeout = 210
+		}
+		out = append(out, src{ID: "meta-" + f.ID, Kind: "metadata", Name: f.Name, BaseURL: f.Endpoint, Caps: []string{"sync"}, Config: map[string]any{}, Enabled: !f.Optional(), Interval: f.Interval, ReqMS: 4000, Pages: 1, Timeout: timeout, Cooldown: 1800})
 	}
 	// Public indexes are scheduled independently of search traffic.
 	for _, id := range []string{"xcili", "dmhy", "tokyotosho", "animetosho"} {
@@ -83,7 +91,7 @@ func defaults() []src {
 			prefix = "磁力搜索 · "
 		}
 		out = append(out, src{ID: netsearch.SourceID(e.ID()), Kind: "search", Name: prefix + e.Name(), BaseURL: e.Home(),
-			Caps: []string{"search"}, Config: map[string]any{}, Enabled: e.ID() == "origin", Interval: 86400, ReqMS: 400, Pages: 1, Timeout: 30, Cooldown: 1800})
+			Caps: []string{"search"}, Config: map[string]any{}, Enabled: e.ID() == "origin" || e.ID() == "publishers" || e.ID() == "swarm", Interval: 86400, ReqMS: 400, Pages: 1, Timeout: 30, Cooldown: 1800})
 	}
 	return out
 }

@@ -42,7 +42,7 @@ INSERT INTO repo_star_history (repo_id,day,stars) VALUES
 	get := func(path string, status int) string {
 		t.Helper()
 		req := httptest.NewRequest("GET", path, nil)
-		req.AddCookie(&http.Cookie{Name: "lr-per-page", Value: "12"})
+		req.AddCookie(&http.Cookie{Name: "lr-per-page", Value: "24"})
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		if rec.Code != status || strings.Contains(rec.Body.String(), "ZgotmplZ") {
@@ -82,10 +82,10 @@ INSERT INTO repo_star_history (repo_id,day,stars) VALUES
 		t.Fatal("old or archived project on rising board")
 	}
 	page := get("/code/rank?page=2", 200)
-	if !strings.Contains(page, "place-13") || !strings.Contains(page, "other/repo-19") || strings.Count(page, `class="place place-`) != 12 {
+	if !strings.Contains(page, "place-25") || strings.Contains(page,"place-24") || strings.Count(page, `class="place place-`) != 10 {
 		t.Fatal("cookie page size or tie ordering")
 	}
-	if strings.Count(get("/code/rank?per_page=30", 200), `class="place place-`) != 30 {
+	if strings.Count(get("/code/rank?per_page=32", 200), `class="place place-`) != 32 {
 		t.Fatal("explicit page size should override cookie")
 	}
 	details := get("/code/ACME/tools", 200)
@@ -102,8 +102,8 @@ func TestResourceCategoryFilters(t *testing.T) {
 	pool := testdb.New(t)
 	_, err := pool.Exec(context.Background(), `
 INSERT INTO resources(title,category,tags,created_at)
- SELECT 'Title-'||n,'movie','{剧情,2024}',now()-n*interval '1 minute' FROM generate_series(1,2412) n;
-INSERT INTO resources(title,category) VALUES ('Manual','dataset'),('Picture','material'),('Series','tv');
+ SELECT 'Title-'||n,'movie','{剧情,2024}',now()-n*interval '1 minute' FROM generate_series(1,4812) n;
+INSERT INTO resources(title,category) VALUES ('Manual','dataset'),('Picture','material'),('Series','tv'); INSERT INTO resource_languages SELECT id,ARRAY['zh'] FROM resources;
 INSERT INTO resource_links(resource_id,provider,identity,canonical_url,raw_uri,check_state)
  SELECT id,'baidu','a','https://example.org/a','https://example.org/a','invalid' FROM resources WHERE title='Title-1'
  UNION ALL
@@ -130,10 +130,10 @@ INSERT INTO resource_links(resource_id,provider,identity,canonical_url,raw_uri,c
 		}
 		return body[i:]
 	}
-	if b := get("/c/movie?per_page=12&page=201&year=2024"); !strings.Contains(b, "Title-2412") ||
-		!strings.Contains(b, `href="/c/video?per_page=12&amp;year=2024"`) ||
-		!strings.Contains(b, `href="/c/tv?per_page=12&amp;year=2024"`) ||
-		!strings.Contains(b, `class="clear-facets" href="/c/video?per_page=12"`) {
+	if b := get("/c/movie?per_page=24&page=201&year=2024"); !strings.Contains(b, "Title-4812") ||
+		!strings.Contains(b, `href="/c/video?per_page=24&amp;year=2024"`) ||
+		!strings.Contains(b, `href="/c/tv?per_page=24&amp;year=2024"`) ||
+		!strings.Contains(b, `class="clear-facets" href="/c/video?per_page=24"`) {
 		t.Fatal("deep category pages or switching category with filters")
 	}
 	if !strings.Contains(get("/c/tv?year=1999"), `class="chip active">1999</a>`) ||

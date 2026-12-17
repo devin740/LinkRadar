@@ -6,7 +6,7 @@
 
 ```bash
 git clone <your repo> LinkRadar && cd LinkRadar
-./scripts/init.sh                 # 生成 .env（随机数据库口令、内部令牌、管理员口令），只显示一次管理员口令
+./scripts/init.sh                 # 生成 .env（随机数据库口令、内部令牌、一次性设置码），权限 600
 docker compose up -d --build      # 构建 linkradar 镜像，启动 postgres / migrate / web / worker
 docker compose ps                 # migrate 应为 Exited (0)，web healthy
 ```
@@ -85,7 +85,10 @@ docker compose run --rm migrate admin reset --username admin
 
 来源级预算（页数、详情数、请求间隔、超时、重试、冷却）在后台来源页设置。
 
-## 4. 磁盘与日志保留
+## 4. 资源保护与日志保留
+
+* 初始化脚本按 Docker 可见逻辑 CPU 数生成配额。默认四个常驻容器合计最多使用 80% 的 CPU 时间，PostgreSQL、Worker、Web、浏览器分别占整机的 42%、19%、10%、9%。各容器独立限额。整机 CPU 统计还包含其他服务，负载升高不会暂停采集。更换核心数后可用 `bash scripts/cpu-budget.sh` 重新计算，核对并更新 `.env` 中的 `LR_CPUS_*` 再重建容器。
+* Worker 每 5 秒检查根目录、备份卷和配置的 `LR_STORAGE_PATH`。任一盘使用率达到 95% 时暂停后台采集，全部低于 94% 才解除磁盘保护。管理员手动暂停仍然有效。若数据库另挂数据盘，请将同一文件系统的目录以只读方式挂载给 Worker，并把容器内路径设为 `LR_STORAGE_PATH`。搜索、日志和数据库维护仍可能占用空间。
 
 * 容器日志：json-file，单文件 20 MB × 3~5 个。
 * 数据库：`retention` 任务每小时清理过期运行记录（每来源至少保留最近 50 次）、事件、已完成任务、过期搜索任务、限流计数、过期会话、超过 180 天的检查记录；原始页面样本最多保留 `LR_RAW_SAMPLE_MAX_ROWS` 条（每条 ≤256 KB）。
@@ -94,7 +97,16 @@ docker compose run --rm migrate admin reset --username admin
 
 ## 5. 搜索、隐私和部署模式
 
-默认宿主机端口 `LR_HTTP_PORT=7373`。初次执行 `./scripts/init.sh`，从权限 600 的 `.env` 读取独立生成的管理员密码。手工提供的初始密码至少 12 字符。旧环境没有配置密码且没有账号时，迁移生成不可从日志取回的随机密码。在本机受保护的终端运行 `docker compose run --rm migrate admin reset --username admin` 取回新凭据。已有账号和设置不会随迁移重置。升级后仍在用旧初始口令的实例应立即重置。
+默认宿主机端口 `LR_HTTP_PORT=7373`。新安装运行 `./scripts/init.sh`，在可信网络或 HTTPS 下进入首页，选择 12 种界面语言之一，读取服务器 `.env` 的 `LR_SETUP_TOKEN` 并在向导中设置管理员用户名和密码。没有默认登录凭据。手工安装时，预先配置至少 24 位高熵随机设置码，例如 `openssl rand -hex 32`。完成后可从 `.env` 清除该码，重新创建 Web 容器。保留 `.env` 的访问限制，不要把设置码放在网址或日志中。
+
+已有管理员时 `/setup` 关闭，升级不会修改其密码。旧版使用安装时生成的 `LR_ADMIN_PASSWORD`，已改密时用当前密码。忘记密码请在受保护的本机终端运行上方重置命令，将 `admin` 换成实际用户名。无人值守安装仍支持显式提供 `LR_ADMIN_USER` 和 `LR_ADMIN_PASSWORD`，首次登录须更改初始密码。未配置设置码与初始密码时，使用本机 CLI 创建管理员。
+
+### 跨机器导入与导出
+
+1. 在源机的管理后台「数据备份」创建并下载文件，或运行 `scripts/backup.sh`。备份包含账号哈希、来源和应用配置，按敏感数据保存。新导出排除活动登录会话。独立保存部署环境变量，数据库包不含 `.env`。
+2. 在目标机安装同版或更新版代码，先在目标机器的受保护环境启动 Compose 服务。复制可信的自有备份，运行 `scripts/restore.sh backups/文件名.dump`，核对后输入 `restore`。目标机需有足够空间同时保留原库和导入库。不要用不可信的数据库转储。
+3. 导入在独立数据库进行。脚本清除历史会话、核对迁移和校验和，升级成功后才暂停服务并在事务中切换库名。启动新实例时执行 `docker compose up -d`。使用源账号重新登录，检查 `/readyz`、来源开关和资源计数。
+4. 脚本输出 `lr_previous_…` 为原数据库。需要回退时先停止 Web、Worker 和其他写入进程，连接 `postgres` 管理库，在同一事务中将现库重命名为保留名、将原库改回 `linkradar`，恢复对应的应用版本。确认无误后由管理员决定原库保留时间。
 
 `LR_PRIVATE_MODE=false` 保持原访问方式。改为 true 后重建 Web，除静态文件、存活和就绪检查、登录外要求有效后台会话，首次改密完成后才能访问资源。RSS、MCP、API 以及原有额外令牌检查也受此限制。只会传令牌的客户端无法访问私有部署。反代须禁用动态页面缓存，切换时清理旧缓存。管理员入口建议使用 HTTPS。
 

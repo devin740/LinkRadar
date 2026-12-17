@@ -137,6 +137,7 @@ type ItemFetch struct {
 }
 
 type Stats struct {
+	DHT          any `json:"dht,omitempty"`
 	ListPages    int `json:"list_pages"`
 	ListItems    int `json:"list_items"`
 	NewItems     int `json:"new_items"`

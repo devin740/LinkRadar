@@ -190,8 +190,28 @@ func hashKey(parts ...string) string {
 // identifiers such as C++ or C#. Keep each term mandatory, even across fields.
 var releaseSeparators = strings.NewReplacer(".", " ", "_", " ", "-", " ", "/", " ", "·", " ", "—", " ", "[", " ", "]", " ", "(", " ", ")", " ")
 
+func numberedMatch(s string, parts []string) bool {
+	s = strings.ToLower(releaseSeparators.Replace(s))
+	prefix, suffix := strings.ToLower(parts[1]), parts[2]
+	// A query for a numbered release must not match a different version.
+	for _, form := range []string{prefix + suffix, prefix + " " + suffix} {
+		for rest := s; len(rest) > 0; {
+			_, tail, ok := strings.Cut(rest, form)
+			if !ok {
+				break
+			}
+			if len(tail) == 0 || tail[0] < '0' || tail[0] > '9' {
+				return true
+			}
+			rest = tail
+		}
+	}
+	return false
+}
+
 func Relevant(hits []Hit, kw string) []Hit {
 	query := textsearch.Normalize(kw)
+	numbered := numberedName.FindStringSubmatch(query)
 	terms := strings.Fields(releaseSeparators.Replace(query))
 	if len(terms) == 0 {
 		return nil
@@ -217,19 +237,30 @@ func Relevant(hits []Hit, kw string) []Hit {
 		}
 		files := textsearch.Normalize(filenames.String())
 		score := 0
-		for _, term := range terms {
+		if numbered != nil {
 			switch {
-			case strings.Contains(title, term):
-				score += 4
-			case strings.Contains(files, term):
-				score += 2
-			case strings.Contains(body, term):
-				score++
+			case numberedMatch(title, numbered):
+				score = 4
+			case numberedMatch(files, numbered):
+				score = 2
 			default:
-				score = -1
+				continue
 			}
-			if score < 0 {
-				break
+		} else {
+			for _, term := range terms {
+				switch {
+				case strings.Contains(title, term):
+					score += 4
+				case strings.Contains(files, term):
+					score += 2
+				case strings.Contains(body, term):
+					score++
+				default:
+					score = -1
+				}
+				if score < 0 {
+					break
+				}
 			}
 		}
 		if score < 0 {

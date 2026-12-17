@@ -27,6 +27,7 @@ func filterFromQuery(q url.Values) Filter {
 		Query:    strings.TrimSpace(q.Get("q")),
 		Category: q.Get("cat"),
 		Tag:      q.Get("tag"),
+		Level:    q.Get("level"),
 		Genre:    q.Get("genre"),
 		Region:   q.Get("region"),
 		Year:     q.Get("year"),
@@ -61,11 +62,6 @@ func distinctCards(cards []Card, n int) []Card {
 
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	cats, err := s.publicCategories(ctx)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
 	lang := s.displayLanguage(r)
 	recent, err := s.list(ctx, Filter{Sort: "language", Language: lang, PerPage: 40, Public: true})
 	if err != nil {
@@ -78,11 +74,11 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st := s.st(ctx)
-	o, _ := s.overview(ctx, st.CollectionPaused)
+	o := s.loadOverview(st.CollectionPaused, false)
 	s.render(w, r, "home", "", map[string]any{
-		"Categories": cats, "Recent": distinctCards(recent.Cards, 18), "Updated": distinctCards(updated.Cards, 8), "Stats": s.libraryStats(ctx), "Providers": s.providers(ctx),
-		"Overview": o, "Hot": s.hotSearches(ctx, 12), "PublicStatus": st.PublicStatus,
-		"Activity": s.activity(ctx).Localized(lang), "OnlineSearch": st.OnlineSearchEnabled, "Collect": s.collectStats(ctx),
+		"Recent": distinctCards(recent.Cards, 18), "Updated": distinctCards(updated.Cards, 8),
+		"Overview": o, "PublicStatus": st.PublicStatus,
+		"Activity": s.activity(ctx).Localized(lang), "HybridDefault": st.HybridDefault, "OnlineSearch": st.OnlineSearchEnabled, "Collect": s.collectStats(ctx),
 	})
 }
 
@@ -125,7 +121,8 @@ func sectionOf(top string) string {
 func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	slug := r.PathValue("slug")
-	cats, _ := s.publicCategories(ctx)
+	lang := categoryLanguage(r.URL.Query().Get("resource_lang"))
+	cats, _ := s.publicCategoriesFor(ctx, lang)
 	var name string
 	var top *CategoryCount
 	members := []string{slug}
@@ -168,9 +165,7 @@ func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 	f.Public = true
 	f.Query = ""
 	f.Language = s.displayLanguage(r)
-	if v := r.URL.Query().Get("resource_lang"); v == "und" || validLanguage(v) {
-		f.ResourceLanguage = v
-	}
+	f.ResourceLanguage = lang
 	if f.Sort == "" {
 		f.Sort = "language"
 	}
@@ -184,8 +179,8 @@ func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 		section = sectionFor(top.Slug)
 	}
 	members = publicMembers(members, s.st(ctx).HideAdult)
-	groups, tags := categoryOptions(s.facetGroups(ctx, section, members), otherTags(section, s.topTags(ctx, members)), section, r.URL.Query())
-	filtered := f.ResourceLanguage != "" || f.Tag != "" || f.Genre != "" || f.Region != "" || f.Year != "" || f.Format != "" ||
+	groups, tags := categoryOptions(s.facetGroups(ctx, section, members, lang), otherTags(section, s.topTags(ctx, members, lang)), section, r.URL.Query())
+	filtered := f.ResourceLanguage != "" || f.Tag != "" || f.Level != "" || f.Genre != "" || f.Region != "" || f.Year != "" || f.Format != "" ||
 		f.Provider != "" || f.Check != "" || f.Days > 0 || (top != nil && top.Slug != slug)
 	s.render(w, r, "list", name, map[string]any{"Heading": name, "Listing": l, "Top": top, "Providers": s.providers(ctx), "Slug": slug,
 		"Tags": tags, "Facets": groups, "Filtered": filtered})
@@ -216,10 +211,15 @@ func categoryOptions(groups []FacetGroup, tags []string, section string, q url.V
 	return out, tags
 }
 
-func (s *Server) topTagsDB(ctx context.Context, cats []string) []string {
-	rows, err := s.Pool.Query(ctx, `SELECT t FROM (SELECT unnest(tags) t FROM resources WHERE status='published'
-		AND category IN (SELECT slug FROM categories WHERE slug = ANY($1) OR parent = ANY($1))
-		ORDER BY created_at DESC LIMIT 2000) x GROUP BY t ORDER BY count(*) DESC LIMIT 20`, cats)
+func (s *Server) topTagsDB(ctx context.Context, cats []string, lang string) []string {
+	// Select recent rows per indexed category before expanding the tags.
+	rows, err := s.Pool.Query(ctx, `SELECT unnest(tags) t FROM (
+	SELECT r.tags FROM categories c CROSS JOIN LATERAL
+	(SELECT r.tags,r.created_at FROM resources r WHERE r.status='published' AND r.category=c.slug AND `+facetLanguage+`
+	 ORDER BY r.created_at DESC LIMIT 500) r
+	WHERE c.slug=ANY($2) OR c.parent=ANY($2)
+	ORDER BY r.created_at DESC LIMIT 500) recent
+	GROUP BY t ORDER BY count(*) DESC,t LIMIT 20`, lang, cats)
 	if err != nil {
 		return nil
 	}

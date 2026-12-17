@@ -18,6 +18,10 @@ import (
 )
 
 type Card struct {
+	Origin                                  string     `json:"-"`
+	Observed                                *time.Time `json:"-"`
+	NativeVerified                          bool       `json:"-"`
+	Languages                               []string
 	TaskID                                  string `json:"-"`
 	Version                                 int64  `json:"-"`
 	ID                                      int64
@@ -70,6 +74,8 @@ func cardSummary(desc, title string) string {
 }
 
 type Filter struct {
+	HybridTask       string
+	Before           time.Time
 	NativeDHT        bool
 	ResourceLanguage string
 	Language         string // UI language for public relevance and discovery ordering
@@ -78,6 +84,7 @@ type Filter struct {
 	Query        string
 	Category     string
 	Tag          string
+	Level        string
 	Genre        string // facet tags (题材 / 地区 / 年份)
 	Region       string
 	Year         string
@@ -107,12 +114,13 @@ type Listing struct {
 
 const cardCols = `r.id, r.title, r.category, c.name, r.tags, coalesce((r.meta->>'size')::bigint,0), r.first_seen_at, r.content_updated_at,
 	r.source_published_at, r.is_test_data, r.status,
-	coalesce((SELECT array_agg(DISTINCT provider ORDER BY provider) FROM resource_links WHERE resource_id=r.id AND status='active'), '{}'),
-	(SELECT count(*) FROM resource_links WHERE resource_id=r.id AND status='active' AND check_state='valid'),
-	(SELECT count(*) FROM resource_links WHERE resource_id=r.id AND status='active' AND check_state='invalid'),
- (SELECT array_agg(DISTINCT check_state) FROM resource_links WHERE resource_id=r.id AND status='active'),
- (SELECT count(*) FROM resource_links WHERE resource_id=r.id AND status='active'),
- (SELECT max(checked_at) FROM resource_links WHERE resource_id=r.id AND status='active'), left(r.description, 400),coalesce(r.meta->>'page_language',''),coalesce(r.meta->>'title_language',''),false AS alias_match,'' AS source_host`
+	lc.providers, lc.valid, lc.invalid, lc.states, lc.active, lc.checked_at, left(r.description, 400),coalesce(r.meta->>'page_language',''),coalesce(r.meta->>'title_language',''),false AS alias_match,'' AS source_host, (SELECT codes FROM resource_languages WHERE resource_id=r.id)`
+
+const linkSummary = ` CROSS JOIN LATERAL (
+ SELECT coalesce(array_agg(DISTINCT provider ORDER BY provider),'{}') providers,
+ count(*) FILTER (WHERE check_state='valid') valid, count(*) FILTER (WHERE check_state='invalid') invalid,
+ array_agg(DISTINCT check_state) states, count(*) active, max(checked_at) checked_at
+ FROM resource_links WHERE resource_id=r.id AND status='active') lc `
 
 func scanCards(rows interface {
 	Next() bool
@@ -124,7 +132,7 @@ func scanCards(rows interface {
 	for rows.Next() {
 		var c Card
 		if err := rows.Scan(&c.ID, &c.Title, &c.Category, &c.CategoryName, &c.Tags, &c.Size, &c.FirstSeen, &c.Updated, &c.SourcePublished, &c.IsTest, &c.Status,
-			&c.Providers, &c.Valid, &c.Invalid, &c.States, &c.Active, &c.CheckedAt, &c.Summary, &c.PageLanguage, &c.TitleLanguage, &c.CrossLanguage, &c.SourceHost); err != nil {
+			&c.Providers, &c.Valid, &c.Invalid, &c.States, &c.Active, &c.CheckedAt, &c.Summary, &c.PageLanguage, &c.TitleLanguage, &c.CrossLanguage, &c.SourceHost, &c.Languages); err != nil {
 			return nil, err
 		}
 
@@ -168,8 +176,16 @@ func localOnly(q string) bool {
 	return strings.Contains(l, "://") || strings.Contains(l, "magnet:") || textsearch.ParseFilters(q).Advanced()
 }
 
+// Keep untested resources and resources with any surviving mirror. The
+// small invalid set is hashed once instead of probing the entire catalog.
+const withoutDeadResources = `r.id NOT IN (
+ SELECT DISTINCT bad.resource_id FROM resource_links bad
+ WHERE bad.status='active' AND bad.check_state='invalid'
+ AND NOT EXISTS (SELECT FROM resource_links mirror WHERE mirror.resource_id=bad.resource_id
+ AND mirror.status='active' AND mirror.check_state<>'invalid'))`
+
 func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
-	if f.PerPage <= 0 || f.PerPage > 100 {
+	if f.PerPage <= 0 || f.PerPage > 200 {
 		f.PerPage = 24
 	}
 	if f.Page < 1 {
@@ -183,6 +199,9 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
 	if len(f.Statuses) == 0 {
 		where = append(where, "r.status='published'")
+		if f.Check == "" && f.TaskID == "" {
+			where = append(where, withoutDeadResources)
+		}
 	} else {
 		where = append(where, "r.status = ANY("+arg(f.Statuses)+")")
 	}
@@ -201,12 +220,33 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		}
 		p := "TASK_RANK"
 		if f.TaskID == "" {
-			p = arg(q.TSQuery())
-			where = append(where, "r.search_tsv @@ "+p+"::tsquery")
+			expr := indexQuery(f.Query, f.Language)
+			if expr == "" {
+				expr = q.TSQuery()
+			}
+			p = arg(expr)
+			match := "r.search_tsv @@ " + p + "::tsquery"
+			if f.HybridTask != "" {
+				// Union IDs from two independently indexed branches, then enforce all
+				// publication, language and mirror predicates once on the visible set.
+				task, ver, before := arg(f.HybridTask), arg(f.Version), arg(f.Before)
+				match = `r.id IN (SELECT r.id FROM resources r WHERE ` + match + ` AND r.first_seen_at<` + before + `
+ UNION SELECT l.resource_id FROM search_evidence e JOIN resource_links l ON l.id=e.link_id
+ WHERE e.task_id=` + task + ` AND e.version<=` + ver + ` AND l.status='active' AND l.check_state<>'invalid')`
+			}
+			where = append(where, match)
 		}
 		// Apply literal title filters to the full-text shortlist. strpos makes
 		// %, _ and punctuation literal and all user input stays parameterized.
 		const normalizedTitle = "lower(normalize(r.title, NFKC))"
+		for _, literal := range []string{"c++", "c#", ".net"} {
+			if strings.Contains(textsearch.Normalize(queryTitle), literal) {
+				where = append(where, "strpos("+normalizedTitle+","+arg(literal)+")>0")
+			}
+		}
+		for _, ver := range textsearch.Versions(queryTitle) {
+			where = append(where, normalizedTitle+" ~ "+arg("(^|[^0-9.])v?"+ver+"($|[^0-9])"))
+		}
 		for _, phrase := range filters.Phrases {
 			where = append(where, "strpos("+normalizedTitle+","+arg(phrase)+")>0")
 		}
@@ -236,7 +276,7 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	if f.Public && s.st(ctx).HideAdult {
 		where = append(where, "r.category <> 'adult'")
 	}
-	for _, t := range []string{f.Tag, f.Genre, f.Region, f.Year, f.Format} {
+	for _, t := range []string{f.Tag, f.Level, f.Genre, f.Region, f.Year, f.Format} {
 		if t != "" {
 			where = append(where, "r.tags @> ARRAY["+arg(t)+"]::text[]")
 		}
@@ -248,7 +288,7 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		prefix = `WITH resource_links AS MATERIALIZED (SELECT l.*,e.seen,e.variant,e.host,e.trust FROM public.resource_links l JOIN
  (SELECT link_id,min(observed_at) seen,min(variant) variant,(array_agg(CASE WHEN confidence>0 THEN origin_host ELSE '' END ORDER BY variant,confidence DESC,origin_host))[1] host,max(confidence) trust FROM search_evidence WHERE task_id=` + arg(f.TaskID) + ` AND version<=` + arg(f.Version) + ` GROUP BY link_id) e ON e.link_id=l.id WHERE l.status='active') `
 	}
-	if f.NativeDHT || f.TaskID != "" || f.Provider != "" || f.Check != "" {
+	if f.HybridTask != "" || f.NativeDHT || f.TaskID != "" || f.Provider != "" || f.Check != "" {
 		link := "EXISTS (SELECT 1 FROM resource_links l WHERE l.resource_id=r.id AND l.status='active'"
 		if f.NativeDHT {
 			link += " AND EXISTS (SELECT FROM link_occurrences o WHERE o.link_id=l.id AND o.source_id='native-dht')"
@@ -258,6 +298,8 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		}
 		if f.Check != "" {
 			link += " AND l.check_state=" + arg(f.Check)
+		} else if len(f.Statuses) == 0 {
+			link += " AND l.check_state<>'invalid'"
 		}
 		where = append(where, link+")")
 	}
@@ -292,6 +334,18 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	if err := tx.QueryRow(ctx, prefix+countSQL, args...).Scan(&res.Total); err != nil {
 		return nil, err
 	}
+	if res.Total == 0 && f.TaskID == "" && f.Query != "" && !textsearch.ParseFilters(f.Query).Advanced() {
+		if alt := textsearch.ToolCorrection(f.Query); alt != "" {
+			tx.Rollback(ctx)
+			original := f.Query
+			f.Query = alt
+			corrected, e := s.list(ctx, f)
+			if corrected != nil {
+				corrected.Filter.Query = original
+			}
+			return corrected, e
+		}
+	}
 	if f.TaskID == "" && !f.BrowseCategory && res.Total > capN {
 		res.Total, res.Capped = capN, true
 	}
@@ -314,32 +368,45 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		order = "CASE WHEN lower(r.title)=lower(" + q + ") THEN 2 WHEN strpos(lower(r.title),lower(" + q + "))>0 THEN 1 ELSE 0 END DESC, " +
 			evidence + languageOrder(langQuery, f.Language, arg) + quality + "(strpos(lower(r.title),lower(" + q + "))=1) DESC, " + order
 	}
+	if f.HybridTask != "" && (f.Sort == "" || f.Sort == "relevance") {
+		order = "(r.first_seen_at<" + arg(f.Before) + ") DESC, " + order
+	}
 	window := ` ORDER BY ` + order + fmt.Sprintf(" LIMIT %d OFFSET %d", f.PerPage, (res.Page-1)*f.PerPage)
-	cardsSQL := `SELECT ` + cardCols + ` FROM resources r JOIN categories c ON c.slug=r.category `
-	if f.Sort == "language" && f.Language != "" && f.TaskID == "" && f.Query == "" {
+	cardsSQL := `SELECT ` + cardCols + ` FROM resources r JOIN categories c ON c.slug=r.category ` + linkSummary
+	// A global date index can scan most of the library before finding even
+	// one page in a sparse language. Bound the prefix per category and then
+	// merge them in date order before applying a single global offset.
+	recentIDs := func(limit int) string {
+		if !f.BrowseCategory || categorySet == "" || f.Query != "" || f.TaskID != "" || f.Sort == "updated" {
+			return "SELECT r.id,r.created_at FROM resources r WHERE " + w
+		}
+		return "SELECT r.* FROM (" + categorySet + ") cat CROSS JOIN LATERAL (" +
+			"SELECT r.id,r.created_at FROM resources r WHERE r.category=cat.slug AND " + baseWhere +
+			" ORDER BY " + order + fmt.Sprintf(" LIMIT %d) r", limit)
+	}
+	if f.Sort == "language" && f.Language != "" && f.ResourceLanguage == "" && f.TaskID == "" && f.Query == "" {
 		// Rerank bounded, disjoint windows of recent IDs before pagination.
 		// Avoid a language scan of the whole library and keep older items reachable.
 		pages := max(1, 600/f.PerPage)
 		offset := (res.Page - 1) / pages * pages * f.PerPage
 		within := (res.Page - 1) % pages * f.PerPage
+		// Apply the expensive script/metadata tie breakers only within the bounded ID window.
 		localized := languageOrder("", f.Language, arg) + order
 		size := pages * f.PerPage
-		candidates := "SELECT r.id,r.title,r.meta,r.created_at FROM resources r WHERE " + w
-		// With a sparse category, scanning global recency can read the whole
-		// library. Take at most the required prefix per slug via the category
-		// index, then apply a single global offset before language ordering.
-		if f.BrowseCategory && categorySet != "" && (f.ResourceLanguage == "" || f.ResourceLanguage == "und") {
-			candidates = "SELECT r.* FROM (" + categorySet + ") cat CROSS JOIN LATERAL (" +
-				"SELECT r.id,r.title,r.meta,r.created_at FROM resources r WHERE r.category=cat.slug AND " + baseWhere +
-				" ORDER BY " + order + fmt.Sprintf(" LIMIT %d) r", offset+size)
-		}
-		cardsSQL += "JOIN (SELECT r.id FROM (" + candidates +
+		candidates := recentIDs(offset + size)
+		cardsSQL += "JOIN (SELECT r.id,row_number() over (ORDER BY " + localized + ") pos FROM (" + candidates +
 			" ORDER BY " + order + fmt.Sprintf(" LIMIT %d OFFSET %d", size, offset) +
-			") r ORDER BY " + localized + fmt.Sprintf(" LIMIT %d OFFSET %d", f.PerPage, within) +
-			") p ON p.id=r.id ORDER BY " + localized
-	} else if f.BrowseCategory || res.Page > 1 {
+			") ids JOIN resources r ON r.id=ids.id ORDER BY " + localized + fmt.Sprintf(" LIMIT %d OFFSET %d", f.PerPage, within) +
+			") p ON p.id=r.id ORDER BY p.pos"
+	} else if res.Capped && rank != "0" && (f.Sort == "" || f.Sort == "relevance") {
+		// Bound expensive reranking and mirror aggregation on high-frequency
+		// queries. Include exact titles regardless of age. No broad ILIKE scans.
+		exact := arg(queryTitle)
+		candidates := "(SELECT r.id FROM resources r WHERE " + w + " ORDER BY r.id DESC LIMIT 4000) UNION (SELECT r.id FROM resources r WHERE lower(left(r.title,256))=lower(left(" + exact + "::text,256)) AND lower(r.title)=lower(" + exact + ") AND " + w + " ORDER BY r.id DESC LIMIT 2000)"
+		cardsSQL += "JOIN (SELECT r.id FROM resources r JOIN (" + candidates + ") hot ON hot.id=r.id " + window + ") win ON win.id=r.id ORDER BY " + order
+	} else if f.BrowseCategory || res.Page > 1 || rank != "0" && f.TaskID == "" {
 		// Fetch link summaries for just the current page, even for deep offsets.
-		cardsSQL += `JOIN (SELECT r.id FROM resources r WHERE ` + w + window + `) p ON p.id=r.id ORDER BY ` + order
+		cardsSQL += `JOIN (` + recentIDs(res.Page*f.PerPage) + window + `) p ON p.id=r.id ORDER BY ` + order
 	} else {
 		cardsSQL += `WHERE ` + w + window
 	}
@@ -352,12 +419,19 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		return nil, err
 	}
 	res.Cards, err = scanCards(rows)
+	// Keep a strict boundary even when a join expands a selected row.
+	if len(res.Cards) > f.PerPage {
+		res.Cards = res.Cards[:f.PerPage]
+	}
 	for i := range res.Cards {
 		res.Cards[i].Round = f.TaskID != ""
 		res.Cards[i].TaskID, res.Cards[i].Version = f.TaskID, f.Version
 	}
 	if err == nil {
 		err = rows.Err()
+	}
+	if err == nil && (f.HybridTask != "" || f.NativeDHT) && len(res.Cards) > 0 {
+		err = annotateCards(ctx, tx, res.Cards, f)
 	}
 	return res, err
 }
@@ -369,11 +443,19 @@ type CategoryCount struct {
 	Children           []CategoryCount
 }
 
+// Keep cached navigation counts scoped to the same language as the listing.
+// Missing legacy rows are unknown. $1 always carries a validated language.
+const facetLanguage = `($1::text='' OR ($1='und' AND NOT EXISTS
+ (SELECT FROM resource_languages rl WHERE rl.resource_id=r.id AND cardinality(rl.codes)>0))
+ OR ($1<>'und' AND r.id IN (SELECT resource_id FROM resource_languages WHERE codes @> ARRAY[$1::text])))`
+
 // categoryCounts returns top-level categories (with their subcategories nested) and counts
 // of published resources; a top-level count includes its subcategories.
-func (s *Server) categoryCountsDB(ctx context.Context) ([]CategoryCount, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT c.slug, c.name, coalesce(c.parent,''), (SELECT count(*) FROM resources r WHERE r.category=c.slug AND r.status='published')
-		FROM categories c ORDER BY c.sort, c.slug`)
+func (s *Server) categoryCountsDB(ctx context.Context, lang string) ([]CategoryCount, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT c.slug,c.name,coalesce(c.parent,''),coalesce(n.total,0)
+ FROM categories c LEFT JOIN (SELECT r.category,count(*) total FROM resources r
+ WHERE r.status='published' AND `+withoutDeadResources+` AND `+facetLanguage+` GROUP BY r.category) n ON n.category=c.slug
+ ORDER BY c.sort,c.slug`, lang)
 	if err != nil {
 		return nil, err
 	}
@@ -413,7 +495,11 @@ func (s *Server) categoryCountsDB(ctx context.Context) ([]CategoryCount, error) 
 // Adult remains an independent rule and moderation category. Only the
 // visitor tree nests it under Video. Do not mutate shared cached slices.
 func (s *Server) publicCategories(ctx context.Context) ([]CategoryCount, error) {
-	cats, err := s.categoryCounts(ctx)
+	return s.publicCategoriesFor(ctx, "")
+}
+
+func (s *Server) publicCategoriesFor(ctx context.Context, lang string) ([]CategoryCount, error) {
+	cats, err := s.categoryCountsFor(ctx, lang)
 	if err != nil {
 		return nil, err
 	}
@@ -474,10 +560,10 @@ func sectionFor(slug string) string {
 
 // facetGroupsDB counts the facet tags of a section's resources, grouped by the section's own
 // dimensions; tags of other sections never appear.
-func (s *Server) facetGroupsDB(ctx context.Context, section string, slugs []string) []FacetGroup {
-	rows, err := s.Pool.Query(ctx, `SELECT t, count(*) FROM (SELECT unnest(tags) t FROM resources
-		WHERE status='published' AND category IN (SELECT slug FROM categories WHERE slug = ANY($1) OR parent = ANY($1))) x
-		GROUP BY t ORDER BY 2 DESC, t LIMIT 400`, slugs)
+func (s *Server) facetGroupsDB(ctx context.Context, section string, slugs []string, lang string) []FacetGroup {
+	rows, err := s.Pool.Query(ctx, `SELECT t, count(*) FROM (SELECT unnest(tags) t FROM resources r
+		WHERE status='published' AND `+facetLanguage+` AND category IN (SELECT slug FROM categories WHERE slug = ANY($2) OR parent = ANY($2))) x
+		GROUP BY t ORDER BY 2 DESC, t LIMIT 400`, lang, slugs)
 	if err != nil {
 		return nil
 	}
@@ -562,41 +648,6 @@ func findCategory(cats []CategoryCount, slug string) (cur, top *CategoryCount) {
 		}
 	}
 	return nil, nil
-}
-
-type LibraryStats struct {
-	Resources  int
-	Links      int
-	New24h     int
-	Updated24h int
-	Providers  []struct {
-		Provider string
-		Count    int
-	}
-	LastRun *time.Time
-}
-
-func (s *Server) libraryStatsDB(ctx context.Context) LibraryStats {
-	var st LibraryStats
-	_ = s.Pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE created_at > now() - interval '24 hours'),
-		count(*) FILTER (WHERE content_updated_at > now() - interval '24 hours' AND created_at <= now() - interval '24 hours') FROM resources WHERE status='published'`).
-		Scan(&st.Resources, &st.New24h, &st.Updated24h)
-	rows, err := s.Pool.Query(ctx, `SELECT l.provider, count(*) FROM resource_links l JOIN resources r ON r.id=l.resource_id
-		WHERE r.status='published' AND l.status='active' GROUP BY l.provider ORDER BY 2 DESC`)
-	if err == nil {
-		for rows.Next() {
-			var p struct {
-				Provider string
-				Count    int
-			}
-			_ = rows.Scan(&p.Provider, &p.Count)
-			st.Links += p.Count
-			st.Providers = append(st.Providers, p)
-		}
-		rows.Close()
-	}
-	_ = s.Pool.QueryRow(ctx, `SELECT max(finished_at) FROM crawl_runs WHERE status IN ('completed','partial','no_updates')`).Scan(&st.LastRun)
-	return st
 }
 
 // providers lists provider ids that exist in the library (for filters).

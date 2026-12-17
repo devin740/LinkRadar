@@ -1,0 +1,31 @@
+=== RUN   TestGlobalScale
+    global_eval_test.go:105: rows 1000000 rate 18145.9/s
+    global_eval_test.go:113: bytes 585703424 indexes 321372160
+    global_eval_test.go:129: edition 872 open first,p50,p95,p99_us 150849 35854 67447 112241 heap_bytes 191559232
+    global_eval_test.go:139: Limit  (cost=100.41..639.64 rows=160 width=8) (actual time=16.963..17.112 rows=160 loops=1)
+    global_eval_test.go:139:   Buffers: shared hit=611
+    global_eval_test.go:139:   ->  Bitmap Heap Scan on resources  (cost=100.41..4255.84 rows=1233 width=8) (actual time=16.962..17.103 rows=160 loops=1)
+    global_eval_test.go:139:         Recheck Cond: (search_tsv @@ '''edition'' & ''872'' & ''open'':*'::tsquery)
+    global_eval_test.go:139:         Filter: (status = 'published'::text)
+    global_eval_test.go:139:         Heap Blocks: exact=160
+    global_eval_test.go:139:         Buffers: shared hit=611
+    global_eval_test.go:139:         ->  Bitmap Index Scan on resources_search_idx  (cost=0.00..100.10 rows=1233 width=0) (actual time=16.855..16.855 rows=1000 loops=1)
+    global_eval_test.go:139:               Index Cond: (search_tsv @@ '''edition'' & ''872'' & ''open'':*'::tsquery)
+    global_eval_test.go:139:               Buffers: shared hit=451
+    global_eval_test.go:139: Planning:
+    global_eval_test.go:139:   Buffers: shared hit=3
+    global_eval_test.go:139: Planning Time: 0.104 ms
+    global_eval_test.go:139: Execution Time: 17.129 ms
+    global_eval_test.go:129: open archive first,p50,p95,p99_us 12374 12727 42023 48332 heap_bytes 194630640
+    global_eval_test.go:139: Limit  (cost=0.00..7.56 rows=160 width=8) (actual time=0.055..0.647 rows=160 loops=1)
+    global_eval_test.go:139:   Buffers: shared hit=1 read=7 dirtied=1 written=7
+    global_eval_test.go:139:   ->  Seq Scan on resources  (cost=0.00..47256.01 rows=1000001 width=8) (actual time=0.054..0.639 rows=160 loops=1)
+    global_eval_test.go:139:         Filter: ((search_tsv @@ '''open'' & ''archive'':*'::tsquery) AND (status = 'published'::text))
+    global_eval_test.go:139:         Buffers: shared hit=1 read=7 dirtied=1 written=7
+    global_eval_test.go:139: Planning:
+    global_eval_test.go:139:   Buffers: shared hit=3
+    global_eval_test.go:139: Planning Time: 0.162 ms
+    global_eval_test.go:139: Execution Time: 0.977 ms
+--- PASS: TestGlobalScale (58.82s)
+PASS
+ok  	github.com/devin740/LinkRadar/internal/web	59.449s

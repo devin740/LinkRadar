@@ -2,9 +2,12 @@ package crawler
 
 import (
 	_ "embed"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/devin740/LinkRadar/internal/metadata"
 )
 
 // Keep previous installations' generated list recognizable. Custom entries
@@ -112,7 +115,58 @@ var regionalPages = []string{
 	"https://www.tamilvu.org/",
 }
 
-var fixedSeeds = concat(regionalPages, internationalPages, globalDirectories, originalSeeds, directoryHubs)
+// Scheduling hints only. A host's language is not evidence about a file.
+var seedLanguages = func() map[string]string {
+	out := map[string]string{}
+	for lang, hosts := range map[string]string{
+		"en": "archive.org webtorrent.io academictorrents.com fosstorrents.com linuxtracker.org linuxmint.com archlinux.org gutenberg.org librivox.org openculture.com ocw.mit.edu releases.ubuntu.com torrent.fedoraproject.org cdimage.debian.org data.gov standardebooks.org",
+		"fr": "bibebook.com audiocite.net litteratureaudio.com fun-mooc.fr",
+		"es": "bibliotecanacional.gob.cl gob.mx",
+		"de": "heise.de hoerspielprojekt.de media.ccc.de",
+		"pt": "dados.gov.br opendata.bcb.gov.br",
+		"zh": "sopanya.com 3dmgame.com pan.quark.cn",
+	} {
+		for _, host := range strings.Fields(hosts) {
+			out[host] = lang
+		}
+	}
+	return out
+}()
+
+func (c Config) preferred(host, observed string) bool {
+	if c.PreferredLanguage == "" {
+		return false
+	}
+	base, _, _ := strings.Cut(strings.ToLower(observed), "-")
+	if base != "" && base != "und" {
+		return base == c.PreferredLanguage
+	}
+	host = strings.TrimPrefix(strings.ToLower(host), "www.")
+	if code := seedLanguages[host]; code != "" {
+		return code == c.PreferredLanguage
+	}
+	first, rest, _ := strings.Cut(host, ".")
+	if strings.HasPrefix(rest, "wik") && first == c.PreferredLanguage {
+		return true
+	}
+	switch host[strings.LastIndexByte(host, '.')+1:] {
+	case "cn", "tw", "hk":
+		return c.PreferredLanguage == "zh"
+	case "kr":
+		return c.PreferredLanguage == "ko"
+	case "jp":
+		return c.PreferredLanguage == "ja"
+	case "uk", "au", "nz":
+		return c.PreferredLanguage == "en"
+	case "br":
+		return c.PreferredLanguage == "pt"
+	case "de", "fr", "es", "it", "pt", "ru", "th":
+		return strings.HasSuffix(host, "."+c.PreferredLanguage)
+	}
+	return false
+}
+
+var fixedSeeds = concat(publisherPages, metadata.WebSeeds, regionalPages, internationalPages, globalDirectories, originalSeeds, directoryHubs)
 
 //go:embed domains.txt
 var domainList string
@@ -136,7 +190,11 @@ var registrySeeds = func() []string {
 		mixed = append(mixed, hosts[i*len(hosts)/rotationHours:(i+1)*len(hosts)/rotationHours]...)
 		mixed = append(mixed, editions[i*len(editions)/rotationHours:(i+1)*len(editions)/rotationHours]...)
 	}
-	return concat(mixed)
+	fixed := make(map[string]bool, len(fixedSeeds))
+	for _, seed := range fixedSeeds {
+		fixed[seed] = true
+	}
+	return slices.DeleteFunc(concat(mixed), func(raw string) bool { return fixed[raw] })
 }()
 
 // DefaultSeeds is the full inventory for counts. Scheduling uses seedsAt.
@@ -151,7 +209,29 @@ func (c Config) seedsAt(now time.Time) []string {
 		return c.AllSeeds()
 	}
 	i := int(now.UTC().Unix() / 3600 % rotationHours)
-	return concat(c.CustomSeeds(), fixedSeeds, registrySeeds[i*len(registrySeeds)/rotationHours:(i+1)*len(registrySeeds)/rotationHours])
+	seeds := concat(c.CustomSeeds(), fixedSeeds, registrySeeds[i*len(registrySeeds)/rotationHours:(i+1)*len(registrySeeds)/rotationHours])
+	if c.PreferredLanguage == "" {
+		return seeds
+	}
+	// Interleave preferred seeds 2:1 at admission, leaving the rotating
+	// corpus intact even when most sites are in other languages.
+	var preferred, other []string
+	for _, raw := range seeds {
+		u, err := url.Parse(raw)
+		if err == nil && c.preferred(u.Hostname(), "") {
+			preferred = append(preferred, raw)
+		} else {
+			other = append(other, raw)
+		}
+	}
+	out := make([]string, 0, len(seeds))
+	for len(preferred) > 0 && len(other) > 0 {
+		n := min(2, len(preferred))
+		out = append(out, preferred[:n]...)
+		out = append(out, other[0])
+		preferred, other = preferred[n:], other[1:]
+	}
+	return append(append(out, preferred...), other...)
 }
 
 // CustomSeeds strips only the exact legacy default list, never edited lists.

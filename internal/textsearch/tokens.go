@@ -18,7 +18,7 @@ import (
 
 func isCJK(r rune) bool {
 	return unicode.Is(unicode.Han, r) || unicode.Is(unicode.Hiragana, r) ||
-		unicode.Is(unicode.Katakana, r) || unicode.Is(unicode.Hangul, r)
+		unicode.Is(unicode.Katakana, r) || unicode.Is(unicode.Hangul, r) || unicode.Is(unicode.Thai, r)
 }
 
 func isWord(r rune) bool {
@@ -86,7 +86,19 @@ func DocTokens(s string) []string {
 			continue
 		}
 		if len(r.runes) <= 64 {
-			add(string(r.runes))
+			word := string(r.runes)
+			add(word)
+			add(foldLetters(word))
+			if strings.ContainsAny(word, "äöüß") {
+				add(strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue", "ß", "ss").Replace(word))
+			}
+			// Compound boundaries common in German metadata, without stemming identifiers.
+			for _, suffix := range []string{"sdaten", "sdokumentation", "sbuch", "sarchiv"} {
+				if len(word) > len(suffix)+3 && strings.HasSuffix(word, suffix) {
+					add(strings.TrimSuffix(word, suffix))
+					add(suffix[1:])
+				}
+			}
 		}
 		// Split letter/digit boundaries too ("s01e02" -> "s", "01", "e", "02", "x264" -> "x", "264")
 		for _, part := range splitAlphaNum(r.runes) {
@@ -134,7 +146,19 @@ func ParseQuery(q string) Query {
 	for i, r := range rs {
 		if r.cjk {
 			if len(r.runes) == 1 {
-				add(string(r.runes))
+				word := string(r.runes)
+				add(word)
+				add(foldLetters(word))
+				if strings.ContainsAny(word, "äöüß") {
+					add(strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue", "ß", "ss").Replace(word))
+				}
+				// Compound boundaries common in German metadata, without stemming identifiers.
+				for _, suffix := range []string{"sdaten", "sdokumentation", "sbuch", "sarchiv"} {
+					if len(word) > len(suffix)+3 && strings.HasSuffix(word, suffix) {
+						add(strings.TrimSuffix(word, suffix))
+						add(suffix[1:])
+					}
+				}
 				continue
 			}
 			for j := 0; j+1 < len(r.runes); j++ {

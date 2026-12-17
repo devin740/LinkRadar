@@ -53,7 +53,7 @@ func languageOrder(query, locale string, arg func(any) string) string {
 		script = "WHEN NOT " + other + ` AND r.title COLLATE "C" ~ '[A-Za-zÀ-ÖØ-öø-ÿ]' THEN 3`
 	}
 	param := arg(lang)
-	return "EXISTS(SELECT FROM resource_languages rl WHERE rl.resource_id=r.id AND rl.codes @> ARRAY[" + param + "::text]) DESC, " +
+	return "coalesce((SELECT rl.codes @> ARRAY[" + param + "::text] FROM resource_languages rl WHERE rl.resource_id=r.id), false) DESC, " +
 		"coalesce(r.meta->'languages' @> jsonb_build_array(jsonb_build_object('aspect','resource','language'," + param + "::text)),false) DESC, " +
 		"coalesce(r.meta->'languages' @> jsonb_build_array(jsonb_build_object('aspect','audio','language'," + param + "::text)),false) DESC, " +
 		"coalesce(r.meta->'languages' @> jsonb_build_array(jsonb_build_object('aspect','subtitle','language'," + param + "::text)),false) DESC, " +

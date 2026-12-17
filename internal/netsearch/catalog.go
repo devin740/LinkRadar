@@ -26,13 +26,19 @@ type Capability struct {
 }
 
 var capabilities = map[string]Capability{
-	"origin":     {"LinkRadar · 原站复查", "", "", "all", 16},
-	"archive":    {"Internet Archive", "https://archive.org", "", "all", 6},
-	"japan":      {"Japan Search", "https://jpsearch.go.jp", "ja", "book", 3},
-	"releases":   {"GitHub Releases", "https://api.github.com", "", "software", 4},
-	"webtorrent": {"WebTorrent", "https://webtorrent.io/free-torrents", "", "video", 1},
-	"ubuntu":     {"Ubuntu", "https://ubuntu.com/download/alternative-downloads", "", "software", 2},
-	"searxng":    {"SearXNG", "", "", "all", 3},
+	"knaben":      {"Knaben", "https://api.knaben.org", "", "all", 1},
+	"bitsearch":   {"BitSearch", "https://bitsearch.eu", "", "all", 1},
+	"torrentscsv": {"Torrents-CSV", "https://torrents-csv.com", "", "all", 2},
+	"torznab":     {"Torznab", "", "", "all", 2},
+	"origin":      {"LinkRadar · 原站复查", "", "", "all", 24},
+	"publishers":  {"LinkRadar · 发行目录", "", "", "all", 14},
+	"swarm":       {"LinkRadar · DHT 元数据复查", "", "", "all", 8},
+	"archive":     {"Internet Archive", "https://archive.org", "", "all", 6},
+	"japan":       {"Japan Search", "https://jpsearch.go.jp", "ja", "book", 3},
+	"releases":    {"GitHub Releases", "https://api.github.com", "", "software", 4},
+	"webtorrent":  {"WebTorrent", "https://webtorrent.io/free-torrents", "", "video", 1},
+	"ubuntu":      {"Ubuntu", "https://ubuntu.com/download/alternative-downloads", "", "software", 2},
+	"searxng":     {"SearXNG", "", "", "all", 3},
 }
 
 func International(id string) bool { _, ok := capabilities[id]; return ok }
@@ -42,6 +48,9 @@ type catalog string
 func (a catalog) ID() string   { return string(a) }
 func (a catalog) Name() string { return capabilities[a.ID()].Name }
 func (a catalog) Home() string {
+	if a == "torznab" {
+		return TorznabURL()
+	}
 	if a == "searxng" {
 		return SearxURL()
 	}
@@ -59,6 +68,8 @@ func (a catalog) Search(ctx context.Context, c *Client, kw string) ([]Hit, error
 		return nil, errors.New("not_configured")
 	}
 	switch a {
+	case "torrentscsv", "torznab", "knaben", "bitsearch":
+		return a.magnets(ctx, c, kw)
 	case "releases":
 		return releases(ctx, c, kw)
 	case "japan":

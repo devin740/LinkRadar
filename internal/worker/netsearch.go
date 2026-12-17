@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/devin740/LinkRadar/internal/jobs"
 	"github.com/jackc/pgx/v5"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -17,15 +18,24 @@ import (
 
 // enabledEngines returns the search engines whose sources are enabled and not cooling down.
 func (rt *Runtime) enabledEngines(ctx context.Context) []netsearch.Engine {
-	rows, err := rt.Pool.Query(ctx, `SELECT id FROM enabled_search_sources WHERE coalesce(cooldown_until <= now(), true)`)
+	rows, err := rt.Pool.Query(ctx, `SELECT s.id,
+ coalesce((SELECT CASE WHEN count(*)>=3 THEN
+   (1.0+sum(least(12,coalesce((r.stats->>'created')::int,0)))) /
+   (4.0+sum(greatest(1,coalesce((r.stats->>'requests')::int,0))) +
+         sum(least(18000,greatest(0,(r.stats->>'took_ms')::int)))/3000.0)
+ END FROM (SELECT stats FROM crawl_runs
+    WHERE source_id=s.id AND started_at>now()-interval '24 hours' AND finished_at IS NOT NULL
+    ORDER BY started_at DESC LIMIT 20) r),0.25)::float8
+ FROM enabled_search_sources s WHERE coalesce(cooldown_until <= now(), true)`)
 	if err != nil {
 		return nil
 	}
-	on := map[string]bool{}
+	on := map[string]float64{}
 	for rows.Next() {
 		var id string
-		if rows.Scan(&id) == nil {
-			on[id] = true
+		var score float64
+		if rows.Scan(&id, &score) == nil {
+			on[id] = score
 		}
 	}
 	rows.Close()
@@ -35,10 +45,22 @@ func (rt *Runtime) enabledEngines(ctx context.Context) []netsearch.Engine {
 	}
 	var out []netsearch.Engine
 	for _, e := range all {
-		if on[netsearch.SourceID(e.ID())] && (e.ID() != "searxng" || netsearch.SearxReady()) {
+		if _, ok := on[netsearch.SourceID(e.ID())]; ok && (e.ID() != "searxng" || netsearch.SearxReady()) && (e.ID() != "torznab" || netsearch.TorznabURL() != "") {
 			out = append(out, e)
 		}
 	}
+	// Keep first-party checks and query-specific routes ahead of the
+	// external pool. Without observations the static order is retained.
+	score := func(e netsearch.Engine) float64 {
+		switch e.ID() {
+		case "origin", "swarm", "publishers":
+			return 100
+		case "ubuntu", "webtorrent", "japan":
+			return 50
+		}
+		return on[netsearch.SourceID(e.ID())]
+	}
+	sort.SliceStable(out, func(i, j int) bool { return score(out[i]) > score(out[j]) })
 	return out
 }
 
@@ -140,7 +162,7 @@ func recordEngineRun(bg context.Context, db jobs.Querier, started time.Time, rep
 	if status == "failed" {
 		// One origin cannot put all other publishers into cooldown. The
 		// fetcher applies the normal shared per-host throttle and Retry-After.
-		if rep.Engine == "origin" {
+		if rep.Engine == "origin" || rep.Engine == "publishers" {
 			_, err = db.Exec(bg, `UPDATE sources SET last_run_at=now(), last_error=$2, last_error_kind=$3, status='degraded', updated_at=now() WHERE id=$1`, src, rep.Error, zero)
 			return err
 		}

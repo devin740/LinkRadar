@@ -58,9 +58,25 @@ func EnsureDefaultAdmin(ctx context.Context, pool *pgxpool.Pool, user, password 
 	if err != nil {
 		return false, err
 	}
-	tag, err := pool.Exec(ctx, `INSERT INTO admin_users(username,password_hash,must_change_password)
- SELECT $1,$2,true WHERE NOT EXISTS(SELECT 1 FROM admin_users) ON CONFLICT DO NOTHING`, user, string(h))
-	return tag.RowsAffected() > 0, err
+	return insertFirstAdmin(ctx, pool, user, string(h), true)
+}
+
+// Serialize the empty-table check with other setup requests and CLI inserts.
+func insertFirstAdmin(ctx context.Context, pool *pgxpool.Pool, user, hash string, forceChange bool) (bool, error) {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, `LOCK TABLE admin_users IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+		return false, err
+	}
+	tag, err := tx.Exec(ctx, `INSERT INTO admin_users(username,password_hash,must_change_password)
+ SELECT $1,$2,$3 WHERE NOT EXISTS(SELECT 1 FROM admin_users) ON CONFLICT DO NOTHING`, user, hash, forceChange)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, tx.Commit(ctx)
 }
 
 const sessionCookie = "lr_admin"

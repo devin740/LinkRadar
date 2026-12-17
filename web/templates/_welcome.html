@@ -1,36 +1,29 @@
 {{define "prefFields"}}
-<div class="pref-fields">
-  <label>{{t "界面语言"}}
-    <select name="ui">
-      <option value="auto">{{t "跟随系统"}}</option>
-      {{range .Langs}}<option lang="{{.Code}}" value="{{.Code}}" {{if and $.LangSet (eq $.L .Code)}}selected{{end}}>{{.Name}}</option>{{end}}
-    </select>
-  </label>
-  <label>{{t "优先展示的资源语言"}}
-    <select name="display">
-      <option value="">{{t "跟随界面语言"}}</option>
-      {{range .ResourceLangs}}<option lang="{{.Code}}" value="{{.Code}}" {{if eq $.DisplayChoice .Code}}selected{{end}}>{{.Name}}</option>{{end}}
-    </select>
-  </label>
-</div>
+<fieldset class="language-grid">
+  <legend>{{t "界面语言"}}</legend>
+  {{range .Langs}}<label lang="{{.Code}}"><input type="radio" name="ui" value="{{.Code}}" {{if eq $.L .Code}}checked{{end}} required><span>{{.Name}}</span></label>{{end}}
+</fieldset>
+{{end}}
+{{define "welcomeBanner"}}
+    <div class="welcome-banner" aria-hidden="true">
+      <span class="brand">{{template "brandmark"}}{{.Site.Name}}</span>
+      <svg viewBox="0 0 200 86" fill="none"><g stroke="currentColor" opacity=".28"><circle cx="126" cy="48" r="21"/><circle cx="126" cy="48" r="43"/><circle cx="126" cy="48" r="66"/><circle cx="126" cy="48" r="90"/><path d="M126 0v86M22 48h178"/></g><path d="M126 48 175 0h25v48z" fill="currentColor" opacity=".13"/><path d="M126 48 175 0" stroke="currentColor" stroke-width="2"/><g fill="currentColor"><circle cx="126" cy="48" r="4"/><circle cx="151" cy="23" r="3"/><circle cx="65" cy="73" r="3"/><circle cx="91" cy="23" r="2"/></g></svg>
+    </div>
 {{end}}
 {{define "welcome"}}
 <dialog class="welcome" id="lr-welcome" aria-labelledby="welcome-title" aria-describedby="welcome-text" {{if .FirstVisit}}data-first-visit{{end}}>
   <form action="{{if .PrefCSRF}}/admin/preferences{{else}}/preferences{{end}}" method="post">
     {{if .PrefCSRF}}<input name="csrf" type="hidden" value="{{.PrefCSRF}}">{{end}}
     <input type="hidden" name="next" value="{{.Path}}">
-    <div class="welcome-banner" aria-hidden="true">
-      <span class="brand">{{template "brandmark"}}{{.Site.Name}}</span>
-      <svg viewBox="0 0 200 86" fill="none"><g stroke="currentColor" opacity=".28"><circle cx="126" cy="48" r="21"/><circle cx="126" cy="48" r="43"/><circle cx="126" cy="48" r="66"/><circle cx="126" cy="48" r="90"/><path d="M126 0v86M22 48h178"/></g><path d="M126 48 175 0h25v48z" fill="currentColor" opacity=".13"/><path d="M126 48 175 0" stroke="currentColor" stroke-width="2"/><g fill="currentColor"><circle cx="126" cy="48" r="4"/><circle cx="151" cy="23" r="3"/><circle cx="65" cy="73" r="3"/><circle cx="91" cy="23" r="2"/></g></svg>
-    </div>
+    {{template "welcomeBanner" .}}
     <div class="welcome-body">
-      <h2 id="welcome-title">{{if .FirstVisit}}{{t "欢迎使用 LinkRadar"}}{{else}}{{t "语言偏好"}}{{end}}</h2>
-      <p id="welcome-text">{{t "优先展示你熟悉的语言。其他语言的资源仍会采集，也可以在分类页按语言筛选。"}}</p>
+      <h2 id="welcome-title" lang="en">Welcome to LinkRadar</h2>
+      <p id="welcome-text" lang="en">Choose your language. Categories show all languages, with yours first.</p>
       {{template "prefFields" .}}
-      <p class="pref-note">{{if .PrefCSRF}}{{t "资源偏好将设为本机默认值。"}}{{else}}{{t "可随时在设置中调整。"}}{{end}}</p>
+      <p class="pref-note" role="status"></p>
       <div class="welcome-actions">
-        {{if .FirstVisit}}<button type="submit" name="skip" value="1" class="btn ghost">{{t "跳过"}}</button>{{else}}<button type="button" class="btn ghost" data-dismiss>{{t "取消"}}</button>{{end}}
-        <button class="btn primary" type="submit">{{if .FirstVisit}}{{t "开始使用"}}{{else}}{{t "保存"}}{{end}}</button>
+        <button type="submit" name="skip" value="1" class="btn ghost">Skip</button>
+        <button class="btn primary" type="submit">Continue</button>
       </div>
     </div>
   </form>

@@ -1,0 +1,60 @@
+{"id": "LRQ-001", "language": "zh-Hans", "feature": "简繁转换", "query": "开源笔记软件", "preferred": "開源筆記軟體使用手冊", "distractor": "開源繪圖軟體使用手冊"}
+{"id": "LRQ-002", "language": "zh-Hans", "feature": "中英别名", "query": "机器学习 数据集", "preferred": "Machine Learning Dataset Collection", "distractor": "Machine Learning Lecture Slides"}
+{"id": "LRQ-003", "language": "zh-Hans", "feature": "限定词", "query": "Ubuntu 24.04 桌面版", "preferred": "Ubuntu 24.04 Desktop amd64 ISO", "distractor": "Ubuntu 24.04 Server amd64 ISO"}
+{"id": "LRQ-004", "language": "zh-Hans", "feature": "词序", "query": "数据结构 Python 教程", "preferred": "Python 数据结构教程 第三版", "distractor": "Java 数据结构教程 第三版"}
+{"id": "LRQ-005", "language": "zh-Hant", "feature": "简繁转换", "query": "人工智慧 教材", "preferred": "人工智能教材 基础篇", "distractor": "人工智能行业新闻"}
+{"id": "LRQ-006", "language": "zh-Hant", "feature": "版本限定", "query": "Blender 4.2 繁體中文", "preferred": "Blender 4.2 繁體中文教學", "distractor": "Blender 4.1 繁體中文教學"}
+{"id": "LRQ-007", "language": "zh-Hant", "feature": "跨语言", "query": "開放資料 東京", "preferred": "東京 オープンデータ", "distractor": "京都 オープンデータ"}
+{"id": "LRQ-008", "language": "zh-Hant", "feature": "排除词", "query": "軟體 安裝 -試用", "preferred": "自由軟體 安裝指引", "distractor": "軟體 安裝 試用"}
+{"id": "LRQ-009", "language": "en", "feature": "架构限定", "query": "ripgrep windows x86_64", "preferred": "ripgrep-14.1.1-x86_64-pc-windows-msvc.zip", "distractor": "ripgrep-14.1.1-aarch64-pc-windows-msvc.zip"}
+{"id": "LRQ-010", "language": "en", "feature": "精确短语", "query": "\"Open Data\" -preview", "preferred": "Open Data Atlas", "distractor": "Open Data Atlas preview"}
+{"id": "LRQ-011", "language": "en", "feature": "拼写容错", "query": "libreoffcie linux", "preferred": "LibreOffice Linux x86_64", "distractor": "LibreOffice Windows x86_64"}
+{"id": "LRQ-012", "language": "en", "feature": "标点", "query": "C++ primer", "preferred": "C++ Primer Fifth Edition", "distractor": "C Primer Fifth Edition"}
+{"id": "LRQ-013", "language": "ja", "feature": "假名规范化", "query": "ｵｰﾌﾟﾝﾃﾞｰﾀ 東京", "preferred": "東京都 オープンデータ", "distractor": "大阪府 オープンデータ"}
+{"id": "LRQ-014", "language": "ja", "feature": "作品译名", "query": "吾輩は猫である", "preferred": "I Am a Cat — Natsume Soseki", "distractor": "Kokoro — Natsume Soseki"}
+{"id": "LRQ-015", "language": "ja", "feature": "人名读音", "query": "なつめそうせき", "preferred": "夏目漱石 作品集", "distractor": "芥川龍之介 作品集"}
+{"id": "LRQ-016", "language": "ja", "feature": "语言筛选", "query": "Blender 日本語 入門", "preferred": "Blender 日本語 入門コース", "distractor": "Blender 英語 入門コース"}
+{"id": "LRQ-017", "language": "ko", "feature": "分词", "query": "머신러닝 데이터셋", "preferred": "머신 러닝 데이터셋 모음", "distractor": "머신 러닝 동영상 강의"}
+{"id": "LRQ-018", "language": "ko", "feature": "跨语言", "query": "우분투 24.04", "preferred": "Ubuntu 24.04 Desktop", "distractor": "Ubuntu 22.04 Desktop"}
+{"id": "LRQ-019", "language": "ko", "feature": "词序", "query": "서울 교통 데이터", "preferred": "교통 데이터 서울 2024", "distractor": "교통 데이터 부산 2024"}
+{"id": "LRQ-020", "language": "ko", "feature": "排除词", "query": "파이썬 입문 -영상", "preferred": "파이썬 입문 교재", "distractor": "파이썬 입문 영상"}
+{"id": "LRQ-021", "language": "de", "feature": "复合词", "query": "Open Source Software", "preferred": "Open-Source-Software für Linux", "distractor": "Open-Source-Hardware für Linux"}
+{"id": "LRQ-022", "language": "de", "feature": "变音", "query": "Woerterbuch Deutsch", "preferred": "Wörterbuch Deutsch – Englisch", "distractor": "Wörterbuch Französisch – Englisch"}
+{"id": "LRQ-023", "language": "de", "feature": "复合词", "query": "Berlin Verkehr Daten", "preferred": "Berlin Verkehrsdaten 2023", "distractor": "Hamburg Verkehrsdaten 2023"}
+{"id": "LRQ-024", "language": "de", "feature": "排除词", "query": "Linux Handbuch -Entwurf", "preferred": "Linux Handbuch Ausgabe 2", "distractor": "Linux Handbuch Entwurf"}
+{"id": "LRQ-025", "language": "fr", "feature": "重音", "query": "donnees ouvertes paris", "preferred": "Données ouvertes de Paris", "distractor": "Données ouvertes de Lyon"}
+{"id": "LRQ-026", "language": "fr", "feature": "特殊字符", "query": "cours C#", "preferred": "Cours C# pour débutants", "distractor": "Cours C pour débutants"}
+{"id": "LRQ-027", "language": "fr", "feature": "词序", "query": "manuel python français", "preferred": "Python – manuel en français", "distractor": "Python – manuel en italien"}
+{"id": "LRQ-028", "language": "fr", "feature": "排除词", "query": "atlas europe -extrait", "preferred": "Atlas Europe complet", "distractor": "Atlas Europe extrait"}
+{"id": "LRQ-029", "language": "es", "feature": "重音", "query": "introduccion estadistica", "preferred": "Introducción a la estadística", "distractor": "Introducción a la física"}
+{"id": "LRQ-030", "language": "es", "feature": "词序", "query": "Madrid transporte datos", "preferred": "Datos de transporte Madrid", "distractor": "Datos de transporte Valencia"}
+{"id": "LRQ-031", "language": "es", "feature": "跨语言", "query": "aprendizaje automático conjunto de datos", "preferred": "Machine Learning Dataset", "distractor": "Machine Learning Tutorial"}
+{"id": "LRQ-032", "language": "es", "feature": "排除词", "query": "manual Linux -borrador", "preferred": "Manual Linux edición final", "distractor": "Manual Linux borrador"}
+{"id": "LRQ-033", "language": "it", "feature": "重音", "query": "citta aperte dati", "preferred": "Dati delle città aperte", "distractor": "Dati delle città costiere"}
+{"id": "LRQ-034", "language": "it", "feature": "词序", "query": "Python guida italiana", "preferred": "Guida italiana a Python", "distractor": "Guida italiana a Java"}
+{"id": "LRQ-035", "language": "it", "feature": "版本限定", "query": "Debian 12.5 guida", "preferred": "Guida Debian 12.5", "distractor": "Guida Debian 12.4"}
+{"id": "LRQ-036", "language": "it", "feature": "排除词", "query": "manuale Blender -anteprima", "preferred": "Manuale Blender completo", "distractor": "Manuale Blender anteprima"}
+{"id": "LRQ-037", "language": "pt-BR", "feature": "重音", "query": "programacao basica", "preferred": "Programação básica com Go", "distractor": "Programação avançada com Go"}
+{"id": "LRQ-038", "language": "pt-BR", "feature": "地名", "query": "dados abertos Sao Paulo", "preferred": "Dados abertos São Paulo", "distractor": "Dados abertos Rio de Janeiro"}
+{"id": "LRQ-039", "language": "pt-BR", "feature": "词序", "query": "Python livro portugues", "preferred": "Livro de Python em português", "distractor": "Livro de Python em inglês"}
+{"id": "LRQ-040", "language": "pt-BR", "feature": "排除词", "query": "curso Linux -amostra", "preferred": "Curso Linux completo", "distractor": "Curso Linux amostra"}
+{"id": "LRQ-041", "language": "ru", "feature": "俄语词形", "query": "открытые данные Москвы", "preferred": "Москва — открытые данные", "distractor": "Казань — открытые данные"}
+{"id": "LRQ-042", "language": "ru", "feature": "俄语字母", "query": "учебник для ученого", "preferred": "Учебник для учёного", "distractor": "Учебник для школьника"}
+{"id": "LRQ-043", "language": "ru", "feature": "跨语言", "query": "машинное обучение набор данных", "preferred": "Machine Learning Dataset", "distractor": "Machine Learning Podcast"}
+{"id": "LRQ-044", "language": "ru", "feature": "排除词", "query": "руководство Linux -демо", "preferred": "Руководство Linux полное", "distractor": "Руководство Linux демо"}
+{"id": "LRQ-045", "language": "th", "feature": "分词", "query": "ข้อมูลเปิด กรุงเทพ", "preferred": "ชุดข้อมูลเปิดกรุงเทพมหานคร", "distractor": "ชุดข้อมูลเปิดเชียงใหม่"}
+{"id": "LRQ-046", "language": "th", "feature": "词序", "query": "คู่มือ Linux ภาษาไทย", "preferred": "Linux คู่มือภาษาไทย", "distractor": "Linux คู่มือภาษาอังกฤษ"}
+{"id": "LRQ-047", "language": "th", "feature": "版本限定", "query": "คู่มือ Blender 4.2", "preferred": "คู่มือ Blender 4.2 ภาษาไทย", "distractor": "คู่มือ Blender 4.1 ภาษาไทย"}
+{"id": "LRQ-048", "language": "th", "feature": "排除词", "query": "สอน Python -ตัวอย่าง", "preferred": "สอน Python เบื้องต้น", "distractor": "สอน Python ตัวอย่าง"}
+{"id": "LRQ-049", "language": "en", "feature": "架构别名", "query": "debian arm64", "preferred": "debian-linux-aarch64.iso", "distractor": "debian-linux-amd64.iso"}
+{"id": "LRQ-050", "language": "zh-Hans", "feature": "系统架构", "query": "ffmpeg macOS 苹果芯片", "preferred": "ffmpeg-darwin-arm64.zip", "distractor": "ffmpeg-darwin-x86_64.zip"}
+{"id": "LRQ-051", "language": "en", "feature": "版本边界", "query": "toolkit 1.2", "preferred": "toolkit-v1.2-linux.tar.gz", "distractor": "toolkit-v1.20-linux.tar.gz"}
+{"id": "LRQ-052", "language": "en", "feature": "文件名", "query": "debian 12.5 netinst amd64", "preferred": "debian-12.5-amd64-netinst.iso", "distractor": "debian-12.5-arm64-netinst.iso"}
+{"id": "LRQ-053", "language": "en", "feature": "后缀限定", "query": "climate observations csv", "preferred": "climate_observations_2024.csv", "distractor": "climate_observations_2024.pdf"}
+{"id": "LRQ-054", "language": "zh-Hans", "feature": "多词组合", "query": "离线地图 日本", "preferred": "日本离线地图 2025", "distractor": "韩国离线地图 2025"}
+{"id": "LRQ-055", "language": "en", "feature": "精确短语", "query": "\"open science\" guide", "preferred": "The Open Science Guide", "distractor": "The Open Source Science Guide"}
+{"id": "LRQ-056", "language": "ja", "feature": "作品异体", "query": "わがはいはねこである", "preferred": "吾輩は猫である", "distractor": "坊っちゃん"}
+{"id": "LRQ-057", "language": "zh-Hans", "feature": "标点", "query": ".NET 8.0 SDK", "preferred": ".NET 8.0 SDK Linux", "distractor": ".NET 8.0 Runtime Linux"}
+{"id": "LRQ-058", "language": "en", "feature": "语义角色", "query": "Blender source code", "preferred": "Blender Source Code Archive", "distractor": "Blender Beginner Video Course"}
+{"id": "LRQ-059", "language": "ru", "feature": "跨文字", "query": "Линукс для начинающих", "preferred": "Linux для начинающих", "distractor": "Linux для специалистов"}
+{"id": "LRQ-060", "language": "en", "feature": "版次", "query": "atlas 2024 edition", "preferred": "Atlas 2024 Edition", "distractor": "Atlas 2023 Edition"}

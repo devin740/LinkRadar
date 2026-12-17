@@ -1,0 +1,22 @@
+2026年 12月 17日 星期四 14:01:01 UTC
+BEGIN
+SET
+SET
+0042_metadata_partitions
+native-dht|t|60|12|4|50
+webcrawl|t|60|3000|0|15
+netsearch|t|900|1|0|60
+search-origin|t|86400|1|0|30
+ref|meta-cask|7942|7942
+ref|meta-crossref|2131|2131
+ref|meta-datacite|1000|1000
+ref|meta-formula|8789|8789
+ref|meta-gutenberg|79769|79769
+ref|meta-openalex|200|200
+ref|meta-pypi|500|500
+ref|meta-softportal|30|30
+ref|meta-tvmaze|1208|1208
+workers|webcrawl|218|590111|75657|101990|366541
+workers|native-dht|48|620|||0
+searchable|f|t|236232|75708|0
+COMMIT

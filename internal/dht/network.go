@@ -281,6 +281,16 @@ func (c *client) peerBatch(ctx context.Context, tasks []pending) map[string][]ne
 func (c *client) lookup(ctx context.Context, tasks []pending, ready func(pending, []netip.AddrPort)) map[string][]netip.AddrPort {
 	peers := map[string][]netip.AddrPort{}
 	byHash := map[string]pending{}
+	delivered := map[string]bool{}
+	deliver := func(key string) {
+		if len(peers[key]) == 0 || delivered[key] {
+			return
+		}
+		delivered[key] = true
+		if ready != nil {
+			ready(byHash[key], peers[key])
+		}
+	}
 	asked := map[string]map[netip.Addr]bool{}
 	for _, t := range tasks {
 		byHash[t.Hash] = t
@@ -289,7 +299,10 @@ func (c *client) lookup(ctx context.Context, tasks []pending, ready func(pending
 	for hop := 0; hop < 4 && c.remaining() > 0 && ctx.Err() == nil; hop++ {
 		var batch []query
 		for _, t := range tasks {
-			if len(peers[t.Hash]) > 0 || (hop > 0 && t.Attempts == 0 && c.allow(t.From)) {
+			// Try the sampler directly. Defer alternatives to the retry lane.
+			// Limit their retry to four datagrams. A targeted local hash lookup
+			// has no sampler and retains the full traversal depth.
+			if len(peers[t.Hash]) > 0 || (hop > 0 && (t.Attempts == 0 || hop > 1) && c.allow(t.From)) {
 				continue
 			}
 			visited := asked[t.Hash]
@@ -300,8 +313,13 @@ func (c *client) lookup(ctx context.Context, tasks []pending, ready func(pending
 				batch = append(batch, query{t.From, target})
 				continue
 			}
+			fanout := 3
+			if t.Attempts > 0 && c.allow(t.From) {
+				fanout = 2
+				visited[t.From.Addr()] = true
+			}
 			nodes := c.closest(target, visited)
-			for _, n := range nodes[:min(len(nodes), 3)] {
+			for _, n := range nodes[:min(len(nodes), fanout)] {
 				visited[n.addr.Addr()] = true
 				batch = append(batch, query{n.addr, target})
 			}
@@ -311,7 +329,7 @@ func (c *client) lookup(ctx context.Context, tasks []pending, ready func(pending
 		}
 		c.pump(ctx, "get_peers", batch, func(ans answer) {
 			key := hex.EncodeToString([]byte(ans.target))
-			if len(peers[key]) > 0 {
+			if delivered[key] {
 				return
 			}
 			values, _ := ans.r["values"].([]any)
@@ -336,16 +354,18 @@ func (c *client) lookup(ctx context.Context, tasks []pending, ready func(pending
 					c.stats.Peers++
 				}
 			}
-			if len(peers[key]) > 0 {
-				t := byHash[key]
-				if t.From == ans.addr {
-					c.stats.SamplerHits++
-				}
-				if ready != nil {
-					ready(t, peers[key])
-				}
+			// One slow or stale peer should not discard alternative answers
+			// already in flight for this hash. Deliver only one immutable set.
+			if len(peers[key]) > 0 && byHash[key].From == ans.addr {
+				c.stats.SamplerHits++
+			}
+			if len(peers[key]) >= 4 || len(asked[key]) == 1 {
+				deliver(key)
 			}
 		})
+		for _, t := range tasks {
+			deliver(t.Hash)
+		}
 	}
 	return peers
 }

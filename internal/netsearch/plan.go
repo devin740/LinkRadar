@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/devin740/LinkRadar/internal/crawler"
 	"github.com/devin740/LinkRadar/internal/textsearch"
 )
 
@@ -37,6 +38,8 @@ var aliases = [][]Variant{
 	{{"软件", "zh"}, {"軟體", "zh"}, {"software", "en"}},
 	{{"有声书", "zh"}, {"有聲書", "zh"}, {"audiobooks", "en"}},
 }
+var numberedName = regexp.MustCompile(`(?i)^([a-z]{2,20})[-_. ]?([0-9]{1,4})$`)
+var latinWord = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._+-]*$`)
 var arch = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(x86[_-]64|amd64|x64|aarch64|arm64|armv7|i[3-6]86|x86)(?:$|[^a-z0-9])`)
 var osName = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(windows|win64|win32|linux|darwin|macos|osx|android)(?:$|[^a-z0-9])`)
 var version = regexp.MustCompile(`(?i)\bv?([0-9]{1,4}(?:\.[0-9]+){1,3})\b`)
@@ -62,7 +65,7 @@ func qualifier(re *regexp.Regexp, s string) string {
 func NewPlan(q, ui, preferred, cat, platform string) Plan {
 	f := textsearch.ParseFilters(q)
 	p := Plan{Version: 1, Keywords: f.Keywords, Phrases: f.Phrases, Exclude: f.Exclude, Category: cat, Platform: platform, Preference: preferred, Language: textsearch.PreferredLanguage(f.Keywords, ui)}
-	if p.Language == "" {
+	if p.Language == "" || (latinWord.MatchString(f.Keywords) && slices.Contains([]string{"zh", "ja", "ko", "ru", "th"}, p.Language)) {
 		p.Language = "en"
 	}
 	key := strings.ReplaceAll(textsearch.Normalize(f.Keywords), " ", "")
@@ -89,6 +92,15 @@ func NewPlan(q, ui, preferred, cat, platform string) Plan {
 	p.Variants = []Variant{{f.Keywords, p.Language}}
 	if len(f.Phrases) == 0 {
 		p.Variants = append(p.Variants, extra...)
+		// Catalogs tokenize release names differently. Keep the actual
+		// submitted form first, and never split an exact phrase.
+		if m := numberedName.FindStringSubmatch(f.Keywords); m != nil {
+			alt := m[1] + " " + m[2]
+			if alt == f.Keywords {
+				alt = m[1] + m[2]
+			}
+			p.Variants = append(p.Variants, Variant{alt, p.Language})
+		}
 	}
 	if p.Category == "" {
 		switch {
@@ -105,7 +117,7 @@ func NewPlan(q, ui, preferred, cat, platform string) Plan {
 	return p
 }
 
-// Route returns ordered waves. An engine must be enabled at submission and
+// Route prioritizes engine families. An engine must be enabled at submission and
 // dispatch. A retry cannot expand the snapshot or change the query.
 func (p Plan) Route(engines []Engine) (first, more []Engine) {
 	var backup []Engine
@@ -115,6 +127,18 @@ func (p Plan) Route(engines []Engine) (first, more []Engine) {
 		}
 		k := textsearch.Normalize(p.Keywords)
 		switch e.ID() {
+		case "torznab", "torrentscsv", "knaben", "bitsearch":
+			if p.Sources == nil || p.Platform != "" && p.Platform != "magnet" {
+				continue
+			}
+		case "publishers":
+			if len(crawler.ReleasePages(k)) == 0 {
+				continue
+			}
+		case "swarm":
+			if p.Sources == nil {
+				continue
+			}
 		case "ubuntu":
 			if !strings.Contains(k, "ubuntu") {
 				continue
@@ -149,7 +173,22 @@ func (p Plan) Route(engines []Engine) (first, more []Engine) {
 	}
 	first = append(first, backup...)
 	n := min(4, len(first))
+	if p.Sources != nil {
+		// The snapshot is the administrator-authorized, interactive set.
+		return first[:n], first[n:min(12, len(first))]
+	}
 	return first[:n], first[n:min(9, len(first))]
+}
+
+// MatchesTitle checks a catalog title after a link has been deduplicated.
+func (p Plan) MatchesTitle(title string) bool {
+	h := Hit{Title: title, Reference: true}
+	for _, v := range p.Variants {
+		if eligible(p, v.Text, h) && fits(v.Text, title) {
+			return true
+		}
+	}
+	return false
 }
 
 func (p Plan) Accept(title string) bool {
@@ -180,7 +219,7 @@ func fits(kw, file string) bool {
 func (p Plan) ForEngine(id string) []Variant {
 	var out []Variant
 	for i, v := range p.Variants {
-		if i == 0 || id == "origin" || id == "archive" || id == "searxng" || (id == "japan" && v.Language == "ja") || (id == "releases" && v.Language == "en") || (!International(id) && v.Language == "zh") {
+		if i == 0 || (v.Language == p.Language && numberedName.MatchString(p.Keywords) && id != "publishers" && id != "swarm") || id == "origin" || id == "archive" || id == "searxng" || (id == "japan" && v.Language == "ja") || (id == "releases" && v.Language == "en") || (!International(id) && v.Language == "zh") {
 			out = append(out, v)
 		}
 	}

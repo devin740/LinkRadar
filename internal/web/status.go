@@ -1,7 +1,6 @@
 package web
 
 import (
-	"context"
 	"encoding/xml"
 	"fmt"
 	"github.com/devin740/LinkRadar/internal/i18n"
@@ -97,27 +96,6 @@ func (s *Server) handleStatusAPI(w http.ResponseWriter, r *http.Request) {
 		"crawl_queue": o.CrawlQueue, "pages_day": o.PagesDay, "pages_hour": o.PagesHour,
 		"workers_alive": o.WorkersAlive, "sources": srcs, "hourly": o.Hourly,
 	})
-}
-
-// ---------------- search statistics ----------------
-
-// hotSearches: most searched terms of the last 7 days that returned results.
-func (s *Server) hotSearchesDB(ctx context.Context, n int) []string {
-	if !s.st(ctx).ShowHotSearches {
-		return nil
-	}
-	rows, err := s.Pool.Query(ctx, `SELECT keyword FROM recent_hot ORDER BY uses DESC,last_seen DESC LIMIT $1`, n)
-	if err != nil {
-		return nil
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var k string
-		_ = rows.Scan(&k)
-		out = append(out, k)
-	}
-	return out
 }
 
 // ---------------- RSS / sitemap / robots ----------------

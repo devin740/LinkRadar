@@ -17,12 +17,14 @@
     <label class="sr" for="bq">{{t "搜索"}}</label>
     {{template "icon-search"}}
     <input id="bq" type="search" name="q" placeholder="{{t "输入片名、软件名、课程名…"}}" maxlength="4096" required autocomplete="off">
-    <button type="submit" class="primary">{{t "搜索"}}</button>
+    <select class="search-scope" name="scope" aria-label="{{t "搜索范围"}}">
+ <option value="online">{{t "联网搜索"}}</option>
+ <option value="hybrid" {{if .HybridDefault}}selected{{end}}>{{t "综合搜索"}}</option>
+ <option value="library" >{{t "本机收录库"}}</option>
+ <option value="dht" >{{t "本机 DHT 索引"}}</option>
+ </select>
+ <button type="submit" class="primary">{{t "搜索"}}</button>
   </form>
-  {{template "indexSearch" $}}
-  {{template "contentLanguage" $.ContentLanguage}}
-  {{if .OnlineSearch}}<p class="search-hint"><span class="hint-live" aria-hidden="true"></span>{{t "联网搜索会复查公开原页。只有管理员授权的外部搜索服务会收到关键词。"}}</p>{{end}}
-  {{if .Hot}}<div class="hot"><span class="faint">{{t "热门搜索"}}</span>{{range .Hot}}<form action="/search" method="post"><input type="hidden" name="request_id" value="{{intent}}"><button class="chip" name="q" value="{{.}}">{{.}}</button></form>{{end}}</div>{{end}}
 </section>
 
 

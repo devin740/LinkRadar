@@ -15,7 +15,9 @@ import (
 	"github.com/devin740/LinkRadar/internal/linkid"
 )
 
-type NativeDHT struct{}
+type NativeDHT struct {
+	Network func(context.Context, dht.Options, *dht.Cursor) ([]dht.Metadata, dht.Stats, error)
+}
 
 func NativeDHTEnabled() bool {
 	v, _ := strconv.ParseBool(os.Getenv("LR_NATIVE_DHT"))
@@ -24,7 +26,7 @@ func NativeDHTEnabled() bool {
 
 func (*NativeDHT) Capabilities() []string { return []string{CapLatest} }
 
-func (*NativeDHT) Discover(ctx context.Context, env *Env, mode string, raw json.RawMessage) (*Result, error) {
+func (a *NativeDHT) Discover(ctx context.Context, env *Env, mode string, raw json.RawMessage) (*Result, error) {
 	if !NativeDHTEnabled() || mode != "incremental" {
 		return nil, errors.New("native DHT is disabled or unsupported mode")
 	}
@@ -35,7 +37,11 @@ func (*NativeDHT) Discover(ctx context.Context, env *Env, mode string, raw json.
 		}
 	}
 	src := env.Source
-	items, stat, err := dht.Crawl(ctx, dht.Options{
+	run := a.Network
+	if run == nil {
+		run = dht.Crawl
+	}
+	items, stat, err := run(ctx, dht.Options{
 		Bootstrap: os.Getenv("LR_DHT_BOOTSTRAP"), Samples: src.PageBudget, Lookups: src.ItemBudget, Timeout: src.Timeout(), Spacing: src.RequestInterval(),
 		KnownBatch: env.KnownHashes,
 		Known: func(ctx context.Context, h string) bool {
@@ -49,7 +55,7 @@ func (*NativeDHT) Discover(ctx context.Context, env *Env, mode string, raw json.
 	if err != nil {
 		return nil, err
 	}
-	res := &Result{Stats: Stats{Requests: stat.Queries + stat.Connections, ListPages: stat.Samples, ListItems: stat.Hashes,
+	res := &Result{Stats: Stats{DHT: &stat, Requests: stat.Queries + stat.Connections, ListPages: stat.Samples, ListItems: stat.Hashes,
 		Skipped: stat.Known, NewItems: stat.Lookups, DetailPages: stat.Connections, DetailErrors: stat.Connections - stat.Verified,
 		Candidates: len(items), Links: len(items)}}
 	res.Notes = []string{fmt.Sprintf("DHT UDP=%d/%d replies=%d samples=%d hashes=%d queued=%d lookups=%d peers=%d connections=%d verified=%d with_peers=%d known=%d expired=%d reused=%d sampler_hits=%d udp_timeouts=%d tcp_timeouts=%d io_errors=%d invalid_meta=%d", stat.Datagrams, stat.Queries, stat.Replies, stat.Samples, stat.Hashes, len(cur.Queue), stat.Lookups, stat.Peers, stat.Connections, stat.Verified, stat.WithPeers, stat.Known, stat.Expired, stat.Reused, stat.SamplerHits, stat.Timeouts, stat.TCPTimeouts, stat.IOErrors, stat.InvalidMetadata)}
@@ -70,13 +76,18 @@ func (*NativeDHT) Discover(ctx context.Context, env *Env, mode string, raw json.
 	return res, err
 }
 
+// VerifiedTorrent converts a hash-checked BEP 9 response for live search.
+func VerifiedTorrent(t dht.Metadata) ingest.Candidate {
+	return nativeCandidate("native-dht", t, time.Now().UTC())
+}
+
 func nativeCandidate(id string, t dht.Metadata, now time.Time) ingest.Candidate {
 	m := linkid.MagnetInfo{BTIH: t.Hash, DisplayName: t.Name}
 	var langs []ingest.LanguageEvidence
 	for _, code := range t.SubtitleLanguages {
 		langs = append(langs, ingest.LanguageEvidence{Aspect: "subtitle", Language: code, Source: "subtitle_filename", Confidence: 70})
 	}
-	return ingest.Candidate{VerifiedProfile: t.Profile, SourceID: id, ItemKey: "btih:" + t.Hash, PageURL: "dht:" + t.Hash, Title: t.Name, UpdateExisting: true,
+	return ingest.Candidate{VerifiedNames: t.ExtraNames, VerifiedProfile: t.Profile, SourceID: id, ItemKey: "btih:" + t.Hash, PageURL: "dht:" + t.Hash, Title: t.Name, UpdateExisting: true,
 		Meta:  ingest.Meta{Languages: langs, Upstream: "native-dht", Size: t.Size, FilesCount: t.FileCount, FilesStatus: t.Status, Files: t.Files, MetadataFetchedAt: &now},
 		Links: []ingest.CandidateLink{{URI: m.Canonical() + "&xl=" + strconv.FormatInt(t.Size, 10), Evidence: "dht_verified_info"}}}
 }

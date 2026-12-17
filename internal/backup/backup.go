@@ -82,7 +82,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, databaseURL, tag string) (Info
 	tmp := final + ".tmp"
 	cctx, cancel := context.WithTimeout(ctx, 2*time.Hour)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, bin, "--format=custom", "--no-owner", "--compress=6", "--file="+tmp, "--dbname="+databaseURL)
+	cmd := exec.CommandContext(cctx, bin, "--format=custom", "--no-owner", "--no-privileges", "--exclude-table-data=public.sessions", "--compress=6", "--file="+tmp, "--dbname="+databaseURL)
 	cmd.Env = env
 	out, err := cmd.CombinedOutput()
 	if err != nil {

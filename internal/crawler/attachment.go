@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -26,7 +27,11 @@ func (c *Crawler) attachmentProbe(ctx context.Context, interval time.Duration, s
 			return nil
 		}
 		st.requests.Add(1)
-		resp, err := c.Fetch.PublicOnly().Do(ctx, u.String(), fetch.Options{AllowedHosts: []string{u.Hostname()}, NoRedirect: true, Timeout: 6 * time.Second, MaxWait: 5 * time.Second, RequestInterval: max(rules.CrawlDelay, interval), MaxBytes: 4096, Header: http.Header{"Range": {"bytes=0-1023"}}})
+		header := http.Header{"Range": {"bytes=0-1023"}}
+		if strings.HasSuffix(u.Path, ".zim.magnet") {
+			header = nil
+		} // validate the complete URI, bounded to 4 KiB
+		resp, err := c.Fetch.PublicOnly().Do(ctx, u.String(), fetch.Options{AllowedHosts: []string{u.Hostname()}, NoRedirect: true, Timeout: 6 * time.Second, MaxWait: 5 * time.Second, RequestInterval: max(rules.CrawlDelay, interval), MaxBytes: 4096, Header: header})
 		if err != nil {
 			return nil
 		}

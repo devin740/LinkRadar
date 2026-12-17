@@ -28,14 +28,12 @@ func (d *signals) observe(now time.Time, host string, err error, proxy bool) str
 		d.first = time.Time{}
 		return d.state
 	}
-	if proxy {
+	// A failed IPv6 route or a single blocked domain is not an outage.
+	// Any completed HTTP exchange proves this round had connectivity.
+	if proxy || d.state == "online" || host == "" {
 		return d.state
 	}
-	if errors.Is(err, syscall.ENETUNREACH) {
-		d.state = "offline"
-		return d.state
-	}
-	if errors.Is(err, syscall.EHOSTUNREACH) {
+	if errors.Is(err, syscall.ENETUNREACH) || errors.Is(err, syscall.EHOSTUNREACH) {
 		if base, e := publicsuffix.EffectiveTLDPlusOne(host); e == nil {
 			host = base
 		}
@@ -98,7 +96,14 @@ func (rt *Runtime) MonitorExit(ctx context.Context) {
 			for _, e := range rt.enabledEngines(pctx) {
 				home := e.Home()
 				if e.ID() == "origin" {
-					home = netsearch.OriginProbe(pctx, rt.Pool)
+					for _, page := range netsearch.OriginProbes(pctx, rt.Pool) {
+						if i >= 2 || state == "online" {
+							break
+						}
+						i++
+						_, _ = rt.Fetch.PublicOnly().Do(pctx, page, fetch.Options{Method: "HEAD", NoRedirect: true, RequestInterval: time.Second, MaxWait: time.Second})
+					}
+					continue
 				}
 				if home == "" {
 					continue
@@ -107,11 +112,7 @@ func (rt *Runtime) MonitorExit(ctx context.Context) {
 					break
 				}
 				i++
-				if e.ID() == "origin" {
-					_, _ = rt.Fetch.PublicOnly().Do(pctx, home, fetch.Options{Method: "HEAD", NoRedirect: true, RequestInterval: time.Second, MaxWait: time.Second})
-				} else {
-					_, _ = rt.Search.Do(pctx, "HEAD", home, nil, nil)
-				}
+				_, _ = rt.Search.Do(pctx, "HEAD", home, nil, nil)
 			}
 		}
 		cancel()

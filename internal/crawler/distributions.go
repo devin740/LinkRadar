@@ -7,6 +7,7 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/devin740/LinkRadar/internal/linkid"
+	"golang.org/x/text/language"
 )
 
 // Some open data and software catalogues expose the actual files only in
@@ -16,13 +17,13 @@ func addDistributions(found []linkid.Found, base *url.URL, doc *goquery.Document
 	if scripts.Length() == 0 || base == nil {
 		return found
 	}
-	seen := make(map[string]bool, len(found))
-	for _, f := range found {
-		seen[f.Link.Provider+"|"+f.Link.Identity] = true
+	seen := make(map[string]int, len(found))
+	for i, f := range found {
+		seen[f.Link.Provider+"|"+f.Link.Identity] = i
 	}
 	budget, nodes, added := 512<<10, 0, 0
-	var visit func(any, string, int)
-	visit = func(v any, title string, depth int) {
+	var visit func(any, string, string, int)
+	visit = func(v any, title, code string, depth int) {
 		nodes++
 		if depth > 8 || nodes > 512 || added >= 60 {
 			return
@@ -33,9 +34,18 @@ func addDistributions(found []linkid.Found, base *url.URL, doc *goquery.Document
 				if nodes >= 512 || added >= 60 {
 					break
 				}
-				visit(entry, title, depth+1)
+				visit(entry, title, code, depth+1)
 			}
 		case map[string]any:
+			if tag, ok := x["inLanguage"].(string); ok {
+				code = ""
+				if parsed, err := language.Parse(tag); err == nil {
+					base, _, _ := parsed.Raw()
+					if b := base.String(); len(b) == 2 {
+						code = b
+					}
+				}
+			}
 			if name, ok := x["name"].(string); ok && strings.TrimSpace(name) != "" && len(name) <= 600 {
 				title = squash(name)
 			}
@@ -46,12 +56,12 @@ func addDistributions(found []linkid.Found, base *url.URL, doc *goquery.Document
 					continue
 				}
 				u, err := base.Parse(raw)
-				if err != nil || u.User != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
+				if err != nil || u.User != nil || (u.Scheme != "magnet" && (u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http"))) {
 					continue
 				}
 				evidence := "jsonld_distribution"
 				l, err := linkid.Parse(u.String())
-				if err != nil && len(probes) > 0 {
+				if err != nil && u.Scheme != "magnet" && len(probes) > 0 {
 					if att, ok := verifiedAttachment(base, u, title, probes[0]); ok {
 						l, err = att, nil
 						evidence = "verified_distribution"
@@ -61,16 +71,23 @@ func addDistributions(found []linkid.Found, base *url.URL, doc *goquery.Document
 					continue
 				}
 				id := l.Provider + "|" + l.Identity
-				if seen[id] {
+				if i, ok := seen[id]; ok {
+					if code != "" && found[i].ResourceLanguage == "" {
+						found[i].ResourceLanguage = code
+					}
 					continue
 				}
-				seen[id] = true
+				seen[id] = len(found)
 				added++
-				found = append(found, linkid.Found{Link: l, Row: -added, RowTitle: title, Label: title, Evidence: evidence})
+				found = append(found, linkid.Found{Link: l, ResourceLanguage: code, Row: -added, RowTitle: title, Label: title, Evidence: evidence})
 			}
 			for _, key := range []string{"@graph", "mainEntity", "distribution", "encoding", "associatedMedia", "hasPart", "itemListElement", "item"} {
 				if child, ok := x[key]; ok {
-					visit(child, title, depth+1)
+					if key == "distribution" || key == "encoding" {
+						visit(child, title, code, depth+1)
+					} else {
+						visit(child, title, "", depth+1)
+					}
 				}
 			}
 		}
@@ -86,7 +103,7 @@ func addDistributions(found []linkid.Found, base *url.URL, doc *goquery.Document
 		}
 		var root any
 		if json.Unmarshal([]byte(raw), &root) == nil {
-			visit(root, "", 0)
+			visit(root, "", "", 0)
 		}
 		return true
 	})

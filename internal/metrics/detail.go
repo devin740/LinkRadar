@@ -129,6 +129,6 @@ func (c *Collector) Detail(ctx context.Context) *Detail {
 	return d
 }
 
-var tableNames = map[string]string{"resources": "资源", "resource_links": "链接", "link_occurrences": "出现记录", "crawl_frontier": "爬取队列",
+var tableNames = map[string]string{"repos": "开源项目", "resources": "资源", "resource_links": "链接", "link_occurrences": "出现记录", "crawl_frontier": "爬取队列",
 	"sites": "网站", "site_links": "网站关系", "classifications": "分类记录", "check_records": "检查记录", "jobs": "任务", "crawl_runs": "运行记录",
 	"events": "事件", "raw_samples": "原始样本", "source_items": "来源条目", "staged_items": "暂存区", "search_tasks": "搜索任务", "robots_cache": "robots 缓存"}

@@ -1,0 +1,35 @@
+region	run	adapter	status	documents	matched	kind	reason
+jp	1	meta-arxiv	ok	35	35	reference	—
+jp	1	meta-commons	ok	50	50	reference	—
+jp	1	meta-crates	ok	50	50	reference	—
+jp	1	meta-fdroid	error	0	0	reference	unrecognized or incomplete metadata feed
+jp	1	meta-fossbt	error	0	0	reference	unrecognized or incomplete metadata feed
+jp	1	meta-gitlab	ok	50	50	reference	—
+jp	1	meta-npm	ok	1	1	reference	—
+jp	1	meta-openlib	ok	50	50	reference	—
+jp	1	meta-pub	ok	100	100	reference	—
+jp	1	meta-ruby	ok	46	46	reference	—
+jp	1	meta-winget	ok	50	50	reference	—
+jp	1	meta-zen	ok	25	25	reference	—
+jp	2	meta-crossref	ok	227	227	reference	—
+jp	2	meta-datacite	ok	200	200	reference	—
+jp	2	meta-fdroid	ok	20	20	reference	—
+jp	2	meta-fig	ok	16	16	reference	—
+jp	2	meta-fossbt	ok	3	3	reference	—
+jp	2	meta-kiwix	ok	100	100	reference	—
+jp	2	meta-openalex	ok	100	100	reference	—
+jp	2	meta-pypi	ok	100	100	reference	—
+jp	2	meta-softportal	ok	30	30	reference	—
+jp	2	meta-tvmaze	ok	240	240	reference	—
+jp	3	meta-academic	ok	50	50	magnet	—
+jp	3	meta-mods	ok	50	50	reference	—
+jp	3	meta-openlib	ok	50	50	reference	—
+cn	1	meta-arxiv	error	0	0	reference	timeout
+cn	1	meta-commons	error	0	0	reference	timeout
+cn	1	meta-crates	ok	50	50	reference	—
+cn	1	meta-fossbt	ok	3	3	reference	—
+cn	1	meta-gitlab	ok	50	50	reference	—
+cn	1	meta-openlib	error	0	0	reference	network_error
+cn	1	meta-pypi	ok	100	100	reference	—
+cn	1	meta-softportal	ok	30	30	reference	—
+cn	1	meta-zen	error	0	0	reference	timeout

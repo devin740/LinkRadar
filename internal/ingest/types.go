@@ -13,6 +13,7 @@ import (
 // Candidate is one source item (typically one detail page) with its links.
 // All text fields are untrusted data and are stored/rendered as plain text only.
 type Candidate struct {
+	VerifiedNames   []string              `json:"-"`
 	VerifiedProfile *classify.FileProfile `json:"-"`
 	HarvestEngine   string                `json:"-"`
 	HarvestLanguage string                `json:"-"`
@@ -42,6 +43,7 @@ type CandidateLink struct {
 
 // Meta holds optional facts. Zero values mean "unknown" and are displayed as 未知.
 type Meta struct {
+	ExtraNames    []string              `json:"extra_names,omitempty"`
 	Profile       *classify.FileProfile `json:"file_profile,omitempty"`
 	TitleLanguage string                `json:"title_language,omitempty"`
 	Languages     []LanguageEvidence    `json:"languages,omitempty"`

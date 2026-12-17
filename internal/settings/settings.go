@@ -15,9 +15,13 @@ import (
 	"github.com/devin740/LinkRadar/internal/config"
 )
 
+// PageSizes is shared by the catalog, search, and instance defaults.
+var PageSizes = []int{24, 32, 48, 60, 80, 100, 120, 144, 180, 200}
+
 type Settings struct {
-	ResourceLanguage string `json:"resource_language"`
-	Guided           bool   `json:"guided"`
+	CollectionLanguage string `json:"collection_language,omitempty"`
+	ResourceLanguage   string `json:"resource_language"`
+	Guided             bool   `json:"guided"`
 	// 站点
 	SiteName        string `json:"site_name"`
 	Tagline         string `json:"tagline"`
@@ -46,6 +50,7 @@ type Settings struct {
 	BackupIntervalHours int  `json:"backup_interval_hours"`
 	BackupKeep          int  `json:"backup_keep"`
 	// 在线补充搜索
+	HybridDefault         bool `json:"hybrid_default"`
 	OnlineSearchEnabled   bool `json:"online_search_enabled"`
 	OnlineSearchPerMinute int  `json:"online_search_per_minute"`
 	LocalSearchPerMinute  int  `json:"local_search_per_minute"`
@@ -102,7 +107,14 @@ func (s *Settings) Normalize(def Settings) {
 	if s.Logo != "" && !strings.HasPrefix(s.Logo, "/static/") {
 		s.Logo = ""
 	}
-	s.PageSize = clamp(s.PageSize, 12, 60, def.PageSize)
+	// Round legacy defaults down to a supported size.
+	n := clamp(s.PageSize, 24, 200, def.PageSize)
+	for _, size := range PageSizes {
+		if size > n {
+			break
+		}
+		s.PageSize = size
+	}
 	s.OnlineSearchPerMinute = clamp(s.OnlineSearchPerMinute, 1, 60, def.OnlineSearchPerMinute)
 	s.LocalSearchPerMinute = clamp(s.LocalSearchPerMinute, 10, 1000, def.LocalSearchPerMinute)
 	s.SearchBudgetSeconds = clamp(s.SearchBudgetSeconds, 20, 300, def.SearchBudgetSeconds)

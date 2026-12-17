@@ -180,7 +180,7 @@ func (s *Server) sysSummary(ctx context.Context) SysSummary {
 		st = sysstat.Read()
 	}
 	sum.Known = st.MemTotal > 0
-	sum.CPUPct, sum.MemPct, sum.DiskPct = st.CPUOrLoadPct(), st.MemUsedPct(), st.DiskUsedPct()
+	sum.CPUPct, sum.MemPct, sum.DiskPct = st.CPUPct, st.MemUsedPct(), st.DiskUsedPct()
 	sum.MemUsed, sum.MemTotal, sum.DiskFree, sum.DiskTotal = st.MemUsed(), st.MemTotal, st.DiskFree, st.DiskTotal
 	sum.NetRx, sum.NetTx, sum.Uptime, sum.Load1, sum.CPUs = st.NetRxRate, st.NetTxRate, st.Uptime, st.Load[0], st.CPUs
 	_ = s.Pool.QueryRow(ctx, `SELECT pg_database_size(current_database())`).Scan(&sum.DBSize)

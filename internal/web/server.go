@@ -78,13 +78,12 @@ func New(pool *pgxpool.Pool, cfg *config.Config) (*Server, error) {
 var funcs = template.FuncMap{
 	"intent": func() string { return randomHex(16) },
 	"number": number, "shortNum": shortNum,
-	"perOptions":        perOptions,
-	"resourceLanguages": func() []resourceLang { return resourceLangs },
-	"languageColor":     languageColor,
-	"size":              humanSize,
-	"ago":               ago,
-	"date":              func(t any) string { return fmtTime(t, "2006-01-02") },
-	"datetime":          func(t any) string { return fmtTime(t, "2006-01-02 15:04") },
+	"perOptions":    perOptions,
+	"languageColor": languageColor,
+	"size":          humanSize,
+	"ago":           ago,
+	"date":          func(t any) string { return fmtTime(t, "2006-01-02") },
+	"datetime":      func(t any) string { return fmtTime(t, "2006-01-02 15:04") },
 	"provider": func(p string) string {
 		if n, ok := linkid.ProviderNames[p]; ok {
 			return n
@@ -251,11 +250,12 @@ func langFuncs(lang string) template.FuncMap {
 	tr := func(v string) string { return i18n.T(lang, v) }
 	formatCount := func(n int) string { return compactIn(lang, n) }
 	return template.FuncMap{
-		"t":       tr,
-		"tf":      func(f string, a ...any) string { return i18n.Tf(lang, f, a...) },
-		"lang":    func() string { return lang },
-		"compact": formatCount,
-		"ago":     func(t any) string { return agoIn(lang, t) },
+		"resourceLabel": resourceLabeler(lang),
+		"t":             tr,
+		"tf":            func(f string, a ...any) string { return i18n.Tf(lang, f, a...) },
+		"lang":          func() string { return lang },
+		"compact":       formatCount,
+		"ago":           func(t any) string { return agoIn(lang, t) },
 		"since": func(t *time.Time) string {
 			if t == nil {
 				return "—"
@@ -335,8 +335,8 @@ type StatusStrip struct {
 }
 
 func (s *Server) statusStrip(ctx context.Context) *StatusStrip {
-	o, err := s.overview(ctx, s.st(ctx).CollectionPaused)
-	if err != nil || o == nil {
+	o := s.loadOverview(s.st(ctx).CollectionPaused, false)
+	if o == nil {
 		return nil
 	}
 	return &StatusStrip{Level: o.Level, Text: o.LevelText, LastRun: o.LastRun, New24h: o.New24h, Resources: o.Resources, SourcesOK: o.SourcesOK, Sources: o.SourcesTotal,
@@ -356,10 +356,7 @@ type page struct {
 	Nav                string // top navigation section: home | <top category slug> | sites | status
 	Year               int
 	L                  string // interface language
-	ContentLanguage    string
-	HasNativeDHT       bool
 	ResourceLangs      []resourceLang
-	DisplayChoice      string
 	FirstVisit         bool
 	PrefCSRF           string
 	LangSet            bool // chosen explicitly (cookie) rather than from the browser
@@ -410,6 +407,9 @@ func (s *Server) handleLang(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, title string, data any) {
 	lang, set := langOf(r)
+	if name == "setup" {
+		lang = "en"
+	}
 	t, ok := s.pages[lang][name]
 	if !ok {
 		http.Error(w, "template not found", 500)
@@ -425,18 +425,10 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, tit
 	}
 	p.Repo = RepoURL
 	p.Version = version.Version
-	p.ContentLanguage = contentPreference(r)
-	if name == "home" || name == "search" {
-		_ = s.Pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT FROM sources WHERE id='native-dht') OR EXISTS(SELECT FROM link_occurrences WHERE source_id='native-dht')`).Scan(&p.HasNativeDHT)
-	}
-	p.ResourceLangs = resourceLangs
-	p.DisplayChoice = s.displayChoice(r)
-	if r.URL.Path == "/admin/settings" {
-		p.DisplayChoice = s.st(r.Context()).ResourceLanguage
-	}
+	p.ResourceLangs = localizedLanguages(lang)
 	if !strings.HasPrefix(r.URL.Path, "/admin") {
 		_, err := r.Cookie("lr-guided")
-		p.FirstVisit = err != nil && !s.st(r.Context()).Guided && (r.URL.Path == "/" || strings.HasPrefix(r.URL.Path, "/c/"))
+		p.FirstVisit = err != nil && !set && !s.st(r.Context()).Guided && (r.URL.Path == "/" || strings.HasPrefix(r.URL.Path, "/c/"))
 		if a := s.currentAdmin(r); a != nil && !a.MustChange {
 			p.PrefCSRF = a.CSRF
 		}
@@ -453,6 +445,9 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, tit
 	w.Header().Add("Vary", "Accept-Language, Cookie")
 	if a, ok := r.Context().Value(adminKey{}).(*adminCtx); ok {
 		p.Admin = a
+		if !a.MustChange {
+			p.PrefCSRF = a.CSRF
+		}
 	}
 	switch path := r.URL.Path; {
 	case path == "/":
@@ -500,6 +495,8 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /{$}", s.handleHome)
 	mux.HandleFunc("GET /lang", s.handleLang)
+	mux.HandleFunc("GET /setup", s.setup)
+	mux.HandleFunc("POST /setup", s.setup)
 	mux.HandleFunc("POST /preferences", s.preferences)
 	mux.HandleFunc("POST /admin/preferences", s.requireAdmin(s.preferences))
 	mux.HandleFunc("GET /c/{slug}", s.handleCategory)
@@ -576,7 +573,12 @@ func asset(name string) string { return "/static/" + name + "?v=" + assetVersion
 func (s *Server) middleware(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hd := w.Header()
-		if s.Cfg.PrivateMode && !strings.HasPrefix(r.URL.Path, "/static/") && r.URL.Path != "/healthz" && r.URL.Path != "/readyz" {
+		if r.Method == http.MethodGet && (r.URL.Path == "/" || r.URL.Path == "/admin" || r.URL.Path == "/admin/login") && s.needsSetup(r) {
+			hd.Set("Cache-Control", "no-store")
+			http.Redirect(w, r, "/setup", http.StatusSeeOther)
+			return
+		}
+		if s.Cfg.PrivateMode && r.URL.Path != "/setup" && !strings.HasPrefix(r.URL.Path, "/static/") && r.URL.Path != "/healthz" && r.URL.Path != "/readyz" {
 			hd.Set("Cache-Control", "private, no-store")
 			hd.Add("Vary", "Cookie")
 			if r.URL.Path != "/admin/login" {

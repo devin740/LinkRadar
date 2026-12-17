@@ -148,7 +148,7 @@ func (s *Server) adminSaved(w http.ResponseWriter, r *http.Request) {
 	}
 	for i := range list {
 		v := &list[i]
-		base := ` FROM saved_matches m JOIN saved_searches s ON s.id=m.subscription AND s.revision=m.revision JOIN resources r ON r.id=m.resource_id JOIN categories c ON c.slug=r.category WHERE s.owner=$1 AND s.id=$2 AND m.notified AND saved_visible(r,s.criteria,$3)`
+		base := ` FROM saved_matches m JOIN saved_searches s ON s.id=m.subscription AND s.revision=m.revision JOIN resources r ON r.id=m.resource_id JOIN categories c ON c.slug=r.category ` + linkSummary + ` WHERE s.owner=$1 AND s.id=$2 AND m.notified AND saved_visible(r,s.criteria,$3)`
 		if err = s.Pool.QueryRow(ctx, "SELECT count(*) filter(where m.unread),coalesce(max(m.receipt),0)"+base, a.UserID, v.ID, hide).Scan(&v.Unread, &v.Boundary); err != nil {
 			s.fail(w, r, err)
 			return

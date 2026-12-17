@@ -4,7 +4,7 @@
   <p class="sub">控制全网爬虫、关键词采集、在线搜索来源和站点来源。保存后在下一轮运行时生效，无需重启。全局开关（暂停全部采集、成人内容、联网搜索限流、链接检查）在 <a href="/admin/settings">系统设置</a>。</p></div>
 
 <nav class="tabs" aria-label="设置分区">
-  <a href="#crawler">全网爬虫</a><a href="#harvest">关键词采集</a><a href="#engines">在线搜索来源</a><a href="#sites">站点来源</a><a href="#github">GitHub 开源项目</a>
+  <a href="/admin/registry">来源登记</a><a href="#crawler">全网爬虫</a><a href="#harvest">关键词采集</a><a href="#engines">在线搜索来源</a><a href="#sites">站点来源</a><a href="#github">GitHub 开源项目</a>
 </nav>
 
 {{with .Crawler}}{{$cc := $.Data.CC}}
@@ -61,8 +61,8 @@
       <label>间隔（分钟） <input type="number" name="interval_min" value="{{.IntervalMin}}" min="1" max="1440"></label>
       <label>每轮关键词数 <input type="number" name="topics_per_run" value="{{index .Config "topics_per_run"}}" min="1" max="50"></label>
     </div>
-    <label>采集语言优先级 <select name="topic_language"><option value="">跟随资源偏好</option>
-    {{$pref := index .Config "topic_language"}}{{range (list "en" "zh" "ja" "de" "fr" "ko" "pt" "it" "es" "ru" "th")}}<option {{if eq . $pref}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+    <label>采集语言优先级 <select name="topic_language"><option value="">{{t "全部"}}</option>
+    {{$pref := index .Config "topic_language"}}{{range $.ResourceLangs}}<option value="{{.Code}}" {{if eq .Code $pref}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
     <label>人工关键词（每行一个，优先执行，每天一次） <textarea name="topics" rows="6">{{$.Data.Topics}}</textarea></label>
     <button type="submit" class="primary">保存关键词采集设置</button>
   </form>
@@ -77,11 +77,12 @@
     <p>LinkRadar 在本机查找爬虫发现的公开页面，再访问原页提取当前链接。关键词留在本机，原站可见请求的页面和实例出口 IP。关闭全网爬虫也会暂停原站复查。</p>
     <label><input type="checkbox" name="external_search" {{with .Harvest}}{{if index .Config "external_search"}}checked{{end}}{{end}}> 允许向下方选中的外部搜索服务发送关键词</label>
     {{template "searchNotice"}}
+    <p class="small faint">Torrents-CSV 和 Torznab 仅用于交互搜索。启用后会收到普通关键词、语言、结果数量及实例出口 IP。Torznab 的转发范围由你配置的服务决定。</p>
     <div class="table-wrap"><table><thead><tr><th>启用</th><th>引擎</th><th>网站</th><th>状态</th><th>最近错误</th></tr></thead><tbody>
       {{range .Engines}}<tr>
         <td><label class="switch"><input type="checkbox" name="engine_{{.ID}}" {{if .Enabled}}checked{{end}} aria-label="启用 {{.Name}}"><span></span></label></td>
-        <td><a href="/admin/sources/{{.ID}}">{{.Name}}</a></td><td class="small">{{if eq .ID "search-origin"}}本机索引 · 原站复查{{else}}<a href="{{.BaseURL}}" target="_blank" rel="noopener noreferrer">{{.BaseURL}}</a>{{end}}</td>
-        <td>{{if and (eq .ID "search-searxng") (not $.Data.SearxReady)}}未配置 · 请设置服务、上游和域名白名单{{else if eq .Status "cooldown"}}<span class="warn">冷却中</span>{{else if eq .Status "degraded"}}<span class="warn">不稳定</span>{{else if eq .Status "ok"}}<span class="ok">正常</span>{{else}}<span class="faint">未运行</span>{{end}}</td>
+        <td><a href="/admin/sources/{{.ID}}">{{.Name}}</a></td><td class="small">{{if eq .ID "search-origin"}}本机索引 · 原站复查{{else if eq .ID "search-publishers"}}固定发布页 · 本机匹配，不发送关键词{{else if eq .ID "search-swarm"}}仅已启用 DHT 时，向节点复查已收录的种子哈希，不发送关键词{{else}}<a href="{{.BaseURL}}" target="_blank" rel="noopener noreferrer">{{.BaseURL}}</a>{{end}}</td>
+        <td>{{if and (eq .ID "search-torznab") (not $.Data.TorznabReady)}}未配置 · 请设置 LR_TORZNAB_URL{{else if and (eq .ID "search-searxng") (not $.Data.SearxReady)}}未配置 · 请设置服务、上游和域名白名单{{else if eq .Status "cooldown"}}<span class="warn">冷却中</span>{{else if eq .Status "degraded"}}<span class="warn">不稳定</span>{{else if eq .Status "ok"}}<span class="ok">正常</span>{{else}}<span class="faint">未运行</span>{{end}}</td>
         <td class="small faint">{{.LastError}}</td></tr>{{end}}
     </tbody></table></div>
     <div class="row" style="margin-top:12px"><button type="submit" class="primary">保存引擎开关</button>

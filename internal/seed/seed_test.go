@@ -103,7 +103,7 @@ func TestIndependentDispatchOnUpgrade(t *testing.T) {
 			t.Fatalf("%q != %q, %v", actual, want, err)
 		}
 	}
-	check("search-origin")
+	check("search-origin,search-publishers")
 	exec := func(sql string) {
 		t.Helper()
 		if _, err := pool.Exec(ctx, sql); err != nil {
@@ -114,11 +114,11 @@ func TestIndependentDispatchOnUpgrade(t *testing.T) {
 	if _, err := Sources(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	check("search-origin")
+	check("search-origin,search-publishers")
 	exec(`UPDATE sources SET config=config||'{"external_search":true}' WHERE id='netsearch'`)
-	check("search-lemonto,search-origin")
+	check("search-lemonto,search-origin,search-publishers")
 	exec(`UPDATE sources SET cooldown_until=now()+interval '1 hour' WHERE id='search-lemonto'`)
-	check("search-origin")
+	check("search-origin,search-publishers")
 	exec(`UPDATE sources SET enabled=false WHERE id='webcrawl'`)
 	check("")
 }

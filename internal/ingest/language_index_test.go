@@ -15,7 +15,10 @@ func TestResourceLanguageSignals(t *testing.T) {
 		{"Guida alla programmazione", "it"}, {"Introdução à programação", "pt"},
 		{"中文入门指南 [language:pt-BR]", "pt"}, {"日本語の本", "ja"}, {"한국어 입문서", "ko"},
 		{"编程基础电子书", "zh"}, {"История России", "ru"}, {"ภาษาไทยเบื้องต้น", "th"},
-		{"東京", ""}, {"Movie [audio:ko] [audio:ja] [sub:en]", "ja,ko"},
+		{"古典名著", "zh"}, {"四大名著", "zh"}, {"解密", "zh"}, {"文学散文", "zh"}, {"霍达文集", "zh"},
+		{"诗词第18组", "zh"}, {"qianer 学诗词242.txt", "zh"}, {"简历模板", "zh"},
+		{"Episode.S01E09.JPN.AAC.mkv", "ja"}, {"wikipedia_ja_all_maxi.zim", "ja"},
+		{"frwiktionary-latest-pages-articles.xml.bz2", "fr"}, {"東京", ""}, {"Movie [audio:ko] [audio:ja] [sub:en]", "ja,ko"},
 		{"Linux 英文原版", "en"}, {"Wireshark Developer's Guide", "en"},
 	} {
 		m := Meta{PageLanguage: "fr"}
@@ -40,5 +43,22 @@ func TestIndexLanguagesBackfill(t *testing.T) {
 	var n int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM resource_languages WHERE codes=ARRAY['fr']`).Scan(&n); err != nil || n != 1501 {
 		t.Fatalf("resource evidence: %d %v", n, err)
+	}
+}
+
+func TestUpgradeOnlyUnknownLanguages(t *testing.T) {
+	ctx, pool := t.Context(), testdb.New(t)
+	if _, err := pool.Exec(ctx, `WITH inserted AS (INSERT INTO resources(title) VALUES ('古典名著'),('解密') RETURNING id,title)
+ INSERT INTO resource_languages(resource_id,codes,revision) SELECT id,CASE WHEN title='解密' THEN ARRAY['fr'] ELSE '{}'::text[] END,1 FROM inserted`); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []int64{1, 0} {
+		if got, err := IndexLanguages(ctx, pool); err != nil || got != want {
+			t.Fatalf("updated %d, want %d, err %v", got, want, err)
+		}
+	}
+	var got string
+	if err := pool.QueryRow(ctx, `SELECT string_agg(codes[1],',' ORDER BY resource_id) FROM resource_languages`).Scan(&got); err != nil || got != "zh,fr" {
+		t.Fatal(got, err)
 	}
 }

@@ -11,13 +11,14 @@ import (
 
 // Found is a link located in untrusted page text, with any nearby extraction code.
 type Found struct {
-	Row          int    `json:"-"` // page-local grouping only, never used as an item key
-	RowTitle     string `json:"row_title,omitempty"`
-	Link         Link   `json:"link"`
-	Code         string `json:"code,omitempty"`
-	CodeEvidence string `json:"code_evidence,omitempty"` // url_param | nearby_text | anchor_text | title_attr
-	Evidence     string `json:"evidence"`                // anchor_href | text_match
-	Label        string `json:"label,omitempty"`         // anchor text / nearby label (untrusted, display only)
+	ResourceLanguage string `json:"-"` // explicit language of this distribution only
+	Row              int    `json:"-"` // page-local grouping only, never used as an item key
+	RowTitle         string `json:"row_title,omitempty"`
+	Link             Link   `json:"link"`
+	Code             string `json:"code,omitempty"`
+	CodeEvidence     string `json:"code_evidence,omitempty"` // url_param | nearby_text | anchor_text | title_attr
+	Evidence         string `json:"evidence"`                // anchor_href | text_match
+	Label            string `json:"label,omitempty"`         // anchor text / nearby label (untrusted, display only)
 }
 
 // Find candidates independently of the site's language. Parse is the

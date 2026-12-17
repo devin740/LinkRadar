@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -43,6 +44,9 @@ func (c *Client) forEngine(e Engine, p Plan) *Client {
 	id := e.ID()
 	local := *c
 	limit := int32(12)
+	if !c.Background {
+		limit = 6 // leave shared request capacity for slower indexes
+	}
 	if cap, ok := capabilities[id]; ok {
 		limit = int32(cap.Limit)
 		local.Interval = max(c.Interval, time.Second)
@@ -110,7 +114,14 @@ func searchVariants(ctx context.Context, c *Client, e Engine, p Plan) ([]Hit, []
 		batch, err := safeSearch(ctx, local, e, v.Text)
 		raw += len(batch)
 		for _, h := range batch {
-			if !eligible(p, v.Text, h) {
+			// A page's text often contains unrelated sidebar queries or
+			// recommended releases. Only title/file evidence qualifies an
+			// origin for a short single-term or numbered release search.
+			match := h
+			if id == "origin" && (len(strings.Fields(p.Keywords)) == 1 || numberedName.MatchString(p.Keywords)) {
+				match.Content = ""
+			}
+			if !eligible(p, v.Text, match) {
 				continue
 			}
 			if h.Reference {
@@ -131,7 +142,24 @@ func searchVariants(ctx context.Context, c *Client, e Engine, p Plan) ([]Hit, []
 					continue
 				}
 				file := linkid.FileName(parsed)
-				if !fits(v.Text, file+" "+h.Title) {
+				// Never borrow missing qualifiers from a listing with multiple
+				// release targets. A single unqualified download may use its own title.
+				asset := file
+				if !osName.MatchString(file) {
+					lower := strings.ToLower(file)
+					switch {
+					case strings.HasSuffix(lower, ".exe"), strings.HasSuffix(lower, ".msi"):
+						asset += " windows"
+					case strings.HasSuffix(lower, ".dmg"):
+						asset += " macos"
+					case strings.HasSuffix(lower, ".apk"):
+						asset += " android"
+					}
+				}
+				if file == "" || (len(h.Links) == 1 && asset == file && !arch.MatchString(file) && !osName.MatchString(file) && !version.MatchString(file)) {
+					asset = h.Title
+				}
+				if !fits(v.Text, asset) {
 					continue
 				}
 				key := parsed.Provider + "|" + parsed.Identity
@@ -146,6 +174,9 @@ func searchVariants(ctx context.Context, c *Client, e Engine, p Plan) ([]Hit, []
 			}
 			h.Links = links
 			h.Variant = index
+			if v.Language == p.Language {
+				h.Variant = 0
+			}
 			hits = append(hits, h)
 		}
 		if err != nil {
@@ -155,6 +186,25 @@ func searchVariants(ctx context.Context, c *Client, e Engine, p Plan) ([]Hit, []
 	return hits, refs, raw, nil
 }
 func (c *Client) quota(ctx context.Context, host string) error {
+	if host == "bitsearch.eu" {
+		if c.Pool == nil {
+			return errors.New("not_configured")
+		}
+		// One shared budget for all users and workers on this installation.
+		n := 200
+		if strings.TrimSpace(os.Getenv("LR_BITSEARCH_API_KEY")) != "" {
+			n = 1000
+		}
+		tag, e := c.Pool.Exec(ctx, `INSERT INTO discovery_quota(bucket,family,used) VALUES(date_trunc('day',now()),'bitsearch',1)
+ ON CONFLICT(bucket,family) DO UPDATE SET used=discovery_quota.used+1 WHERE discovery_quota.used<$1`, n)
+		if e != nil {
+			return e
+		}
+		if tag.RowsAffected() != 1 {
+			return errors.New("rate_limited")
+		}
+		return nil
+	}
 	if c.Pool == nil || host != "api.github.com" {
 		return nil
 	}

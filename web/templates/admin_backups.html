@@ -47,9 +47,9 @@
 
 <section class="panel section">
   <div class="panel-head"><h2>恢复</h2></div>
-  <div class="panel-body"><p class="small">恢复会替换整个数据库，需要在服务器上执行（会先停止网站和采集进程）：</p>
+  <div class="panel-body"><p class="small">在服务器上导入可信备份。先在独立数据库验证和升级，成功后短暂停止网站和采集进程以切换数据库。原库保留，登录会话不迁移。</p>
     <pre class="pre">scripts/restore.sh backups/&lt;备份文件&gt;.dump</pre>
-    <p class="small faint">迁移到新服务器：新机器运行 <code>scripts/init.sh</code> 并启动后，把备份文件放进 <code>backups/</code> 再执行上面的命令。</p></div>
+    <p class="small faint">迁移到新服务器时，先运行 <code>scripts/init.sh</code> 并启动后，把备份文件放进 <code>backups/</code> 再执行上面的命令。</p></div>
 </section>
 {{end}}
 {{template "bottom" .}}{{end}}

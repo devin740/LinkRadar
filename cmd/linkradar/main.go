@@ -35,6 +35,7 @@ import (
 	"github.com/devin740/LinkRadar/internal/db"
 	"github.com/devin740/LinkRadar/internal/ingest"
 	"github.com/devin740/LinkRadar/internal/observe"
+	"github.com/devin740/LinkRadar/internal/registry"
 	"github.com/devin740/LinkRadar/internal/seed"
 	"github.com/devin740/LinkRadar/internal/web"
 	"github.com/devin740/LinkRadar/internal/worker"
@@ -58,6 +59,32 @@ func main() {
 		err = runWeb(ctx, cfg)
 	case "worker":
 		err = runWorker(ctx, cfg)
+	case "registry":
+		pool, e := connect(ctx, cfg)
+		if e != nil {
+			fatal(e)
+		}
+		err = registry.Run(ctx, pool, args, os.Stdin, os.Stdout)
+		pool.Close()
+	case "import-metadata":
+		if len(args) < 1 || len(args) > 2 || len(args) == 2 && len(args[1]) != 64 {
+			usage()
+			os.Exit(2)
+		}
+		pool, e := connect(ctx, cfg)
+		if e != nil {
+			fatal(e)
+		}
+		var count int
+		digest := ""
+		if len(args) == 2 {
+			digest = args[1]
+		}
+		count, err = worker.New(pool, cfg).ImportPartition(ctx, args[0], os.Stdin, digest)
+		pool.Close()
+		if err == nil {
+			slog.Info("metadata imported", "changed", count)
+		}
 	case "repair-catalog":
 		if len(args) != 1 {
 			usage()
@@ -106,7 +133,7 @@ func logLevel() slog.Level {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: linkradar <web|worker|migrate|repair-catalog URL|admin|check|observe|demo-load|version>")
+	fmt.Fprintln(os.Stderr, "usage: linkradar <web|worker|migrate|registry|import-metadata SOURCE [SHA256]|repair-catalog URL|admin|check|observe|demo-load|version>")
 }
 
 func fatal(err error) {
@@ -206,7 +233,7 @@ func runMigrate(ctx context.Context, cfg *config.Config) error {
 	}
 	pass := cfg.BootstrapPasswd
 	if pass == "" {
-		pass = genPassword()
+		return nil // First administrator is created at /setup.
 	}
 	if created, err := web.EnsureDefaultAdmin(ctx, pool, cfg.BootstrapAdmin, pass); err != nil {
 		return fmt.Errorf("bootstrap admin: %w", err)

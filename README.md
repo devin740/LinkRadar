@@ -86,7 +86,7 @@ See the [collection report](docs/DISCOVERY.md) for tested listings, feeds and so
 
 - **AI-native**: an MCP server for Claude, Cursor and other agents, plus a read-only JSON API.
 - **Fast and lean**: one Go binary, PostgreSQL as the only store, SWR page cache, gzip, and hashed static assets.
-- **Operable**: settings apply without a restart, HTTP/SOCKS5 egress proxy, one-click and scheduled backups, federation between instances, and admin sign-in with a forced first-login password change.
+- **Operable**: settings apply without a restart, HTTP/SOCKS5 egress proxy, one-click and scheduled backups, federation between instances, and administrator setup on first use.
 - **For everyone**: 12 languages with automatic detection, dark and light themes, and a responsive layout for every screen size.
 
 ## 📸 Screenshots
@@ -135,7 +135,7 @@ git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
 docker compose up -d     # add --build to build from source
 ```
 
-Open `http://<server>:7373/admin`. Sign in as `admin` using the generated `LR_ADMIN_PASSWORD` in your local `.env` and change it immediately. Existing accounts are preserved. Recover locally using `docker compose run --rm migrate admin reset --username admin`.
+Open `http://<server>:7373` on a trusted network. Enter `LR_SETUP_TOKEN` from the server’s `.env`, choose your language and create the first administrator. There is no default login. Sign in at `/admin`. Existing accounts are preserved.
 
 For a browser-free install use `docker compose -f compose.yaml -f compose.light.yaml up -d`. Set `LR_PRIVATE_MODE=true` for session-only access (default off). Stop old workers and web processes and verify a backup before migration. See [operations](docs/OPERATIONS.md) and [validation](docs/CORE_ACCEPTANCE.md).
 

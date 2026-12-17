@@ -72,7 +72,7 @@
       {{end}}
     </nav>
     {{if not .Rank}}{{template "viewtoggle" (list "list" $.ViewList)}}{{end}}
-    {{template "pagesize" (dict "Q" $.Query "Size" .PerPage)}}
+
   </div>
   {{if eq .Sort "growth"}}<p class="board-info">{{t "按近 7 天内首次与末次记录的星标差值排序，仅包含有增长的项目。"}} </p>
   {{else if eq .Sort "rising"}}<p class="board-info">{{t "近 90 天创建且未归档的项目，按星标数排序。"}}</p>{{end}}
@@ -93,7 +93,7 @@
     </ol>
     {{else}}{{template "repo-grid" (dict "Cards" .Cards "View" $.ViewList "Locale" $.L "Sort" .Sort)}}{{end}}
   {{else}}<div class="empty">{{if .All}}{{t "没有符合条件的项目"}}{{else}}{{t "还没有收录项目。采集进程会自动从 GitHub 采集，稍后再来看看。"}}{{end}}</div>{{end}}
-  {{template "pagenav" (dict "Q" $.Query "Page" .Page "Pages" .Pages)}}
+  {{template "pagenav" (dict "Q" $.Query "Page" .Page "Pages" .Pages "Size" .PerPage)}}
 </section>
 {{end}}
 {{template "bottom" .}}{{end}}

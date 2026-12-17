@@ -1,0 +1,7 @@
+区域	测试词	范围	状态	首批总数	首批秒	结束总数	仅本轮	参考区返回	首页DHT	首页重复ID	幂等	采样总秒
+cn	三国演义	hybrid	completed	164	0.24	165	123	0	0	0	True	17.52
+cn	Python	hybrid	completed	1284	2.33	1285	140	24	0	0	True	24.61
+jp	Ubuntu	hybrid	completed	1437	1.27	1445	138	12	0	0	True	5.14
+jp	Linux	hybrid	completed	2000	1.06	2000	191	24	1	0	True	6.42
+jp	夏目漱石	hybrid	completed	114	0.06	114	108	2	0	0	True	2.15
+jp	Москва	hybrid	completed	14	0.2	14	9	0	5	0	True	4.84

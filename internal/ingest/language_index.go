@@ -18,13 +18,20 @@ var explicitLanguages = []struct {
 	{"zh", regexp.MustCompile(`(?i)简体中文|繁體中文|中文版|国语配音|中文配音|中文原版|\bmandarin\b`)},
 	{"en", regexp.MustCompile(`(?i)英文原版|英语配音|英文版|英语原声|\benglish (edition|audio|version)\b`)},
 	{"ja", regexp.MustCompile(`(?i)日语原声|日文版|日本語版|日语配音|\bjapanese (edition|audio|version)\b`)},
-	{"ko", regexp.MustCompile(`韩语原声|韩文版|한국어판`)},
+	{"ko", regexp.MustCompile(`(?i)韩语原声|韩文版|한국어판|korean (audio|edition|version)`)},
+	{"fr", regexp.MustCompile(`(?i)法语版|法文版|édition française|version française|french (audio|edition|version)`)},
+	{"de", regexp.MustCompile(`(?i)德语版|德文版|deutsche (ausgabe|fassung)|german (audio|edition|version)`)},
+	{"it", regexp.MustCompile(`(?i)意大利语版|edizione italiana|italian (audio|edition|version)`)},
+	{"es", regexp.MustCompile(`(?i)西班牙语版|edición en español|spanish (audio|edition|version)`)},
+	{"ru", regexp.MustCompile(`(?i)俄语版|俄文版|русская версия|russian (audio|edition|version)`)},
+	{"pt", regexp.MustCompile(`(?i)葡萄牙语版|edição em português|portuguese (audio|edition|version)`)},
+	{"th", regexp.MustCompile(`(?i)泰语版|ฉบับภาษาไทย|thai (audio|edition|version)`)},
 }
 
 // Short book titles are below the prose detector's confidence threshold.
 // Require two distinct clues and leave ties (e.g. shared Romance words) unknown.
 var titleWords = map[string][]string{
-	"en": strings.Fields("the for and with of from into your how guide manual introduction handbook tutorial edition beginners about book learning advanced to in developer user programming"),
+	"en": strings.Fields("the for and with of from into your how guide manual introduction handbook tutorial edition beginners about book history theory science dictionary complete modern practical world foundations course data analysis archive learning advanced to in developer user programming"),
 	"fr": strings.Fields("le les une des du pour avec dans sur aux guide pratique français française manuel cours programmation apprentissage"),
 	"de": strings.Fields("der die das ein eine für und mit im des zur zum auf von einführung handbuch grundlagen programmierung anfänger"),
 	"es": strings.Fields("el la los las una para con del en sobre guía español española introducción programación aprendizaje práctico práctica"),
@@ -54,7 +61,13 @@ func shortTitleLanguage(title string) string {
 	return lang
 }
 
-var zhClues = regexp.MustCompile(`中文|简体|简中|简繁|繁中|国语|教程|入门|全集|电影|电子书|学习|小说|数据|课程|实战|指南|基础|汉化|語音包`)
+var zhClues = regexp.MustCompile(`中文|简体|简中|简繁|繁中|国语|教程|入门|全集|电影|电子书|学习|小说|数据|课程|实战|指南|基础|汉化|語音包|名著|解密|诗词|诗歌|散文|文集|经典|文学|名家|论文|行业|报告|简历|课件|讲义|[书语词学组诗选编题]|文學|詩詞|經典|簡歷`)
+
+// Explicit filenames from multilingual publishers. A directory language or
+// a random two-letter word in an arbitrary filename is not evidence.
+var editionName = regexp.MustCompile(`(?i)\b(?:wikipedia|wiktionary|wikisource|wikibooks|wikiquote|wikivoyage|wikiversity|wikinews|wikihow|gutenberg|ted|teded|khanacademy|vikidia|wikimed|wikikids)_([a-z]{2})[_-]|\b([a-z]{2})(?:wiki(?:books|source|quote|voyage|versity)?|wiktionary)-(?:latest|[0-9]{8})-`)
+var audioCode = regexp.MustCompile(`(?i)\b(ENG|JPN|KOR|RUS|FRA|FRE|DEU|GER|ESP|SPA|ITA|POR|THA|ZHO|CHI|CHS|CHT)[. _-]+(?:aac|flac|ac3|dts|audio|dub(?:bed)?|eac3)\b`)
+var audioNames = map[string]string{"eng": "en", "jpn": "ja", "kor": "ko", "rus": "ru", "fra": "fr", "fre": "fr", "deu": "de", "ger": "de", "esp": "es", "spa": "es", "ita": "it", "por": "pt", "tha": "th", "zho": "zh", "chi": "zh", "chs": "zh", "cht": "zh"}
 
 // Retrieval evidence only. Never infer a file's language from the page,
 // download platform, user's locale, or the presence of translated subtitles.
@@ -75,6 +88,12 @@ func languageCodes(title string, m Meta) []string {
 		if strings.EqualFold(tag[1], "language") || strings.EqualFold(tag[1], "audio") {
 			add(tag[2])
 		}
+	}
+	if match := editionName.FindStringSubmatch(title); match != nil {
+		add(match[1] + match[2])
+	}
+	for _, m := range audioCode.FindAllStringSubmatch(title, 8) {
+		add(audioNames[strings.ToLower(m[1])])
 	}
 	for _, v := range explicitLanguages {
 		if v.re.MatchString(title) {
@@ -109,7 +128,7 @@ func languageCodes(title string, m Meta) []string {
 		if thai >= 3 {
 			add("th")
 		}
-		if han > 0 && kana == 0 && hangul == 0 && (han >= 5 || zhClues.MatchString(title)) {
+		if han > 0 && kana == 0 && hangul == 0 && (han >= 5 || (han >= 2 && zhClues.MatchString(title))) {
 			add("zh")
 		}
 		if len(out) == 0 {
@@ -129,14 +148,14 @@ func languageCodes(title string, m Meta) []string {
 	return out
 }
 
-// Backfill only missing rows. The normal ingestion transaction wins any race.
+// Backfill missing rows and unknowns from older language rules. The normal ingestion transaction wins any race.
 // Keep the working set bounded and avoid updates to large resources JSON.
 func IndexLanguages(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
 	var last, total int64
 	for {
 		rows, err := pool.Query(ctx, `SELECT r.id,r.title,coalesce(meta->>'title_language',''),coalesce(meta->'languages','[]')
     FROM resources r LEFT JOIN resource_languages a ON a.resource_id=r.id
-    WHERE r.id>$1 AND a.resource_id IS NULL ORDER BY r.id LIMIT 1500`, last)
+    WHERE r.id>$1 AND (a.resource_id IS NULL OR (a.revision<2 AND cardinality(a.codes)=0)) ORDER BY r.id LIMIT 1500`, last)
 		if err != nil {
 			return total, err
 		}
@@ -156,8 +175,9 @@ func IndexLanguages(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
 		if rows.Err() != nil || len(ids) == 0 {
 			return total, rows.Err()
 		}
-		n, err := pool.Exec(ctx, `INSERT INTO resource_languages SELECT x.id,string_to_array(x.val,',')
-   FROM unnest($1::bigint[],$2::text[]) x(id,val) JOIN resources r ON r.id=x.id ON CONFLICT DO NOTHING`, ids, codes)
+		n, err := pool.Exec(ctx, `INSERT INTO resource_languages(resource_id,codes) SELECT x.id,string_to_array(x.val,',')
+   FROM unnest($1::bigint[],$2::text[]) x(id,val) JOIN resources r ON r.id=x.id ON CONFLICT(resource_id) DO UPDATE SET codes=excluded.codes,revision=excluded.revision
+    WHERE resource_languages.revision<2 AND cardinality(resource_languages.codes)=0`, ids, codes)
 		if err != nil {
 			return total, err
 		}

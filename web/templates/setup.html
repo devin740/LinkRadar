@@ -1,0 +1,24 @@
+{{define "setup.html"}}{{template "head" .}}
+<body class="site">
+<main class="login setup">
+  <section class="panel">
+    {{template "welcomeBanner" .}}
+    <div class="welcome-body">
+    <h1 lang="en">Welcome to LinkRadar</h1>
+    <p lang="en">Choose a language for the interface and the default category filter. You can still browse all languages.</p>
+    {{if .Data.Error}}<p role="alert" class="bad">{{.Data.Error}}</p>{{end}}
+    <form method="post" action="/setup">
+      {{template "prefFields" .}}
+      <h2 lang="en">Create your administrator account</h2>
+      <label>Setup code <small>LR_SETUP_TOKEN in the server’s .env file</small>
+        <input type="password" name="token" required autocomplete="off"></label>
+      <label>{{t "用户名"}} <input name="username" maxlength="64" autocomplete="username" required></label>
+      <label>{{t "密码"}} <small>12–72 bytes</small>
+        <input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="72" required></label>
+      <label>Confirm password <input name="confirm" type="password" autocomplete="new-password" required></label>
+      <button class="primary" type="submit">Create account</button>
+    </form>
+    </div>
+  </section>
+</main>
+</body></html>{{end}}

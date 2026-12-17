@@ -44,11 +44,16 @@ var BuiltinParents = map[string]string{
 }
 
 // FeaturesVersion changes whenever features change, so stored classifications are redone.
-const FeaturesVersion = "features-v15"
+const FeaturesVersion = "features-v16"
 
 // A title can describe the packaged work directly. These signals should not
 // fire on a footer or a recommendation list copied into the description.
 var titleFeatures = []feature{
+	f("k12", 1.45, "基础教育课程", `(?:小学|初中|高中|初[一二三]|高[一二三]|[一二三四五六七八九]年级).{0,12}(?:语文|数学|英语|物理|化学|生物|地理|历史|教辅|同步|课程)|(?:elementary|primary|middle|high) school (?:math|science|english|course)`).unless(`电影|电视剧|小说|漫画|青春剧`),
+	f("course", 1.45, "高等教育课程", `(?:大学|本科|研究生|硕士|博士|考研).{0,16}(?:公开课|专业课|课程|教程|高等数学|线性代数|微积分|讲座|视频课)|(?:undergraduate|graduate|doctoral|university) (?:course|lecture|seminar)|大学講義|대학 강의`),
+	f("skill", 1.2, "职业与兴趣课程", `(?:烘焙|烹饪|急救|园艺|摄影|绘画|编曲|会计|电工|焊工|木工|瑜伽|健身|室内设计|电商运营).{0,8}(?:教程|实操课|培训|训练营|课程|入门课)|(?:cooking|woodworking|photography|accounting|gardening) (?:course|lessons|masterclass)`),
+	f("book", 1.1, "文学选集", `(?:古典名著|四大名著|名家文集|文学散文|诗词选集|散文集|诗歌集)`).unless(`有声|听书|讲解|课程|电视剧|电影`),
+	f("dataset", 1.3, "离线百科与语料库", `(?:wikipedia|wiktionary|wikibooks|wikisource|wikiquote|wikiversity|wikivoyage)_[a-z]{2}_.+\.zim\b|[a-z]{2}(?:wiki(?:books|source|quote|voyage|versity)?|wiktionary)-latest-(?:pages-|all-titles)|^(?:Tatoeba|CC-100|Multilingual LibriSpeech) ·`),
 	f("movie", 1.4, "电影年份与主演", `[（(](?:19|20)\d{2}[)）]\s*[丨|]\s*\d(?:\.\d)?分.{0,56}主演`).unless(`电视剧|短剧|第.{1,4}[季集]`),
 	f("exam", 1.0, "备考资料", `(?:面试|雅思|托福|考研).{0,10}(?:真题|资料|题库)`),
 	f("k12", 1.1, "中小学教材", `(?:人教版|北师大版|苏教版|初中|高中).{0,24}(?:教材|教辅|真题|年级)`),

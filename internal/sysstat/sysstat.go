@@ -51,15 +51,23 @@ func cpuTimes() (busy, total uint64, ok bool) {
 	if err != nil {
 		return 0, 0, false
 	}
-	line, _, _ := strings.Cut(string(b), "\n")
+	return parseCPUTimes(string(b))
+}
+
+func parseCPUTimes(stat string) (busy, total uint64, ok bool) {
+	line, _, _ := strings.Cut(stat, "\n")
 	f := strings.Fields(line)
 	if len(f) < 5 || f[0] != "cpu" {
 		return 0, 0, false
 	}
-	for i, v := range f[1:] {
-		n, _ := strconv.ParseUint(v, 10, 64)
+	// guest and guest_nice are already included in user and nice.
+	for i, v := range f[1:min(9, len(f))] {
+		n, err := strconv.ParseUint(v, 10, 64)
+		if err != nil {
+			return 0, 0, false
+		}
 		total += n
-		if i != 3 && i != 4 { // idle, iowait
+		if i != 3 && i != 4 && i != 7 { // idle, iowait, stolen time
 			busy += n
 		}
 	}
@@ -136,7 +144,7 @@ func Read() Stats {
 	prev = sample{at: s.At, busy: busy, total: total, rx: rx, tx: tx}
 	prevMu.Unlock()
 	if !p.at.IsZero() {
-		if cpuOK && total > p.total && busy >= p.busy {
+		if cpuOK && p.total > 0 && total > p.total && busy >= p.busy && busy-p.busy <= total-p.total {
 			s.CPUPct = int((busy - p.busy) * 100 / (total - p.total))
 		}
 		if dt := s.At.Sub(p.at).Seconds(); netOK && dt > 0.5 && rx >= p.rx && tx >= p.tx {
@@ -146,18 +154,6 @@ func Read() Stats {
 	return s
 }
 
-// CPUOrLoadPct is the measured CPU busy % when known, else the 1-minute load per core.
-func (s Stats) CPUOrLoadPct() int {
-	if s.CPUPct >= 0 && !s.At.IsZero() && s.Uptime > 0 {
-		return s.CPUPct
-	}
-	if l := s.LoadPct(); l > 100 {
-		return 100 // load beyond the core count: saturated
-	} else {
-		return l
-	}
-}
-
 func pct(a, b uint64) int {
 	if b == 0 {
 		return -1
@@ -165,14 +161,41 @@ func pct(a, b uint64) int {
 	return int(a * 100 / b)
 }
 
-// MemUsedPct, DiskUsedPct and LoadPct are -1 when unknown.
+// MemUsedPct and DiskUsedPct are -1 when unknown.
 func (s Stats) MemUsedPct() int  { return pct(s.MemTotal-min(s.MemAvail, s.MemTotal), s.MemTotal) }
 func (s Stats) DiskUsedPct() int { return pct(s.DiskTotal-min(s.DiskFree, s.DiskTotal), s.DiskTotal) }
 func (s Stats) MemUsed() uint64  { return s.MemTotal - min(s.MemAvail, s.MemTotal) }
 func (s Stats) DiskUsed() uint64 { return s.DiskTotal - min(s.DiskFree, s.DiskTotal) }
-func (s Stats) LoadPct() int {
-	if s.CPUs == 0 || s.At.IsZero() {
-		return -1
+
+// StoragePressure checks both Docker's writable layer and persistent storage.
+// Keep the previous stop when a previously readable mount becomes unavailable.
+func StoragePressure(was bool) bool {
+	paths := []string{"/"}
+	if _, err := os.Stat("/app/backups"); err == nil {
+		paths = append(paths, "/app/backups")
 	}
-	return int(s.Load[0] * 100 / float64(s.CPUs))
+	if p := os.Getenv("LR_STORAGE_PATH"); p != "" {
+		paths = append(paths, p)
+	}
+	for _, p := range paths {
+		total, free := disk(p)
+		if total == 0 {
+			if was || p == os.Getenv("LR_STORAGE_PATH") {
+				return true
+			}
+			continue
+		}
+		if storageFull(total, free, was) {
+			return true
+		}
+	}
+	return false
+}
+
+func storageFull(total, free uint64, was bool) bool {
+	if total == 0 {
+		return was
+	}
+	// Stop at 95%, resume below 94%. Divide before multiplication for large volumes.
+	return free <= total/20 || was && free <= total/100*6+(total%100)*6/100
 }

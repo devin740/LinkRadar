@@ -55,6 +55,7 @@ func (s *Server) adminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/sources", a(s.adminSourceCreate))
 	mux.HandleFunc("GET /admin/sites", a(s.adminSites))
 	mux.HandleFunc("GET /admin/collect", a(s.adminCollect))
+	mux.HandleFunc("GET /admin/registry", a(s.adminRegistry))
 	mux.HandleFunc("POST /admin/collect", a(s.adminCollectUpdate))
 	mux.HandleFunc("GET /admin/password", a(s.adminPasswordForm))
 	mux.HandleFunc("POST /admin/password", a(s.adminPasswordUpdate))
@@ -576,7 +577,7 @@ func (s *Server) adminSample(w http.ResponseWriter, r *http.Request) {
 func (s *Server) adminResources(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	f := filterFromQuery(r.URL.Query())
-	f.PerPage = pageSize(r, 50)
+	f.PerPage = pageSize(r, 48)
 	st := r.URL.Query().Get("status")
 	switch st {
 	case "":

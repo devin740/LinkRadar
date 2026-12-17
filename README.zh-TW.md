@@ -124,7 +124,7 @@ git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
 docker compose up -d     # 加 --build 則從原始碼建置
 ```
 
-開啟 `http://<伺服器>:7373`，管理後台在 `/admin`。首次登入帳號 **admin / `LR_ADMIN_PASSWORD` (.env)**，登入後會要求立即變更密碼。
+首次在可信任的網路開啟 `http://<伺服器>:7373`，輸入伺服器 `.env` 內的 `LR_SETUP_TOKEN`，選擇介面語言並建立管理員帳號與密碼。沒有預設帳密。之後從 `/admin` 登入，升級保留既有帳號。
 
 <details>
 <summary><b>升級、備份與解除安裝</b></summary>

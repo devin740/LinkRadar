@@ -1,0 +1,1 @@
+CREATE TABLE metadata_partitions(source_id text NOT NULL REFERENCES sources(id) ON DELETE CASCADE, digest text NOT NULL, records integer NOT NULL, imported_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(source_id,digest));

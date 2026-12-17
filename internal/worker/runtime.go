@@ -11,6 +11,7 @@ import (
 	"math/rand"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -34,22 +35,24 @@ import (
 const Version = version.Version
 
 type Runtime struct {
-	Probe     func(context.Context) string
-	Pool      *pgxpool.Pool
-	Cfg       *config.Config
-	Queue     *jobs.Queue
-	Fetch     *fetch.Fetcher
-	Pipeline  *ingest.Pipeline
-	Search    *netsearch.Client
-	Engines   []netsearch.Engine // nil: the built-in engines (tests substitute their own)
-	Checker   *linkcheck.Checker
-	SiteRules *crawler.SiteClassifier
-	Render    *render.Renderer
-	LLM       *llm.Classifier
-	Settings  *settings.Store
-	Owner     string
-	handlers  map[string]Handler
-	startedAt time.Time
+	Native     *sources.NativeDHT
+	diskPaused atomic.Bool
+	Probe      func(context.Context) string
+	Pool       *pgxpool.Pool
+	Cfg        *config.Config
+	Queue      *jobs.Queue
+	Fetch      *fetch.Fetcher
+	Pipeline   *ingest.Pipeline
+	Search     *netsearch.Client
+	Engines    []netsearch.Engine // nil: the built-in engines (tests substitute their own)
+	Checker    *linkcheck.Checker
+	SiteRules  *crawler.SiteClassifier
+	Render     *render.Renderer
+	LLM        *llm.Classifier
+	Settings   *settings.Store
+	Owner      string
+	handlers   map[string]Handler
+	startedAt  time.Time
 }
 
 // Outcome is returned by handlers.
@@ -170,8 +173,23 @@ func (rt *Runtime) Run(ctx context.Context) error {
 	if err := rt.Pipeline.ReloadRules(ctx); err != nil {
 		return fmt.Errorf("load rules: %w", err)
 	}
-	rt.reclassifyOnRuleChange(ctx)
-	rt.seedHarvestTopics(ctx)
+	rt.diskPaused.Store(rt.lastDiskPause(ctx))
+	rt.updatePressure(ctx)
+	go rt.monitorPressure(ctx)
+	if rt.diskPaused.Load() {
+		go func() {
+			for rt.diskPaused.Load() && ctx.Err() == nil {
+				sleep(ctx, 5*time.Second)
+			}
+			if ctx.Err() == nil {
+				rt.reclassifyOnRuleChange(ctx)
+				rt.seedHarvestTopics(ctx)
+			}
+		}()
+	} else {
+		rt.reclassifyOnRuleChange(ctx)
+		rt.seedHarvestTopics(ctx)
+	}
 	go rt.MonitorExit(ctx)
 	rt.Event(ctx, "info", "worker_start", "", "worker started "+rt.Owner, map[string]any{"version": Version})
 	var wg sync.WaitGroup
@@ -200,6 +218,10 @@ func (rt *Runtime) Run(ctx context.Context) error {
 
 func (rt *Runtime) laneLoop(ctx context.Context, lane string) {
 	for ctx.Err() == nil {
+		if rt.blocked(lane) {
+			sleep(ctx, 3*time.Second)
+			continue
+		}
 		j, err := rt.Queue.Claim(ctx, lane)
 		if err != nil {
 			if ctx.Err() == nil {
@@ -238,6 +260,26 @@ func (rt *Runtime) runJob(parent context.Context, j *jobs.Job) {
 	}
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
+	// Return in-flight collection work without consuming a retry on a storage stop.
+	var paused atomic.Bool
+	if laneCollects(j.Lane) || j.Kind == "backup" {
+		go func() {
+			t := time.NewTicker(time.Second)
+			defer t.Stop()
+			for {
+				if rt.diskPaused.Load() {
+					paused.Store(true)
+					cancel()
+					return
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+				}
+			}
+		}()
+	}
 	// Heartbeat keeps the lease; losing it cancels the handler.
 	go func() {
 		t := time.NewTicker(rt.Cfg.LeaseDuration / 3)
@@ -272,7 +314,7 @@ func (rt *Runtime) runJob(parent context.Context, j *jobs.Job) {
 		if errors.As(err, &he) {
 			retry, after = he.Retryable, he.RetryAfter
 		}
-		if parent.Err() != nil {
+		if parent.Err() != nil || paused.Load() {
 			// Shutting down: give the job back immediately.
 			_, _ = rt.Pool.Exec(bg, `UPDATE jobs SET state='queued', attempts=greatest(attempts-1,0), lease_owner='', lease_until=NULL, run_after=now()
 				WHERE id=$1 AND lease_owner=$2 AND generation=$3 AND state='running' AND lease_until>clock_timestamp()`, j.ID, rt.Owner, j.Generation)
@@ -315,7 +357,7 @@ func (rt *Runtime) schedulerLoop(ctx context.Context) {
 }
 
 func (rt *Runtime) heartbeat(ctx context.Context) {
-	info, _ := json.Marshal(map[string]any{"lanes": rt.lanes(), "llm": rt.LLM.Enabled(), "sys": sysstat.Read(),
+	info, _ := json.Marshal(map[string]any{"lanes": rt.lanes(), "llm": rt.LLM.Enabled(), "sys": sysstat.Read(), "disk_paused": rt.diskPaused.Load(),
 		"render": rt.Render != nil})
 	_, _ = rt.Pool.Exec(ctx, `INSERT INTO worker_heartbeats (worker_id, role, version, started_at, seen_at, info) VALUES ($1,'worker',$2,$3,now(),$4)
 		ON CONFLICT (worker_id) DO UPDATE SET seen_at=now(), info=$4`, rt.Owner, Version, rt.startedAt, info)
@@ -374,7 +416,7 @@ func (rt *Runtime) scheduleTick(ctx context.Context) error {
 		rows, err := tx.Query(ctx, `SELECT id, kind, interval_seconds, backfill_enabled AND NOT backfill_done AND next_backfill_at <= now(),
 				next_run_at <= now(), backfill_interval_seconds
 			FROM sources WHERE enabled AND kind <> 'search' AND NOT $1 AND (cooldown_until IS NULL OR cooldown_until <= now())
-			AND (next_run_at <= now() OR (backfill_enabled AND NOT backfill_done AND next_backfill_at <= now()))`, st.CollectionPaused)
+			AND (next_run_at <= now() OR (backfill_enabled AND NOT backfill_done AND next_backfill_at <= now()))`, st.CollectionPaused || rt.diskPaused.Load())
 		if err != nil {
 			return err
 		}
@@ -429,7 +471,7 @@ func (rt *Runtime) scheduleTick(ctx context.Context) error {
 		}
 		// Durable periodic maintenance.
 		for _, p := range rt.periodics() {
-			if !p.enabled() || (p.name == "check_links" && !st.LinkCheckEnabled) {
+			if !p.enabled() || rt.blocked(p.spec.Lane) || (rt.diskPaused.Load() && p.name == "backup") || (p.name == "check_links" && !st.LinkCheckEnabled) {
 				continue
 			}
 			key := "schedule:" + p.name

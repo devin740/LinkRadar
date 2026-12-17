@@ -8,10 +8,12 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net"
 	"net/netip"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -53,6 +55,7 @@ var subtitleCodes = map[string]string{
 }
 
 type Metadata struct {
+	ExtraNames         []string
 	SubtitleLanguages  []string
 	Hash, Name, Status string
 	Size               int64
@@ -93,6 +96,9 @@ func metadataPath(raw any) (string, bool) {
 	return p.String(), true
 }
 
+var errHashMismatch = fmt.Errorf("%w: hash mismatch", errMetadata)
+var errPrivate = fmt.Errorf("%w: private", errMetadata)
+
 func parseInfo(raw []byte, hash string) (Metadata, error) {
 	var out Metadata
 	fail := func() (Metadata, error) { return Metadata{}, errMetadata }
@@ -102,14 +108,14 @@ func parseInfo(raw []byte, hash string) (Metadata, error) {
 	// SHA-1 is mandated by the v1 wire format. Never hash re-encoded data.
 	sum := sha1.Sum(raw)
 	if string(sum[:]) != hash {
-		return fail()
+		return Metadata{}, errHashMismatch
 	}
 	info, tail, err := decode(raw)
 	if err != nil || len(tail) != 0 {
 		return fail()
 	}
 	if private, ok := info["private"]; ok && private != int64(0) {
-		return fail()
+		return Metadata{}, errPrivate
 	}
 	name, ok := component(info["name"])
 	if !ok || unsafeLabel(name) {
@@ -163,6 +169,18 @@ func parseInfo(raw []byte, hash string) (Metadata, error) {
 		if len(out.Files) > 100 || empty {
 			out.Profile = classify.VerifiedFiles(out.Files)
 			if len(out.Files) > 100 {
+				// Retain only bounded basenames beyond the display preview.
+				remaining := 16384
+				for _, file := range out.Files[100:] {
+					name := filepath.Base(file.Path)
+					if len(name) > remaining || len(out.ExtraNames) >= 512 {
+						break
+					}
+					if file.Size > 0 {
+						out.ExtraNames = append(out.ExtraNames, name)
+						remaining -= len(name)
+					}
+				}
 				out.Files = append([]classify.File(nil), out.Files[:100]...)
 			}
 		}
@@ -200,6 +218,9 @@ func (c *client) metadata(ctx context.Context, peer netip.AddrPort, hash string)
 		return Metadata{}, err
 	}
 	defer conn.Close()
+	if c.stats != nil {
+		c.stats.Connected++
+	}
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
 	deadline, _ := ctx.Deadline()
@@ -257,6 +278,9 @@ func (c *client) metadata(ctx context.Context, peer netip.AddrPort, hash string)
 			n, _ := m["metadata_size"].(int64)
 			if code < 1 || code > 255 || n < 1 || n > maxMetadata || len(block) != 0 {
 				return Metadata{}, errMetadata
+			}
+			if c.stats != nil {
+				c.stats.Negotiated++
 			}
 			total, id = int(n), byte(code)
 			data = make([]byte, total)

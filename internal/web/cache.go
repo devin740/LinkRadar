@@ -31,6 +31,13 @@ type swrEntry struct {
 
 // cached returns the value for key, computing it with f (bounded to 30 s) when missing.
 func cached[T any](s *Server, key string, ttl time.Duration, f func(ctx context.Context) (T, error)) T {
+	return loadCached(s, key, ttl, true, f)
+}
+
+// Public chrome can omit optional details while the first snapshot is loading.
+// Share the same in-flight refresh with the full dashboard and other callers.
+func loadCached[T any](s *Server, key string, ttl time.Duration, wait bool, f func(ctx context.Context) (T, error)) T {
+	var zero T
 	c := &s.cache
 	c.mu.Lock()
 	if c.m == nil {
@@ -41,7 +48,11 @@ func cached[T any](s *Server, key string, ttl time.Duration, f func(ctx context.
 		e = &swrEntry{ready: make(chan struct{}), refreshing: true}
 		c.m[key] = e
 		c.mu.Unlock()
-		v, _ := refreshEntry(c, e, f) // first load: caller waits
+		if !wait {
+			go func() { _, _ = refreshEntry(c, e, f) }()
+			return zero
+		}
+		v, _ := refreshEntry(c, e, f)
 		return v
 	}
 	stale := time.Since(e.at) > ttl
@@ -50,7 +61,15 @@ func cached[T any](s *Server, key string, ttl time.Duration, f func(ctx context.
 		go func() { _, _ = refreshEntry(c, e, f) }()
 	}
 	c.mu.Unlock()
-	<-e.ready
+	if wait {
+		<-e.ready
+	} else {
+		select {
+		case <-e.ready:
+		default:
+			return zero
+		}
+	}
 	c.mu.Lock()
 	v, _ := e.v.(T)
 	c.mu.Unlock()
@@ -100,7 +119,10 @@ func (s *Server) invalidate(prefix string) {
 // ---- cached page data ----
 
 func (s *Server) categoryCounts(ctx context.Context) ([]CategoryCount, error) {
-	return cached(s, "cats", 30*time.Second, func(ctx context.Context) ([]CategoryCount, error) { return s.categoryCountsDB(ctx) }), nil
+	return s.categoryCountsFor(ctx, "")
+}
+func (s *Server) categoryCountsFor(ctx context.Context, lang string) ([]CategoryCount, error) {
+	return cached(s, "cats:"+lang, 30*time.Second, func(ctx context.Context) ([]CategoryCount, error) { return s.categoryCountsDB(ctx, lang) }), nil
 }
 
 type facetSet struct{ g, r, y []Facet }
@@ -113,23 +135,12 @@ func (s *Server) facets(ctx context.Context, slugs []string) (genres, regions, y
 	return f.g, f.r, f.y
 }
 
-func (s *Server) libraryStats(ctx context.Context) LibraryStats {
-	return cached(s, "libstats", 30*time.Second, func(ctx context.Context) (LibraryStats, error) { return s.libraryStatsDB(ctx), nil })
-}
-
 func (s *Server) providers(ctx context.Context) []string {
 	return cached(s, "providers", 5*time.Minute, func(ctx context.Context) ([]string, error) { return s.providersDB(ctx), nil })
 }
 
-func (s *Server) topTags(ctx context.Context, cats []string) []string {
-	return cached(s, "toptags:"+strings.Join(cats, ","), 5*time.Minute, func(ctx context.Context) ([]string, error) { return s.topTagsDB(ctx, cats), nil })
-}
-
-func (s *Server) hotSearches(ctx context.Context, n int) []string {
-	if !s.st(ctx).ShowHotSearches {
-		return nil
-	}
-	return cached(s, "hot:"+strconv.Itoa(n), time.Minute, func(ctx context.Context) ([]string, error) { return s.hotSearchesDB(ctx, n), nil })
+func (s *Server) topTags(ctx context.Context, cats []string, lang string) []string {
+	return cached(s, "toptags:"+lang+":"+strings.Join(cats, ","), 5*time.Minute, func(ctx context.Context) ([]string, error) { return s.topTagsDB(ctx, cats, lang), nil })
 }
 
 func (s *Server) siteTagCounts(ctx context.Context, cat string, n int) []Facet {
@@ -142,13 +153,17 @@ func (s *Server) directoryStats(ctx context.Context) DirectoryStats {
 
 // overview is the dashboard data; pages get it instantly (refreshed in the background).
 func (s *Server) overview(ctx context.Context, paused bool) (*metrics.Overview, error) {
-	o := cached(s, "overview:"+strconv.FormatBool(paused), 10*time.Second, func(ctx context.Context) (*metrics.Overview, error) {
-		return s.Metrics.Overview(ctx, paused)
-	})
+	o := s.loadOverview(paused, true)
 	if o == nil {
 		return nil, errors.New("overview unavailable")
 	}
 	return o, nil
+}
+func (s *Server) loadOverview(paused, wait bool) *metrics.Overview {
+	return loadCached(s, "overview:"+strconv.FormatBool(paused), time.Minute, wait, func(ctx context.Context) (*metrics.Overview, error) {
+		return s.Metrics.Overview(ctx, paused)
+	})
+
 }
 
 func (s *Server) detail(ctx context.Context) *metrics.Detail {
@@ -158,18 +173,9 @@ func (s *Server) detail(ctx context.Context) *metrics.Detail {
 // warm loads the data every page needs, so the first visitors after a start do not wait.
 func (s *Server) warm() {
 	ctx := context.Background()
-	paused := s.st(ctx).CollectionPaused
-	_, _ = s.overview(ctx, paused)
 	_, _ = s.categoryCounts(ctx)
-	s.libraryStats(ctx)
-	s.providers(ctx)
-	s.hotSearches(ctx, 12)
-	s.directoryStats(ctx)
-	s.siteTagCounts(ctx, "", 30)
-	s.codeCounts(ctx)
-	s.codeLanguages(ctx, "")
-	_, _ = s.growthLeaders(ctx)
-	s.detail(ctx)
+	_ = s.menu(ctx)
+	_, _ = s.overview(ctx, s.st(ctx).CollectionPaused)
 }
 
 // seedCount is how many seed URLs the web crawler starts from.
@@ -184,8 +190,8 @@ func (s *Server) seedCount(ctx context.Context) int {
 	})
 }
 
-func (s *Server) facetGroups(ctx context.Context, section string, slugs []string) []FacetGroup {
-	return cached(s, "fg:"+section+":"+strings.Join(slugs, ","), 2*time.Minute, func(ctx context.Context) ([]FacetGroup, error) {
-		return s.facetGroupsDB(ctx, section, slugs), nil
+func (s *Server) facetGroups(ctx context.Context, section string, slugs []string, lang string) []FacetGroup {
+	return cached(s, "fg:"+lang+":"+section+":"+strings.Join(slugs, ","), 2*time.Minute, func(ctx context.Context) ([]FacetGroup, error) {
+		return s.facetGroupsDB(ctx, section, slugs, lang), nil
 	})
 }

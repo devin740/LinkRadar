@@ -141,3 +141,52 @@ func TestI10RepeatedShare(t *testing.T) {
 		t.Fatal("same public share must have one result and retain its access parameter")
 	}
 }
+
+func TestReusedOriginLink(t *testing.T) {
+	p := NewPlan("gta6", "en", "", "", "")
+	if p.MatchesTitle("Steam seasonal sale") || p.MatchesTitle("GTA 60") || !p.MatchesTitle("GTA 6 soundtrack") {
+		t.Fatal("canonical title mismatch")
+	}
+}
+
+func TestInteractiveCoverage(t *testing.T) {
+	p := NewPlan("GTA6", "en", "", "", "")
+	for _, e := range All() {
+		p.Sources = append(p.Sources, e.ID())
+	}
+	a, b := p.Route(All())
+	if len(a)+len(b) < 12 || len(p.ForEngine("xcili")) != 2 {
+		t.Fatalf("missing sources or variants: %v %v", len(a)+len(b), p.Variants)
+	}
+	for _, title := range []string{"GTA6 Soundtrack", "GTA 6 soundtrack", "GTA.6 OST"} {
+		if !titleMatches(title, "gta6") {
+			t.Error(title)
+		}
+	}
+	hits, _ := replayHits(t, p, replay{"origin", func(kw string) []Hit {
+		var out []Hit
+		for _, title := range []string{"GTA 6 soundtrack", "Steam notes", "GTA60"} {
+			out = append(out, Hit{Title: title, Content: "GTA6", Links: []ingest.CandidateLink{{URI: "https://example.org/" + url.PathEscape(title) + ".zip"}}})
+		}
+		return out
+	}})
+	if len(hits) != 1 || hits[0].Title != "GTA 6 soundtrack" {
+		t.Fatalf("%v", hits)
+	}
+}
+
+func TestNoCrossAssetQualifiers(t *testing.T) {
+	p := NewPlan("example 1.2 arm64 linux", "en", "", "", "direct")
+	e := replay{"releases", func(string) []Hit {
+		return []Hit{{Title: "Example 1.2 linux arm64", Links: []ingest.CandidateLink{
+			{URI: "https://example.org/example-1.2-linux.tar.gz"},
+			{URI: "https://example.org/example-arm64.zip"},
+			{URI: "https://example.org/example-1.20-linux-arm64.zip"},
+			{URI: "https://example.org/example-1.2-linux-arm64.zip"},
+		}}}
+	}}
+	hits, _ := replayHits(t, p, e)
+	if len(hits) != 1 || len(hits[0].Links) != 1 || !strings.HasSuffix(hits[0].Links[0].URI, "1.2-linux-arm64.zip") {
+		t.Fatalf("mixed targets: %v", hits)
+	}
+}

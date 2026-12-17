@@ -13,6 +13,7 @@ import (
 )
 
 type Options struct {
+	targets          []string
 	Bootstrap        string
 	Samples, Lookups int
 	Timeout, Spacing time.Duration
@@ -41,11 +42,24 @@ type Cursor struct {
 	Routers  []netip.AddrPort `json:"routers,omitempty"`
 }
 type Stats struct {
-	Queries, SendErrors, Datagrams, Replies    int
-	Samples, Hashes, Known, Lookups, WithPeers int
-	Peers, Connections, Verified, Expired      int
-	TCPTimeouts, IOErrors, InvalidMetadata     int
-	Timeouts, Reused, SamplerHits              int
+	RetryQueries, RetryVerified                  int
+	BootstrapReplies, Sampled, HashMismatch      int
+	Connected, Negotiated, Private, RetryLookups int
+	Queries, SendErrors, Datagrams, Replies      int
+	Samples, Hashes, Known, Lookups, WithPeers   int
+	Peers, Connections, Verified, Expired        int
+	TCPTimeouts, IOErrors, InvalidMetadata       int
+	Timeouts, Reused, SamplerHits                int
+}
+
+// Refresh verifies known local routing hints using the same peer protocol as
+// discovery. It never samples unrelated hashes or advances the crawler cursor.
+func Refresh(ctx context.Context, cur Cursor, hashes []string, spacing time.Duration) ([]Metadata, Stats, error) {
+	if len(hashes) == 0 || len(cur.Routes) == 0 {
+		return nil, Stats{}, nil
+	}
+	opts := Options{targets: hashes, Lookups: min(len(hashes), 8), Spacing: spacing, Timeout: 7 * time.Second}
+	return crawl(ctx, opts, &cur, public, nil, 1200*time.Millisecond)
 }
 
 func Crawl(ctx context.Context, opts Options, cur *Cursor) ([]Metadata, Stats, error) {
@@ -79,9 +93,9 @@ func crawl(ctx context.Context, opts Options, cur *Cursor, allow func(netip.Addr
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
-	c := client{conn: conn, id: random(20), spacing: max(opts.Spacing, 80*time.Millisecond), wait: wait, allow: allow,
+	c := client{conn: conn, id: random(20), spacing: max(opts.Spacing, 35*time.Millisecond), wait: wait, allow: allow,
 		nodes: map[netip.Addr]node{}, stats: &stats}
-	limit := min(max(opts.Lookups, 1), 64)
+	limit := min(max(opts.Lookups, 1), 128)
 	c.budget = max(100, limit*4)
 	c.routes = map[netip.Addr]routeHint{}
 	now := time.Now().Unix()
@@ -98,6 +112,29 @@ func crawl(ctx context.Context, opts Options, cur *Cursor, allow func(netip.Addr
 		}
 	}
 	stats.Reused = len(c.nodes)
+	if opts.targets != nil {
+		if len(c.nodes) == 0 {
+			return nil, stats, nil
+		}
+		cur.Queue = nil
+		seen := map[string]bool{}
+		for _, hash := range opts.targets {
+			if len(hash) != 40 || seen[hash] || hash == strings.Repeat("0", 40) {
+				continue
+			}
+			if _, err := hex.DecodeString(hash); err != nil {
+				continue
+			}
+			seen[hash] = true
+			cur.Queue = append(cur.Queue, pending{Hash: hash, Attempts: 1})
+			if len(cur.Queue) >= limit {
+				break
+			}
+		}
+		c.budget = limit * 6
+		items := c.resolve(ctx, cur, opts, limit)
+		return items, stats, nil
+	}
 	var roots []node
 	for _, ap := range cur.Routers {
 		if allow(ap) {
@@ -134,6 +171,7 @@ func crawl(ctx context.Context, opts Options, cur *Cursor, allow func(netip.Addr
 	}
 	if len(c.nodes) < 8 && fresh < limit {
 		boot := bootstrap(ctx)
+		priorReplies := stats.Replies
 		find(boot)
 		// One retry for lossy UDP, with new transaction IDs and a fresh target.
 		if len(boot) > 0 && stats.Replies == 0 && ctx.Err() == nil {
@@ -141,6 +179,7 @@ func crawl(ctx context.Context, opts Options, cur *Cursor, allow func(netip.Addr
 			find(boot)
 			c.wait = wait
 		}
+		stats.BootstrapReplies += stats.Replies - priorReplies
 	}
 	if stats.Replies == 0 && len(c.nodes) == 0 && len(cur.Queue) == 0 {
 		if stats.Queries == 0 {
@@ -171,8 +210,8 @@ func crawl(ctx context.Context, opts Options, cur *Cursor, allow func(netip.Addr
 	}
 	// A queue full of retries should not suppress fresh samples.
 	cur.Queue = unique
-	if fresh < limit && len(cur.Queue) < 128 {
-		c.sample(ctx, min(max(opts.Samples, 1), 64), cur, seen, &active, min(128, len(cur.Queue)+limit-fresh+8))
+	if fresh < limit && len(cur.Queue) < 256 {
+		c.sample(ctx, min(max(opts.Samples, 1), 64), cur, seen, &active, min(256, len(cur.Queue)+limit-fresh+8))
 	}
 	if len(active) > 0 {
 		// Prefer new responsive nodes over repeatedly contacting bootstrap routers.
@@ -201,13 +240,37 @@ func crawl(ctx context.Context, opts Options, cur *Cursor, allow func(netip.Addr
 	if stats.Replies == 0 && stats.Queries > 0 && stats.Reused > 0 && ctx.Err() == nil {
 		// A dead routing table must not prevent fresh bootstrapping.
 		cur.Routes = nil
+		before := stats.Replies
 		find(bootstrap(ctx))
+		stats.BootstrapReplies += stats.Replies - before
 	}
 	return out, stats, nil
 }
 
 // Reserve part of each run for retries without delaying new samples behind
 // every unreachable swarm from the previous run. Preserve FIFO within each group.
+func interleave(tasks []pending) []pending {
+	byIP := make(map[netip.Addr][]pending)
+	var order []netip.Addr
+	for _, t := range tasks {
+		ip := t.From.Addr()
+		if len(byIP[ip]) == 0 {
+			order = append(order, ip)
+		}
+		byIP[ip] = append(byIP[ip], t)
+	}
+	out := make([]pending, 0, len(tasks))
+	for len(out) < len(tasks) {
+		for _, ip := range order {
+			if q := byIP[ip]; len(q) > 0 {
+				out = append(out, q[0])
+				byIP[ip] = q[1:]
+			}
+		}
+	}
+	return out
+}
+
 func ordered(queue []pending, limit int) []pending {
 	var fresh, retry []pending
 	for _, t := range queue {
@@ -217,6 +280,10 @@ func ordered(queue []pending, limit int) []pending {
 			retry = append(retry, t)
 		}
 	}
+	// BEP 51 returns hashes in blocks from a single router. Round-robin
+	// across the blocks to avoid hammering one router or spending an entire
+	// run on a stale sample. Give each pending hash at most one retry.
+	fresh = interleave(fresh)
 	n := min(len(fresh), limit-limit/4)
 	return append(append(append([]pending{}, fresh[:n]...), retry...), fresh[n:]...)
 }
@@ -230,16 +297,19 @@ func (c *client) resolve(ctx context.Context, cur *Cursor, opts Options, limit i
 	}
 	// Only the caller owns the UDP socket, routing table, stats and cursor.
 	// Each worker has a private counter and shares the TCP pacing clock.
-	tick := time.NewTicker(max(200*time.Millisecond, c.spacing))
+	tick := time.NewTicker(max(80*time.Millisecond, c.spacing))
 	defer tick.Stop()
 	results := make(chan result, limit)
-	slots := make(chan struct{}, min(8, limit))
+	slots := make(chan struct{}, min(12, limit))
 	cur.Queue = ordered(cur.Queue, limit)
 	submitted := 0
 	for len(cur.Queue) > 0 && c.stats.Lookups < limit && c.remaining() > 0 && ctx.Err() == nil {
 		var tasks []pending
-		for len(cur.Queue) > 0 && len(tasks) < min(16, c.remaining()) && c.stats.Lookups < limit && ctx.Err() == nil {
+		for len(cur.Queue) > 0 && len(tasks) < min(32, c.remaining()) && c.stats.Lookups < limit && ctx.Err() == nil {
 			task := cur.Queue[0]
+			if len(tasks) > 0 && tasks[0].Attempts != task.Attempts {
+				break
+			}
 			cur.Queue = cur.Queue[1:]
 			h, err := hex.DecodeString(task.Hash)
 			if err != nil || len(h) != 20 {
@@ -249,10 +319,14 @@ func (c *client) resolve(ctx context.Context, cur *Cursor, opts Options, limit i
 				c.stats.Known++
 				continue
 			}
+			if task.Attempts > 0 {
+				c.stats.RetryLookups++
+			}
 			c.stats.Lookups++
 			tasks = append(tasks, task)
 		}
 		submitted += len(tasks)
+		priorQueries := c.stats.Queries
 		peers := c.lookup(ctx, tasks, func(task pending, addrs []netip.AddrPort) {
 			c.stats.WithPeers++
 			worker := client{allow: c.allow, spacing: c.spacing, stats: &Stats{}, dialTick: tick.C}
@@ -264,6 +338,9 @@ func (c *client) resolve(ctx context.Context, cur *Cursor, opts Options, limit i
 				results <- result{t, m, *worker.stats, ctx.Err() != nil}
 			}(task, addrs)
 		})
+		if len(tasks) > 0 && tasks[0].Attempts > 0 {
+			c.stats.RetryQueries += c.stats.Queries - priorQueries
+		}
 		for _, task := range tasks {
 			if len(peers[task.Hash]) == 0 {
 				results <- result{task: task, interrupted: ctx.Err() != nil || c.remaining() <= 0}
@@ -273,14 +350,21 @@ func (c *client) resolve(ctx context.Context, cur *Cursor, opts Options, limit i
 	var out []Metadata
 	for i := 0; i < submitted; i++ {
 		r := <-results
+		c.stats.Connected += r.stats.Connected
+		c.stats.Negotiated += r.stats.Negotiated
+		c.stats.Private += r.stats.Private
 		c.stats.Connections += r.stats.Connections
 		c.stats.TCPTimeouts += r.stats.TCPTimeouts
 		c.stats.IOErrors += r.stats.IOErrors
 		c.stats.InvalidMetadata += r.stats.InvalidMetadata
+		c.stats.HashMismatch += r.stats.HashMismatch
 		if r.meta.Hash != "" {
 			c.stats.Verified++
+			if r.task.Attempts > 0 {
+				c.stats.RetryVerified++
+			}
 			out = append(out, r.meta)
-		} else if r.interrupted || r.task.Attempts == 0 {
+		} else if r.stats.Private == 0 && (r.interrupted || r.task.Attempts == 0) {
 			if !r.interrupted {
 				r.task.Attempts++
 			}
@@ -320,8 +404,9 @@ func (c *client) fetchFromPeers(ctx context.Context, peers []netip.AddrPort, has
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type attempt struct {
-		meta Metadata
-		err  error
+		stats Stats
+		meta  Metadata
+		err   error
 	}
 	results := make(chan attempt, 2)
 	var winner Metadata
@@ -354,15 +439,25 @@ func (c *client) fetchFromPeers(ctx context.Context, peers []netip.AddrPort, has
 			active++
 			c.stats.Connections++
 			go func() {
-				m, err := c.metadata(ctx, peer, hash)
-				results <- attempt{m, err}
+				var st Stats
+				attemptClient := client{allow: c.allow, stats: &st}
+				m, err := attemptClient.metadata(ctx, peer, hash)
+				results <- attempt{st, m, err}
 			}()
 		case a := <-results:
+			c.stats.Connected += a.stats.Connected
+			c.stats.Negotiated += a.stats.Negotiated
 			active--
 			if a.err != nil {
 				var ne net.Error
 				switch {
 				case ctx.Err() != nil: // cancelled hedge or end of the run
+				case errors.Is(a.err, errHashMismatch):
+					c.stats.HashMismatch++
+					c.stats.InvalidMetadata++
+				case errors.Is(a.err, errPrivate):
+					c.stats.Private++
+					cancel()
 				case errors.As(a.err, &ne) && ne.Timeout():
 					c.stats.TCPTimeouts++
 				case errors.Is(a.err, errMetadata) || errors.Is(a.err, errEncoding):
@@ -432,6 +527,7 @@ func (c *client) sample(ctx context.Context, budget int, cur *Cursor, seen map[s
 				continue
 			}
 			c.stats.Samples++
+			c.stats.Sampled += len(raw) / 20
 			if hint, ok := c.routes[a.addr.Addr()]; ok {
 				hint.Sampler = true
 				c.routes[a.addr.Addr()] = hint
@@ -439,7 +535,7 @@ func (c *client) sample(ctx context.Context, budget int, cur *Cursor, seen map[s
 			*active = append(*active, a.addr)
 			// Bound the influence of any one sampler and keep the next
 			// round open to other routers.
-			for n := 0; n < 24 && len(raw) > 0 && len(cur.Queue) < 160; n++ {
+			for n := 0; n < 24 && len(raw) > 0 && len(cur.Queue) < 256; n++ {
 				hash := hex.EncodeToString([]byte(raw[:20]))
 				raw = raw[20:]
 				if seen[hash] {

@@ -1,0 +1,25 @@
+Thu 17 Dec 2026 02:01:01 PM UTC
+BEGIN
+SET
+SET
+0042_metadata_partitions
+search-origin|t|86400|1|0|30
+netsearch|t|900|1|0|60
+webcrawl|t|60|800|0|15
+native-dht|t|20|24|96|30
+ref|meta-cask|7942|7942
+ref|meta-crossref|2170|2170
+ref|meta-datacite|1200|1200
+ref|meta-formula|8789|8789
+ref|meta-gutenberg|79769|79769
+ref|meta-kiwix|500|500
+ref|meta-openalex|200|200
+ref|meta-pypi|500|500
+ref|meta-softportal|30|30
+ref|meta-tvmaze|1208|1208
+workers|webcrawl|308|211976|42524|57650|89147
+workers|native-dht|1836|242949|4132|4132|4173
+searchable|t|t|7|2|7
+searchable|t|f|5679|4103|5679
+searchable|f|t|76914|38470|0
+COMMIT

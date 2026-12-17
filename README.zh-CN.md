@@ -84,7 +84,7 @@
 
 - **AI 原生**：内置 MCP 服务器，可直接接入 Claude、Cursor 等智能体，另有只读 JSON API。
 - **快且轻**：单个 Go 二进制，PostgreSQL 为唯一存储，页面缓存后台刷新、gzip、静态资源指纹缓存。
-- **好运维**：设置无需重启即时生效，HTTP/SOCKS5 出口代理，一键与定时备份，多实例数据共享，管理员首次登录强制修改密码。
+- **好运维**：设置无需重启即时生效，HTTP/SOCKS5 出口代理，一键与定时备份，多实例数据共享，首次使用时创建管理员。
 - **人人可用**：12 种界面语言自动识别，深色/浅色主题，适配从手机到大屏的所有尺寸。
 
 ## 📸 界面预览
@@ -133,7 +133,7 @@ git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
 docker compose up -d     # 加 --build 则从源码构建
 ```
 
-打开 `http://<服务器>:7373`，在 `/admin` 用 `admin` 和本机 `.env` 中独立生成的 `LR_ADMIN_PASSWORD` 登录，首次登录须改密。已有账号不重置。
+首次在可信网络打开 `http://<服务器>:7373`，从服务器 `.env` 读取 `LR_SETUP_TOKEN`，选择界面语言并自行创建管理员账号和密码。没有默认登录凭据。之后从 `/admin` 登录，升级保留已有账号。
 
 轻量安装可用 `docker compose -f compose.yaml -f compose.light.yaml up -d`，不启动动态浏览器。仅允许登录用户访问时设置 `LR_PRIVATE_MODE=true`，默认关闭。更新前须停止旧版 Web 和 Worker，并验证备份。参见[运维与兼容性](docs/OPERATIONS.md)及[本轮验收](docs/CORE_ACCEPTANCE.md)。
 

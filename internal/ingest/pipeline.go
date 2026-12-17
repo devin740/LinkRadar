@@ -190,6 +190,7 @@ func (p *Pipeline) IngestTx(ctx context.Context, tx pgx.Tx, c Candidate) (ItemRe
 	}
 	// Never trust a profile supplied via import JSON.
 	c.Meta.Profile = c.VerifiedProfile
+	c.Meta.ExtraNames = c.VerifiedNames
 	inferFileMetadata(&c.Meta, links)
 	sort.Slice(links, func(i, j int) bool {
 		return links[i].l.Provider+links[i].l.Identity < links[j].l.Provider+links[j].l.Identity
@@ -565,6 +566,7 @@ func mergeMeta(cur, in Meta, authoritative bool) Meta {
 	useFiles := func(dst *Meta, src Meta) {
 		dst.Files, dst.FilesCount, dst.FilesStatus, dst.Size = src.Files, src.FilesCount, src.FilesStatus, src.Size
 		dst.Profile = src.Profile
+		dst.ExtraNames = src.ExtraNames
 		dst.Upstream, dst.MetadataFetchedAt = src.Upstream, src.MetadataFetchedAt
 	}
 	if verified(in) {
@@ -718,7 +720,7 @@ func UpdateSearchVector(ctx context.Context, tx pgx.Tx, resourceID int64) error 
 		return err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO resource_languages(resource_id,codes) VALUES($1,$2)
-	ON CONFLICT(resource_id) DO UPDATE SET codes=excluded.codes WHERE resource_languages.codes IS DISTINCT FROM excluded.codes`, resourceID, languageCodes(title, meta)); err != nil {
+	ON CONFLICT(resource_id) DO UPDATE SET codes=excluded.codes,revision=excluded.revision WHERE resource_languages.revision<2 OR resource_languages.codes IS DISTINCT FROM excluded.codes`, resourceID, languageCodes(title, meta)); err != nil {
 		return err
 	}
 	tt := textsearch.DocTokens(title + " " + strings.Join(tags, " "))
@@ -735,7 +737,7 @@ func UpdateSearchVector(ctx context.Context, tx pgx.Tx, resourceID int64) error 
 		b.WriteString(truncate(f.Path, 200))
 		b.WriteByte(' ')
 	}
-	dt := textsearch.DocTokens(b.String() + desc)
+	dt := textsearch.DocTokens(strings.Join(meta.ExtraNames, " ") + " " + b.String() + desc)
 	if len(dt) > 3000 {
 		dt = dt[:3000]
 	}

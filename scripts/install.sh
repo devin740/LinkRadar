@@ -66,6 +66,10 @@ if [ ! -f .env ]; then
   ok ".env created (mode 600)"
 else
   ok "Keeping existing .env"
+  if ! grep -q '^LR_CPUS_' .env; then
+    printf '\n' >> .env
+    bash scripts/cpu-budget.sh >> .env
+  fi
 fi
 # Keep an explicit port on upgrade. Only the web container of this
 # Compose project may already own that port.
@@ -129,7 +133,7 @@ ${c_ok}${c_b}LinkRadar is running.${c_0}
 
   Site    http://$ip:$PORT/
   Admin   http://$ip:$PORT/admin
-          admin / see LR_ADMIN_PASSWORD in .env for the first login
+          New installation? Use LR_SETUP_TOKEN in $DIR/.env to create the first administrator.
 
   Collection starts by itself; the first resources appear within minutes.
 

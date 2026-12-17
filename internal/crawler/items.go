@@ -69,7 +69,17 @@ func pageCandidates(it item, site siteInfo, links []linkid.Found, m pageMeta) []
 	for _, f := range links {
 		label := itemLabel(f)
 		name, key, desc, h := title, it.URL, m.Description, hint
-		if listing || magnets > 1 && label != "" {
+		meta := ingest.Meta{PageLanguage: m.Lang}
+		if f.ResourceLanguage != "" {
+			meta.Languages = []ingest.LanguageEvidence{{Aspect: "resource", Language: f.ResourceLanguage, Source: "distribution_language", Confidence: 90}}
+		}
+		edition := publisherLanguage(f)
+		if edition != "" {
+			label, meta = publisherItem(f, edition)
+			meta.PageLanguage = m.Lang
+			h = "数据集"
+		}
+		if edition != "" || f.ResourceLanguage != "" && label != "" && len(links) > 1 || listing || magnets > 1 && label != "" {
 			if label == "" {
 				continue
 			}
@@ -110,7 +120,7 @@ func pageCandidates(it item, site siteInfo, links []linkid.Found, m pageMeta) []
 			continue
 		}
 		byKey[key] = len(out)
-		out = append(out, ingest.Candidate{SourceID: "web:" + it.Host, ItemKey: key, PageURL: it.URL, Title: name, Meta: ingest.Meta{PageLanguage: m.Lang}, Description: cut(desc, 1000), SourceCategory: h, Links: []ingest.CandidateLink{link}})
+		out = append(out, ingest.Candidate{SourceID: "web:" + it.Host, ItemKey: key, PageURL: it.URL, Title: name, Meta: meta, Description: cut(desc, 1000), SourceCategory: h, Links: []ingest.CandidateLink{link}})
 	}
 	return out
 }

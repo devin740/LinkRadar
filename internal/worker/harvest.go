@@ -144,7 +144,7 @@ func (rt *Runtime) pickHarvestTopics(ctx context.Context, n int, manual []string
 		return nil, err
 	}
 	if preference == "" {
-		preference = st.ResourceLanguage
+		preference = st.CollectionLanguage
 	}
 	for _, q := range quota {
 		if q.origins[0] == "hot" && (!st.ShowHotSearches || !st.ReuseSearches) {

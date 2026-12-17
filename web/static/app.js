@@ -22,15 +22,8 @@
     var showPrefs = function () {
       prefForm.reset();
       welcome.showModal();
-      $("select", welcome).focus();
+      $("input:checked", welcome).focus();
     };
-    var openPrefs = $("[data-open-preferences]");
-    if (openPrefs) openPrefs.addEventListener("click", function () {
-      openPrefs.closest("details").open = false;
-      showPrefs();
-    });
-    var cancelPrefs = $("[data-dismiss]", welcome);
-    if (cancelPrefs) cancelPrefs.addEventListener("click", function () { welcome.close(); });
     if (welcome.hasAttribute("data-first-visit")) {
       welcome.addEventListener("cancel", function (e) {
         e.preventDefault();
@@ -257,9 +250,28 @@
     toastTimer = setTimeout(function () { t.classList.remove("show"); }, 1600);
   }
 
-  // ---------- footer language selector ----------
+  // Only an authenticated administrator can change the instance's crawl preference.
+  var languageForm = $("#collection-language");
+  async function switchLanguage(href) {
+    if (!languageForm) { location.href = href; return; }
+    var target = new URL(href, location.href);
+    var body = new FormData(languageForm);
+    body.set("ui", target.searchParams.get("l"));
+    try {
+      var response = await fetch(languageForm.action, {method:"POST", body:body, headers:{Accept:"application/json"}});
+      if (response.status !== 204) throw new Error("preferences");
+      location.reload();
+    } catch (_) { location.href = href; }
+  }
+  if (languageForm) $$('a[href^="/lang?"]').forEach(function (a) {
+    a.addEventListener("click", function (e) {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      switchLanguage(a.href);
+    });
+  });
   $$("[data-lang-select]").forEach(function (sel) {
-    sel.addEventListener("change", function () { location.href = sel.value; });
+    sel.addEventListener("change", function () { switchLanguage(sel.value); });
   });
 
   // ---------- mobile nav ----------
@@ -406,8 +418,6 @@
   });
   if (!root || !input || (!root.dataset.task && root.dataset.scope !== "offline")) return;
   input.addEventListener("input", function () { changed = true; });
-  var content = $("#lr-content");
-  if (content) content.addEventListener("change", function () { changed = true; });
   function showError(msg, clear) {
     if (clear) root.replaceChildren();
     root.hidden = false;
@@ -436,7 +446,7 @@
         if (epoch !== id || document.hidden || location.href !== address) return;
         var node = new DOMParser().parseFromString(html || "", "text/html").querySelector("#round");
         if (!node || node.dataset.task !== root.dataset.task ||
-            !/^(online|offline)$/.test(node.dataset.scope) ||
+            !/^(online|hybrid|offline)$/.test(node.dataset.scope) ||
             (node.dataset.scope !== "offline" && !/^(queued|running|completed|failed|partial|timeout)$/.test(node.dataset.status))) throw Error();
         failures = 0;
         var active = document.activeElement, href = root.contains(active) && active.href;

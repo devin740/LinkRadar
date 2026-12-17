@@ -39,7 +39,7 @@ func (s *Server) adminSites(w http.ResponseWriter, r *http.Request) {
 		statuses = []string{st}
 	}
 	f := SiteFilter{Query: strings.TrimSpace(q.Get("q")), Category: q.Get("cat"), Sort: q.Get("sort"), Resource: q.Get("resource") == "1",
-		Page: atoiDefault(q.Get("page"), 1), PerPage: pageSize(r, 50), Statuses: statuses}
+		Page: atoiDefault(q.Get("page"), 1), PerPage: pageSize(r, 48), Statuses: statuses}
 	l, err := s.siteList(ctx, f)
 	if err != nil {
 		s.fail(w, r, err)

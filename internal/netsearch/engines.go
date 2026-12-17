@@ -23,7 +23,7 @@ import (
 // All returns every built-in engine.
 func All() []Engine {
 	return []Engine{
-		originEngine{},
+		originEngine{}, originEngine{publishers: true}, swarmEngine{}, catalog("torrentscsv"), catalog("torznab"), catalog("knaben"), catalog("bitsearch"),
 		catalog("ubuntu"), catalog("webtorrent"), catalog("japan"), catalog("releases"), catalog("searxng"),
 		archiveSearch{base: "https://archive.org"},
 		magnetSearch{"xcili", "ØMagnet xcili.net", "https://xcili.net/", "search?q=", 2 * time.Second},
@@ -34,7 +34,7 @@ func All() []Engine {
 			item: "article.post-item", titleSel: "h2.entry-title a", catSel: "span.meta-cat-dot a", content: "article.post-content"},
 		&listDetail{id: "hjzhencai", name: "好家伙影视 hjzhencai.top", home: "https://www.hjzhencai.top/", search: "https://www.hjzhencai.top/index.php/vod/search.html?wd=%s",
 			item: ".module-card-item", titleSel: ".module-card-item-title a", catSel: ".module-card-item-class", content: ".module-info-main, .down-wrap"},
-		&listDetail{id: "kkv", name: "KKV 资源 kkv.q-23.cn", home: "http://kkv.q-23.cn/", search: "http://kkv.q-23.cn/?s=%s",
+		&listDetail{id: "kkv", name: "KKV 资源 kkv.q-23.cn", home: "https://kkv.q-23.cn/", search: "https://kkv.q-23.cn/?s=%s",
 			item: "article.post", titleSel: ".entry-header h2.entry-title a", content: ".entry-content"},
 		&listDetail{id: "5266ys", name: "5266 影视 5266ys.net", home: "https://www.5266ys.net/", method: http.MethodPost, gb18030: true,
 			search: "https://www.5266ys.net/e/search/index.php", form: "show=title%%2Csmalltext&tempid=1&tbname=article&keyboard=%s&submit=",
@@ -73,6 +73,9 @@ func parseTime(s string) time.Time {
 
 func titleMatches(title, kw string) bool {
 	t := textsearch.Normalize(title)
+	if m := numberedName.FindStringSubmatch(kw); m != nil {
+		return numberedMatch(t, m)
+	}
 	for _, term := range strings.Fields(textsearch.Normalize(kw)) {
 		if !strings.Contains(t, term) {
 			return false
@@ -416,11 +419,11 @@ type lou1 struct{}
 
 func (lou1) ID() string   { return "1lou" }
 func (lou1) Name() string { return "1楼论坛 1lou.me" }
-func (lou1) Home() string { return "http://www.1lou.me/" }
+func (lou1) Home() string { return "https://www.1lou.me/" }
 
 func (lou1) Search(ctx context.Context, c *Client, kw string) ([]Hit, error) {
-	resp, err := c.Do(ctx, http.MethodGet, "http://www.1lou.me/search/api/search.php?"+url.Values{"q": {kw}}.Encode(), nil,
-		map[string]string{"Accept": "application/json, text/plain, */*", "Referer": "http://www.1lou.me/"})
+	resp, err := c.Do(ctx, http.MethodGet, "https://www.1lou.me/search/api/search.php?"+url.Values{"q": {kw}}.Encode(), nil,
+		map[string]string{"Accept": "application/json, text/plain, */*", "Referer": "https://www.1lou.me/"})
 	if err != nil {
 		return nil, err
 	}
@@ -436,7 +439,7 @@ func (lou1) Search(ctx context.Context, c *Client, kw string) ([]Hit, error) {
 	if err := json.Unmarshal(resp.Body, &r); err != nil {
 		return nil, fmt.Errorf("1lou: %w", err)
 	}
-	base, _ := url.Parse("http://www.1lou.me/")
+	base, _ := url.Parse("https://www.1lou.me/")
 	var hits []Hit
 	for _, h := range r.Data.Hits {
 		t := stripTags(h.Subject)
@@ -446,5 +449,5 @@ func (lou1) Search(ctx context.Context, c *Client, kw string) ([]Hit, error) {
 		}
 		hits = append(hits, Hit{Key: hashKey(u), Title: t, PageURL: u})
 	}
-	return detailLinks(ctx, c, hits, 12, "div.message[isfirst='1'], .message", "http://www.1lou.me/"), nil
+	return detailLinks(ctx, c, hits, 12, "div.message[isfirst='1'], .message", "https://www.1lou.me/"), nil
 }

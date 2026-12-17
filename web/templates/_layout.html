@@ -127,18 +127,16 @@
           {{range .Langs}}<a href="/lang?l={{.Code}}&amp;next={{$.Path}}" lang="{{.Code}}" {{if and $.LangSet (eq .Code $.L)}}aria-current="true"{{end}}>{{.Name}}</a>{{end}}
         </div>
       </details>
+      {{if .PrefCSRF}}<form hidden id="collection-language" method="post" action="/admin/preferences"><input type="hidden" name="csrf" value="{{.PrefCSRF}}"></form>{{end}}
       {{template "theme-choice"}}
       {{if .Site.PublicStatus}}<a class="icon-btn status-icon" href="/status" title="{{t "运行状态"}}" aria-label="{{t "运行状态"}}"{{if eq .Nav "status"}} aria-current="page"{{end}}>{{template "icon-pulse"}}{{with .Status}}<span class="dot {{.Level}}" aria-hidden="true"></span>{{end}}</a>{{end}}
       <a class="icon-btn" href="{{.Repo}}" target="_blank" rel="noopener" title="{{t "开源项目 · GitHub"}}" aria-label="GitHub">{{template "icon-github"}}</a>
-      <details class="menu prefs-menu">
-        <summary class="icon-btn" title="{{t "设置"}}" aria-label="{{t "设置"}}">{{template "icon-gear"}}</summary>
-        <div class="menu-pop"><button type="button" data-open-preferences>{{t "语言偏好"}}</button><a href="/admin/settings">{{t "系统设置"}}</a></div>
-      </details>
+      <a class="icon-btn" href="/admin/settings" title="{{t "设置"}}" aria-label="{{t "设置"}}">{{template "icon-gear"}}</a>
       <button class="icon-btn nav-toggle" type="button" aria-controls="main-nav" aria-expanded="false" data-nav-toggle aria-label="{{t "菜单"}}">{{template "icon-menu"}}</button>
     </div>
   </div>
 </header>
-{{if not (hasPrefix .Path "/admin")}}{{template "welcome" .}}{{end}}
+{{if .FirstVisit}}{{template "welcome" .}}{{end}}
 {{with .Status}}
 <div class="pulsebar" data-live-status>
   <div class="wrap pulsebar-row">
@@ -202,7 +200,6 @@
 
 {{define "provbadge"}}<span class="prov prov-{{.}}"><span class="dot"></span>{{provider .}}</span>{{end}}
 
-{{define "contentLanguage"}}<label class="lr-language">{{t "内容语言"}} <select form="lr-search-form" id="lr-content" name="language"><option value="auto">{{t "自动选择"}}</option>{{range resourceLanguages}}<option value="{{.Code}}" {{if eq $ .Code}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>{{end}}
 {{define "cards"}}
 {{if .}}
 <ul class="res-grid">
@@ -210,10 +207,13 @@
   <li class="res-card">
     <a class="rc-link" href="/r/{{.ID}}{{if .Round}}?task={{.TaskID}}&amp;v={{.Version}}{{end}}" aria-label="{{.Title}}"></a>
     <h3 class="rc-title" title="{{.Title}}"><span class="rc-ico" aria-hidden="true">{{template "glyph" (resourceIcon .Category)}}</span>{{.Title}}</h3>
-    {{if .Round}}<small class="faint">{{if .CrossLanguage}}<span class="pill cat">{{t "跨语言别名"}}</span> {{end}}{{.SourceHost}}{{if .PageLanguage}} · {{t "页面语言"}} {{.PageLanguage}}{{end}}</small>{{end}}
+    {{if .Origin}}<small class="faint">{{t .Origin}}{{if .Observed}} · {{ago .Observed}}{{end}}{{if .NativeVerified}} · {{t "DHT 元数据已验证"}}{{end}}</small>{{end}}
+    {{if and .Round (not .Origin)}}<small class="faint">{{if .CrossLanguage}}<span class="pill cat">{{t "跨语言别名"}}</span> {{end}}{{.SourceHost}}{{if .PageLanguage}} · {{t "页面语言"}} {{.PageLanguage}}{{end}}</small>{{end}}
     {{if .Summary}}<p class="rc-desc">{{.Summary}}</p>{{end}}
-    <div class="rc-meta">{{range .Providers}}{{template "provbadge" .}}{{end}}
-      {{if gt .Valid 0}}<span class="chk ok rc-chk">✓ {{t "有效"}} {{.Valid}}/{{.Active}}</span>{{else if and (gt .Invalid 0) (eq .Active .Invalid)}}<span class="chk bad rc-chk">× {{t "已失效"}}</span>{{else if .States}}<span class="chk rc-chk">{{range .States}}{{checkLabel .}} {{end}}</span>{{end}}{{if .CheckedAt}}<small>{{ago .CheckedAt}}</small>{{end}}</div>
+    <div class="rc-meta">
+      <span class="rc-providers">{{range .Providers}}{{template "provbadge" .}}{{end}}</span>
+      <span class="pill rc-lang" title="{{t "资源语言"}}">{{with resourceLabel .Languages}}{{.}}{{else}}{{t "未知"}}{{end}}</span>
+    </div>
     <div class="rc-foot">
       <a class="pill cat" href="/c/{{.Category}}">{{t .CategoryName}}</a>
       {{range $i, $t := .Tags}}{{if lt $i 2}}<span class="tag">{{t $t}}</span>{{end}}{{end}}
@@ -233,11 +233,12 @@
   <button type="button" class="vt-btn{{if ne $v "list"}} on{{end}}" data-view="grid" title="{{t "网格"}}" aria-label="{{t "网格"}}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></svg></button>
 </div>{{end}}
 
-{{define "pager"}}{{template "pagenav" (dict "Q" .Q "Page" .L.Page "Pages" .L.Pages)}}{{end}}
+{{define "pager"}}{{template "pagenav" (dict "Q" .Q "Page" .L.Page "Pages" .L.Pages "Size" .L.Filter.PerPage)}}{{end}}
 
 {{define "pagenav"}}{{$q := .Q}}{{$cur := .Page}}{{$n := .Pages}}
-{{if gt $n 1}}
 <nav class="pager" aria-label="{{t "分页"}}">
+  {{template "pagesize" (dict "Q" .Q "Size" .Size)}}
+  {{if gt $n 1}}
   {{if gt $cur 1}}<a class="pg pg-step" href="{{qs $q "page" (printf "%d" (sub $cur 1))}}" rel="prev"><span aria-hidden="true">‹</span> {{t "上一页"}}</a>{{else}}<span class="pg pg-step off"><span aria-hidden="true">‹</span> {{t "上一页"}}</span>{{end}}
   <span class="pg-nums">{{range pageNums $cur $n}}{{if eq . 0}}<span class="pg-gap">…</span>{{else if eq . $cur}}<span class="pg on" aria-current="page">{{.}}</span>{{else}}<a class="pg" href="{{qs $q "page" (printf "%d" .)}}">{{.}}</a>{{end}}{{end}}</span>
   {{if lt $cur $n}}<a class="pg pg-step" href="{{qs $q "page" (printf "%d" (add $cur 1))}}" rel="next">{{t "下一页"}} <span aria-hidden="true">›</span></a>{{else}}<span class="pg pg-step off">{{t "下一页"}} <span aria-hidden="true">›</span></span>{{end}}
@@ -246,14 +247,14 @@
     <label>{{t "跳至"}} <input type="number" name="page" min="1" max="{{$n}}" value="{{$cur}}" inputmode="numeric" aria-label="{{t "页码"}}"> / {{$n}} {{t "页"}}</label>
     <button class="pg" type="submit">{{t "跳转"}}</button>
   </form>
-</nav>
 {{end}}
+</nav>
 {{end}}
 
 {{define "sorttabs"}}
 <nav class="sort-tabs" aria-label="{{t "排序"}}">
   {{if .ShowRel}}<a href="{{qs .Q "sort" "relevance" "page" ""}}" {{if or (eq (.Q.Get "sort") "relevance") (eq (.Q.Get "sort") "")}}aria-current="true"{{end}}>{{t "相关度"}}</a>{{end}}
-  {{if not .ShowRel}}<a href="{{qs .Q "sort" "language" "page" ""}}" {{if or (eq (.Q.Get "sort") "language") (eq (.Q.Get "sort") "")}}aria-current="true"{{end}}>{{t "语言优先"}}</a>{{end}}
+  {{if not .ShowRel}}<a href="{{qs .Q "sort" "" "page" ""}}" {{if or (eq (.Q.Get "sort") "") (eq (.Q.Get "sort") "language")}}aria-current="true"{{end}}>{{t "语言优先"}}</a>{{end}}
   <a href="{{qs .Q "sort" "new" "page" ""}}" {{if eq (.Q.Get "sort") "new"}}aria-current="true"{{end}}>{{t "最新"}}</a>
   <a href="{{qs .Q "sort" "updated" "page" ""}}" {{if eq (.Q.Get "sort") "updated"}}aria-current="true"{{end}}>{{t "最近更新"}}</a>
 </nav>
@@ -311,7 +312,7 @@
   <div class="panel-body">
     {{$w := .Web}}{{with .Worker}}{{$w = .}}{{end}}
     <div class="kpis gauges">
-      <div class="kpi kpi-ring"><div>{{usageRing $w.CPUOrLoadPct (t "CPU")}}</div><div><div class="k-label">{{t "CPU 使用率"}}</div><div class="k-foot"><span class="small">{{tf "%d 核 · 1 分钟负载 %.2f" $w.CPUs (index $w.Load 0)}}</span></div></div></div>
+      <div class="kpi kpi-ring"><div>{{usageRing $w.CPUPct (t "CPU")}}</div><div><div class="k-label">{{t "CPU 使用率"}}</div><div class="k-foot"><span class="small">{{tf "%d 核 · 1 分钟负载 %.2f" $w.CPUs (index $w.Load 0)}}</span></div></div></div>
       <div class="kpi kpi-ring"><div>{{usageRing $w.MemUsedPct (t "内存")}}</div><div><div class="k-label">{{t "内存"}}</div><div class="k-foot"><span class="small">{{size $w.MemUsed}} / {{size $w.MemTotal}}</span></div></div></div>
       <div class="kpi kpi-ring"><div>{{usageRing $w.DiskUsedPct (t "磁盘")}}</div><div><div class="k-label">{{t "磁盘"}}</div><div class="k-foot"><span class="small">{{size $w.DiskUsed}} / {{size $w.DiskTotal}} · {{t "可用"}} {{size $w.DiskFree}}</span></div></div></div>
       <div class="kpi"><div class="k-label">{{t "数据库"}}</div><div class="k-value">{{size .DBSize}}</div><div class="k-foot"><span class="small">{{tf "%d 个连接" .DBConns}}</span></div></div>
@@ -322,7 +323,7 @@
     </div>
     <h3 class="sub-h">{{t "数据表占用"}}</h3>
     <div class="table-wrap"><table><thead><tr><th>{{t "数据"}}</th><th class="num">{{t "占用"}}</th><th>{{t "占比"}}</th></tr></thead><tbody>
-      {{$total := .DBSize}}{{range .Tables}}<tr><td>{{.Name}} <span class="faint small">{{.Key}}</span></td><td class="num">{{size .Count}}</td><td><span class="mini-bar"><span style="width:{{pct .Count $total}}"></span></span></td></tr>{{end}}
+      {{$total := .DBSize}}{{range .Tables}}<tr><td>{{t .Name}}{{if ne .Name .Key}} <span class="faint small">{{.Key}}</span>{{end}}</td><td class="num">{{size .Count}}</td><td><span class="mini-bar"><span style="width:{{pct .Count $total}}"></span></span></td></tr>{{end}}
     </tbody></table></div>
   </div>
 </section>
@@ -421,8 +422,3 @@
 {{end}}
 
 {{define "searchNotice"}}<p class="small">外部搜索默认关闭，需在采集设置中单独授权。授权后，实例会直接向勾选的外部来源发送正向关键词、受控别名和语言偏好，并按需请求公开项目、目录和文件元数据。后台采集共用此选择。SearXNG 还会转交给配置的上游。来源可见实例的出口 IP。完整分享链接、哈希和排除词留在本机。</p>{{end}}
-
-{{define "indexSearch"}}<div class="index-actions">
-  <button type="submit" form="lr-search-form" class="chip" name="scope" value="library">{{t "本机收录库"}}</button>
-  {{if .HasNativeDHT}}<button type="submit" form="lr-search-form" class="chip" name="scope" value="dht">{{t "本机 DHT 索引"}}</button>{{end}}
-</div>{{end}}

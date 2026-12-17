@@ -106,8 +106,8 @@ func (c *Crawler) siteByID(ctx context.Context, id int64) (siteInfo, error) {
 		SELECT count(*) FROM crawl_frontier f WHERE f.host=s.host AND f.site_id=s.id AND NOT f.is_home
 		AND (f.state IN ('queued','running') OR f.created_at>now() -
 			(CASE WHEN s.resource_pages>0 THEN $2::int ELSE $3::int END)::int * interval '1 hour')
-		), manual_locks FROM sites s WHERE id=$1`, id, max(c.Cfg.ResourceRecrawlHours, 1), max(c.Cfg.RecrawlHours, 1)).
-		Scan(&s.Category, &s.ResourcePages, &s.PagesQueued, &s.Locks)
+		), manual_locks,coalesce(lang,'') FROM sites s WHERE id=$1`, id, max(c.Cfg.ResourceRecrawlHours, 1), max(c.Cfg.RecrawlHours, 1)).
+		Scan(&s.Category, &s.ResourcePages, &s.PagesQueued, &s.Locks, &s.Lang)
 	return s, err
 }
 

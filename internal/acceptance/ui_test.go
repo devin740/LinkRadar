@@ -210,7 +210,7 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 		t.Fatal("site settings not applied")
 	}
 	saved := settings.NewStore(pool, cfg).Get(ctx)
-	if saved.PageSize != 60 || saved.PublicStatus {
+	if saved.PageSize != 200 || saved.PublicStatus {
 		t.Fatalf("bounds/checkbox handling wrong: %+v", saved)
 	}
 	// public status disabled -> 404

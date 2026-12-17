@@ -124,7 +124,7 @@ git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
 docker compose up -d     # adicione --build para compilar a partir do código-fonte
 ```
 
-Abra `http://<server>:7373`. O painel administrativo fica em `/admin`. O primeiro login é **admin / `LR_ADMIN_PASSWORD` (.env)**, e você precisa definir uma nova senha logo em seguida.
+Abra `http://<server>:7373` em uma rede confiável. Insira o `LR_SETUP_TOKEN` do arquivo `.env` do servidor, escolha o idioma e crie a primeira conta de administrador. Não há credenciais padrão. Entre em `/admin`. As contas existentes são preservadas.
 
 <details>
 <summary><b>Atualizar, fazer backup, desinstalar</b></summary>

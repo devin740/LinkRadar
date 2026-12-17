@@ -4,9 +4,11 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+
+	"github.com/devin740/LinkRadar/internal/settings"
 )
 
-var pageSizes = []int{12, 20, 24, 30, 50, 100}
+var pageSizes = settings.PageSizes
 
 func pageSize(r *http.Request, fallback int) int {
 	raw := r.URL.Query().Get("per_page")
@@ -19,14 +21,10 @@ func pageSize(r *http.Request, fallback int) int {
 	if err == nil && slices.Contains(pageSizes, n) {
 		return n
 	}
-	return fallback
+	if slices.Contains(pageSizes, fallback) {
+		return fallback
+	}
+	return 24
 }
 
-func perOptions(current int) []int {
-	if slices.Contains(pageSizes, current) {
-		return pageSizes
-	}
-	options := append(slices.Clone(pageSizes), current)
-	slices.Sort(options)
-	return options
-}
+func perOptions(_ int) []int { return pageSizes }

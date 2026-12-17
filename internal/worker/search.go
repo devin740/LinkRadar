@@ -11,6 +11,7 @@ import (
 	"github.com/devin740/LinkRadar/internal/textsearch"
 	"github.com/jackc/pgx/v5"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 )
@@ -90,24 +91,24 @@ func (rt *Runtime) handleOnlineSearch(ctx context.Context, j *jobs.Job) (Outcome
 	if !st.OnlineSearchEnabled {
 		selected = nil
 	}
+	// Retries keep the original shortlist even if recent yields changed.
+	if len(plan.Engines) > 0 && query.Sources != nil {
+		query.Sources = slices.DeleteFunc(query.Sources, func(id string) bool { return !contains(plan.Engines, id) })
+	}
 	first, second := query.Route(selected)
 	selected = append(first, second...)
-	var todo, reserve []netsearch.Engine
+	var todo []netsearch.Engine
 	done := map[string]bool{}
 	for _, r := range plan.Reports {
 		done[r.Engine] = true
 	}
 	initial := len(plan.Engines) == 0
-	for i, e := range selected {
+	for _, e := range selected {
 		if initial {
 			plan.Engines = append(plan.Engines, e.ID())
 		}
 		if !done[e.ID()] && contains(plan.Engines, e.ID()) {
-			if i < len(first) {
-				todo = append(todo, e)
-			} else {
-				reserve = append(reserve, e)
-			}
+			todo = append(todo, e)
 		}
 	}
 	if err = rt.Pool.QueryRow(ctx, `SELECT count(*) FROM sources WHERE kind='search' AND (NOT enabled OR cooldown_until>now())`).Scan(&plan.Skipped); err != nil {
@@ -127,7 +128,7 @@ func (rt *Runtime) handleOnlineSearch(ctx context.Context, j *jobs.Job) (Outcome
 	client := *rt.Search
 	client.Language = query.Language
 	client.Plan = &query
-	client.Total = netsearch.Budget(42)
+	client.Total = netsearch.Budget(int32(min(72, 42+3*len(todo))))
 	proxy, _ := rt.Fetch.ProxyInfo()
 	client.Observe = func(host string, err error) {
 		meter, stop := context.WithTimeout(ctx, 2*time.Second)
@@ -135,9 +136,9 @@ func (rt *Runtime) handleOnlineSearch(ctx context.Context, j *jobs.Job) (Outcome
 		if _, e := rt.Pool.Exec(meter, `WITH emitted AS (UPDATE search_tasks SET requests=requests+1 WHERE id=$1 RETURNING requests) INSERT INTO search_buckets(requests,started) SELECT 1,(requests=1)::int FROM emitted ON CONFLICT(bucket,term) DO UPDATE SET requests=search_buckets.requests+1,started=search_buckets.started+excluded.started`, p.TaskID); e != nil {
 			cancel()
 		}
-		if d.observe(time.Now(), host, err, proxy != "") == "offline" {
-			cancel()
-		}
+		// Let concurrent routes finish. A reachable domain rules out an
+		// instance-wide outage even if failures raced ahead of it.
+		d.observe(time.Now(), host, err, proxy != "")
 	}
 	var mu sync.Mutex
 	var storeErr error
@@ -145,7 +146,7 @@ func (rt *Runtime) handleOnlineSearch(ctx context.Context, j *jobs.Job) (Outcome
 	emit := func(e netsearch.Engine, hits []netsearch.Hit, rep netsearch.EngineReport) {
 		candidates := netsearch.Candidates(e.ID(), hits)
 		rep.Candidates = len(candidates)
-		batch := searchBatch{report: rep, started: start, hits: hits}
+		batch := searchBatch{report: rep, started: start, hits: hits, plan: query}
 		write, stop := context.WithTimeout(ctx, 8*time.Second)
 		defer stop()
 		err := rt.commitSearchBatch(write, j, p.TaskID, candidates, &batch)
@@ -162,22 +163,10 @@ func (rt *Runtime) handleOnlineSearch(ctx context.Context, j *jobs.Job) (Outcome
 		}
 
 	}
-	netsearch.Run(run, &client, todo, query.Keywords, budget, emit)
-	if len(reserve) > 0 && run.Err() == nil && storeErr == nil {
-		var visible int
-		if err := rt.Pool.QueryRow(ctx, `SELECT count(distinct r.id) FROM search_evidence e JOIN resource_links l ON l.id=e.link_id JOIN resources r ON r.id=l.resource_id WHERE e.task_id=$1 AND l.status='active' AND r.status='published' AND NOT ($2 AND r.category='adult')`, p.TaskID, st.HideAdult).Scan(&visible); err != nil {
-			return Outcome{}, err
-		}
-		if visible < 5 {
-			netsearch.Run(run, &client, reserve, query.Keywords, budget, emit)
-		} else {
-			for _, e := range reserve {
-				if _, err := rt.Pool.Exec(ctx, `UPDATE search_tasks t SET progress=jsonb_set(progress,'{engines}',(progress->'engines')-$4::text)`+searchFence, p.TaskID, j.ID, j.Generation, e.ID()); err != nil {
-					return Outcome{}, err
-				}
-			}
-		}
-	}
+	// Start all eligible routes together. A few early matches from one
+	// index must not suppress the remaining providers, or a slow origin
+	// consume the entire deadline before the other sources even start.
+	netsearch.Run(run, &client, todo, query.Keywords, min(budget, 18*time.Second), emit)
 	if ctx.Err() != nil {
 		return Outcome{}, ctx.Err()
 	}
@@ -218,7 +207,7 @@ func (rt *Runtime) handleOnlineSearch(ctx context.Context, j *jobs.Job) (Outcome
 	err = pgx.BeginFunc(ctx, rt.Pool, func(tx pgx.Tx) error {
 		var n int
 		if err := tx.QueryRow(ctx, `UPDATE search_tasks t SET status=$4,reason_code=$5,scope=$6,finished_at=now(),updated_at=now(),
- found=(SELECT count(distinct r.id) FROM search_evidence e JOIN resource_links l ON l.id=e.link_id JOIN resources r ON r.id=l.resource_id WHERE e.task_id=t.id AND l.status='active' AND r.status='published' AND NOT ($7 AND r.category='adult'))`+searchFence+` RETURNING t.found`, p.TaskID, j.ID, j.Generation, status, reason, scope, st.HideAdult).Scan(&n); err != nil {
+ found=(SELECT count(distinct r.id) FROM search_evidence e JOIN resource_links l ON l.id=e.link_id JOIN resources r ON r.id=l.resource_id WHERE e.task_id=t.id AND l.status='active' AND l.check_state<>'invalid' AND r.status='published' AND NOT ($7 AND r.category='adult'))`+searchFence+` RETURNING t.found`, p.TaskID, j.ID, j.Generation, status, reason, scope, st.HideAdult).Scan(&n); err != nil {
 			return err
 		}
 		if st.ShowHotSearches && (status == "completed" || status == "partial") && !textsearch.ParseFilters(kw).Advanced() {
@@ -237,12 +226,36 @@ func (rt *Runtime) handleOnlineSearch(ctx context.Context, j *jobs.Job) (Outcome
 }
 
 type searchBatch struct {
+	plan      netsearch.Plan
 	hits      []netsearch.Hit
 	started   time.Time
 	report    netsearch.EngineReport
 	links     int
 	agg       map[string]int
 	committed []ingest.ItemResult
+}
+
+// A generic download button may point at an installer already filed under
+// an unrelated resource. Check the owner of a reused link before attributing
+// that owner's title to the current result set. Keep the original observation.
+func matchingOriginLinks(ctx context.Context, tx pgx.Tx, ids []int64, observed string, p netsearch.Plan) ([]int64, error) {
+	rows, err := tx.Query(ctx, `SELECT l.id,r.title FROM resource_links l JOIN resources r ON r.id=l.resource_id WHERE l.id=ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var matches []int64
+	for rows.Next() {
+		var id int64
+		var title string
+		if err := rows.Scan(&id, &title); err != nil {
+			return nil, err
+		}
+		if title == observed || p.MatchesTitle(title) {
+			matches = append(matches, id)
+		}
+	}
+	return matches, rows.Err()
 }
 
 // commitSearchBatch serializes receipts per task. A repeated delivery must be
@@ -307,7 +320,14 @@ func (rt *Runtime) commitSearchBatch(write context.Context, j *jobs.Job, taskID 
 			if r.Status == "created" {
 				rep.Created++
 			}
-			for _, id := range r.LinkIDs {
+			links := r.LinkIDs
+			if rep.Engine == "origin" && r.KnownLinks > 0 {
+				links, err = matchingOriginLinks(write, tx, links, c.Title, batch.plan)
+				if err != nil {
+					return err
+				}
+			}
+			for _, id := range links {
 				tag, err := tx.Exec(write, `INSERT INTO search_evidence(task_id,engine,link_id,version,generation,variant,origin_host,confidence) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`, taskID, rep.Engine, id, version+1, j.Generation, variant, host, confidence)
 				if err != nil {
 					return err
@@ -322,7 +342,7 @@ func (rt *Runtime) commitSearchBatch(write context.Context, j *jobs.Job, taskID 
 			return err
 		}
 		var visible int
-		if err := tx.QueryRow(write, `SELECT count(distinct r.id) FROM search_evidence e JOIN resource_links l ON l.id=e.link_id JOIN resources r ON r.id=l.resource_id WHERE e.task_id=$1 AND e.engine=$2 AND e.version<=$3 AND l.status='active' AND r.status='published' AND NOT r.is_test_data AND NOT ($4 AND r.category='adult')`, taskID, rep.Engine, version, settings.HideAdult).Scan(&visible); err != nil {
+		if err := tx.QueryRow(write, `SELECT count(distinct r.id) FROM search_evidence e JOIN resource_links l ON l.id=e.link_id JOIN resources r ON r.id=l.resource_id WHERE e.task_id=$1 AND e.engine=$2 AND e.version<=$3 AND l.status='active' AND l.check_state<>'invalid' AND r.status='published' AND NOT r.is_test_data AND NOT ($4 AND r.category='adult')`, taskID, rep.Engine, version, settings.HideAdult).Scan(&visible); err != nil {
 			return err
 		}
 		if err := daily(write, tx, "online", rep.Engine, rep.Language, rep.Category, false, *rep, visible); err != nil {

@@ -7,17 +7,44 @@
     {{template "icon-search"}}
     <input id="sq" type="search" name="q" value="{{.Filter.Query}}" placeholder="{{t "输入片名、软件名、课程名…"}}" maxlength="4096" autocomplete="off">
     {{range $k := (list "cat" "provider" "check" "days" "sort" "genre" "region" "year" "tag" "fmt" "per_page")}}{{if $.Query.Get $k}}<input type="hidden" name="{{$k}}" value="{{$.Query.Get $k}}">{{end}}{{end}}
-    <button type="submit" class="primary">{{t "搜索"}}</button>
+    <select class="search-scope" name="scope" aria-label="{{t "搜索范围"}}">
+ <option value="online">{{t "联网搜索"}}</option>
+ <option value="hybrid" {{if or (eq .Online.Scope "hybrid") (and .HybridDefault (ne .Online.Scope "online") (ne .Online.Scope "library") (ne .Online.Scope "dht"))}}selected{{end}}>{{t "综合搜索"}}</option>
+ <option value="library" {{if eq .Online.Scope "library"}}selected{{end}}>{{t "本机收录库"}}</option>
+ <option value="dht" {{if eq .Online.Scope "dht"}}selected{{end}}>{{t "本机 DHT 索引"}}</option>
+ </select>
+ <button type="submit" class="primary">{{t "搜索"}}</button>
   </form>
-  {{template "indexSearch" $}}
-  {{template "contentLanguage" .Online.Preference}}
-  {{if .OnlineSearch}}<p class="search-hint left"><span class="hint-live" aria-hidden="true"></span>{{t "联网搜索会复查公开原页。只有管理员授权的外部搜索服务会收到关键词。"}}</p>{{end}}
-  {{if .Hot}}{{if not .Filter.Query}}<div class="hot"><span class="faint">{{t "热门搜索"}}</span>{{range .Hot}}<form action="/search" method="post"><input type="hidden" name="request_id" value="{{intent}}"><button class="chip" name="q" value="{{.}}">{{.}}</button></form>{{end}}</div>{{end}}{{end}}
+{{if eq .Online.Scope "hybrid"}}<p class="small faint">{{t "先显示本机收录，本轮发现或复核的资源会自动标记。"}} <a href="/search?task={{.Online.TaskID}}&amp;scope=online">{{t "仅本轮"}}</a></p>{{end}}
 {{if .SaveCSRF}}<form action="/admin/saved" method="post"><input type="hidden" name="csrf" value="{{.SaveCSRF}}"><input type="hidden" name="q" value="{{.Filter.Query}}">
 {{range $k := (list "cat" "provider" "check" "genre" "region" "year" "tag" "fmt")}}{{if $.Query.Get $k}}<input type="hidden" name="{{$k}}" value="{{$.Query.Get $k}}">{{end}}{{end}}
 <button name="action" value="create">{{t "保存搜索 · 仅自己可见"}}</button> <a href="/admin/saved">{{t "查看新增"}}</a></form>{{end}}
 </header>
 
+{{$filter := .Filter}}
+{{with .Online.Indexed}}{{$hits := .}}
+<section class="index-hits">
+  {{with .Resources}}
+  <div class="index-block">
+    <h2>{{t "已收录资源"}}</h2>
+    <div class="index-grid">{{range $i,$item := .}}{{if lt $i 4}}{{template "index-resource" $item}}{{end}}{{end}}</div>
+    {{if gt (len .) 4}}<details><summary>{{t "更多"}}</summary><div class="index-grid">{{range $i,$item := .}}{{if ge $i 4}}{{template "index-resource" $item}}{{end}}{{end}}</div>
+    {{if ge (len .) 24}}<form action="/search" method="post">
+      <input type="hidden" name="q" value="{{$filter.Query}}"><input type="hidden" name="scope" value="library">
+      <button class="more" type="submit">{{t "查看全部"}} →</button>
+    </form>{{end}}</details>{{end}}
+  </div>{{end}}
+  {{with .References}}
+  <div class="index-block" id="index-refs">
+    <h2>{{t "参考资料（非下载）"}}</h2>
+    <div class="index-grid">{{range $i,$item := .}}{{if lt $i 4}}{{template "index-ref" $item}}{{end}}{{end}}</div>
+    {{if gt (len .) 4}}<details {{if gt $hits.RefPage 1}}open{{end}}><summary>{{t "更多"}}</summary><div class="index-grid">{{range $i,$item := .}}{{if ge $i 4}}{{template "index-ref" $item}}{{end}}{{end}}</div>
+    {{if $hits.MoreRefs}}<a class="more" href="{{qs $.Query "ref_page" (printf "%d" (add $hits.RefPage 1))}}#index-refs">{{t "下一页"}} →</a>{{end}}
+    </details>{{end}}
+    {{if gt $hits.RefPage 1}}<a class="more" href="{{qs $.Query "ref_page" (printf "%d" (sub $hits.RefPage 1))}}#index-refs">← {{t "上一页"}}</a>{{end}}
+  </div>{{end}}
+</section>
+{{end}}
 {{template "round" $}}
 {{end}}{{template "bottom" .}}{{end}}
 
@@ -36,7 +63,6 @@
 {{if .Online.Note}}
 <div class="live-search is-on" id="live-search" role="status" aria-live="polite">
  <span id="ls-text">{{t .Online.Note}}</span>
- {{if .Online.Sources}}<span class="ls-meta faint small">{{.Online.Sources}} · {{ago .Online.Updated}}</span>{{end}}
  {{if gt .Online.Latest .Online.Version}}<a href="{{qs $.Query "v" "" "fixed" "" "page" ""}}">{{t "查看最新结果"}}</a>{{end}}
  <a href="">{{t "刷新结果"}}</a>
 </div>{{end}}
@@ -49,7 +75,7 @@
     <div class="result-head">
       <h2 id="local-h" class="sr">{{t "搜索结果"}}</h2>
       <span class="count">{{tf "共 %s 个资源" (printf "%s%s" (compact .Listing.Total) (or (and .Listing.Capped "+") ""))}}</span>
-      {{template "pagesize" (dict "Q" $.Query "Size" .Listing.Filter.PerPage)}}{{template "viewtoggle" (list "list" $.ViewList)}}{{template "sorttabs" (dict_sort $.Query (ne .Filter.Query ""))}}
+      {{template "viewtoggle" (list "list" $.ViewList)}}{{template "sorttabs" (dict_sort $.Query (ne .Filter.Query ""))}}
     </div>
     <div class="res-wrap{{if eq $.ViewList "list"}} is-list{{end}}" data-view-target="list">{{template "cards" .Listing.Cards}}</div>
     {{template "pager" (dict_pager .Listing $.Query)}}
@@ -58,3 +84,6 @@
 </section>
 </div>
 {{end}}{{end}}
+
+{{define "index-resource"}}<a class="index-row" href="{{.Page}}" title="{{.Title}}"><strong>{{.Title}}</strong>{{template "provbadge" .Label}}</a>{{end}}
+{{define "index-ref"}}<a class="index-row" rel="noopener noreferrer nofollow" href="{{.Page}}" title="{{.Title}} · {{.Label}}"><strong>{{.Title}}</strong><small>{{.Label}}</small></a>{{end}}

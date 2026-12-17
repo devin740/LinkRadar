@@ -101,3 +101,25 @@ func TestSiteAgeContext(t *testing.T) {
 		}
 	}
 }
+
+func TestReferenceAdultMatchesResourcePolicy(t *testing.T) {
+	for _, parents := range []map[string]string{nil, {"course": "adult"}} {
+		e := NewEngineWithTree([]Rule{
+			{Category: "adult", Kind: "keyword", Pattern: "成人", Weight: 1},
+			{Category: "adult", Kind: "keyword", Pattern: "Obscure", Weight: 1.5},
+			{Category: "adult", Kind: "keyword", Pattern: "re:age[0-9]+", Weight: 1.5},
+			{Category: "adult", Kind: "extension", Pattern: "xyz", Weight: 1},
+			{Category: "course", Kind: "keyword", Pattern: "workbook", Weight: 1.5},
+		}, parents)
+		for _, in := range []Input{
+			{Title: "A new book"}, {Title: "成人高考"}, {Title: "成人"}, {Title: "AUDIO_NSFW"},
+			{Title: "Title", Description: "Obscure"}, {Title: "obscure workbook"},
+			{Title: "Obscured"}, {Title: "AGE12"}, {Title: "workbook"}, {Title: "file.xyz.torrent"},
+			{Title: "Book", Description: "AGE42"},
+		} {
+			if got, want := e.ReferenceAdult(in.Title, in.Description), e.Classify(in).Adult; got != want {
+				t.Errorf("%q/%q: got %v want %v", in.Title, in.Description, got, want)
+			}
+		}
+	}
+}

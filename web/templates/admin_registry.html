@@ -1,0 +1,16 @@
+{{define "admin_registry.html"}}{{template "top" .}}{{template "adminnav" .}}
+<div class="page-head"><h1>来源登记</h1><p class="sub">登记不会启用任务。<a href="/admin/collect">管理采集与授权</a></p></div>
+<form method="get" class="settings-form">
+{{range $k := list "source" "locale" "category" "group" "mode" "state" "reason" "page"}}<label>{{$k}} <input type="text" name="{{$k}}" maxlength="100" value="{{$.Query.Get $k}}"></label>{{end}}
+<label>时间 <select name="hours"><option value="24">24 h</option><option value="168" {{if eq .Data.Hours 168}}selected{{end}}>7 d</option></select></label>
+<label>汇总 <select name="dimension">{{range $k := list "source" "channel" "category" "language"}}<option {{if eq ($.Query.Get "dimension") $k}}selected{{end}}>{{$k}}</option>{{end}}</select></label>
+<button class="primary">筛选</button></form>
+<p class="faint small">状态可填 searchable · verified · enabled · disabled · failed · pending · indirect · permission · excluded。每页 100 条。地区或语种按目录的 locale 筛选。</p>
+<div class="table-wrap"><table><thead><tr><th>ID</th><th>名称</th><th>语言或地区</th><th>类别</th><th>模式</th><th>适配器</th><th>状态</th><th>条件或错误类型</th></tr></thead><tbody>
+{{range .Data.Items}}<tr><td>{{.ID}}</td><td>{{.Name}}</td><td>{{.Locale}}</td><td>{{.Category}}</td><td>{{.Mode}}</td><td>{{.Adapters}}</td><td>{{.State}}</td><td>{{.Reason}}</td></tr>{{end}}
+</tbody></table></div>
+<h2>已配置来源 · {{.Data.Hours}} h</h2>
+<p class="faint small">按部署中的适配器汇总，语言和分类取登记标签。当前可搜包括公开目录，新增只计采集器报告的新增资源。动态网页域名另见站点统计。</p>
+<div class="table-wrap"><table><thead><tr><th>分组</th><th>配置</th><th>启用</th><th>成功</th><th>有新增</th><th>当前可搜</th><th>请求</th><th>新增</th><th>每千次新增</th><th>跳过</th><th>失败</th><th>待处理</th><th>上次成功 UTC</th></tr></thead>
+<tbody>{{range .Data.Summary}}<tr><td>{{.Name}}</td><td>{{.Configured}}</td><td>{{.Enabled}}</td><td>{{.Success}}</td><td>{{.Productive}}</td><td>{{.Searchable}}</td><td>{{.Requests}}</td><td>{{.Created}}</td><td>{{.PerThousand}}</td><td>{{.Skipped}}</td><td>{{.Errors}}</td><td>{{.Pending}}</td><td>{{.Last}}</td></tr>{{end}}</tbody></table></div>
+{{template "bottom" .}}{{end}}

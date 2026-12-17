@@ -90,7 +90,21 @@ func (s *Server) adminEvents(w http.ResponseWriter, r *http.Request) {
 // ---------------- settings ----------------
 
 func (s *Server) adminSettings(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, "admin_settings", "系统设置", map[string]any{"S": s.Settings.Get(r.Context()), "D": s.Settings.Defaults(), "EnvProxy": s.Cfg.FetchProxy != "",
+	st := s.Settings.Get(r.Context())
+	var recent []string
+	if st.ShowHotSearches {
+		rows, err := s.Pool.Query(r.Context(), "SELECT keyword FROM search_queries ORDER BY last_at DESC LIMIT 30")
+		if err == nil {
+			defer rows.Close()
+			for rows.Next() {
+				var word string
+				if rows.Scan(&word) == nil {
+					recent = append(recent, word)
+				}
+			}
+		}
+	}
+	s.render(w, r, "admin_settings", "系统设置", map[string]any{"Recent": recent, "S": st, "D": s.Settings.Defaults(), "EnvProxy": s.Cfg.FetchProxy != "",
 		"Env": map[string]any{"llm": s.Cfg.LLMProvider, "internal_api": s.Cfg.InternalToken != "",
 			"workers": fmt.Sprintf("%d / %d / %d / %d", s.Cfg.WorkersBackground, s.Cfg.WorkersInteractive, s.Cfg.WorkersCheck, s.Cfg.WorkersMaintenance),
 			"proxy":   s.Cfg.FetchProxy != ""}})
@@ -124,6 +138,7 @@ func (s *Server) adminSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 	case "collection":
 		next.CollectionPaused, next.AutoPublish, next.HideAdult = on("collection_paused"), on("auto_publish"), !on("show_adult")
 	case "search":
+		next.HybridDefault = on("hybrid_default")
 		next.OnlineSearchEnabled = on("online_search_enabled")
 		next.OnlineSearchPerMinute, next.LocalSearchPerMinute = n("online_search_per_minute", cur.OnlineSearchPerMinute), n("local_search_per_minute", cur.LocalSearchPerMinute)
 		next.SearchBudgetSeconds = n("search_budget_seconds", cur.SearchBudgetSeconds)

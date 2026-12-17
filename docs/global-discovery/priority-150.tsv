@@ -1,0 +1,151 @@
+ID	组	站点	语言地区	类别	模式	接口	主机	审核或实测结论	绑定	固定入口	隔离实测	国内站态	国内已爬页	国内同主机可搜	国内同主机配置数	国内适配器	国内验证	东京站态	东京已爬页	东京同主机可搜	东京同主机配置数	东京适配器	东京验证	机构映射	条件或障碍	适配提示	资料依据
+rut	core	RuTracker	ru	综合 BT	P	T	rutracker.org	待授权				unreachable	0	0	0		未独立测试	pending	0	0	0		未独立测试		先询问站方是否提供可再分发的目录，不能把 RuTracker.RU 视为同站。	review_third_party_adapter	第三方线索
+nnm	core	NNM-Club	ru	综合 BT	I	R	nnmclub.to	通用采集待验证				—	0	0	0		未独立测试	—	0	0	0		未独立测试		robots 排除 tracker.php 和部分 RSS 脚本。仅评估独立公开订阅源，公开展示先确认。	no_html	样本已解析
+rutor	core	RuTor	ru	综合 BT	P	T	rutor.info	待授权				unreachable	0	0	0		未独立测试	ok	3	214	1		未独立测试		联络运营方，拿到授权再选适配器或网页解析。	review_third_party_adapter	样本未通过
+x1337	core	1337x	en	综合 BT	P	T	1337x.to	待授权				pending	0	0	0		未独立测试	pending	0	0	0		未独立测试		若只需要电影和软件简介，改用获得许可的上游元数据。	review_third_party_adapter	第三方线索
+tpb	core	The Pirate Bay	多语	综合 BT	P	T	thepiratebay.org	待授权				pending	0	0	0		未独立测试	pending	0	0	0		未独立测试		缺少明确再发布范围及稳定性保证，先挂起。	review_third_party_adapter	第三方线索
+lime	core	LimeTorrents	en	综合 BT	P	T	limetorrents.lol	待授权				—	0	0	0		未独立测试	—	0	0	0		未独立测试		先核实域名归属与授权，不能把同名镜像重复计入。	review_third_party_adapter	第三方线索
+bitsearch	core	BitSearch	en	磁力检索	Q	A	bitsearch.eu	已有适配待验证	search-bitsearch			—	0	0	1	search-bitsearch f idle 资源0 参考0	未完成验证	—	0	0	1	search-bitsearch f idle 资源0 参考0	未完成验证		不支持用空关键词导出。上线前确认查询结果的缓存、展示与链接范围。	no_html	样本已解析
+knaben	core	Knaben	en	磁力检索	Q	A	knaben.org	已有适配待验证	search-knaben,meta-knaben			pending	0	0	0	search-knaben f idle 资源0 参考0 / meta-knaben f idle 资源0 参考0	未完成验证	pending	0	0	0	search-knaben f idle 资源0 参考0 / meta-knaben f idle 资源0 参考0	未完成验证		看状态页动态限流。先过滤来源及内容授权，禁止把各上游命中数直接相加。	no_html	样本已解析
+bt4g	core	BT4G	多语	磁力检索	P	W	bt4gprx.com	待授权				—	0	0	0		未独立测试	—	0	0	0		未独立测试		robots 对普通搜索及不同机器人有差别。核实授权后才考虑 HTML，首页条数不代表可导出。	unconfirmed	样本未通过
+btdig	core	BTDig	多语	磁力检索	P	W	btdig.com	待授权				—	0	0	0		未独立测试	—	0	0	0		未独立测试		需站方供数或许可，不能把开源程序的许可证当数据许可。	unconfirmed	第三方线索
+ext	core	EXT	en	磁力检索	P	W	ext.to	待授权				—	0	0	0		未独立测试	pending	0	0	0		未独立测试		暂停自动访问，向站方询问搜索 API 或授权数据包。	unconfirmed	样本未通过
+ny	core	Nyaa	多语	动漫	I	R	nyaa.si	适配器有可搜资源	search-nyaa,nyaa-rss			unreachable	0	0	2	search-nyaa t cooldown network_error 资源0 参考0 / nyaa-rss f idle 资源0 参考0	适配器异常或冷却	ok	120	2318	3	search-nyaa t ok 资源2235 参考0 / nyaa-rss f idle 资源0 参考0	已有库证据		本次通用 robots 排除 /download 且 Crawl-delay 为 5 秒。另核上游许可。	no_html	样本已解析
+yts	core	YTS	en	电影电视	Q	A	yts.pw	已登记待适配				—	0	0	0		未独立测试	—	0	0	0		未独立测试		文档建议适度请求和缓存。未核实完整镜像及公开转载许可。	no_html	样本空结果
+fgr	core	FitGirl Repacks	en	游戏	I	R	fitgirl-repacks.site	仅同主机网页命中				ok	2	47	1		未独立测试	pending	0	0	0		未独立测试		RSS 只做更新线索，描述和图片不随条目复制。先核实展示权。	no_html	样本已解析
+dodi	core	DODI Repacks	en	游戏	I	R	dodi-repacks.site	通用采集待验证				—	0	0	0		未独立测试	—	0	0	0		未独立测试		不要抓管理目录。站点地图不提供可再发布的完整数据集。	no_html	样本已解析
+byr	core	Byrutor	ru	游戏	P	T	byrutgame.org	待授权				ok	9	0	0		未独立测试	—	0	0	0		未独立测试		核实运营方、当前域名和商业展示许可后再做适配。	review_third_party_adapter	样本未通过
+csrin	core	CS.RIN.RU	多语	游戏	X	N	cs.rin.ru	排除				—	0	0	0		未独立测试	—	0	0	0		未独立测试		目前排除论坛路径。不要接用户账号、帖子、附件。	blocked_or_offline	资料复核
+openlib	core	Open Library	多语	图书	F	A	openlibrary.org	隔离验证通过	meta-openlib		jp meta-openlib ok 50/50, jp meta-openlib ok 50/50, cn meta-openlib error 0/0	unreachable	0	0	1	meta-openlib f idle 资源0 参考0	隔离失败 network_error	ok	8	0	1	meta-openlib f idle 资源0 参考0	隔离可搜 50		优先本地索引书目。禁止批量抓 HTML，勿将在线 API 用作高流量商业后端。封面与正文另审。	no_html	样本已解析
+guten	core	Project Gutenberg	多语	图书	F	D	www.gutenberg.org	适配器有目录参考	meta-gutenberg			ok	37	2	1	meta-gutenberg t ok 资源0 参考79769	已有库证据	ok	314	76	1	meta-gutenberg t ok 资源0 参考79769	已有库证据		按官方机器人规则，不扫普通网页。涉及原书、商标及美国境外版权需单独核实。	no_html	样本已解析
+iac	core	Internet Archive	多语	数字档案	B	A	archive.org	已有适配待验证	search-archive			unreachable	0	0	1	search-archive f idle 资源0 参考0	未完成验证	ok	25	0	1	search-archive f idle 资源0 参考0	未完成验证		先选明确可用集合。标识应用和联络方式，处理 429，遵守各条目的许可。	no_html	资料复核
+gb	core	Google Books	多语	图书	Q	K	books.google.com	已登记待适配				—	0	0	0		未独立测试	—	0	0	0		未独立测试	OpenAlex/S4306401558	未经另行协议或书面许可，使用该 API 的应用不可向用户收费。上线前审缓存和归属。	no_html	资料复核
+wc	core	WorldCat	多语	图书	P	L	search.worldcat.org	待授权				—	0	0	0		未独立测试	—	0	0	0		未独立测试		先申请 OCLC 凭证或签合作协议。无资格时用获准的书目库。	apply_for_access	资料复核
+zlib	core	Z-Library	多语	图书	P	T	z-library.sk	待授权				unreachable	0	0	0		未独立测试	pending	0	0	0		未独立测试		账号接口不作为公共后端，避免仿站。优先 Open Library、出版社书目。	review_third_party_adapter	第三方线索
+libgen	core	Library Genesis	多语	图书	P	H	libgen.li	待授权				pending	0	0	0		未独立测试	pending	0	0	0		未独立测试		不要将某个镜像的历史 SQL 视为统一且可商用的全库。	unconfirmed	第三方线索
+flib	core	Flibusta（.su）	ru	图书	P	S	flibusta.su	待授权				—	0	0	0		未独立测试	—	0	0	0		未独立测试		未核实该域 OPDS。不套用其他同名站接口。取得授权后仅评估允许的书目字段。	unconfirmed	样本未通过
+anna	core	Anna’s Archive	多语	图书	X	H	annas-archive.gl	排除				ok	3	0	0		未独立测试	ok	1	0	0		未独立测试		保留历史记录，不自动迁移到同名新域名。	blocked_or_offline	资料复核
+github	core	GitHub	多语	开源项目	B	A	github.com	已有适配待验证	github,search-releases			ok	155	22	0	github t degraded parse_error 资源0 参考0 / search-releases f idle 资源0 参考0	未完成验证	ok	247	23	0	github t degraded 资源0 参考0 / search-releases f idle 资源0 参考0	未完成验证		列表不能覆盖删除、更名和转私有。遵守 API 条款，独立核查项目许可证。	no_html	样本已解析
+sourceforge	core	SourceForge	en	开源项目	B	A	sourceforge.net	通用采集待验证		/directory/		ok	28	0	0		未独立测试	ok	104	0	0		未独立测试		按项目白名单接入，软件及介绍的再发布另核。	no_html	样本已解析
+softportal	core	SoftPortal	ru	软件	I	R	www.softportal.com	适配器有目录参考	meta-softportal		jp meta-softportal ok 30/30, cn meta-softportal ok 30/30	—	0	0	1	meta-softportal t ok 资源0 参考30	隔离可搜 30	—	0	0	1	meta-softportal t ok 资源0 参考30	隔离可搜 30		robots 排除 /search.html 等路径。仅评估订阅源，历史数据另询。	no_html	样本已解析
+pda	core	4PDA	ru	软件	P	W	4pda.to	待授权				—	0	0	0		未独立测试	—	0	0	0		未独立测试		资讯订阅不等于论坛目录。申请供数，暂不解析帖子。	unconfirmed	样本未通过
+alt	core	AlternativeTo	en	软件	P	S	alternativeto.net	待授权				blocked	0	0	0		未独立测试	blocked	0	0	0		未独立测试		先联系 hello@alternativeto.net 确认聚合、缓存及数据展示许可。	unconfirmed	资料复核
+mac	core	MacUpdate	en	软件	X	N	www.macupdate.com	排除				ok	11	1	0		未独立测试	pending	0	0	0		未独立测试		关闭网页采集。另签供数协议或改用 Homebrew Cask 和开发者发布页。	blocked_or_offline	资料复核
+upto	core	Uptodown	多语	软件	P	W	en.uptodown.com	待授权				—	0	0	0		未独立测试	—	0	0	0		未独立测试		申请合作数据源，开发者上架权限仅适用于相应应用。	unconfirmed	资料复核
+softonic	core	Softonic	多语	软件	P	W	en.softonic.com	待授权				—	0	0	0		未独立测试	—	0	0	0		未独立测试		条款限制复制和分发平台内容。优先洽谈目录合作。	unconfirmed	资料复核
+at	curated	Academic Torrents	en	科学与开源 BT	F	D	academictorrents.com	适配器有可搜资源	meta-academic,academic-rss		jp meta-academic ok 50/50	unreachable	0	0	2	meta-academic t cooldown network_error 资源0 参考0 / academic-rss t cooldown network_error 资源0 参考0	适配器异常或冷却	ok	317	145	3	meta-academic t ok 资源3691 参考0 / academic-rss t ok 资源31 参考0	隔离可搜 50		此次近期 Feed 未读通，按全量文档候选处理，先验证文件新鲜度。	no_html	文档有记载，连接待核
+fossbt	curated	FOSS Torrents	en	科学与开源 BT	I	R	fosstorrents.com	隔离验证通过	meta-fossbt	/	jp meta-fossbt error 0/0, jp meta-fossbt ok 3/3, cn meta-fossbt ok 3/3	ok	28	67	1	meta-fossbt f idle 资源0 参考0	隔离可搜 3	ok	34	62	1	meta-fossbt f idle 资源0 参考0	隔离可搜 3		历史覆盖未核实，链接前检查项目许可证及来源。	no_html	样本已解析
+linuxtracker	curated	LinuxTracker	en	科学与开源 BT	I	R	linuxtracker.org	仅同主机网页命中		/		ok	7667	6345	0		未独立测试	ok	126	40	0		未独立测试		优先回链各发行版官网。	no_html	资料线索
+tcsv	curated	Torrents.csv	en	磁力检索	P	H	torrents-csv.com	待授权	search-torrentscsv			—	0	0	1	search-torrentscsv t ok 资源84 参考0	已有库证据	—	0	0	1	search-torrentscsv t ok 资源132 参考0	已有库证据		开源代码不替代数据来源核查，本站点勿直接扫取。	unconfirmed	资料线索
+podki	curated	Kiwix Library	多语	数字档案	B	R	library.kiwix.org	适配器有目录参考	meta-kiwix		jp meta-kiwix ok 100/100	—	0	0	0	meta-kiwix t cooldown network_error 资源0 参考0	适配器异常或冷却	—	0	0	0	meta-kiwix t ok 资源0 参考500	隔离可搜 100		先核实每个 ZIM 的上游许可。	no_html	样本已解析
+oalex	curated	OpenAlex	多语	文献与数据	F	A	openalex.org	适配器有目录参考	meta-openalex		jp meta-openalex ok 100/100	blocked	0	0	0	meta-openalex t ok 资源0 参考200	已有库证据	blocked	0	0	0	meta-openalex t ok 资源0 参考200	隔离可搜 100		记录 CC0，勿把全文算入授权。	no_html	样本已解析
+dta	curated	DataCite	多语	文献与数据	F	A	datacite.org	适配器有目录参考	meta-datacite		jp meta-datacite ok 200/200	unreachable	0	0	0	meta-datacite t cooldown network_error 资源0 参考1000	适配器异常或冷却	unreachable	0	0	0	meta-datacite t cooldown network_error 资源0 参考1200	隔离可搜 200		元数据 CC0，文件和附件独立审查。	no_html	样本已解析
+cross	curated	Crossref	多语	文献与数据	F	A	www.crossref.org	适配器有目录参考	meta-crossref		jp meta-crossref ok 227/227	pending	0	0	0	meta-crossref t ok 资源0 参考2131	已有库证据	ok	1	0	0	meta-crossref t ok 资源0 参考2170	隔离可搜 227		摘要可能受版权保护，先使用事实字段。	no_html	样本已解析
+brew	curated	Homebrew	en	软件	F	A	formulae.brew.sh	适配器有目录参考	meta-cask,meta-formula			—	0	0	3	meta-cask t cooldown network_error 资源0 参考7942 / meta-formula t cooldown network_error 资源0 参考8789	适配器异常或冷却	—	0	0	2	meta-cask t ok 资源0 参考7942 / meta-formula t ok 资源0 参考8789	已有库证据		包含安装信息不等于有权分发二进制。	no_html	样本已解析
+winget	curated	WinGet	多语	软件	F	D	github.com	隔离验证通过	meta-winget		jp meta-winget ok 50/50	ok	155	22	0	meta-winget f idle 资源0 参考0	未完成验证	ok	247	23	0	meta-winget f idle 资源0 参考0	隔离可搜 50		仅社区源，清单和安装器授权分离。	no_html	资料复核
+foss	curated	F-Droid	多语	软件	F	A	f-droid.org	隔离验证通过	meta-fdroid	/packages/	jp meta-fdroid error 0/0, jp meta-fdroid ok 20/20	unreachable	0	0	1	meta-fdroid f idle 资源0 参考0	未完成验证	ok	5009	7344	2	meta-fdroid f idle 资源0 参考0	隔离可搜 20		先接元数据，图标及安装包另核。	no_html	样本已解析
+flathub	curated	Flathub	多语	软件	B	A	flathub.org	通用采集待验证		/apps/collection/popular		ok	4	0	0		未独立测试	ok	12	0	0		未独立测试		单个应用的 metainfo_license 需保留。	no_html	样本已解析
+scoop	curated	Scoop	en	软件	F	D	scoop.sh	仅同主机网页命中				pending	0	0	0		未独立测试	ok	8	2	0		未独立测试		记录仓库许可和原始下载域。	no_html	资料复核
+pypi	curated	PyPI	en	软件包	B	A	pypi.org	适配器有目录参考	meta-pypi		jp meta-pypi ok 100/100, cn meta-pypi ok 100/100	ok	4	0	1	meta-pypi t ok 资源0 参考500	隔离可搜 100	ok	8	0	1	meta-pypi t ok 资源0 参考500	隔离可搜 100		避免逐包高频遍历。	no_html	样本已解析
+crates	curated	crates.io	en	软件包	B	A	crates.io	隔离验证通过	meta-crates		jp meta-crates ok 50/50, cn meta-crates ok 50/50	ok	1	0	1	meta-crates f idle 资源0 参考0	隔离可搜 50	ok	3	0	1	meta-crates f idle 资源0 参考0	隔离可搜 50		本轮单包 API 不可用，先核对使用政策和客户端标识。	no_html	样本未通过
+npm	curated	npm	en	软件包	B	A	www.npmjs.com	隔离验证通过	meta-npm		jp meta-npm ok 1/1	blocked	0	0	0	meta-npm f idle 资源0 参考0	未完成验证	blocked	0	0	0	meta-npm f idle 资源0 参考0	隔离可搜 1		先核对当期配额与复制政策。	no_html	资料复核
+nuget	curated	NuGet	en	软件包	B	A	www.nuget.org	仅同主机网页命中				ok	38	1	0		未独立测试	ok	5	1	0		未独立测试		仅对应 Feed，包内容另核。	no_html	样本已解析
+packagist	curated	Packagist	en	软件包	B	A	packagist.org	通用采集待验证				ok	9	0	0		未独立测试	ok	1	0	0		未独立测试		遵守开发者文档的缓存建议。	no_html	资料复核
+ruby	curated	RubyGems	en	软件包	B	A	rubygems.org	隔离验证通过	meta-ruby		jp meta-ruby ok 46/46	ok	6	1	1	meta-ruby f idle 资源0 参考0	未完成验证	ok	1	0	1	meta-ruby f idle 资源0 参考0	隔离可搜 46		先核对具体字段的保存、商用、署名与删除要求。	no_html	资料复核
+maven	curated	Maven Central	en	软件包	B	D	central.sonatype.com	已登记待适配				—	0	0	0		未独立测试	—	0	0	0		未独立测试		先核对具体字段的保存、商用、署名与删除要求。	no_html	资料复核
+debian	curated	Debian Sources	en	软件包	B	A	sources.debian.org	通用采集待验证		/		—	0	0	0		未独立测试	—	0	0	0		未独立测试		先核对具体字段的保存、商用、署名与删除要求。	no_html	样本已解析
+arch	curated	Arch Linux	en	软件包	V	U	archlinux.org	待核验				ok	3851	209	0		未独立测试	ok	334	198	1		未独立测试		先核对具体字段的保存、商用、署名与删除要求。	unconfirmed	候选待验
+aur	curated	Arch User Repository	en	软件包	F	A	aur.archlinux.org	已登记待适配				—	0	0	0		未独立测试	—	0	0	0		未独立测试		只索引内容描述，不运行构建脚本。	no_html	资料复核
+hackage	curated	Hackage	en	软件包	B	D	hackage.haskell.org	通用采集待验证		/packages/		—	0	0	0		未独立测试	—	0	0	0		未独立测试		先核对具体字段的保存、商用、署名与删除要求。	no_html	资料复核
+pub	curated	Dart pub.dev	en	软件包	B	A	pub.dev	隔离验证通过	meta-pub	/packages	jp meta-pub ok 100/100	pending	0	0	1	meta-pub f idle 资源0 参考0	未完成验证	pending	3	0	1	meta-pub f idle 资源0 参考0	隔离可搜 100		先核对具体字段的保存、商用、署名与删除要求。	no_html	资料复核
+hex	curated	Hex	en	软件包	Q	A	hex.pm	通用采集待验证				pending	0	0	0		未独立测试	ok	1	0	0		未独立测试		先核对具体字段的保存、商用、署名与删除要求。	no_html	资料复核
+cran	curated	CRAN	en	软件包	B	D	cran.r-project.org	通用采集待验证		/web/packages/		—	0	0	0		未独立测试	—	0	0	0		未独立测试		先核对具体字段的保存、商用、署名与删除要求。	no_html	资料复核
+vscode	curated	Open VSX	多语	软件包	Q	A	open-vsx.org	通用采集待验证				pending	0	0	0		未独立测试	ok	1	0	0		未独立测试		先核对具体字段的保存、商用、署名与删除要求。	no_html	资料复核
+docker	curated	Docker Hub	en	开源项目	Q	K	hub.docker.com	已登记待适配				—	0	0	0		未独立测试	—	0	0	0		未独立测试		先核对具体字段的保存、商用、署名与删除要求。	no_html	资料复核
+gitlab	curated	GitLab	多语	开源项目	B	A	gitlab.com	隔离验证通过	meta-gitlab	/explore/projects	jp meta-gitlab ok 50/50, cn meta-gitlab ok 50/50	unreachable	1	0	1	meta-gitlab f idle 资源0 参考0	隔离可搜 50	ok	10	0	1	meta-gitlab f idle 资源0 参考0	隔离可搜 50		先核对具体字段的保存、商用、署名与删除要求。	no_html	样本已解析
+codeberg	curated	Codeberg	多语	开源项目	V	U	codeberg.org	待核验	meta-codeberg			ok	8	0	1	meta-codeberg f idle 资源0 参考0	未完成验证	ok	3	0	1	meta-codeberg f idle 资源0 参考0	未完成验证		先核对具体字段的保存、商用、署名与删除要求。	unconfirmed	样本未通过
+bb	curated	Bitbucket	en	开源项目	B	K	bitbucket.org	通用采集待验证				unreachable	0	0	0		未独立测试	ok	1	0	0		未独立测试		先核对具体字段的保存、商用、署名与删除要求。	no_html	资料复核
+tf	curated	Hugging Face	多语	模型与数据	B	A	huggingface.co	仅同主机网页命中		/datasets		ok	14	0	0		未独立测试	ok	1093	124	1		未独立测试	OpenAlex/S7407051994,DataCite/kqag.vgbkgw	只用公开元数据，尊重模型与数据许可证。	no_html	样本已解析
+swh	curated	Software Heritage	en	开源项目	B	A	archive.softwareheritage.org	已登记待适配				—	0	0	0		未独立测试	—	0	0	0		未独立测试		快照大，代码内容按项目核权。	no_html	资料复核
+ecosyst	curated	Ecosyste.ms	en	开源项目	B	A	ecosyste.ms	已登记待适配				blocked	0	0	0		未独立测试	blocked	0	0	0		未独立测试		按子服务及数据集核对授权与署名。	no_html	资料复核
+oss	curated	Libraries.io	en	开源项目	V	U	libraries.io	待核验				—	0	0	0		未独立测试	blocked	0	0	0		未独立测试		核验当期商业许可。	unconfirmed	候选待验
+hn	curated	Hacker News	en	科技社区	I	A	news.ycombinator.com	通用采集待验证				—	0	0	0		未独立测试	—	0	0	0		未独立测试		只收项目链接，不复制用户资料。	no_html	样本已解析
+wp	curated	WordPress Plugins	多语	软件	Q	A	wordpress.org	仅同主机网页命中				ok	9889	667	1		未独立测试	ok	98	49	0		未独立测试		先核对具体字段的保存、商用、署名与删除要求。	no_html	资料复核
+moz	curated	Mozilla Add-ons	多语	软件	Q	A	addons.mozilla.org	已登记待适配				—	0	0	0		未独立测试	—	0	0	0		未独立测试		核对扩展许可和地区。	no_html	资料复核
+itunes	curated	Apple Search API	多语	软件	Q	A	apps.apple.com	已登记待适配				—	0	0	0		未独立测试	—	0	0	0		未独立测试		使用宣传素材前核对展示、回链和缓存要求。	no_html	样本已解析
+wdata	curated	Wikidata	多语	综合知识	F	A	www.wikidata.org	通用采集待验证				unreachable	0	0	0		未独立测试	ok	1	0	0		未独立测试		结构化数据 CC0。页面文本及图片另核。	no_html	样本已解析
+wiki	curated	Wikipedia	多语	综合知识	F	D	www.wikipedia.org	仅同主机网页命中				unreachable	0	0	0		未独立测试	ok	54	1	0		未独立测试		正文注意署名及相同方式共享等要求。	no_html	资料复核
+commons	curated	Wikimedia Commons	多语	图片音视频	B	A	commons.wikimedia.org	隔离验证通过	meta-commons	/wiki/Main_Page	jp meta-commons ok 50/50, cn meta-commons error 0/0	—	0	0	1	meta-commons f idle 资源0 参考0	隔离失败 timeout	—	0	0	1	meta-commons f idle 资源0 参考0	隔离可搜 50		保存作者、来源与逐件许可。	no_html	资料复核
+music	curated	MusicBrainz	多语	音乐	F	A	musicbrainz.org	通用采集待验证				ok	136	0	0		未独立测试	ok	3	0	0		未独立测试		核心数据 CC0，补充数据另有非商用要求。	no_html	资料复核
+discogs	curated	Discogs	多语	音乐	F	K	www.discogs.com	已登记待适配				pending	0	0	0		未独立测试	blocked	0	0	0		未独立测试		目录页说明数据以 CC0 提供，商品、图片、用户数据另审。	no_html	资料复核
+last	curated	Last.fm	多语	音乐	V	U	www.last.fm	待核验				ok	1	0	0		未独立测试	ok	1	0	0		未独立测试		商用及研究用途先核实许可。	unconfirmed	候选待验
+jam	curated	Jamendo	多语	音乐	Q	K	www.jamendo.com	仅同主机网页命中				ok	335	1	0		未独立测试	ok	178	1	0		未独立测试		开发者条款和单曲授权分别核实。	no_html	资料复核
+freem	curated	Freesound	多语	图片音视频	Q	K	freesound.org	仅同主机网页命中				ok	3	0	0		未独立测试	ok	21	5	0		未独立测试		商业 API 另谈，逐件保留 CC 类型。	no_html	资料复核
+pod	curated	Podcast Index	多语	播客	B	K	podcastindex.org	已登记待适配				unreachable	0	0	0		未独立测试	pending	0	0	0		未独立测试		媒体文件不复制。	no_html	资料复核
+librivox	curated	LibriVox	多语	图书	V	U	librivox.org	待核验	meta-librivox			ok	11	0	1	meta-librivox f idle 资源0 参考0	未完成验证	ok	18	114	2	meta-librivox f idle 资源0 参考0	未完成验证		公版判断及音频适用地区分开核实。	unconfirmed	候选待验
+giten	curated	Gutendex	多语	图书	Q	T	gutendex.com	已登记待适配				—	0	0	0		未独立测试	—	0	0	0		未独立测试		按 Gutenberg ID 合并，不重复统计。	no_html	样本未通过
+ndl	curated	NDL Search	ja	图书	B	L	ndlsearch.ndl.go.jp	已登记待适配				—	0	0	0		未独立测试	—	0	0	0		未独立测试		先确认商用程序和允许的数据提供机构。	no_html	资料复核
+bnf	curated	法国国家图书馆 BnF	fr	图书	F	D	data.bnf.fr	已登记待适配				—	0	0	0		未独立测试	—	0	0	0		未独立测试		保留数据来源及许可。	no_html	资料复核
+gallica	curated	Gallica	fr	数字档案	Q	A	gallica.bnf.fr	已登记待适配				—	0	0	0		未独立测试	—	0	0	0		未独立测试	OpenAlex/S4406923039	数字化图像的商业使用条件另核。	no_html	资料复核
+loc	curated	Library of Congress	en	数字档案	B	A	www.loc.gov	通用采集待验证		/collections/		ok	3	0	0		未独立测试	ok	6	0	0		未独立测试		先核对具体字段的保存、商用、署名与删除要求。	no_html	资料复核
+dnb	curated	德国国家图书馆 DNB	de	图书	V	U	www.dnb.de	待核验				pending	0	0	0		未独立测试	pending	0	0	0		未独立测试		仅用开放的元数据集。	unconfirmed	候选待验
+europe	curated	Europeana	多语	数字档案	B	K	www.europeana.eu	通用采集待验证		/en/collections		blocked	0	0	0		未独立测试	blocked	0	0	0		未独立测试		聚合元数据和数字对象分开授权。	no_html	资料复核
+trove	curated	Trove	en	数字档案	V	U	trove.nla.gov.au	待核验				—	0	0	0		未独立测试	—	0	0	0		未独立测试		先确认 API 申请资格和商业条件。	unconfirmed	候选待验
+doab	curated	Directory of Open Access Books	多语	图书	B	D	www.doabooks.org	仅同主机网页命中		/		ok	1	0	0		未独立测试	ok	28	1	0		未独立测试	OpenAlex/S4306400539	作品的开放许可逐条记录。	no_html	资料复核
+doaj	curated	DOAJ	多语	文献与数据	P	L	doaj.org	待授权				pending	0	0	0		未独立测试	pending	0	0	0		未独立测试	OpenAlex/S4306401280	期刊及文章元数据的许可可能不同。	apply_for_access	资料复核
+arxiv	curated	arXiv	en	文献与数据	B	A	arxiv.org	隔离验证通过	meta-arxiv	/list/cs/recent	jp meta-arxiv ok 35/35, cn meta-arxiv error 0/0	ok	10	0	0	meta-arxiv f idle 资源0 参考0	隔离失败 timeout	ok	2	0	0	meta-arxiv f idle 资源0 参考0	隔离可搜 35	OpenAlex/S4306400194	摘要及全文受独立条款约束。	no_html	资料复核
+pm	curated	PubMed	多语	文献与数据	F	A	pubmed.ncbi.nlm.nih.gov	已登记待适配				—	0	0	0		未独立测试	—	0	0	0		未独立测试	OpenAlex/S4306525036	摘要和部分数据可能受第三方版权保护。	no_html	资料复核
+pmc	curated	PubMed Central	多语	文献与数据	B	A	pmc.ncbi.nlm.nih.gov	通用采集待验证		/		—	0	0	0		未独立测试	—	0	0	0		未独立测试		分开商用、非商用与其他许可。	no_html	资料复核
+eupmc	curated	Europe PMC	多语	文献与数据	V	U	europepmc.org	待核验				blocked	0	0	0		未独立测试	pending	0	0	0		未独立测试	OpenAlex/S4306400806	先核对具体字段的保存、商用、署名与删除要求。	unconfirmed	样本未通过
+semantic	curated	Semantic Scholar	多语	文献与数据	V	U	www.semanticscholar.org	待核验				ok	2	0	0		未独立测试	ok	2	0	0		未独立测试		申请适合商业服务的许可，逐个核查数据集。	unconfirmed	候选待验
+core	curated	CORE	多语	文献与数据	V	U	core.ac.uk	待核验				ok	2	0	0		未独立测试	ok	2	0	0		未独立测试		商业计划和全文许可需单独确认。	unconfirmed	候选待验
+dblp	curated	dblp	多语	文献与数据	F	D	dblp.org	通用采集待验证				ok	1	0	0		未独立测试	ok	1	0	0		未独立测试		按数据许可处理，索引不含论文正文。	no_html	资料复核
+unpay	curated	Unpaywall	多语	文献与数据	Q	A	unpaywall.org	已登记待适配				pending	0	0	0		未独立测试	pending	0	0	0		未独立测试		链接可读性不代表正文再分发许可。	no_html	资料复核
+orcid	curated	ORCID	多语	文献与数据	F	D	orcid.org	通用采集待验证				ok	1	0	0		未独立测试	ok	1	0	0		未独立测试		不要采集联系信息或构建个人画像，核对公共 API 商用限制。	no_html	资料复核
+ror	curated	ROR	多语	文献与数据	F	A	ror.org	已登记待适配				unreachable	0	0	0		未独立测试	pending	0	0	0		未独立测试		先核对具体字段的保存、商用、署名与删除要求。	no_html	资料复核
+zen	curated	Zenodo	多语	文献与数据	B	A	zenodo.org	隔离验证通过	meta-zen	/communities/	jp meta-zen ok 25/25, cn meta-zen error 0/0	ok	6	0	1	meta-zen f idle 资源0 参考0	隔离失败 timeout	ok	10	0	1	meta-zen f idle 资源0 参考0	隔离可搜 25	OpenAlex/S4306400562,DataCite/cern.zenodo,DataCite/eqnn.pxszvp	先核对具体字段的保存、商用、署名与删除要求。	no_html	资料复核
+fig	curated	Figshare	多语	文献与数据	B	A	figshare.com	隔离验证通过	meta-fig	/	jp meta-fig ok 16/16	ok	13	0	0	meta-fig f idle 资源0 参考0	未完成验证	ok	23	0	0	meta-fig f idle 资源0 参考0	隔离可搜 16	OpenAlex/S4377196282,DataCite/figshare.ars	先核对具体字段的保存、商用、署名与删除要求。	no_html	资料复核
+osf	curated	Open Science Framework	多语	文献与数据	V	U	osf.io	待核验				ok	1	0	0		未独立测试	ok	1	0	0		未独立测试	OpenAlex/S7407050956,OpenAlex/S4306402438,OpenAlex/S4306401238,OpenAlex/S4306402219,DataCite/cos.osf	先核对具体字段的保存、商用、署名与删除要求。	unconfirmed	候选待验
+datav	curated	Harvard Dataverse	多语	文献与数据	B	A	dataverse.harvard.edu	通用采集待验证		/		—	0	0	0		未独立测试	—	0	0	0		未独立测试	OpenAlex/S4377196806,DataCite/gdcc.harvard-dv	先核对具体字段的保存、商用、署名与删除要求。	no_html	资料复核
+openair	curated	OpenAIRE	多语	文献与数据	B	A	explore.openaire.eu	通用采集待验证		/		—	0	0	0		未独立测试	—	0	0	0		未独立测试		先核对具体字段的保存、商用、署名与删除要求。	no_html	资料复核
+biorxiv	curated	bioRxiv / medRxiv	en	文献与数据	B	A	api.biorxiv.org	已登记待适配				—	0	0	0		未独立测试	—	0	0	0		未独立测试		先核对具体字段的保存、商用、署名与删除要求。	no_html	资料复核
+re3	curated	re3data	多语	文献与数据	F	A	www.re3data.org	通用采集待验证				ok	2	0	0		未独立测试	ok	10	0	0		未独立测试		仅作发现入口。	no_html	资料复核
+igdb	curated	IGDB	多语	游戏	P	L	www.igdb.com	待授权				unreachable	0	0	0		未独立测试	blocked	0	0	0		未独立测试		商业项目先联系 partner@igdb.com，核实存储与展示条件。	apply_for_access	资料复核
+rawg	curated	RAWG	多语	游戏	Q	K	rawg.io	已登记待适配				—	0	0	0		未独立测试	—	0	0	0		未独立测试		根据付费模式、访问量核对计划和回链。	no_html	资料复核
+steam	curated	Steam	多语	游戏	B	K	store.steampowered.com	已登记待适配				—	0	0	0		未独立测试	—	0	0	0		未独立测试		先审 Steam Web API 条款，不抓取店铺素材。	no_html	资料复核
+modio	curated	mod.io	多语	游戏	Q	K	mod.io	通用采集待验证				unreachable	0	0	0		未独立测试	ok	1	0	0		未独立测试		先核对具体字段的保存、商用、署名与删除要求。	no_html	资料复核
+mods	curated	Modrinth	多语	游戏	Q	A	modrinth.com	隔离验证通过	meta-mods		jp meta-mods ok 50/50	pending	0	0	0	meta-mods f idle 资源0 参考0	未完成验证	pending	0	0	0	meta-mods f idle 资源0 参考0	隔离可搜 50		声明 User-Agent，核对项目许可。	no_html	样本已解析
+nexus	curated	Nexus Mods	多语	游戏	Q	K	www.nexusmods.com	已登记待适配				blocked	0	0	0		未独立测试	blocked	0	0	0		未独立测试		先核对第三方应用注册及商业限制。	no_html	资料复核
+itch	curated	itch.io	多语	游戏	B	K	itch.io	通用采集待验证		/games/free		unreachable	0	0	0		未独立测试	ok	10	0	0		未独立测试		不导入购买记录。	no_html	资料复核
+gogdb	curated	GOG Database	en	游戏	P	W	www.gogdb.org	待授权				—	0	0	0		未独立测试	—	0	0	0		未独立测试		先核对具体字段的保存、商用、署名与删除要求。	unconfirmed	资料复核
+cheap	curated	CheapShark	en	游戏	V	U	www.cheapshark.com	待核验				—	0	0	0		未独立测试	—	0	0	0		未独立测试		遵守指定回链规则。	unconfirmed	候选待验
+vndb	curated	VNDB	多语	游戏	F	A	vndb.org	已登记待适配				pending	0	0	0		未独立测试	—	0	0	0		未独立测试		站方不允许网页爬虫，指向 Kana API 与 dumps，核对分表许可。	no_html	资料复核
+tmdb	curated	TMDB	多语	电影电视	B	K	www.themoviedb.org	通用采集待验证				ok	11	0	0		未独立测试	ok	10	0	0		未独立测试		商用需谈许可及署名。	no_html	资料复核
+imdb	curated	IMDb	多语	电影电视	P	L	www.imdb.com	待授权				blocked	0	0	0		未独立测试	blocked	0	0	0		未独立测试		免费版仅非商用，商业部署走授权。	apply_for_access	资料复核
+tvmaze	curated	TVmaze	en	电影电视	B	A	www.tvmaze.com	适配器有目录参考	meta-tvmaze		jp meta-tvmaze ok 240/240	ok	1	0	0	meta-tvmaze t error network_error 资源0 参考970	适配器异常或冷却	pending	0	0	0	meta-tvmaze t ok 资源0 参考1208	隔离可搜 240		依 CC BY-SA 回链、署名与相同方式共享。	no_html	样本已解析
+omdb	curated	OMDb	en	电影电视	Q	K	www.omdbapi.com	已登记待适配				—	0	0	0		未独立测试	—	0	0	0		未独立测试		免费条款不直接用于商业聚合。	no_html	资料复核
+tvdb	curated	TheTVDB	多语	电影电视	P	L	thetvdb.com	待授权				unreachable	0	0	0		未独立测试	pending	0	0	0		未独立测试		先核对具体字段的保存、商用、署名与删除要求。	apply_for_access	资料复核
+yt	curated	YouTube	多语	图片音视频	Q	K	www.youtube.com	通用采集待验证				unreachable	0	0	0		未独立测试	ok	8	0	0		未独立测试		遵守缓存、删除与来源标识政策，不保存视频。	no_html	资料复核
+peertube	curated	PeerTube	多语	图片音视频	V	U	joinpeertube.org	待核验				unreachable	0	0	0		未独立测试	ok	1	0	0		未独立测试		逐实例确认条款和内容许可。	unconfirmed	候选待验
+vimeo	curated	Vimeo	多语	图片音视频	V	U	vimeo.com	待核验				unreachable	0	0	0		未独立测试	ok	1	0	0		未独立测试		先核对具体字段的保存、商用、署名与删除要求。	unconfirmed	候选待验
+ani	curated	AniList	多语	动漫	P	L	anilist.co	待授权				pending	0	0	0		未独立测试	ok	1	0	0		未独立测试		确认商业规模和产品定位后申请，勿镜像。	apply_for_access	资料复核
+mal	curated	MyAnimeList	多语	动漫	V	U	myanimelist.net	待核验				ok	142	0	0		未独立测试	ok	122	0	0		未独立测试		先核对具体字段的保存、商用、署名与删除要求。	unconfirmed	候选待验
+aod	curated	Anime Offline Database	多语	动漫	F	D	github.com	仅同主机网页命中				ok	155	22	0		未独立测试	ok	247	23	0		未独立测试		按仓库数据许可审查，避免复制上游图片。	no_html	资料复核
+manga	curated	MangaDex	多语	动漫	V	U	mangadex.org	待核验				pending	0	0	0		未独立测试	—	0	0	0		未独立测试		应用登记、商业规则和漫画版权分开核查。	unconfirmed	候选待验
+openverse	curated	Openverse	多语	图片音视频	Q	A	openverse.org	已登记待适配				unreachable	0	0	0		未独立测试	blocked	0	0	0		未独立测试		核实原始作品页面及许可，搜索结果不作权利担保。	no_html	样本已解析
+met	curated	Met Museum	en	数字档案	F	A	www.metmuseum.org	已登记待适配				unreachable	0	0	0		未独立测试	pending	0	0	0		未独立测试		仅开放字段及明确标记的公共领域图像。	no_html	资料复核
+smith	curated	Smithsonian Open Access	en	数字档案	F	K	www.si.edu	通用采集待验证				ok	1	0	0		未独立测试	ok	1	0	0		未独立测试		使用 CC0 范围内记录，商标和受限对象另审。	no_html	资料复核
+artic	curated	Art Institute of Chicago	en	数字档案	F	A	www.artic.edu	通用采集待验证				blocked	0	0	0		未独立测试	ok	10	0	0		未独立测试		按记录版权标记选择字段。	no_html	样本未通过
+rijks	curated	Rijksmuseum	多语	数字档案	B	A	www.rijksmuseum.nl	通用采集待验证				ok	4	0	0		未独立测试	ok	10	0	0		未独立测试		检查具体记录的媒体许可。	no_html	资料复核
+cleve	curated	Cleveland Museum of Art	en	数字档案	V	U	www.clevelandart.org	待核验				unreachable	0	0	0		未独立测试	ok	1	0	0		未独立测试		先核对具体字段的保存、商用、署名与删除要求。	unconfirmed	候选待验
+nasa	curated	NASA Image and Video Library	en	图片音视频	Q	A	images.nasa.gov	已登记待适配				—	0	0	0		未独立测试	—	0	0	0		未独立测试		注意第三方内容、人物与标识使用。	no_html	样本已解析
+flickr	curated	Flickr	多语	图片音视频	Q	K	www.flickr.com	已登记待适配				unreachable	0	0	0		未独立测试	blocked	0	0	0		未独立测试		商业 Key 与照片版权分别核实。	no_html	资料复核
+pix	curated	Pixabay	多语	图片音视频	Q	K	pixabay.com	已登记待适配				blocked	0	0	0		未独立测试	blocked	0	0	0		未独立测试		避免系统性批量下载及复刻图库。	no_html	资料复核
+unsplash	curated	Unsplash	多语	图片音视频	Q	K	unsplash.com	已登记待适配				blocked	0	0	0		未独立测试	blocked	0	0	0		未独立测试		按 API 规则署名、链接和计下载，不能克隆服务。	no_html	资料复核
+pexels	curated	Pexels	多语	图片音视频	V	U	www.pexels.com	待核验				blocked	0	0	0		未独立测试	blocked	0	0	0		未独立测试		先核查竞争用途限制。	unconfirmed	候选待验
+openstreet	curated	OpenStreetMap	多语	开放数据	F	D	www.openstreetmap.org	通用采集待验证				unreachable	0	0	0		未独立测试	blocked	7	0	0		未独立测试		ODbL 署名及衍生数据库义务，勿批量抓公共瓦片。	no_html	资料复核
+dataeu	curated	data.europa.eu	多语	开放数据	B	A	data.europa.eu	通用采集待验证		/en		—	0	0	0		未独立测试	—	0	0	0		未独立测试		逐数据集核实许可。	no_html	资料复核
+datagov	curated	Data.gov	en	开放数据	P	W	data.gov	待授权				ok	11	0	0		未独立测试	ok	10	0	0		未独立测试		先核对具体字段的保存、商用、署名与删除要求。	unconfirmed	资料复核
+worldbank	curated	World Bank	多语	开放数据	B	A	data.worldbank.org	通用采集待验证		/		—	0	0	0		未独立测试	—	0	0	0		未独立测试		先核对具体字段的保存、商用、署名与删除要求。	no_html	资料复核
+cc	curated	Common Crawl	多语	综合检索	F	D	commoncrawl.org	仅同主机网页命中				pending	2	1	0		未独立测试	ok	8	1	0		未独立测试		第三方网页不自动获转载权，优先处理索引。	no_html	资料复核
+se	curated	Stack Exchange	多语	科技社区	Q	A	stackexchange.com	已登记待适配				unreachable	0	0	0		未独立测试	blocked	0	0	0		未独立测试		核实对应版本的 CC BY-SA 和 API 限额。	no_html	资料复核

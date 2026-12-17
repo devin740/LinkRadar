@@ -1,0 +1,116 @@
+=== RUN   TestSearchPairs
+    global_eval_test.go:85: PAIR "LRQ-001" "zh-Hans" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-002" "zh-Hans" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-003" "zh-Hans" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-004" "zh-Hans" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-005" "zh-Hant" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-006" "zh-Hant" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-007" "zh-Hant" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-008" "zh-Hant" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-009" "en" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-010" "en" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-011" "en" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-012" "en" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-013" "ja" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-014" "ja" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-015" "ja" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-016" "ja" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-017" "ko" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-018" "ko" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-019" "ko" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-020" "ko" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-021" "de" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-022" "de" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-023" "de" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-024" "de" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-025" "fr" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-026" "fr" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-027" "fr" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-028" "fr" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-029" "es" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-030" "es" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-031" "es" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-032" "es" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-033" "it" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-034" "it" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-035" "it" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-036" "it" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-037" "pt-BR" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-038" "pt-BR" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-039" "pt-BR" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-040" "pt-BR" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-041" "ru" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-042" "ru" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-043" "ru" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-044" "ru" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-045" "th" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-046" "th" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-047" "th" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-048" "th" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-049" "en" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-050" "zh-Hans" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-051" "en" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-052" "en" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-053" "en" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-054" "zh-Hans" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-055" "en" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-056" "ja" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-057" "zh-Hans" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-058" "en" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-059" "ru" true 1/0,1/0,1/0
+    global_eval_test.go:85: PAIR "LRQ-060" "en" true 1/0,1/0,1/0
+    global_eval_test.go:87: PAIRS 60/60
+--- PASS: TestSearchPairs (0.47s)
+=== RUN   TestGlobalScale
+    global_eval_test.go:105: rows 100000 rate 20105.8/s
+    global_eval_test.go:113: bytes 61374464 indexes 34938880
+    global_eval_test.go:129: edition 872 open first,p50,p95,p99_us 13500 6354 7226 7374 heap_bytes 199646352
+    global_eval_test.go:139: Limit  (cost=923.15..1258.90 rows=97 width=8) (actual time=2.722..2.745 rows=100 loops=1)
+    global_eval_test.go:139:   Buffers: shared hit=352
+    global_eval_test.go:139:   ->  Bitmap Heap Scan on resources  (cost=923.15..1258.90 rows=97 width=8) (actual time=2.722..2.741 rows=100 loops=1)
+    global_eval_test.go:139:         Recheck Cond: (search_tsv @@ '''edition'' & ''872'' & ''open'':*'::tsquery)
+    global_eval_test.go:139:         Filter: (status = 'published'::text)
+    global_eval_test.go:139:         Heap Blocks: exact=100
+    global_eval_test.go:139:         Buffers: shared hit=352
+    global_eval_test.go:139:         ->  Bitmap Index Scan on resources_search_idx  (cost=0.00..923.12 rows=97 width=0) (actual time=2.717..2.717 rows=100 loops=1)
+    global_eval_test.go:139:               Index Cond: (search_tsv @@ '''edition'' & ''872'' & ''open'':*'::tsquery)
+    global_eval_test.go:139:               Buffers: shared hit=252
+    global_eval_test.go:139: Planning:
+    global_eval_test.go:139:   Buffers: shared hit=3
+    global_eval_test.go:139: Planning Time: 0.064 ms
+    global_eval_test.go:139: Execution Time: 2.753 ms
+    global_eval_test.go:129: open archive first,p50,p95,p99_us 15396 23865 29444 31472 heap_bytes 202704472
+    global_eval_test.go:139: Limit  (cost=0.00..7.56 rows=160 width=8) (actual time=0.008..0.034 rows=160 loops=1)
+    global_eval_test.go:139:   Buffers: shared hit=6
+    global_eval_test.go:139:   ->  Seq Scan on resources  (cost=0.00..4723.00 rows=100000 width=8) (actual time=0.008..0.029 rows=160 loops=1)
+    global_eval_test.go:139:         Filter: ((search_tsv @@ '''open'' & ''archive'':*'::tsquery) AND (status = 'published'::text))
+    global_eval_test.go:139:         Buffers: shared hit=6
+    global_eval_test.go:139: Planning:
+    global_eval_test.go:139:   Buffers: shared hit=3
+    global_eval_test.go:139: Planning Time: 0.105 ms
+    global_eval_test.go:139: Execution Time: 0.044 ms
+--- PASS: TestGlobalScale (6.54s)
+=== RUN   TestGradedRetrieval
+    holdout_test.go:114: GROUP false en software hits=2 relevant=2 rank=1
+    holdout_test.go:114: GROUP false zh dataset hits=1 relevant=1 rank=2
+    holdout_test.go:114: GROUP false fr book hits=1 relevant=1 rank=1
+    holdout_test.go:114: GROUP false ja book hits=1 relevant=1 rank=1
+    holdout_test.go:114: GROUP false ru code hits=1 relevant=1 rank=1
+    holdout_test.go:114: GROUP false en software hits=0 relevant=0 rank=0
+    holdout_test.go:114: GROUP false en book hits=1 relevant=1 rank=1
+    holdout_test.go:114: GROUP false es dataset hits=0 relevant=0 rank=0
+    holdout_test.go:114: GROUP false en none hits=0 relevant=0 rank=0
+    holdout_test.go:124: GRADED expanded=false answerable=6 recall20=1.0000 ndcg10=0.8901 mrr10=0.9167 zero=3/9 duplicate=0/8
+    holdout_test.go:114: GROUP true en software hits=3 relevant=3 rank=1
+    holdout_test.go:114: GROUP true zh dataset hits=2 relevant=2 rank=2
+    holdout_test.go:114: GROUP true fr book hits=2 relevant=2 rank=1
+    holdout_test.go:114: GROUP true ja book hits=2 relevant=2 rank=1
+    holdout_test.go:114: GROUP true ru code hits=2 relevant=2 rank=1
+    holdout_test.go:114: GROUP true en software hits=1 relevant=1 rank=1
+    holdout_test.go:114: GROUP true en book hits=1 relevant=1 rank=1
+    holdout_test.go:114: GROUP true es dataset hits=1 relevant=1 rank=1
+    holdout_test.go:114: GROUP true en none hits=0 relevant=0 rank=0
+    holdout_test.go:124: GRADED expanded=true answerable=8 recall20=1.0000 ndcg10=0.8503 mrr10=0.9375 zero=1/9 duplicate=2/17
+--- PASS: TestGradedRetrieval (0.78s)
+PASS
+ok  	github.com/devin740/LinkRadar/internal/web	8.444s

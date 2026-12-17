@@ -15,7 +15,7 @@
 
 <div class="grid-main-side" style="margin-top:18px">
   <section class="panel">
-    <div class="panel-head"><h2>网站</h2>{{template "pagesize" (dict "Q" $.Query "Size" .Listing.Filter.PerPage)}}<span class="sub">{{.Listing.Total}} 个</span></div>
+    <div class="panel-head"><h2>网站</h2><span class="sub">{{.Listing.Total}} 个</span></div>
     <div class="panel-body">
       <form method="get" action="/admin/sites" class="inline-row">
         <label>搜索 <input type="search" name="q" value="{{.Filter.Query}}"></label>
