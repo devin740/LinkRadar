@@ -43,7 +43,7 @@ func (a *NativeDHT) Discover(ctx context.Context, env *Env, mode string, raw jso
 	}
 	items, stat, err := run(ctx, dht.Options{
 		Bootstrap: os.Getenv("LR_DHT_BOOTSTRAP"), Samples: src.PageBudget, Lookups: src.ItemBudget, Timeout: src.Timeout(), Spacing: src.RequestInterval(),
-		KnownBatch: env.KnownHashes,
+		KnownBatch: env.KnownHashes, Cooling: env.CoolingSamplers,
 		Known: func(ctx context.Context, h string) bool {
 			if env.Known == nil {
 				return false
@@ -71,6 +71,9 @@ func (a *NativeDHT) Discover(ctx context.Context, env *Env, mode string, raw jso
 		c := nativeCandidate(src.ID, t, now)
 		res.Candidates = append(res.Candidates, c)
 		res.Items = append(res.Items, ItemFetch{ItemKey: c.ItemKey, PageURL: c.PageURL, Title: c.Title, State: "ok"})
+	}
+	if env.CoolingSamplers != nil {
+		res.SamplerCooldowns, cur.Cooldown = cur.Cooldown, nil
 	}
 	res.Cursor, err = json.Marshal(cur)
 	return res, err

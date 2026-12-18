@@ -202,9 +202,10 @@ func (rt *Runtime) handleDiscover(ctx context.Context, j *jobs.Job) (Outcome, er
 		return Outcome{}, &HandlerError{Err: err}
 	}
 	env := &sources.Env{
-		Fetch:  rt.Fetch,
-		Source: src,
-		Lane:   "background",
+		Fetch:           rt.Fetch,
+		Source:          src,
+		Lane:            "background",
+		CoolingSamplers: rt.coolingSamplers,
 		KnownHashes: func(ctx context.Context, hashes []string) map[string]bool {
 			keys := make([]string, len(hashes))
 			for i, h := range hashes {
@@ -308,6 +309,11 @@ func (rt *Runtime) handleDiscover(ctx context.Context, j *jobs.Job) (Outcome, er
 			}
 		}
 		if len(res.Cursor) > 0 && (derr == nil || len(res.Candidates) > 0 || src.Kind == "netsearch") {
+			if src.Kind == "native_dht" {
+				if err := checkpointSamplers(ctx, tx, res.SamplerCooldowns); err != nil {
+					return err
+				}
+			}
 			if tag, err := tx.Exec(ctx, `UPDATE source_cursors SET cursor=$3, updated_at=now() WHERE source_id=$1 AND lane=$2 AND lease_owner=$4`,
 				src.ID, lane, []byte(res.Cursor), holder); err != nil {
 				return err

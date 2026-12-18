@@ -8,7 +8,8 @@ import (
 
 // Ignore sidecars and padding. A lone sample, subtitle or poster says little
 // about a collection. Unknown payloads (including zip) still dilute the vote.
-var sidecar = regexp.MustCompile("(?i)(^|/)(?:_+padding_file|\\.pad/|samples?/|sample[. _-]|thumbs\\.db|(?:cover|folder|poster|封面)\\.(?:jpe?g|png)|(?:readme|说明|必读)\\.)|\\.(?:srt|ass|ssa|vtt|nfo|md5|sfv|url|lnk|cue)$")
+var sidecar = regexp.MustCompile("(?i)(^|/)(?:_+padding_file|\\.pad/|samples?/|thumbs\\.db|(?:cover|folder|poster|封面)\\.(?:jpe?g|png)|(?:readme|说明|必读)\\.)|\\.(?:srt|ass|ssa|vtt|nfo|md5|sfv|url|lnk|cue)$")
+var mediaSample = regexp.MustCompile(`(?i)(?:^|/)sample[. _-].*\.(?:mkv|avi|mp4|mov|webm|wmv|mp3|flac)$|(?:^|/)sample\.(?:mkv|avi|mp4|mov|webm|wmv|mp3|flac)$`)
 var buildLog = regexp.MustCompile(`(?i)\.log\.(?:gz|bz2|xz|zst)$`)
 var episodeFile = regexp.MustCompile("(?i)(?:^|[^a-z0-9])s[0-9]{1,2}e[0-9]{1,3}\\b|第[0-9]{1,3}集")
 var releaseFile = regexp.MustCompile("(?i)\\b(720p|1080p|2160p|web-?dl|bluray|remux|bdrip)\\b")
@@ -17,11 +18,31 @@ var seasonEpisode = regexp.MustCompile(`(?i)(^|/)season[- .]*[0-9]{1,2}/(episode
 
 // A download link can have a generic label. Look through the container
 // extension for a recognizable payload, without treating ZIP itself as a type.
-var dataArchive = regexp.MustCompile(`(?i)(?:\.(?:sql|jsonl|ndjson|geojson|shp|gpkg|parquet|fasta|fastq|fits|hdf5|osm\.pbf)\.(?:gz|bz2|xz|zst|zip)|^ne_(?:10|50|110)m_[a-z0-9_-]+\.zip)$`)
+var dataArchive = regexp.MustCompile(`(?i)(?:\.(?:sql|sqlite3?|jsonl|ndjson|csv|tsv|geojson|shp|gpkg|parquet|arrow|fasta|fastq|fits|hdf5|osm\.pbf)\.(?:gz|bz2|xz|zst|zip|7z)|^ne_(?:10|50|110)m_[a-z0-9_-]+\.zip)$`)
 var imageArchive = regexp.MustCompile(`(?i)(?:^|[-_. ])(?:amd64|x86[_-]64|i[3-6]86|aarch64|arm64|riscv64|ppc64le)(?:[-_. ][a-z0-9_-]+)*\.(?:iso|img|qcow2|vhdx?|vmdk)(?:\.(?:gz|xz|zip|zst))?$`)
 var windowsArchive = regexp.MustCompile(`(?i)(?:^|[-_. ])(?:mingw(?:32|64|-w64\w*)|win(?:32|64|dows)[-_. ](?:amd64|x86[_-]64|x64|arm64|x86))(?:[-_. ][a-z0-9_.-]*)?\.(?:zip|7z|rar)$`)
 
-var wikiDump = regexp.MustCompile(`(?i)^[a-z-]{2,18}wiki[a-z]*-(?:latest|\d{8})-.*\.(?:xml|json|txt)\.(?:gz|bz2|xz|zst)$`)
+// Parse the project and payload independently. Only full text exports
+// carry evidence for a work language. SQL tables and index shards do not.
+var wikiDump = regexp.MustCompile(`(?i)^([a-z_-]{2,24})(?:wiki[a-z]*|wiktionary)-(?:latest|[0-9]{8})-([a-z0-9_.-]+)\.(?:gz|bz2|xz|zst|7z)$`)
+var articleDump = regexp.MustCompile(`(?i)^pages-(?:articles(?:-multistream)?|meta-(?:current|history))[0-9]*\.xml(?:-p[0-9]+p[0-9]+)?$`)
+var linuxPackage = regexp.MustCompile(`(?i)(?:\.pkg\.tar\.(?:xz|gz|zst)|[-_.]linux[-_.](?:x86_64|amd64|aarch64|arm64|x64)\.(?:tar\.(?:gz|xz)|zip))$`)
+
+// WikiExport distinguishes an unknown filename from a recognized non-text dump.
+func WikiExport(name string) (language string, ok bool) {
+	if !strings.Contains(strings.ToLower(name), "wik") {
+		return "", false
+	}
+	m := wikiDump.FindStringSubmatch(path.Base(name))
+	if m == nil {
+		return "", false
+	}
+	if len(m[1]) == 2 && articleDump.MatchString(m[2]) {
+		return strings.ToLower(m[1]), true
+	}
+	return "", true
+}
+
 var distroArchive = regexp.MustCompile(`(?i)^(?:(?:[a-z0-9]*linux|kali|ubuntu|[a-z]*bsd|debian|fedora|alpine|linuxmint|opensuse|neon|void|manjaro|arch|gentoo)[-_.].*\.(?:iso|img|qcow2)(?:\.(?:xz|gz|zip))?|(?:alpine|void|archlinux|gentoo|debian|ubuntu)[-_.].*(?:rootfs|uboot|platformfs|minirootfs|armv\d|riscv64|aarch64|x86_64|amd64).*\.tar\.(?:xz|gz|zst)|(?:7z|lzma)\d{3,5}[-_a-z0-9.]*\.(?:7z|tar\.(?:xz|bz2)))$`)
 var sourceArchive = regexp.MustCompile(`(?i)(?:[-_.](?:src|sources?)|^[a-z][\w+.-]{1,64}[-_](?:release[-_])?v?\d+(?:\.\d+){1,4}[a-z]?\.tar)\.(?:7z|zip|tar\.(?:gz|xz|bz2|zst)|gz|xz|bz2|zst)$`)
 var nonSourceArchive = regexp.MustCompile(`(?i)(?:amd64|arm64|x86|linux|windows|macos|dataset|rootfs|binaries)`)
@@ -40,6 +61,7 @@ type FileProfile struct {
 	Releases       float64            `json:"releases,omitempty"`
 	Videos         float64            `json:"videos,omitempty"`
 	Datasets       float64            `json:"datasets,omitempty"`
+	Packages       float64            `json:"packages,omitempty"`
 	Images         float64            `json:"images,omitempty"`
 	Windows        float64            `json:"windows,omitempty"`
 	Sources        float64            `json:"sources,omitempty"`
@@ -75,7 +97,7 @@ func analyzeFiles(files []File, verified bool) FileProfile {
 	var largest int64
 	for _, f := range files {
 		f.Path = strings.ReplaceAll(f.Path, "\\", "/")
-		if f.Path == "" || (verified && f.Size == 0) || sidecar.MatchString(f.Path) || buildLog.MatchString(f.Path) {
+		if f.Path == "" || (verified && f.Size == 0) || sidecar.MatchString(f.Path) || mediaSample.MatchString(f.Path) || buildLog.MatchString(f.Path) {
 			continue
 		}
 		if f.Size <= 0 {
@@ -111,6 +133,8 @@ func analyzeFiles(files []File, verified bool) FileProfile {
 			switch {
 			case dataArchive.MatchString(name) || wikiDump.MatchString(name):
 				r.Datasets += w
+			case linuxPackage.MatchString(name):
+				r.Packages += w
 			case sourceArchive.MatchString(name) && !nonSourceArchive.MatchString(name):
 				r.Sources += w
 				if base, ok := strings.CutSuffix(f.Path, "_src.tar.gz"); ok && apks[base] {
@@ -178,8 +202,9 @@ func (r FileProfile) evidence() []Evidence {
 		{"ios", "iOS 安装包", "ipa"},
 		{"software", "Linux 安装包", "deb rpm appimage flatpak snap"},
 		{"consolegame", "主机游戏", "nsp xci cia"},
-		{"dataset", "数据文件", "parquet arrow hdf5 h5 jsonl ndjson geojson gpkg zim osm pbf nc fits"},
-		{"font", "字体文件", "ttf otf woff woff2"},
+		{"dataset", "数据文件", "parquet arrow hdf5 h5 jsonl ndjson geojson gpkg zim osm pbf nc fits sqlite sqlite3 duckdb orc avro tsv"},
+		{"font", "字体文件", "ttf otf woff woff2 ttc cff"},
+		{"material", "设计源文件", "psd psb sketch indd aep prproj blend glb gltf fbx stl"},
 		{"ppt", "演示文稿", "ppt pptx keynote"},
 	} {
 		var share float64
@@ -193,6 +218,8 @@ func (r FileProfile) evidence() []Evidence {
 	switch {
 	case r.Paired > 0 && r.Paired/r.Total+r.Shares["apk"] >= 0.65 && r.Shares["apk"] < 0.65:
 		add("android", "同版本安装包和源码", 1.3)
+	case r.Packages/r.Total >= 0.65:
+		add("software", "Linux 软件包", 1.35)
 	case r.Sources/r.Total >= 0.65:
 		add("sourcecode", "源码归档", 1.35)
 	case r.Audiobooks/r.Total >= 0.65:

@@ -1,6 +1,9 @@
 package classify
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestTitlePayloadAndContext(t *testing.T) {
 	e := testEngine()
@@ -120,6 +123,28 @@ func TestReferenceAdultMatchesResourcePolicy(t *testing.T) {
 			if got, want := e.ReferenceAdult(in.Title, in.Description), e.Classify(in).Adult; got != want {
 				t.Errorf("%q/%q: got %v want %v", in.Title, in.Description, got, want)
 			}
+		}
+	}
+}
+
+func TestCompoundFileTypes(t *testing.T) {
+	e := testEngine()
+	for _, tt := range []struct{ file, category, tag string }{
+		{"itwikisource-20261201-all-titles.gz", "dataset", "GZIP"},
+		{"itwikisource-20261201-user_groups.sql.gz", "dataset", "SQL"},
+		{"itwikisource-20261201-pages-meta-history.xml.7z", "dataset", "XML"},
+		{"frwiktionary-latest-stub-articles.xml.gz", "dataset", "XML"},
+		{"geography.tsv.zst", "dataset", "TSV"},
+		{"tables.sqlite3", "dataset", "SQLite"},
+		{"sample.parquet.xz", "dataset", "Parquet"},
+		{"wlroots-0.20.3-1-x86_64.pkg.tar.zst", "software", ""},
+		{"studio-4.2-linux-amd64.zip", "software", ""},
+		{"textures.blend", "material", "3D模型"},
+		{"unknown.zip", Uncategorized, ""},
+	} {
+		r := e.Classify(Input{Title: "Downloads", Files: []File{{Path: tt.file, Size: 5000}}})
+		if r.Category != tt.category || tt.tag != "" && !slices.Contains(r.Tags, tt.tag) {
+			t.Errorf("%s: %+v", tt.file, r)
 		}
 	}
 }

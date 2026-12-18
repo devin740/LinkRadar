@@ -60,7 +60,7 @@ var publisherPages = func() []string {
 	return pages
 }()
 
-var wikiArticle = regexp.MustCompile(`^([a-z]{2})(?:wiki(?:books|source|quote|voyage|versity)?|wiktionary)-latest-(?:pages-articles(?:-multistream)?\.xml\.bz2|all-titles-in-ns0\.gz|pages-meta-current\.xml\.bz2)$`)
+var wikiArticle = regexp.MustCompile(`^([a-z]{2})(?:wiki(?:books|source|quote|voyage|versity)?|wiktionary)-latest-(?:pages-articles(?:-multistream)?\.xml\.bz2|pages-meta-current\.xml\.bz2)$`)
 var kiwixEdition = regexp.MustCompile(`^[a-z0-9-]+_([a-z]{2})_.+\.zim$`)
 
 var sentencePair = regexp.MustCompile(`^([a-z]{3})-eng\.zip$`)

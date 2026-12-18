@@ -15,6 +15,7 @@ import (
 // Larger batches require explicit source settings. Small installations and
 // targeted refreshes keep the conservative clocks and in-flight limits.
 const MaxLookups = 768
+const MaxSamplers = 128
 const MinSpacingMS = 10
 
 func pacing(limit int, requested time.Duration) (udp, tcp time.Duration, workers int) {
@@ -26,7 +27,12 @@ func pacing(limit int, requested time.Duration) (udp, tcp time.Duration, workers
 	return max(udp, requested), max(tcp, requested), min(limit, workers)
 }
 
+// CoolingBatch returns only router keys whose advertised interval has not
+// elapsed. Workers checkpoint new cooldowns together with their cursor.
+type CoolingBatch func(context.Context, []string) ([]string, error)
+
 type Options struct {
+	Cooling          CoolingBatch
 	targets          []string
 	Bootstrap        string
 	Samples, Lookups int
@@ -185,7 +191,11 @@ func crawl(ctx context.Context, opts Options, cur *Cursor, allow func(netip.Addr
 			available++
 		}
 	}
-	if available < 4 && stats.Reused >= 8 && fresh < limit {
+	// At high volume many responsive nodes are still cooling down, or
+	// cannot sample. Refresh referrals without resampling those nodes.
+	if limit > 128 && stats.Reused >= 8 && fresh < limit {
+		find(c.nearest(random(20), nil, 8))
+	} else if available < 4 && stats.Reused >= 8 && fresh < limit {
 		near := c.closest(random(20), nil)
 		find(near)
 	}
@@ -232,7 +242,10 @@ func crawl(ctx context.Context, opts Options, cur *Cursor, allow func(netip.Addr
 	// A queue full of retries should not suppress fresh samples.
 	cur.Queue = unique
 	if fresh < limit && len(cur.Queue) < queueLimit {
-		c.sample(ctx, min(max(opts.Samples, 1), 64), cur, seen, &active, min(queueLimit, len(cur.Queue)+limit-fresh+max(8, limit/10)))
+		goal := min(queueLimit, len(cur.Queue)+limit-fresh+max(8, limit/10))
+		if err := c.sample(ctx, min(max(opts.Samples, 1), MaxSamplers), cur, seen, &active, goal, opts.Cooling); err != nil && ctx.Err() == nil {
+			return nil, stats, err
+		}
 	}
 	if len(active) > 0 {
 		// Prefer new responsive nodes over repeatedly contacting bootstrap routers.
@@ -591,14 +604,40 @@ func routerKey(ip netip.Addr) string {
 	return hex.EncodeToString(sum[:12])
 }
 
-func (c *client) sample(ctx context.Context, budget int, cur *Cursor, seen map[string]bool, active *[]netip.AddrPort, goal int) {
+func (c *client) sample(ctx context.Context, budget int, cur *Cursor, seen map[string]bool, active *[]netip.AddrPort, goal int, cooling CoolingBatch) error {
 	asked := map[netip.Addr]bool{}
-	for ip := range c.nodes {
-		if cur.Cooldown[routerKey(ip)] > time.Now().Unix() {
-			asked[ip] = true
+	checked := map[netip.Addr]bool{}
+	// Standalone clients retain a bounded in-memory map. Database-backed
+	// clients start each run with only the legacy cursor or an empty map.
+	const maxCooldowns = 65536
+	for budget > 0 && ctx.Err() == nil && len(cur.Queue) < goal && len(cur.Cooldown) < maxCooldowns {
+		var keys []string
+		byKey := map[string]netip.Addr{}
+		now := time.Now().Unix()
+		for ip := range c.nodes {
+			if checked[ip] {
+				continue
+			}
+			checked[ip] = true
+			key := routerKey(ip)
+			if cur.Cooldown[key] > now {
+				asked[ip] = true
+				continue
+			}
+			if cooling != nil {
+				keys = append(keys, key)
+				byKey[key] = ip
+			}
 		}
-	}
-	for budget > 0 && ctx.Err() == nil && len(cur.Queue) < goal && len(cur.Cooldown) < 4096 {
+		if len(keys) > 0 {
+			activeKeys, err := cooling(ctx, keys)
+			if err != nil {
+				return err
+			}
+			for _, key := range activeKeys {
+				asked[byKey[key]] = true
+			}
+		}
 		target := random(20)
 		// Give known BEP 51 responders a chance after their interval.
 		// Keep at least half the window open for exploring new nodes.
@@ -625,7 +664,7 @@ func (c *client) sample(ctx context.Context, budget int, cur *Cursor, seen map[s
 		for _, n := range batch {
 			ip := n.addr.Addr()
 			asked[ip] = true
-			if cur.Cooldown[routerKey(ip)] <= time.Now().Unix() && len(eligible) < budget {
+			if cur.Cooldown[routerKey(ip)] <= time.Now().Unix() && len(eligible) < min(budget, maxCooldowns-len(cur.Cooldown)) {
 				eligible = append(eligible, n)
 			}
 		}
@@ -636,7 +675,14 @@ func (c *client) sample(ctx context.Context, budget int, cur *Cursor, seen map[s
 			continue
 		}
 		budget -= len(eligible)
-		for _, a := range c.round(ctx, "sample_infohashes", target, eligible) {
+		before := c.stats.Queries
+		replies := c.round(ctx, "sample_infohashes", target, eligible)
+		// Do not keep retrying unsupported or silent samplers every batch.
+		// Valid advertised intervals replace the temporary fallback below.
+		for _, n := range eligible[:min(len(eligible), c.stats.Queries-before)] {
+			cur.Cooldown[routerKey(n.addr.Addr())] = time.Now().Unix() + 300
+		}
+		for _, a := range replies {
 			iv, ok := a.r["interval"].(int64)
 			if !ok || iv < 0 || iv > 21600 {
 				continue
@@ -667,4 +713,5 @@ func (c *client) sample(ctx context.Context, budget int, cur *Cursor, seen map[s
 			}
 		}
 	}
+	return nil
 }

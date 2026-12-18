@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/devin740/LinkRadar/internal/dht"
 	"github.com/devin740/LinkRadar/internal/fetch"
 	"github.com/devin740/LinkRadar/internal/ingest"
 	"github.com/devin740/LinkRadar/internal/linkid"
@@ -88,14 +89,15 @@ type KnownItem struct {
 
 // Env gives adapters access to the fetcher and crawl bookkeeping.
 type Env struct {
-	Fetch       *fetch.Fetcher
-	CheckRobots func(context.Context, *url.URL, time.Duration) (time.Duration, error)
-	Source      Source
-	Lane        string // interactive | background
-	KnownHashes func(context.Context, []string) map[string]bool
-	Known       func(ctx context.Context, itemKey string) (KnownItem, bool)
-	SaveSample  func(url string, status int, body []byte, reason string)
-	Logf        func(format string, args ...any)
+	CoolingSamplers dht.CoolingBatch
+	Fetch           *fetch.Fetcher
+	CheckRobots     func(context.Context, *url.URL, time.Duration) (time.Duration, error)
+	Source          Source
+	Lane            string // interactive | background
+	KnownHashes     func(context.Context, []string) map[string]bool
+	Known           func(ctx context.Context, itemKey string) (KnownItem, bool)
+	SaveSample      func(url string, status int, body []byte, reason string)
+	Logf            func(format string, args ...any)
 	// Emit hands candidates to the caller as soon as they are produced (for progressive
 	// sources); may be nil, in which case adapters return them in Result.
 	Emit func(ctx context.Context, cands []ingest.Candidate) error
@@ -162,14 +164,15 @@ type Stats struct {
 
 // Result of one discovery run.
 type Result struct {
-	Candidates []ingest.Candidate
-	Items      []ItemFetch
-	Cursor     json.RawMessage
-	Done       bool   // backfill reached the end of history
-	Partial    bool   // stopped because of budget or errors before reaching the cursor boundary
-	ZeroReason string // set when Candidates is empty
-	Stats      Stats
-	Notes      []string
+	SamplerCooldowns map[string]int64
+	Candidates       []ingest.Candidate
+	Items            []ItemFetch
+	Cursor           json.RawMessage
+	Done             bool   // backfill reached the end of history
+	Partial          bool   // stopped because of budget or errors before reaching the cursor boundary
+	ZeroReason       string // set when Candidates is empty
+	Stats            Stats
+	Notes            []string
 }
 
 // Adapter discovers items without a user keyword.

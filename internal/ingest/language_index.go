@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/devin740/LinkRadar/internal/classify"
 	"github.com/devin740/LinkRadar/internal/textsearch"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -67,7 +68,7 @@ var zhClues = regexp.MustCompile(`中文|简体|简中|简繁|繁中|国语|教�
 
 // Explicit filenames from multilingual publishers. A directory language or
 // a random two-letter word in an arbitrary filename is not evidence.
-var editionName = regexp.MustCompile(`(?i)\b(?:wikipedia|wiktionary|wikisource|wikibooks|wikiquote|wikivoyage|wikiversity|wikinews|wikihow|gutenberg|ted|teded|khanacademy|vikidia|wikimed|wikikids)_([a-z]{2})[_-]|\b([a-z]{2})(?:wiki(?:books|source|quote|voyage|versity)?|wiktionary)-(?:latest|[0-9]{8})-`)
+var editionName = regexp.MustCompile(`(?i)\b(?:wikipedia|wiktionary|wikisource|wikibooks|wikiquote|wikivoyage|wikiversity|wikinews|wikihow|gutenberg|ted|teded|khanacademy|vikidia|wikimed|wikikids)_([a-z]{2})[_-]`)
 var audioCode = regexp.MustCompile(`(?i)\b(eng|jpn|kor|rus|fra|fre|deu|ger|esp|spa|ita|por|tha|zho|chi|chs|cht|english|japanese|korean|russian|french|german|spanish|italian|portuguese|thai|chinese)[. -]+(?:aac|flac|ac3|dts|audio|dub(?:bed)?|eac3|ddp?|truehd|atmos|opus)(?:[0-9](?:[.]?[0-9])?)?\b`)
 var audioPrefix = regexp.MustCompile(`(?i)\b(?:audio|dubbed|dub|voice)[. :-]+(eng|jpn|kor|rus|fra|fre|deu|ger|esp|spa|ita|por|tha|zho|chi|chs|cht|english|japanese|korean|russian|french|german|spanish|italian|portuguese|thai|chinese)\b`)
 var audioNames = map[string]string{
@@ -83,7 +84,11 @@ func languageCodes(title string, m Meta) []string {
 			out = append(out, code)
 		}
 	}
+	project, export := classify.WikiExport(title)
 	for _, e := range m.Languages {
+		if export && e.Source == "publisher_filename" {
+			continue
+		}
 		if e.Aspect == "resource" || e.Aspect == "audio" {
 			add(e.Language)
 		}
@@ -93,8 +98,13 @@ func languageCodes(title string, m Meta) []string {
 			add(tag[2])
 		}
 	}
+	if export {
+		add(project)
+		slices.Sort(out)
+		return out
+	}
 	if match := editionName.FindStringSubmatch(title); match != nil {
-		add(match[1] + match[2])
+		add(match[1])
 	}
 	audio := func(s string) {
 		s = strings.ReplaceAll(s, "_", " ")
@@ -171,7 +181,7 @@ func languageCodes(title string, m Meta) []string {
 	return out
 }
 
-// Backfill missing rows and unknowns from older language rules. The normal ingestion transaction wins any race.
+// Backfill missing rows, old unknowns and project-prefixed dump names. The normal ingestion transaction wins any race.
 // Keep the working set bounded and avoid updates to large resources JSON.
 func IndexLanguages(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
 	var last, total int64
@@ -179,7 +189,8 @@ func IndexLanguages(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
 		rows, err := pool.Query(ctx, `SELECT r.id,r.title,coalesce(meta->>'title_language',''),coalesce(meta->'languages','[]'),coalesce(meta->>'upstream',''),
     CASE WHEN meta->>'upstream'='native-dht' THEN coalesce(meta->'files','[]') ELSE '[]'::jsonb END
     FROM resources r LEFT JOIN resource_languages a ON a.resource_id=r.id
-    WHERE r.id>$1 AND (a.resource_id IS NULL OR (a.revision<3 AND cardinality(a.codes)=0)) ORDER BY r.id LIMIT 1500`, last)
+    WHERE r.id>$1 AND (a.resource_id IS NULL OR (a.revision<3 AND cardinality(a.codes)=0)
+      OR (a.revision<4 AND r.title ILIKE '%wik%' AND r.title ~* '^[a-z_-]{2,24}(wiki[a-z]*|wiktionary)-(latest|[0-9]{8})-')) ORDER BY r.id LIMIT 1500`, last)
 		if err != nil {
 			return total, err
 		}
@@ -201,7 +212,7 @@ func IndexLanguages(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
 		}
 		n, err := pool.Exec(ctx, `INSERT INTO resource_languages(resource_id,codes) SELECT x.id,string_to_array(x.val,',')
    FROM unnest($1::bigint[],$2::text[]) x(id,val) JOIN resources r ON r.id=x.id ON CONFLICT(resource_id) DO UPDATE SET codes=excluded.codes,revision=excluded.revision
-    WHERE resource_languages.revision<3 AND cardinality(resource_languages.codes)=0`, ids, codes)
+    WHERE resource_languages.revision<4`, ids, codes)
 		if err != nil {
 			return total, err
 		}

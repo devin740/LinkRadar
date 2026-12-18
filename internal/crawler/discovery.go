@@ -86,9 +86,24 @@ func (c *Crawler) queueTargets(ctx context.Context, it item, targets []pageTarge
 	var urls []string
 	var depths, priority []int32
 	for _, t := range targets {
+		// Filter known denials before LIMIT. A policy only applies to
+		// its exact origin. Recheck it at fetch time as usual.
+		u, err := url.Parse(t.url)
+		if err != nil {
+			continue
+		}
+		c.mu.Lock()
+		rules := c.robots[u.Scheme+"://"+u.Host]
+		c.mu.Unlock()
+		if !rules.Allowed(u.RequestURI()) {
+			continue
+		}
 		urls = append(urls, t.url)
 		depths = append(depths, int32(t.depth))
 		priority = append(priority, int32(t.priority))
+	}
+	if len(urls) == 0 {
+		return 0
 	}
 	// Exclude already-admitted URLs before taking the remaining slots.
 	var added int

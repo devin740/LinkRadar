@@ -15,6 +15,7 @@ import (
 
 // skipExt are link targets that are never HTML pages.
 var skipExt = map[string]bool{
+	"asc": true, "sig": true, "sha1": true, "sha256": true, "sha512": true, "md5": true, "minisig": true,
 	"jpg": true, "jpeg": true, "png": true, "gif": true, "webp": true, "svg": true, "ico": true, "bmp": true, "avif": true,
 	"css": true, "js": true, "json": true, "xml": true, "txt": true, "pdf": true, "doc": true, "docx": true, "xls": true,
 	"xlsx": true, "ppt": true, "pptx": true, "zip": true, "rar": true, "7z": true, "gz": true, "tar": true, "exe": true,

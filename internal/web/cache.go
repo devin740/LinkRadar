@@ -54,7 +54,9 @@ func cachedValue[T any](s *Server, key string, ttl time.Duration, wait, waitRefr
 		c.m = map[string]*swrEntry{}
 	}
 	e, ok := c.m[key]
-	if !ok || (waitRefresh && !e.refreshing && time.Since(e.at) > ttl) {
+	// A failed cold load has no stale value. Give the next caller a
+	// fresh completion channel, and coalesce all waiters on that retry.
+	if !ok || (!e.refreshing && (e.at.IsZero() || waitRefresh && time.Since(e.at) > ttl)) {
 		replacement := &swrEntry{ready: make(chan struct{}), refreshing: true}
 		if ok {
 			replacement.v = e.v
@@ -99,8 +101,7 @@ func refreshEntry[T any](c *swrCache, e *swrEntry, f func(ctx context.Context) (
 	e.refreshing = false
 	if err != nil {
 		slog.Warn("cached query failed", "err", err)
-		if e.at.IsZero() { // never loaded: store the zero value briefly, retry soon
-			e.at = time.Now().Add(-time.Hour)
+		if e.at.IsZero() {
 			select {
 			case <-e.ready:
 			default:

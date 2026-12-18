@@ -413,3 +413,87 @@ func TestArchiveListingFiltersBuildArtifacts(t *testing.T) {
 		t.Fatalf("unexpected archive listing %+v", found)
 	}
 }
+
+func TestAlternativeDistributionMarkupAndPlainCatalog(t *testing.T) {
+	u, _ := url.Parse("https://example.org/catalog")
+	const mag = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Example+Two"
+	for _, tc := range []struct{ mime, src string }{
+		{"text/plain", "Example One https://pan.quark.cn/s/abc12345\nExample Two " + mag + "\nExample Three https://example.org/files/book.epub\n"},
+		{"application/octet-stream", `<!DOCTYPE html><html><body>
+			<div role="listitem"><span role="heading">Example One</span><button data-download="https://pan.quark.cn/s/abc12345"></button></div>
+			<article><h3>Example Two</h3><button data-magnet-url="` + mag + `"></button></article>
+			<div itemscope itemtype="https://schema.org/Dataset"><meta itemprop="name" content="Example Three"><link itemprop="contentUrl" href="/files/book.epub"><meta itemprop="downloadUrl" content="/files/book.epub"></div>
+		</body></html>`},
+	} {
+		body, static := pageBody(tc.mime, []byte(tc.src))
+		if body == nil || !static {
+			t.Fatal(tc.mime)
+		}
+		doc, err := goquery.NewDocumentFromReader(strings.NewReader(string(body)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		links := pageLinks(u, doc)
+		items := pageCandidates(item{URL: u.String(), Host: HostKey(u), IsHome: true}, siteInfo{}, links, readPage(doc))
+		if len(links) != 3 || len(items) != 3 {
+			t.Fatalf("%s links=%+v candidates=%+v", tc.mime, links, items)
+		}
+		names := map[string]bool{}
+		for _, it := range items {
+			names[it.Title] = true
+		}
+		if !names["Example One"] || !names["Example Two"] || !names["Example Three"] {
+			t.Fatal(tc.mime, names)
+		}
+	}
+	for _, data := range []string{"\x00https://example.org/files/book.epub", "no links"} {
+		if b, _ := pageBody("text/plain", []byte(data)); b != nil {
+			t.Fatal("unexpected body")
+		}
+	}
+	if b, _ := pageBody("application/pgp-signature", []byte(mag)); b != nil {
+		t.Fatal("unexpected signature")
+	}
+}
+
+func TestRobotsFailureRecoveryAndAdmission(t *testing.T) {
+	ctx, pool := t.Context(), testdb.New(t)
+	code := 503
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/robots.txt" {
+			t.Error(r.URL.Path)
+		}
+		w.WriteHeader(code)
+		fmt.Fprint(w, "User-agent: *\nDisallow: /private/\n")
+	}))
+	defer srv.Close()
+	c := &Crawler{Pool: pool, Fetch: fetch.New(nil, 1<<20, "LinkRadar", true), robots: map[string]*Robots{}, AllowLocal: true}
+	c.Cfg.Defaults()
+	u, _ := url.Parse(srv.URL + "/")
+	st := &runStats{}
+	if _, err := c.robotsFor(ctx, u, time.Millisecond, st); fetch.KindOf(err) != fetch.KindServer {
+		t.Fatal(err)
+	}
+	_, err := c.robotsFor(ctx, u, time.Millisecond, st)
+	var fe *fetch.Error
+	if !errors.As(err, &fe) || fe.RetryAfter < 59*time.Minute || st.requests.Load() != 1 {
+		t.Fatal("did not defer transient error", err)
+	}
+	if _, err = pool.Exec(ctx, "UPDATE robots_cache SET fetched_at=now()-interval '2 hours'"); err != nil {
+		t.Fatal(err)
+	}
+	code = 200
+	rb, err := c.robotsFor(ctx, u, time.Millisecond, st)
+	if err != nil || rb.Allowed("/private/file") || !rb.Allowed("/public") {
+		t.Fatal("bad recovered policy", err)
+	}
+	id, _, err := c.ensureSite(ctx, u, "seed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := c.queueTargets(ctx, item{SiteID: id, Host: HostKey(u)}, []pageTarget{{srv.URL + "/private/file", 1, 95}, {srv.URL + "/public", 1, 55}}, 1, st)
+	var got string
+	if err = pool.QueryRow(ctx, "SELECT url FROM crawl_frontier WHERE site_id=$1", id).Scan(&got); err != nil || n != 1 || got != srv.URL+"/public" {
+		t.Fatalf("admitted %d %q: %v", n, got, err)
+	}
+}

@@ -739,3 +739,25 @@ func TestPumpAcceptsMoreThan256MatchedReplies(t *testing.T) {
 		t.Fatalf("got %d: %+v", len(got), c.stats)
 	}
 }
+
+func TestPersistedSamplerCooldown(t *testing.T) {
+	ip := netip.MustParseAddr("192.0.2.1")
+	c := client{stats: &Stats{}, nodes: map[netip.Addr]node{ip: {addr: netip.AddrPortFrom(ip, 6881), id: strings.Repeat("a", 20)}}}
+	cur := Cursor{Cooldown: map[string]int64{}}
+	var active []netip.AddrPort
+	called := false
+	err := c.sample(t.Context(), 8, &cur, map[string]bool{}, &active, 20, func(ctx context.Context, keys []string) ([]string, error) {
+		called = true
+		if len(keys) != 1 || keys[0] != routerKey(ip) {
+			t.Fatal(keys)
+		}
+		return keys, nil
+	})
+	if err != nil || !called || c.stats.Queries != 0 {
+		t.Fatal(err, called, c.stats)
+	}
+	err = c.sample(t.Context(), 8, &cur, map[string]bool{}, &active, 20, func(ctx context.Context, _ []string) ([]string, error) { return nil, context.DeadlineExceeded })
+	if err != context.DeadlineExceeded || c.stats.Queries != 0 {
+		t.Fatal("queried without cooldown state", err)
+	}
+}

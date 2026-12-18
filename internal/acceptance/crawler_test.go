@@ -91,8 +91,20 @@ func TestWholeWebCrawler(t *testing.T) {
 	if rtitle != "流浪地球3 4K 国语中字" || code != "ab12" || src != "web:"+host {
 		t.Fatalf("harvested %q %q %q", rtitle, code, src)
 	}
-	if privateHits != 0 || count(t, pool, `SELECT count(*) FROM crawl_frontier WHERE url LIKE '%/private/x' AND state='skipped'`) != 1 {
-		t.Fatal("robots.txt not honoured")
+	// Links with a known denial must not consume frontier capacity.
+	if privateHits != 0 || count(t, pool, `SELECT count(*) FROM crawl_frontier WHERE url LIKE '%/private/x'`) != 0 {
+		t.Fatal("disallowed link fetched or admitted")
+	}
+	// URLs already queued before robots.txt was read must still be checked at fetch time.
+	if _, err := pool.Exec(ctx, `INSERT INTO crawl_frontier(url,host,site_id,depth)
+		SELECT $1,host,id,1 FROM sites WHERE host=$2`, res.URL+"/private/x", host); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Discover(ctx, env, "incremental", nil); err != nil {
+		t.Fatal(err)
+	}
+	if privateHits != 0 || count(t, pool, `SELECT count(*) FROM crawl_frontier WHERE url LIKE '%/private/x' AND state='skipped' AND error='robots.txt disallows'`) != 1 {
+		t.Fatal("queued disallowed link was not skipped")
 	}
 	if count(t, pool, `SELECT count(*) FROM resource_links WHERE identity='ffffffffffff'`) != 0 {
 		t.Fatal("link from a disallowed page harvested")

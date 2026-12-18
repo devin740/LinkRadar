@@ -720,7 +720,7 @@ func UpdateSearchVector(ctx context.Context, tx pgx.Tx, resourceID int64) error 
 		return err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO resource_languages(resource_id,codes) VALUES($1,$2)
-	ON CONFLICT(resource_id) DO UPDATE SET codes=excluded.codes,revision=excluded.revision WHERE resource_languages.revision<3 OR resource_languages.codes IS DISTINCT FROM excluded.codes`, resourceID, languageCodes(title, meta)); err != nil {
+	ON CONFLICT(resource_id) DO UPDATE SET codes=excluded.codes,revision=excluded.revision WHERE resource_languages.revision<4 OR resource_languages.codes IS DISTINCT FROM excluded.codes`, resourceID, languageCodes(title, meta)); err != nil {
 		return err
 	}
 	tt := textsearch.DocTokens(title + " " + strings.Join(tags, " "))

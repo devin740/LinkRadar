@@ -104,14 +104,15 @@ func ExtractHTML(sel *goquery.Selection) []Found {
 	return ExtractPage(sel, nil)
 }
 
-var listRow = goquery.Single("tr,li,article,.publication-item,.paper-item,.search-item,.result-item,.list-group-item,.resource-item,.download-item,[itemtype$='/ListItem']")
+var listRow = goquery.Single("tr,li,article,[role=listitem],[role=row],[itemscope][itemtype$='/Dataset'],[itemscope][itemtype$='/SoftwareApplication'],.publication-item,.paper-item,.search-item,.result-item,.list-group-item,.resource-item,.download-item,[itemtype$='/ListItem']")
 var documentFormat = regexp.MustCompile(`(?i)^\s*\.?(epub|mobi|pdf|djvu|fb2|azw3|cbz|cbr)\s*$`)
 var controls = goquery.Single(linkControl)
 
 const boilerplate = "nav,header,footer,aside,[role=navigation],.footer,.header,.navbar,.menu,.sidebar"
 
-const linkControl = "a[href],area[href]," + dataControl
-const dataControl = "[data-url],[data-source-url],[data-href],[data-clipboard-text],[data-magnet],[data-ed2k],[data-torrent],[data-link],[data-copy],[data-download-url],[data-file-url],[data-share-url],input[value]"
+const resourceControl = "a[href],area[href],link[itemprop=contentUrl][href],link[itemprop=downloadUrl][href],meta[itemprop=contentUrl][content],meta[itemprop=downloadUrl][content]"
+const linkControl = resourceControl + "," + dataControl
+const dataControl = "[data-url],[data-source-url],[data-href],[data-clipboard-text],[data-magnet],[data-ed2k],[data-torrent],[data-link],[data-copy],[data-download-url],[data-download],[data-magnet-url],[data-file-url],[data-share-url],input[value]"
 
 // ExtractPage also resolves relative file anchors when a trusted page base
 // is provided by the crawler. Row identities are shared across all methods.
@@ -147,8 +148,15 @@ func ExtractPage(sel *goquery.Selection, base *url.URL) []Found {
 		}
 		return 0, ""
 	}
-	sel.Find("a[href],area[href]").Each(func(_ int, a *goquery.Selection) {
-		href := unwrapP2P(strings.TrimSpace(a.AttrOr("href", "")))
+	sel.Find(resourceControl).Each(func(_ int, a *goquery.Selection) {
+		attr, evidence := "href", "anchor_href"
+		if a.Is("meta,link") {
+			evidence = "microdata"
+			if a.Is("meta") {
+				attr = "content"
+			}
+		}
+		href := unwrapP2P(strings.TrimSpace(a.AttrOr(attr, "")))
 		if strings.HasPrefix(href, "//") {
 			href = "https:" + href
 		}
@@ -166,7 +174,7 @@ func ExtractPage(sel *goquery.Selection, base *url.URL) []Found {
 		if base != nil && l.Provider == Direct && a.Closest(boilerplate).Length() > 0 {
 			return
 		}
-		f := Found{Link: l, Evidence: "anchor_href", Label: controlLabel(a)}
+		f := Found{Link: l, Evidence: evidence, Label: controlLabel(a)}
 		f.Row, f.RowTitle = rowInfo(a.Get(0))
 		if documentFormat.MatchString(f.Label) {
 			// A schedule can put a week number in the first column and a
@@ -205,7 +213,7 @@ func ExtractPage(sel *goquery.Selection, base *url.URL) []Found {
 	})
 	// Links carried in data attributes of buttons (e.g. data-source-url + data-source-password).
 	sel.Find(dataControl).Each(func(_ int, s *goquery.Selection) {
-		for _, attr := range []string{"data-source-url", "data-url", "data-href", "data-clipboard-text", "data-magnet", "data-ed2k", "data-torrent", "data-link", "data-copy", "data-download-url", "data-file-url", "data-share-url", "value"} {
+		for _, attr := range []string{"data-source-url", "data-url", "data-href", "data-clipboard-text", "data-magnet", "data-ed2k", "data-torrent", "data-link", "data-copy", "data-download-url", "data-download", "data-magnet-url", "data-file-url", "data-share-url", "value"} {
 			v := unwrapP2P(strings.TrimSpace(s.AttrOr(attr, "")))
 			if strings.HasPrefix(v, "//") {
 				v = "https:" + v
@@ -225,7 +233,7 @@ func ExtractPage(sel *goquery.Selection, base *url.URL) []Found {
 					continue
 				}
 			}
-			if base != nil && (attr == "data-download-url" || attr == "data-file-url" || attr == "data-href" || attr == "data-url") && !strings.HasPrefix(v, "#") {
+			if base != nil && (attr == "data-download-url" || attr == "data-download" || attr == "data-file-url" || attr == "data-href" || attr == "data-url") && !strings.HasPrefix(v, "#") {
 				if ref, err := url.Parse(v); err == nil && !ref.IsAbs() {
 					v = base.ResolveReference(ref).String()
 				}
@@ -344,8 +352,11 @@ func cellTitle(cell *goquery.Selection) string {
 
 // Only associate headings within the closest row, never the entire listing.
 func rowTitle(row *goquery.Selection) string {
-	heading := row.Find("h1,h2,h3,h4,.papertitle,.paper-title,.pub-title,.title,.entry-title,.name,.subject,[itemprop=name],a[href*='/view/']:not([href*='#'])").First()
+	heading := row.Find("h1,h2,h3,h4,[role=heading],.papertitle,.paper-title,.pub-title,.title,.entry-title,.name,.subject,[itemprop=name],a[href*='/view/']:not([href*='#'])").First()
 	if heading.Length() > 0 {
+		if heading.Is("meta[itemprop=name]") {
+			return clean(heading.AttrOr("content", ""))
+		}
 		return clean(heading.Text())
 	}
 	// Book catalogs often use a bold title followed by a line of format links.

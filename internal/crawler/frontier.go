@@ -115,13 +115,23 @@ func (c *Crawler) recoverHomes(ctx context.Context) error {
 	return err
 }
 
+// Keep the longest outstanding delay if more than one request failed.
+func (c *Crawler) coolHost(host string, d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.blocked == nil {
+		c.blocked = make(map[string]time.Time)
+	}
+	if until := time.Now().Add(d); until.After(c.blocked[host]) {
+		c.blocked[host] = until
+	}
+}
+
 // Delay the host once in memory instead of rewriting every queued page
 // (sometimes tens of thousands of rows) each time its throttle is hit.
 func (c *Crawler) deferHost(ctx context.Context, it item, d time.Duration) {
 	d = max(d, time.Second)
-	c.mu.Lock()
-	c.blocked[it.Host] = time.Now().Add(d)
-	c.mu.Unlock()
+	c.coolHost(it.Host, d)
 	_, _ = c.Pool.Exec(ctx, `UPDATE crawl_frontier SET state='queued', lease_until=NULL, attempts=greatest(attempts-1,0),
         next_at=now()+$2*interval '1 millisecond' WHERE url=$1`, it.URL, d.Milliseconds())
 	c.queueSize.Add(1)

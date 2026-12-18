@@ -63,6 +63,10 @@ func TestNativeWorkerDiscovery(t *testing.T) {
 	if e = pool.QueryRow(ctx, `select count(*) from resources where status='published' and category<>'' and search_tsv @@ 'astrometrics'::tsquery`).Scan(&n); e != nil || n != 1 {
 		t.Fatal(n, e)
 	}
+	var cooling, compact bool
+	if e = pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM dht_sampler_cooldowns WHERE expires_at>extract(epoch FROM now())), NOT(cursor ? 'cooldown') FROM source_cursors WHERE source_id='native-dht' AND lane='incremental'`).Scan(&cooling, &compact); e != nil || !cooling || !compact {
+		t.Fatal(cooling, compact, e)
+	}
 	srv, e := web.New(pool, cfg)
 	if e != nil {
 		t.Fatal(e)

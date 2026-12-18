@@ -32,6 +32,17 @@ func terms(pairs ...string) []Term {
 	return out
 }
 
+// These are filename signals, not MIME assertions. Keep the underlying
+// format visible alongside the compression format on the combined Files page.
+var datasetFormat = Dimension{Key: "fmt", Label: "格式", Terms: terms(
+	"SQL", `\.sql\b`, "SQLite", `\.sqlite3?\b`, "DuckDB", `\.duckdb\b`,
+	"JSONL", `\.(?:jsonl|ndjson)\b`, "JSON", `\.json\b`,
+	"XML", `\.xml\b`, "CSV", `\.csv\b`, "TSV", `\.tsv\b`,
+	"Parquet", `\.parquet\b`, "Arrow", `\.arrow\b`, "HDF5", `\.(?:h5|hdf5)\b`,
+	"GeoJSON", `\.geojson\b`, "GeoPackage", `\.gpkg\b`, "ZIM", `\.zim\b`,
+	"GZIP", `\.gz\b`, "BZIP2", `\.bz2\b`, "Zstandard", `\.zst\b`, "XZ", `\.xz\b`, "7z", `\.7z\b`,
+)}
+
 // Sections maps a top-level category slug to its facet dimensions. Video's 题材/地区 come
 // from videoTags (stated ◎类别/◎产地 lines first), so only their vocabulary is listed here.
 var Sections = map[string][]Dimension{
@@ -130,11 +141,13 @@ var Sections = map[string][]Dimension{
 			"试卷题库", `exam papers?|question bank|试卷|真题|题库|习题|答案`, "教案课件", `教案|课件|讲义`, "标准规范", `标准|规范|国标|gb/?t`, "模板", `模板`,
 		)},
 	},
+	"dataset": {datasetFormat},
 	"material": {
+		datasetFormat,
 		{Key: "genre", Label: "类型", Terms: terms(
 			"壁纸", `壁纸|wallpaper`, "头像", `头像|avatar`, "表情包", `表情包`, "字体", `字体|font`, "PR模板", `pr\s*模板|premiere`,
-			"AE模板", `ae\s*模板|after\s*effects`, "PPT模板", `ppt\s*模板`, "LUT调色", `\blut\b|调色预设`, "音效", `音效|sfx|sound effect`,
-			"图标", `图标|icon`, "插画", `插画|illustration`, "3D模型", `3d模型|c4d|模型|blender`, "PSD", `psd|ps素材`, "免抠", `免抠|png`,
+			"AE模板", `ae\s*模板|after\s*effects|\.aep\b`, "PPT模板", `ppt\s*模板`, "LUT调色", `\blut\b|调色预设`, "音效", `音效|sfx|sound effect`,
+			"图标", `图标|icon`, "插画", `插画|illustration`, "3D模型", `3d模型|c4d|模型|blender|\.(?:blend|glb|gltf|fbx|stl)\b`, "PSD", `psd|ps素材`, "免抠", `免抠|png`,
 		)},
 	},
 }
@@ -181,7 +194,7 @@ func TagsFor(in Input, section string) []string {
 			if d.Key == "level" && ((t.Tag == "高中" && strings.Contains(title, "junior high school")) || (t.Tag == "大学本科" && strings.Contains(title, "大学院"))) {
 				continue
 			}
-			if t.re.MatchString(title) || (d.Key != "level" && desc != "" && t.re.MatchString(desc)) {
+			if t.re.MatchString(title) || (d.Key != "level" && !(d.Key == "fmt" && (section == "dataset" || section == "material")) && desc != "" && t.re.MatchString(desc)) {
 				add(t.Tag)
 				n++
 			}

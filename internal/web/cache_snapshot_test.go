@@ -33,3 +33,18 @@ func TestLanguageSnapshotExpiry(t *testing.T) {
 		t.Fatal("last good snapshot lost")
 	}
 }
+
+func TestColdLoadRetriesBeforeServingAnotherEmptyOverview(t *testing.T) {
+	s := &Server{}
+	calls := 0
+	load := func(context.Context) (int, error) {
+		calls++
+		if calls == 1 {
+			return 0, context.DeadlineExceeded
+		}
+		return 15, nil
+	}
+	if cached(s, "overview", time.Minute, load) != 0 || cached(s, "overview", time.Minute, load) != 15 || calls != 2 {
+		t.Fatal("cold failure cached")
+	}
+}

@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"net/http"
 	"net/url"
 	"path"
@@ -29,6 +30,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/jackc/pgx/v5"
@@ -487,7 +489,9 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 			c.deferHost(bg, it, time.Minute)
 			return
 		}
-		if fe := (*fetch.Error)(nil); errors.As(rerr, &fe) && (fe.Kind == fetch.KindRateLimited || fe.Kind == fetch.KindThrottled) {
+		// A cached failure is not another network attempt. Release this
+		// page without spending either of its two actual attempts.
+		if fe := (*fetch.Error)(nil); errors.As(rerr, &fe) && (fe.Kind == fetch.KindRateLimited || fe.Kind == fetch.KindThrottled || fe.RetryAfter > 0) {
 			c.deferHost(bg, it, fe.RetryAfter)
 			return
 		}
@@ -505,11 +509,11 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 	}
 	iv := interval
 	if rb.CrawlDelay > iv {
-		iv = min(rb.CrawlDelay, 60*time.Second)
+		iv = rb.CrawlDelay
 	}
 	// AutoThrottle: a slow server gets proportionally more time between our requests
 	if lat := c.hostLatency(it.Host); lat > iv {
-		iv = min(lat, 30*time.Second)
+		iv = max(iv, min(lat, 30*time.Second))
 	}
 	hdr := map[string][]string{"Accept": {"text/html,application/xhtml+xml;q=0.9,*/*;q=0.3"}}
 	profile := "neutral-v1"
@@ -565,17 +569,21 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 		if k := fetch.KindOf(err); k == fetch.KindRestricted || k == fetch.KindLoginRequired {
 			siteStatus = "blocked"
 		}
+		if fe != nil && (fe.Kind == fetch.KindServer || fe.Kind == fetch.KindTimeout || fe.Kind == fetch.KindNetwork) {
+			c.coolHost(it.Host, max(30*time.Second, 2*iv))
+		}
 		c.fail(bg, it, status, err.Error(), siteStatus, st)
 		return
 	}
 	st.pages.Add(1)
 	ct := strings.ToLower(resp.ContentType)
-	if !strings.Contains(ct, "html") && !(ct == "" && bytes.Contains(bytes.ToLower(resp.Body[:min(len(resp.Body), 512)]), []byte("<html"))) {
+	body, plain := pageBody(ct, resp.Body)
+	if body == nil {
 		c.finish(bg, it, "done", resp.Status, 0, "not html: "+ct)
 		return
 	}
-	body, final := resp.Body, resp.FinalURL
-	shell := render.LooksLikeShell(body)
+	final := resp.FinalURL
+	shell := !plain && render.LooksLikeShell(body)
 	renderFailed := false
 	if shell && c.Render != nil && !c.Cfg.NoRender {
 		// Validate the static redirect target and its robots rules before running JS.
@@ -778,6 +786,59 @@ func cut(s string, n int) string {
 	return s
 }
 
+// Some public indexes serve plain link lists or mislabel HTML. Never
+// interpret arbitrary binaries as markup or execute text in a browser.
+func pageBody(contentType string, raw []byte) ([]byte, bool) {
+	kind, _, _ := strings.Cut(strings.ToLower(contentType), ";")
+	switch strings.TrimSpace(kind) {
+	case "text/html", "application/xhtml+xml":
+		return raw, false
+	case "", "text/plain", "application/octet-stream":
+		if len(raw) == 0 || bytes.IndexByte(raw, 0) >= 0 || !utf8.Valid(raw) {
+			return nil, false
+		}
+		if strings.HasPrefix(http.DetectContentType(raw), "text/html") {
+			return raw, true
+		}
+		if len(raw) <= 512<<10 {
+			return linkList(string(raw)), true
+		}
+	}
+	return nil, false
+}
+
+// Preserve line boundaries so links cannot borrow a title or code from
+// another entry. Reuse the normal HTML extraction and deduplication path.
+func linkList(text string) []byte {
+	var rows strings.Builder
+	n := 0
+	for line := range strings.SplitSeq(text, "\n") {
+		if len(line) > 8192 {
+			continue
+		}
+		f := linkid.ExtractText(line)
+		if len(f) == 0 {
+			continue
+		}
+		rows.WriteString("<li>")
+		if pos := strings.Index(line, f[0].Link.Raw); pos > 0 {
+			label := strings.Trim(strings.TrimSpace(line[:pos]), " -|:：")
+			if len(label) > 0 && len(label) <= 300 && !strings.ContainsAny(label, "<>") {
+				rows.WriteString("<strong>" + html.EscapeString(label) + "</strong> ")
+			}
+		}
+		rows.WriteString(html.EscapeString(line) + "</li>")
+		n += len(f)
+		if n >= 100 {
+			break
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	return []byte("<html><body><ul>" + rows.String() + "</ul></body></html>")
+}
+
 // robotsFor returns the robots policy of u's host (memory, then database for a day, then fetch).
 func (c *Crawler) robotsFor(ctx context.Context, u *url.URL, interval time.Duration, st *runStats) (*Robots, error) {
 	key := u.Scheme + "://" + u.Host
@@ -798,7 +859,8 @@ func (c *Crawler) robotsFor(ctx context.Context, u *url.URL, interval time.Durat
               CASE WHEN status BETWEEN 200 AND 499 THEN interval '24 hours' ELSE interval '1 hour' END`,
 			key).Scan(&status, &body, &retrySeconds)
 	}
-	if errors.Is(err, pgx.ErrNoRows) {
+	fresh := errors.Is(err, pgx.ErrNoRows)
+	if fresh {
 		st.requests.Add(1)
 		resp, ferr := c.Fetch.Do(ctx, key+"/robots.txt", fetch.Options{AllowedHosts: []string{u.Hostname()}, Timeout: 10 * time.Second, RequestInterval: interval, MaxWait: 10 * time.Second, MaxBytes: 512 << 10})
 		switch {
@@ -813,16 +875,18 @@ func (c *Crawler) robotsFor(ctx context.Context, u *url.URL, interval time.Durat
 			if errors.As(ferr, &fe) && (fe.Kind == fetch.KindRateLimited || fe.Kind == fetch.KindThrottled || ctx.Err() != nil) {
 				return nil, ferr
 			}
-			if resp == nil || resp.Status == 0 {
+			// An interrupted or oversized 200 is not an empty policy.
+			if resp == nil || resp.Status < 400 {
+				c.coolHost(HostKey(u), time.Hour)
 				if c.Pool != nil {
 					_, _ = c.Pool.Exec(context.Background(), `INSERT INTO robots_cache (host, status, body) VALUES ($1,0,'') ON CONFLICT (host) DO UPDATE SET status=0, body='', fetched_at=now()`, key)
 				}
 				return nil, ferr // host unreachable
 			}
-			status = resp.Status // 5xx: treated as disallow for now
+			status = resp.Status // a temporary policy failure, not a permanent denial
 		}
-		if len(body) > 256<<10 {
-			body = body[:256<<10]
+		if len(body) > 512<<10 {
+			return nil, &fetch.Error{Kind: fetch.KindTooLarge, Err: errors.New("decoded robots.txt too large")}
 		}
 		if c.Pool != nil {
 			_, _ = c.Pool.Exec(context.Background(), `INSERT INTO robots_cache (host, status, body) VALUES ($1,$2,$3) ON CONFLICT (host) DO UPDATE SET status=$2, body=$3, fetched_at=now()`, key, status, body)
@@ -831,13 +895,18 @@ func (c *Crawler) robotsFor(ctx context.Context, u *url.URL, interval time.Durat
 		return nil, err
 	}
 	switch {
+	case status >= 500:
+		if fresh {
+			c.coolHost(HostKey(u), time.Hour)
+		}
+		return nil, &fetch.Error{Kind: fetch.KindServer, Status: status, RetryAfter: time.Duration(retrySeconds) * time.Second, Err: errors.New("robots.txt service unavailable")}
 	case status == 0:
 		// An earlier network failure is not an HTML parse failure. Wait
 		// until this negative entry expires before trying the same host.
 		return nil, &fetch.Error{Kind: fetch.KindNetwork, RetryAfter: time.Duration(retrySeconds) * time.Second,
 			Err: errors.New("robots.txt host unreachable (cached)")}
 	case status >= 200 && status < 300:
-		if strings.Contains(strings.ToLower(body[:min(len(body), 512)]), "<html") {
+		if strings.HasPrefix(http.DetectContentType([]byte(body[:min(len(body), 512)])), "text/html") {
 			r = AllowAll // an HTML page served as robots.txt
 		} else {
 			r = ParseRobots(body, Agent)

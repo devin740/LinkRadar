@@ -31,7 +31,7 @@
   {{if eq $s.ID "native-dht"}}
   <p class="wide small">只采集种子元数据。公网节点可见实例的出口 IP。新安装的默认值为每轮采样 24 个节点，最多查询 32 个哈希。每轮超过 128 个哈希且间隔低于 35 毫秒时启用高并发，最多并行处理 80 个哈希。UDP 无回包时，提高预算无法增加收录。</p>
   <label>UDP 请求间隔（毫秒）<input type="number" name="request_interval_ms" value="{{$s.RequestIntervalMS}}" min="10"></label>
-  <label>每轮采样节点数<input type="number" name="page_budget" value="{{$s.PageBudget}}" min="1" max="64"></label>
+  <label>每轮采样节点数<input type="number" name="page_budget" value="{{$s.PageBudget}}" min="1" max="128"></label>
   <label>每轮哈希查询数<input type="number" name="item_budget" value="{{$s.ItemBudget}}" min="1" max="768"></label>
   <label>每轮超时（秒）<input type="number" name="timeout_seconds" value="{{$s.TimeoutSeconds}}" min="5" max="120"></label>
   {{else}}

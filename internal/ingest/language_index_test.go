@@ -78,3 +78,38 @@ func TestAudioLanguageFromVerifiedFileOnly(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestProjectAndPayloadLanguages(t *testing.T) {
+	for title, want := range map[string]string{
+		"itwikisource-20261201-page.sql.gz":                              "",
+		"itwikisource-20261201-siteinfo-namespaces.json.gz":              "",
+		"itwikisource-20261201-stub-articles.xml.gz":                     "",
+		"itwikisource-latest-all-titles-in-ns0.gz":                       "",
+		"itwikisource-20261201-pages-articles-multistream-index.txt.bz2": "",
+		"jawiki-20261201-pages-articles1.xml-p1p15000.bz2":               "ja",
+		"itwikisource-20261201-pages-meta-history.xml.7z":                "it",
+		"frwiktionary-latest-pages-articles.xml.bz2":                     "fr",
+	} {
+		m := Meta{TitleLanguage: "en", Languages: []LanguageEvidence{{Aspect: "resource", Language: "it", Source: "publisher_filename"}}}
+		if got := strings.Join(languageCodes(title, m), ","); got != want {
+			t.Errorf("%s got %q, want %q", title, got, want)
+		}
+	}
+}
+
+func TestUpgradeOldDumpLanguage(t *testing.T) {
+	ctx, pool := t.Context(), testdb.New(t)
+	if _, err := pool.Exec(ctx, `WITH inserted AS (INSERT INTO resources(title) VALUES ('itwikisource-20261201-externallinks.sql.gz'),('Guida alla musica') RETURNING id)
+	INSERT INTO resource_languages(resource_id,codes,revision) SELECT id,ARRAY['it'],3 FROM inserted`); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []int64{1, 0} {
+		if n, err := IndexLanguages(ctx, pool); err != nil || n != want {
+			t.Fatal(n, err)
+		}
+	}
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM resource_languages WHERE (revision=4 AND cardinality(codes)=0) OR (revision=3 AND codes=ARRAY['it'])`).Scan(&n); err != nil || n != 2 {
+		t.Fatal(n, err)
+	}
+}
