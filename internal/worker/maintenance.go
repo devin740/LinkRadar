@@ -127,6 +127,10 @@ func nonNil(s []string) []string {
 
 // ---------------- reclassify after rule changes ----------------
 
+// Release resource row locks frequently. Collection may need to update the
+// same resource while a large library is being reclassified.
+const reclassifyBatch = 50
+
 func (rt *Runtime) handleReclassify(ctx context.Context, j *jobs.Job) (Outcome, error) {
 	var p struct {
 		Target  string  `json:"target"`
@@ -173,7 +177,7 @@ func (rt *Runtime) handleReclassify(ctx context.Context, j *jobs.Job) (Outcome, 
 			if p.Target != "" && cursor != p.AfterID {
 				return nil
 			}
-			rows, err := tx.Query(ctx, `SELECT id FROM resources WHERE id>$1 AND id<=$2 ORDER BY id LIMIT 500`, cursor, ceiling)
+			rows, err := tx.Query(ctx, `SELECT id FROM resources WHERE id>$1 AND id<=$2 ORDER BY id LIMIT $3`, cursor, ceiling, reclassifyBatch)
 			if err != nil {
 				return err
 			}
@@ -234,7 +238,7 @@ func (rt *Runtime) handleReclassify(ctx context.Context, j *jobs.Job) (Outcome, 
 		if !full {
 			return nil
 		}
-		if len(ids) < 500 {
+		if len(ids) < reclassifyBatch {
 			cursor = ceiling
 		}
 		if _, err := tx.Exec(ctx, `UPDATE classifier_progress SET cursor_id=$1,processed=processed+$2,changed=changed+$3,locked=locked+$4,completed_at=CASE WHEN ceiling<=$1 THEN now() END WHERE target=$5`, cursor, processed, changed, locked, v); err != nil {

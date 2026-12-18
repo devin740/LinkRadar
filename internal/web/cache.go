@@ -18,8 +18,11 @@ import (
 // may be a little old (counts, facets, dashboards). After the first load a request never
 // waits for the database: an expired value is served while one background refresh runs.
 type swrCache struct {
-	mu sync.Mutex
-	m  map[string]*swrEntry
+	// A menu refresh can expire every facet at once. Serialize only stale
+	// background scans, leaving cold loads and live requests independent.
+	staleScan sync.Mutex
+	mu        sync.Mutex
+	m         map[string]*swrEntry
 }
 
 type swrEntry struct {
@@ -92,7 +95,16 @@ func cachedValue[T any](s *Server, key string, ttl time.Duration, wait, waitRefr
 	stale := time.Since(e.at) > ttl
 	if stale && !e.refreshing {
 		e.refreshing = true
-		go func() { _, _ = refreshEntry(c, e, f) }()
+		go func() {
+			c.staleScan.Lock()
+			defer c.staleScan.Unlock()
+			c.mu.Lock()
+			current := c.m[key] == e
+			c.mu.Unlock()
+			if current {
+				_, _ = refreshEntry(c, e, f)
+			}
+		}()
 	}
 	c.mu.Unlock()
 	if wait {

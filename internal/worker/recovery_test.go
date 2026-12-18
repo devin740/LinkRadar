@@ -115,7 +115,7 @@ func TestRecoverySequence(t *testing.T) {
 	}
 	exec(`insert into resources(title,manual_locks) select 'Synthetic '||i||'.mp3',case when i=9 then '{category}' else '{}' end::text[] from generate_series(1,1001) i;
  update resources set status='merged',merged_into=1 where id=1001;
- CREATE FUNCTION inject_class() returns trigger language plpgsql as $$ BEGIN IF NEW.resource_id=601 THEN RAISE EXCEPTION 'injected'; END IF; RETURN NEW; END $$;
+ CREATE FUNCTION inject_class() returns trigger language plpgsql as $$ BEGIN IF NEW.resource_id=526 THEN RAISE EXCEPTION 'injected'; END IF; RETURN NEW; END $$;
  CREATE TRIGGER inject BEFORE INSERT ON classifications FOR EACH ROW EXECUTE FUNCTION inject_class()`)
 	if e := rt.Pipeline.ReloadRules(ctx); e != nil {
 		t.Fatal(e)
@@ -127,8 +127,10 @@ func TestRecoverySequence(t *testing.T) {
 		_, e := rt.handleReclassify(ctx, &jobs.Job{Payload: payload})
 		return e
 	}
-	if err := pass(0, v); err != nil {
-		t.Fatal(err)
+	for offset := 0; offset < 500; offset += reclassifyBatch {
+		if err := pass(offset, v); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := pass(500, v); err == nil {
 		t.Fatal("expected failure")
@@ -147,8 +149,10 @@ func TestRecoverySequence(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	if err := pass(1000, v); err != nil {
-		t.Fatal(err)
+	for offset := 500 + reclassifyBatch; offset <= 1000; offset += reclassifyBatch {
+		if err := pass(offset, v); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := pass(0, "stale"); err != nil {
 		t.Fatal(err)

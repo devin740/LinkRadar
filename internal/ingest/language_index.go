@@ -33,12 +33,12 @@ var explicitLanguages = []struct {
 // Short book titles are below the prose detector's confidence threshold.
 // Require two distinct clues and leave ties (e.g. shared Romance words) unknown.
 var titleWords = map[string][]string{
-	"en": strings.Fields("the for and with of from into your how guide manual introduction handbook tutorial edition beginners about book history theory science dictionary complete modern practical world foundations course data analysis archive learning advanced to in developer user programming my his her their you our this that these those why when what where who which they are was were have has but can not before after without under over between through behind inside story last little great first only family journey adventures tales making using"),
-	"fr": strings.Fields("le les une des du pour avec dans sur aux guide pratique français française manuel cours programmation apprentissage"),
-	"de": strings.Fields("der die das ein eine für und mit im des zur zum auf von wie ist was über nach aus dem den durch geschichte einführung handbuch grundlagen programmierung anfänger"),
-	"es": strings.Fields("el la los las una para con del en sobre guía español española que como por historia introducción programación aprendizaje práctico práctica"),
-	"it": strings.Fields("il gli della delle alla per con nel sulla italiano italiana guida introduzione programmazione apprendimento pratico pratica"),
-	"pt": strings.Fields("os uma para com dos das do da em no na português portuguesa guia introdução programação aprendizagem prático prática"),
+	"en": strings.Fields("the for and with of from into your how guide manual introduction handbook tutorial edition beginners about book history theory science dictionary complete modern practical world foundations course data analysis archive learning advanced to in developer user programming my his her their you our this that these those why when what where who which they are was were have has but can not before after without under over between through behind inside story last little great first only family journey adventures tales making using research thesis dissertation studies methods approach applications principles design engineering mathematics physics computing statistical statistics language reader reading writing explained understanding"),
+	"fr": strings.Fields("le les une des du pour avec dans sur aux guide pratique français française manuel cours programmation apprentissage thèse doctorat recherche études méthodes données statistiques physique mathématiques"),
+	"de": strings.Fields("der die das ein eine für und mit im des zur zum auf von wie ist was über nach aus dem den durch geschichte einführung handbuch grundlagen programmierung anfänger forschung studien methoden daten statistik physik mathematik"),
+	"es": strings.Fields("el la los las una para con del en sobre guía español española que como por historia introducción programación aprendizaje práctico práctica tesis investigación estudios métodos datos estadísticas física matemáticas"),
+	"it": strings.Fields("il gli della delle alla per con nel sulla italiano italiana guida introduzione programmazione apprendimento pratico pratica tesi ricerca studi metodi dati statistiche fisica matematica"),
+	"pt": strings.Fields("os uma para com dos das do da em no na português portuguesa guia introdução programação aprendizagem prático prática tese pesquisa estudos métodos dados estatísticas física matemática"),
 }
 
 // ShortTitleLanguage is a weak scheduling hint. Explicit publisher evidence wins.

@@ -40,3 +40,31 @@ func TestColdSnapshotIsOptionalAndShared(t *testing.T) {
 		t.Fatal(v, calls.Load())
 	}
 }
+
+func TestExpiredFacetsShareOneBackgroundScanSlot(t *testing.T) {
+	s := &Server{}
+	for _, key := range []string{"first", "second"} {
+		cached(s, key, time.Minute, func(context.Context) (int, error) { return 1, nil })
+	}
+	start, release, second := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	if cached(s, "first", -1, func(context.Context) (int, error) { close(start); <-release; return 2, nil }) != 1 {
+		t.Fatal("no stale result")
+	}
+	<-start
+	got := cached(s, "second", -1, func(context.Context) (int, error) { close(second); return 2, nil })
+	cold := cached(s, "cold", time.Minute, func(context.Context) (int, error) { return 3, nil })
+	select {
+	case <-second:
+		t.Error("two refreshes ran concurrently")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	if got != 1 || cold != 3 {
+		t.Fatal(got, cold)
+	}
+	select {
+	case <-second:
+	case <-time.After(3 * time.Second):
+		t.Fatal("queued scan never started")
+	}
+}

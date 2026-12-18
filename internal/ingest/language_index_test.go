@@ -126,3 +126,15 @@ func TestCatalogEditionEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestScholarlyTitleHints(t *testing.T) {
+	for title, want := range map[string]string{
+		"Statistical Methods": "en", "Thèse de doctorat": "fr", "Daten und Statistik": "de",
+		"Tesis de investigación": "es", "Metodi di ricerca": "it", "Pesquisa e dados": "pt",
+		"Physics physics": "", "Datos y dados": "", "Statistical Methods / Données statistiques": "",
+	} {
+		if got := ShortTitleLanguage(title); got != want {
+			t.Errorf("%q: %q want %q", title, got, want)
+		}
+	}
+}

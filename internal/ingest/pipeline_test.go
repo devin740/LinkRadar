@@ -311,3 +311,31 @@ func TestCompoundTorrentNameIsOnlyAHint(t *testing.T) {
 		}
 	}
 }
+
+// Run with the shipped rules and check the persisted search and language
+// indexes. Title-only unit tests cannot detect a later override at ingestion.
+func TestMultilingualPublication(t *testing.T) {
+	p, pool := setup(t)
+	for i, tc := range []struct{ title, category, lang string }{
+		{"The Apartment D2 (anglais/Macintosh)", "macos", "en"},
+		{"Charles Chaplin in Modern Times (Demo 1) (japonais/Macintosh)", "macos", "ja"},
+		{"VBoxGuestAdditions_7.2.0_RC1.iso", "software", ""},
+		{"高跟鞋 하이힐 (2014) 电影 夸克网盘资源", "movie", "ko"},
+		{"Правила землепользования и застройки города", "document", "ru"},
+		{"星の旅 第２３話", "tv", "ja"},
+		{"Tesis doctoral en física", "paper", "es"},
+		{"itwikisource-20261201-page.sql.gz", "dataset", ""},
+		{"Données statistiques 2026.csv.gz", "dataset", "fr"},
+	} {
+		r, err := p.Ingest(t.Context(), Candidate{SourceID: "s1", ItemKey: fmt.Sprint(i), PageURL: fmt.Sprintf("https://a.example/%d", i), Title: tc.title, Links: []CandidateLink{{URI: fmt.Sprintf("https://pan.quark.cn/s/0a1b2c3d4e5%d", i)}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cat, lang string
+		err = pool.QueryRow(t.Context(), `SELECT r.category,array_to_string(l.codes,',') FROM resources r JOIN resource_languages l ON l.resource_id=r.id
+            WHERE r.id=$1 AND r.status='published' AND r.search_tsv<>''::tsvector`, r.ResourceID).Scan(&cat, &lang)
+		if err != nil || cat != tc.category || lang != tc.lang {
+			t.Errorf("%q: %s/%s, want %s/%s (%v)", tc.title, cat, lang, tc.category, tc.lang, err)
+		}
+	}
+}
