@@ -885,3 +885,22 @@ body:has(.welcome[open]) {overflow:hidden}
   .section-head .view-toggle + .more { margin-left:auto; }
   .res-wrap .res-grid, .home-grid .res-wrap:not(.is-list) .res-grid { grid-template-columns:1fr; }
 }
+
+/* A delayed indeterminate bar keeps page content and focus in place. */
+.lr-navigating::before {
+  content: "";
+  position: fixed;
+  z-index: 1000;
+  pointer-events: none;
+  inset: 0 auto auto 0;
+  height: 3px;
+  width: 100%;
+  background: var(--signal);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lr-navigating::before { width: 36%; animation: lr-travel 1.15s ease-in-out infinite; }
+  @keyframes lr-travel {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(280%); }
+  }
+}

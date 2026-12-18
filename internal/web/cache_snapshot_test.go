@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/devin740/LinkRadar/internal/testdb"
 )
 
 func TestLanguageSnapshotExpiry(t *testing.T) {
@@ -91,5 +93,27 @@ func TestPageDoesNotBlockOnExpiredLanguageSnapshot(t *testing.T) {
 	close(finish)
 	if cachedSnapshot(s, "lang", time.Minute, load) != 2 || calls.Load() != 2 {
 		t.Fatal("inconsistent refreshed generation")
+	}
+}
+
+func TestLatestRunAfterIdle(t *testing.T) {
+	s := &Server{Pool: testdb.New(t)}
+	old := time.Now().Add(-time.Hour)
+	if got := s.latestRun(&old); got == nil || !got.Equal(old) {
+		t.Fatal("fallback lost")
+	}
+	var finished time.Time
+	if err := s.Pool.QueryRow(t.Context(), `INSERT INTO crawl_runs(source_id,mode,status,finished_at) VALUES ('webcrawl','incremental','completed',now()) RETURNING finished_at`).Scan(&finished); err != nil {
+		t.Fatal(err)
+	}
+	s.cache.mu.Lock()
+	s.cache.m["last-completed-run"].at = old
+	s.cache.mu.Unlock()
+	if got := s.latestRun(&old); got == nil || !got.Equal(finished) {
+		t.Fatalf("first visit after idle got %v, want %v", got, finished)
+	}
+	newer := finished.Add(time.Second)
+	if got := s.latestRun(&newer); !got.Equal(newer) {
+		t.Fatal("completion time moved backwards")
 	}
 }

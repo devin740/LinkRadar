@@ -155,7 +155,11 @@ func (s *Server) categoryCounts(ctx context.Context) ([]CategoryCount, error) {
 	return s.categoryCountsFor(ctx, "")
 }
 func (s *Server) categoryCountsFor(ctx context.Context, lang string) ([]CategoryCount, error) {
-	return cached(s, "cats:"+lang, 30*time.Second, func(ctx context.Context) ([]CategoryCount, error) { return s.categoryCountsDB(ctx, lang) }), nil
+	return s.loadCategoryCounts(lang, true), nil
+}
+
+func (s *Server) loadCategoryCounts(lang string, wait bool) []CategoryCount {
+	return loadCached(s, "cats:"+lang, 30*time.Second, wait, func(ctx context.Context) ([]CategoryCount, error) { return s.categoryCountsDB(ctx, lang) })
 }
 
 type facetSet struct{ g, r, y []Facet }
@@ -208,13 +212,14 @@ func (s *Server) warm() {
 	ctx := context.Background()
 	st := s.st(ctx)
 	o, _ := s.overview(ctx, st.CollectionPaused)
-	_, _ = s.categoryCounts(ctx)
-	_ = s.menu(ctx)
 	// Avoid caching an empty library during first-time setup and import.
 	if st.PublicStatus && o != nil && o.Resources > 0 {
 		s.distribution("en", false)
 		s.detail(ctx)
 	}
+	// Defer optional menu scans until the status panels have had their turn.
+	_, _ = s.categoryCounts(ctx)
+	_ = s.menu(ctx)
 }
 
 // seedCounts groups the current starting URLs by their best language hint.
@@ -256,7 +261,7 @@ func (s *Server) facetGroups(ctx context.Context, section string, slugs []string
 // Read the latest completion through crawl_runs_finished_idx independently
 // of the expensive overview. Do not move the clock backwards on cache hits.
 func (s *Server) latestRun(fallback *time.Time) *time.Time {
-	run := cached(s, "last-completed-run", 10*time.Second, func(ctx context.Context) (*time.Time, error) {
+	run := cachedSnapshot(s, "last-completed-run", 10*time.Second, func(ctx context.Context) (*time.Time, error) {
 		ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 		defer cancel()
 		var t *time.Time

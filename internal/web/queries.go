@@ -328,7 +328,13 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	// Cap broad searches, but keep every page reachable when browsing a category.
 	const capN = 2000
 	countSQL := `SELECT count(*) FROM resources r WHERE ` + w
-	if f.TaskID == "" && !f.BrowseCategory {
+	if f.BrowseCategory && categorySet != "" && f.TaskID == "" && len(args) == 1 {
+		// Unfiltered browsing has just the category array. Count the disjoint
+		// ranges through the same narrow per-category index as the card query,
+		// instead of walking every published row for a small section.
+		countSQL = `SELECT coalesce(sum(part.n),0)::bigint FROM (` + categorySet + `) cat
+   CROSS JOIN LATERAL (SELECT count(*) n FROM resources r WHERE r.category=cat.slug AND ` + baseWhere + `) part`
+	} else if f.TaskID == "" && !f.BrowseCategory {
 		countSQL = `SELECT count(*) FROM (SELECT 1 FROM resources r WHERE ` + w + ` LIMIT ` + fmt.Sprint(capN+1) + `) x`
 	}
 	tx, err := s.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
@@ -508,7 +514,10 @@ func (s *Server) publicCategoriesFor(ctx context.Context, lang string) ([]Catego
 	if err != nil {
 		return nil, err
 	}
-	hide := s.st(ctx).HideAdult
+	return publicTree(cats, s.st(ctx).HideAdult), nil
+}
+
+func publicTree(cats []CategoryCount, hide bool) []CategoryCount {
 	out := make([]CategoryCount, 0, len(cats))
 	var adult CategoryCount
 	for _, c := range cats {
@@ -525,7 +534,7 @@ func (s *Server) publicCategoriesFor(ctx context.Context, lang string) ([]Catego
 			video.Count += adult.Count
 		}
 	}
-	return out, nil
+	return out
 }
 
 // Keep the member list in the facet cache key and use it for RSS, search

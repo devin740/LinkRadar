@@ -126,32 +126,44 @@
     });
   });
 
-  // ---------- instant navigation: fetch a page while the pointer rests on its link ----------
-  var prefetched = new Set();
-  function prefetch(a) {
-    if (!a || a.origin !== location.origin || a.target || a.hasAttribute("download")) return;
-    if (/^\/(search|admin|lang|api|internal|feed\.xml)/.test(a.pathname)) return;
-    var u = a.href.split("#")[0];
-    if (prefetched.has(u) || u === location.href.split("#")[0]) return;
-    var network = navigator.connection;
-    if (document.hidden || prefetched.size >= 6 || (network && (network.saveData || /2g$/.test(network.effectiveType)))) return;
-    prefetched.add(u);
-    var l = document.createElement("link");
-    l.rel = "prefetch"; l.href = u; l.as = "document";
-    document.head.appendChild(l);
+  // Public HTML is private, no-store. Hover prefetches can double the cost
+  // of a navigation. Show feedback only for an actual, slow page transition.
+  var pendingTimer, pendingLimit;
+  function finishNavigation() {
+    clearTimeout(pendingTimer);
+    clearTimeout(pendingLimit);
+    document.documentElement.classList.remove("lr-navigating");
   }
-  document.addEventListener("mouseover", function (e) {
-    var a = e.target.closest && e.target.closest("a[href]");
-    if (!a) return;
-    clearTimeout(a._lrPrefetch);
-    a._lrPrefetch = setTimeout(function () { prefetch(a); }, 65);
-  }, { passive: true });
-  document.addEventListener("mouseout", function (e) {
-    var a = e.target.closest && e.target.closest("a[href]");
-    if (a) clearTimeout(a._lrPrefetch);
-  }, { passive: true });
-
-
+  function beginNavigation() {
+    finishNavigation();
+    pendingTimer = setTimeout(function () {
+      document.documentElement.classList.add("lr-navigating");
+    }, 220);
+    pendingLimit = setTimeout(finishNavigation, 45000);
+  }
+  if (window.navigation) {
+    window.navigation.addEventListener("navigate", function (event) {
+      if (event.destination.sameDocument || event.downloadRequest != null ||
+          new URL(event.destination.url).origin !== location.origin) return;
+      beginNavigation();
+      event.signal.addEventListener("abort", finishNavigation, {once:true});
+    });
+  } else {
+    document.addEventListener("click", function (e) {
+      if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      var link = e.target.closest && e.target.closest("a[href]");
+      if (!link || link.target || link.hasAttribute("download") || link.origin !== location.origin) return;
+      if (link.pathname !== location.pathname || link.search !== location.search) beginNavigation();
+    });
+    window.addEventListener("submit", function (e) {
+      if (!e.defaultPrevented && !e.target.target && e.target.method !== "dialog") beginNavigation();
+    });
+  }
+  window.addEventListener("pageshow", finishNavigation);
+  window.addEventListener("pagehide", finishNavigation);
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") finishNavigation();
+  });
 
   // ---------- live console: what the collector is doing right now ----------
   var con = $("[data-activity]");

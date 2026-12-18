@@ -41,15 +41,14 @@ func (s *Server) menu(ctx context.Context) []MenuItem {
 	if full != nil {
 		return full
 	}
+	// Never block a cold public page on the entire category tree. When
+	// counts are not ready, render the same destinations without submenus.
 	basic, _ := s.buildMenu(ctx, hide, false)
 	return basic
 }
 
 func (s *Server) buildMenu(ctx context.Context, hide, details bool) ([]MenuItem, error) {
-	cats, err := s.publicCategories(ctx)
-	if err != nil {
-		return nil, err
-	}
+	cats := publicTree(s.loadCategoryCounts("", details), hide)
 	byTop := map[string]CategoryCount{}
 	for _, c := range cats {
 		byTop[c.Slug] = c
