@@ -375,32 +375,34 @@ var jsStrings = []string{"保存失败，请刷新后重试", "已切换到深�
 	"%d/%d 个来源正常", "Worker %d 个在线", "可用", "正在工作",
 	"合并 %d 个资源", "新增链接 %d 条", "已用 %d 秒"}
 
-// langOf picks the interface language: the visitor's choice (cookie), else the browser's
-// Accept-Language, else Chinese.
+// Only a saved choice suppresses the first-visit prompt. A detected
+// language is a suggestion, never a change to the instance settings.
 func langOf(r *http.Request) (string, bool) {
-	if c, err := r.Cookie("lr-lang"); err == nil && i18n.Valid(c.Value) {
-		return c.Value, true
+	if c, err := r.Cookie("lr-lang"); err == nil {
+		if i18n.Valid(c.Value) {
+			return c.Value, true
+		}
+		if c.Value == "auto" {
+			return browserLanguage(r), true
+		}
 	}
-	if l := i18n.Match(r.Header.Get("Accept-Language")); l != "" {
-		return l, false
-	}
-	if r.Header.Get("Accept-Language") != "" {
-		return "en", false
-	}
-	return i18n.Source, false
+	return i18n.Default, false
 }
 
-// handleLang sets (or clears, l=auto) the language cookie and returns to the page.
+func browserLanguage(r *http.Request) string {
+	if l := i18n.Match(r.Header.Get("Accept-Language")); l != "" {
+		return l
+	}
+	return i18n.Default
+}
+
 func (s *Server) handleLang(w http.ResponseWriter, r *http.Request) {
 	next := r.URL.Query().Get("next")
 	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.Contains(next, "\\") {
 		next = "/"
 	}
 	l := r.URL.Query().Get("l")
-	switch {
-	case l == "auto":
-		http.SetCookie(w, &http.Cookie{Name: "lr-lang", Value: "", Path: "/", MaxAge: -1, SameSite: http.SameSiteLaxMode})
-	case i18n.Valid(l):
+	if l == "auto" || i18n.Valid(l) {
 		http.SetCookie(w, &http.Cookie{Name: "lr-lang", Value: l, Path: "/", MaxAge: 365 * 86400, SameSite: http.SameSiteLaxMode})
 	}
 	http.Redirect(w, r, next, http.StatusSeeOther)
@@ -408,8 +410,9 @@ func (s *Server) handleLang(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, title string, data any) {
 	lang, set := s.uiLanguage(r)
-	if name == "setup" {
-		lang = "en"
+	if name == "setup" && i18n.Valid(r.PostForm.Get("ui")) {
+		// Keep the selected language when a setup error requires another try.
+		lang = r.PostForm.Get("ui")
 	}
 	t, ok := s.pages[lang][name]
 	if !ok {

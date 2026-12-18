@@ -46,18 +46,18 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if subtle.ConstantTimeCompare([]byte(r.PostForm.Get("token")), []byte(s.Cfg.SetupToken)) != 1 {
-		show("Check the setup code in your .env file.")
+		show("请检查 .env 文件中的安装码。")
 		return
 	}
 	ui := r.PostForm.Get("ui")
 	user := strings.TrimSpace(r.PostForm.Get("username"))
 	pass := r.PostForm.Get("password")
 	if !i18n.Valid(ui) || user == "" || !utf8.ValidString(user) || len(user) > 64 || strings.IndexFunc(user, unicode.IsControl) >= 0 {
-		show("Choose a language and enter a valid username.")
+		show("请选择语言并输入有效的用户名。")
 		return
 	}
 	if len(pass) < 12 || len(pass) > 72 || strings.TrimSpace(pass) == "" || pass != r.PostForm.Get("confirm") {
-		show("Passwords must match and contain 12 to 72 bytes.")
+		show("两次输入的密码必须一致，长度为 12–72 字节。")
 		return
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(pass), 12)

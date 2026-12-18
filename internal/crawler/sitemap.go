@@ -105,6 +105,16 @@ func (c *Crawler) sitemapPages(ctx context.Context, home *url.URL, rb *Robots, i
 			continue
 		}
 		pages, children := ParseSitemap(resp.Body)
+		if home.Host == "www.digitalbook.io" {
+			turn := bookSitemapTurn()
+			children = bookSitemapOrder(children, turn)
+			// A bounded window moves through each shard, even if the
+			// previously fetched end of the file is still unchanged.
+			if len(pages) > 0 {
+				at := int(turn * 503 % int64(len(pages)))
+				pages = append(pages[at:], pages[:at]...)
+			}
+		}
 		for i := len(children) - 1; i >= 0; i-- {
 			if child, err := final.Parse(children[i]); err == nil {
 				queue = append(queue, child.String())

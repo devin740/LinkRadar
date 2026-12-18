@@ -508,7 +508,7 @@
   var select = root.querySelector("[data-series]");
   var modes = root.querySelector(".lr-time-mode");
   var period = "hours";
-  function display() {
+  function display(keepScroll) {
     var opt = select.options[select.selectedIndex];
     var values = opt.dataset[period].slice(1, -1).trim().split(/\s+/).map(Number);
     var peak = Math.max(1, ...values);
@@ -523,7 +523,7 @@
     modes.querySelectorAll("button").forEach(function (choice) {
       choice.setAttribute("aria-pressed", String(period === choice.dataset.period));
     });
-    root.querySelector(".lr-time-scroll").scrollTop = 0;
+    if (keepScroll !== true) root.querySelector(".lr-time-scroll").scrollTop = 0;
   }
   select.hidden = modes.hidden = false;
   select.addEventListener("change", display);
@@ -533,4 +533,56 @@
     display();
   });
   display();
+
+  // The header refreshes independently. Keep both parts of the language
+  // breakdown on the same snapshot, including when a suspended tab resumes.
+  var stamp = root.querySelector(".panel-head time");
+  if (!stamp) return;
+  var fetching = false;
+  function refreshDistribution() {
+    if (document.hidden || fetching || Date.now() - Date.parse(stamp.dateTime) < 180000) return;
+    fetching = true;
+    fetch("/api/status?breakdown=1", {credentials:"same-origin", cache:"no-store"})
+      .then(function (r) { if (r.ok) return r.json(); })
+      .then(function (data) {
+        var d = data && data.breakdown;
+        if (!d || !(Date.parse(d.as_of) > Date.parse(stamp.dateTime))) return;
+        var body = root.querySelector("tbody");
+        var rows = document.createDocumentFragment(), options = document.createDocumentFragment();
+        var code = select.value;
+        [d.all].concat(d.languages).forEach(function (series) {
+          var row = body.rows[0].cloneNode(true);
+          row.cells[0].textContent = series.name;
+          ["total","new_1h","new_24h","new_7d","new_30d","seeds"].forEach(function (key, index) {
+            row.cells[index+1].textContent = series[key];
+          });
+          rows.appendChild(row);
+          if (!series.code || series.total) {
+            var opt = new Option(series.name, series.code || "");
+            opt.dataset.hours = "[" + series.hours.join(" ") + "]";
+            opt.dataset.days = "[" + series.days.join(" ") + "]";
+            options.appendChild(opt);
+          }
+        });
+        body.replaceChildren(rows);
+        select.replaceChildren(options);
+        select.value = code;
+        if (select.selectedIndex < 0) select.selectedIndex = 0;
+        // Server buckets and timestamp are emitted as ISO times at UTC+8.
+        root.querySelectorAll("[data-window]").forEach(function (list) {
+          var hours = list.dataset.window === "hours";
+          var times = hours ? d.hour_starts : d.day_starts;
+          list.querySelectorAll("time").forEach(function (node,i) {
+            node.textContent = hours ? times[i].slice(5,16).replace("T"," ") : times[i].slice(0,10);
+          });
+        });
+        stamp.dateTime = d.as_of;
+        stamp.textContent = d.as_of.slice(0,16).replace("T"," ");
+        display(true);
+      }).catch(function () { /* keep the last complete snapshot */ })
+      .finally(function () { fetching = false; });
+  }
+  setTimeout(refreshDistribution, 4000);
+  setInterval(refreshDistribution, 30000);
+  document.addEventListener("visibilitychange", refreshDistribution);
 })();

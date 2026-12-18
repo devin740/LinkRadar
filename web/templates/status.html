@@ -32,7 +32,7 @@
 {{with .Distribution}}
 <div class="lr-breakdown section" id="breakdown">
   <section class="panel">
-    <div class="panel-head"><h2>{{t "资源语言"}}</h2><span class="sub">{{t "数据更新于"}} {{datetime .AsOf}}</span></div>
+    <div class="panel-head"><h2>{{t "资源语言"}}</h2><span class="sub">{{t "数据更新于"}} <time datetime="{{.AsOf.Format "2006-01-02T15:04:05Z07:00"}}">{{datetime .AsOf}}</time> UTC+8</span></div>
     <div class="lr-count-table" tabindex="0" role="region" aria-label="{{t "资源语言"}}">
       <table>
         <thead><tr><th>{{t "语言"}}</th><th>{{t "总计"}}</th><th>{{t "1 小时"}}</th><th>{{t "24 小时"}}</th><th>{{t "7 天"}}</th><th>{{t "30 天"}}</th><th>{{t "种子网址"}}</th></tr></thead>

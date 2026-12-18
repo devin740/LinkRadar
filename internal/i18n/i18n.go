@@ -21,11 +21,12 @@ type Lang struct {
 
 // Langs are the supported languages, in menu order. zh-CN is the source language.
 var Langs = []Lang{
-	{"zh-CN", "简体中文"}, {"zh-TW", "繁體中文"}, {"en", "English"}, {"ja", "日本語"}, {"ko", "한국어"}, {"de", "Deutsch"},
+	{"en", "English"}, {"zh-CN", "简体中文"}, {"zh-TW", "繁體中文"}, {"ja", "日本語"}, {"ko", "한국어"}, {"de", "Deutsch"},
 	{"fr", "Français"}, {"es", "Español"}, {"ru", "Русский"}, {"pt-BR", "Português (Brasil)"}, {"it", "Italiano"}, {"th", "ไทย"},
 }
 
 const Source = "zh-CN"
+const Default = "en"
 
 //go:embed locales/*.json
 var files embed.FS
@@ -99,7 +100,8 @@ func Match(accept string) string {
 		if v, ok := strings.CutPrefix(strings.TrimSpace(params), "q="); ok {
 			q, _ = strconv.ParseFloat(v, 64)
 		}
-		if tag != "" {
+		tag = strings.TrimSpace(tag)
+		if tag != "" && q > 0 && q <= 1 {
 			cs = append(cs, cand{strings.ToLower(tag), q})
 		}
 	}
@@ -116,9 +118,9 @@ func normalize(tag string) string {
 	switch {
 	case tag == "zh-tw" || tag == "zh-hk" || tag == "zh-mo" || strings.HasPrefix(tag, "zh-hant"):
 		return "zh-TW"
-	case strings.HasPrefix(tag, "zh"):
+	case tag == "zh" || strings.HasPrefix(tag, "zh-"):
 		return "zh-CN"
-	case strings.HasPrefix(tag, "pt"):
+	case tag == "pt" || strings.HasPrefix(tag, "pt-"):
 		return "pt-BR"
 	}
 	base, _, _ := strings.Cut(tag, "-")

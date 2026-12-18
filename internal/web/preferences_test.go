@@ -18,6 +18,22 @@ func TestPreferenceScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for browser, want := range map[string]string{
+		"": "en", "zh-CN": "zh-CN", "zh-HK": "zh-TW", "de": "de", "fr-FR": "fr",
+		"ja-JP,en;q=0.5": "ja", "nl-NL,de;q=0": "en", "*": "en",
+	} {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.Header.Set("Accept-Language", browser)
+		if lang, explicit := s.uiLanguage(r); explicit || lang != want || s.st(ctx).CollectionLanguage != "en" {
+			t.Fatalf("new visitor with browser %q got %q, want %q", browser, lang, want)
+		}
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, r)
+		if rec.Header().Get("Content-Language") != want || !strings.Contains(rec.Body.String(), "data-first-visit") ||
+			!strings.Contains(rec.Body.String(), `name="ui" value="`+want+`" checked`) {
+			t.Fatalf("wrong welcome language or prompt missing for %q", browser)
+		}
+	}
 	session := strings.Repeat("x", 64)
 	if _, err = db.Exec(ctx, `WITH a AS (INSERT INTO admin_users(username,password_hash) VALUES('admin','fixture') RETURNING id)
  INSERT INTO sessions(token_hash,user_id,csrf_token,expires_at) SELECT $1,id,'testtoken',now()+interval '1h' FROM a`, hashToken(session)); err != nil {
@@ -45,6 +61,7 @@ func TestPreferenceScope(t *testing.T) {
 	post("/preferences", "ui=en&display=xx", false, 400)
 	guest := post("/preferences", "ui=en&display=ja", false, 204)
 	r := httptest.NewRequest("GET", "/", nil)
+	r.Header.Set("Accept-Language", "zh-CN")
 	for _, c := range guest.Cookies() {
 		r.AddCookie(c)
 	}
@@ -61,13 +78,21 @@ func TestPreferenceScope(t *testing.T) {
 		t.Fatal("default or guest preference lost")
 	}
 	post("/admin/preferences", "csrf=testtoken&ui=auto&display=", true, 204)
-	if s.st(ctx).ResourceLanguage != "zh" {
+	if s.st(ctx).ResourceLanguage != "en" {
 		t.Fatal("cannot follow interface language")
 	}
 	post("/admin/preferences", "csrf=testtoken&ui=de&display=ja", true, 204)
 	newVisitor := httptest.NewRequest("GET", "/", nil)
 	if ui, _ := s.uiLanguage(newVisitor); ui != "de" || s.displayLanguage(newVisitor) != "ja" || s.st(ctx).CollectionLanguage != "ja" {
 		t.Fatal("interface and shared resource preferences coupled")
+	}
+	newVisitor.Header.Set("Accept-Language", "ru")
+	if ui, saved := s.uiLanguage(newVisitor); ui != "ru" || saved || s.displayLanguage(newVisitor) != "ja" {
+		t.Fatal("the first visit needs a local suggestion without changing shared preferences")
+	}
+	newVisitor.AddCookie(&http.Cookie{Name: "lr-guided", Value: "1"})
+	if ui, _ := s.uiLanguage(newVisitor); ui != "de" {
+		t.Fatal("skipping the welcome should leave the instance default in place")
 	}
 	post("/preferences", "ui=fr&display=ru", false, 204)
 	if s.st(ctx).CollectionLanguage != "ja" {
@@ -146,7 +171,7 @@ func TestCategoryLocaleAndPageBoundaries(t *testing.T) {
 	}
 	for _, l := range []string{"zh-CN", "zh-TW", "en", "pt-BR", "ja", "de", "fr", "ko", "ru", "es", "th", "it"} {
 		list := localizedLanguages(l)
-		if len(list) != 11 || list[1].Name == "" || (l == "zh-CN" && list[1].Name != "英语") {
+		if len(list) != 11 || list[0].Code != "en" || list[0].Name == "" || (l == "zh-CN" && list[0].Name != "英语") {
 			t.Fatalf("%s %+v", l, list)
 		}
 	}

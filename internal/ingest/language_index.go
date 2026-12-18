@@ -40,7 +40,8 @@ var titleWords = map[string][]string{
 	"pt": strings.Fields("os uma para com dos das do da em no na português portuguesa guia introdução programação aprendizagem prático prática"),
 }
 
-func shortTitleLanguage(title string) string {
+// ShortTitleLanguage is a weak scheduling hint. Explicit publisher evidence wins.
+func ShortTitleLanguage(title string) string {
 	words := map[string]bool{}
 	for _, word := range strings.FieldsFunc(strings.ToLower(title), func(r rune) bool { return !unicode.IsLetter(r) }) {
 		words[word] = true
@@ -162,7 +163,7 @@ func languageCodes(title string, m Meta) []string {
 				add("ru")
 			}
 			if len(out) == 0 && latin >= 9 {
-				add(shortTitleLanguage(title))
+				add(ShortTitleLanguage(title))
 			}
 		}
 	}

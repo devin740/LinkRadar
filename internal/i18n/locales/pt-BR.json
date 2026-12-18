@@ -1,4 +1,12 @@
 {
+ "创建管理员账号": "Criar conta de administrador",
+ "安装码": "Código de configuração",
+ "12–72 字节": "12 a 72 bytes",
+ "确认密码": "Confirmar senha",
+ "创建账号": "Criar conta",
+ "请检查 .env 文件中的安装码。": "Confira o código de configuração no arquivo .env.",
+ "请选择语言并输入有效的用户名。": "Escolha um idioma e digite um nome de usuário válido.",
+ "两次输入的密码必须一致，长度为 12–72 字节。": "As senhas devem coincidir e ter de 12 a 72 bytes.",
  "这项选择同时设置界面语言和资源语言偏好，之后可在设置中分别修改。": "Esta escolha define o idioma da interface e o preferido para os recursos. Depois, você pode alterá-los separadamente nas configurações.",
  "优先采集、搜索和展示所选语言的资源。英语始终采集，其他语言仍可查看。": "A coleta, a pesquisa e a exibição priorizam este idioma. A coleta em inglês continua sempre. Os demais idiomas permanecem visíveis.",
  "优先搜索和展示所选语言的资源。登录管理员后可调整采集偏好，英语始终采集。": "A pesquisa e a exibição priorizam este idioma. Entre como administrador para ajustar a coleta. A coleta em inglês continua sempre.",

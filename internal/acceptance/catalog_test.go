@@ -42,6 +42,7 @@ INSERT INTO repo_star_history (repo_id,day,stars) VALUES
 	get := func(path string, status int) string {
 		t.Helper()
 		req := httptest.NewRequest("GET", path, nil)
+		req.AddCookie(&http.Cookie{Name: "lr-lang", Value: "zh-CN"})
 		req.AddCookie(&http.Cookie{Name: "lr-per-page", Value: "24"})
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)

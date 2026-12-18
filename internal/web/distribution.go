@@ -34,7 +34,7 @@ type resourceDistribution struct {
 }
 
 func (s *Server) distribution(locale string) *resourceDistribution {
-	d := cached(s, "resource-distribution", 3*time.Minute, func(ctx context.Context) (*resourceDistribution, error) {
+	d := cachedSnapshot(s, "resource-distribution", 3*time.Minute, func(ctx context.Context) (*resourceDistribution, error) {
 		return s.countLanguages(ctx, time.Now())
 	})
 	if d == nil {

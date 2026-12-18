@@ -33,15 +33,15 @@ func (s *Server) handleStatusPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	lang, _ := s.uiLanguage(r)
-	// Run at most one cold distribution scan alongside the other panels.
-	// cached coalesces concurrent requests and bounds the query lifetime.
-	series := make(chan *resourceDistribution, 1)
-	go func() { series <- s.distribution(lang) }()
 	o, err := s.overview(ctx, st.CollectionPaused)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	// On a cold server, let the essential overview finish before scanning
+	// the library for languages. Overlap the latter with the detail panels.
+	series := make(chan *resourceDistribution, 1)
+	go func() { series <- s.distribution(lang) }()
 	oc := *o
 	oc.Sources = publicSources(o.Sources)
 	oc.SiteSources = nil

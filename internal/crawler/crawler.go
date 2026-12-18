@@ -117,14 +117,14 @@ type Crawler struct {
 	// AllowLocal lets tests crawl 127.0.0.1 test servers (never set in production).
 	AllowLocal bool
 
-	mu                             sync.Mutex
-	robots                         map[string]*Robots
-	blocked                        map[string]time.Time
-	latency                        sync.Map                  // host -> smoothed response time
-	boiler                         map[string]map[string]int // host -> link identity -> pages in this run
-	queueSize                      atomic.Int64
-	productive, localized, english siteRotation
-	exclude                        []string
+	mu                                     sync.Mutex
+	robots                                 map[string]*Robots
+	blocked                                map[string]time.Time
+	latency                                sync.Map                  // host -> smoothed response time
+	boiler                                 map[string]map[string]int // host -> link identity -> pages in this run
+	queueSize                              atomic.Int64
+	productive, localized, english, proven siteRotation
+	exclude                                []string
 }
 
 func (c *Crawler) Capabilities() []string {
@@ -215,6 +215,12 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _
 	}
 	stopLanguage()
 	c.localized = siteRotation{batches: localized}
+	// Both rotations share the slice, so a claimed URL disappears from both.
+	n := 0
+	for n < len(localized) && n < 8 && localized[n].proven {
+		n++
+	}
+	c.proven = siteRotation{batches: localized[:n]}
 	evidence := &sources.WebYield{EligibleSites: len(batches), LanguageSites: len(localized), LoadFailed: scheduleErr != nil || languageErr != nil}
 	interval := env.Source.RequestInterval()
 	if interval < time.Second {
@@ -394,7 +400,7 @@ func (c *Crawler) prepare(ctx context.Context) error {
 		return err
 	}
 	c.queueSize.Store(n)
-	return nil
+	return c.prepareBooks(ctx)
 }
 
 // reclassifyPending gives uncategorized websites another pass with the current rules and
@@ -506,8 +512,12 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 		iv = min(lat, 30*time.Second)
 	}
 	hdr := map[string][]string{"Accept": {"text/html,application/xhtml+xml;q=0.9,*/*;q=0.3"}}
+	profile := "neutral-v1"
+	if u.Host == "www.digitalbook.io" && digitalBookPage.MatchString(u.Path) {
+		profile = "books-v2"
+	}
 	var etag, lastMod string
-	_ = c.Pool.QueryRow(ctx, `SELECT etag, last_modified FROM crawl_frontier WHERE url=$1 AND validator_profile='neutral-v1'`, it.URL).Scan(&etag, &lastMod)
+	_ = c.Pool.QueryRow(ctx, `SELECT etag, last_modified FROM crawl_frontier WHERE url=$1 AND validator_profile=$2`, it.URL, profile).Scan(&etag, &lastMod)
 	// Periodically re-read old cached pages. A previously stored validator
 	// may describe an empty app shell that never changes when its API changes.
 	if it.Attempts == 0 || it.Attempts%8 != 0 {
@@ -659,8 +669,8 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 	if !shell {
 		newTag, newMod = cut(resp.Header.Get("ETag"), 200), cut(resp.Header.Get("Last-Modified"), 100)
 	}
-	if newTag != etag || newMod != lastMod {
-		_, _ = c.Pool.Exec(bg, `UPDATE crawl_frontier SET etag=$2,last_modified=$3,validator_profile='neutral-v1' WHERE url=$1`, it.URL, newTag, newMod)
+	if newTag != etag || newMod != lastMod || profile == "books-v2" {
+		_, _ = c.Pool.Exec(bg, `UPDATE crawl_frontier SET etag=$2,last_modified=$3,validator_profile=$4 WHERE url=$1`, it.URL, newTag, newMod, profile)
 	}
 	success = true
 	c.finish(bg, it, "done", resp.Status, nLinks, "")
@@ -707,6 +717,10 @@ func (c *Crawler) observeLatency(host string, d time.Duration) {
 func (c *Crawler) queueSitemap(ctx context.Context, it item, site siteInfo, home *url.URL, rb *Robots, feeds []string, interval time.Duration, st *runStats) {
 	pages, maxDepth, prio := site.tier(c.Cfg)
 	room := min(pages-site.PagesQueued, 3000, c.followSlots(site.ResourcePages > 0))
+	if home.Host == "www.digitalbook.io" && site.ResourcePages > 0 {
+		// Leave capacity for other publishers even on a nearly full queue.
+		room = min(480, pages-site.PagesQueued, max(room, c.freeSlots(true)/3))
+	}
 	// A full HTML frontier must not prevent a resource site from becoming
 	// a subscription. Check the feed without adding pages beyond the cap.
 	if room <= 0 && (site.ResourcePages == 0 || len(feeds) == 0) {

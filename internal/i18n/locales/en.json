@@ -1,4 +1,12 @@
 {
+ "创建管理员账号": "Create your administrator account",
+ "安装码": "Setup code",
+ "12–72 字节": "12–72 bytes",
+ "确认密码": "Confirm password",
+ "创建账号": "Create account",
+ "请检查 .env 文件中的安装码。": "Check the setup code in your .env file.",
+ "请选择语言并输入有效的用户名。": "Choose a language and enter a valid username.",
+ "两次输入的密码必须一致，长度为 12–72 字节。": "Passwords must match and contain 12 to 72 bytes.",
  "这项选择同时设置界面语言和资源语言偏好，之后可在设置中分别修改。": "This sets both your interface and preferred resource language. You can change them separately in Settings.",
  "优先采集、搜索和展示所选语言的资源。英语始终采集，其他语言仍可查看。": "Collection, search and browsing prioritize this language. English is always collected. Other languages remain visible.",
  "优先搜索和展示所选语言的资源。登录管理员后可调整采集偏好，英语始终采集。": "Search and browsing prioritize this language. Sign in as an administrator to change collection preferences. English is always collected.",

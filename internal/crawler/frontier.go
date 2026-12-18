@@ -48,7 +48,14 @@ func (c *Crawler) claim(ctx context.Context, turn int64) (item, bool, error) {
 				lane = &c.english
 			}
 		}
-		if host, raw := lane.next(exclude); raw != "" {
+		var host, raw string
+		if turn%8 == 0 {
+			host, raw = c.proven.next(exclude)
+		}
+		if raw == "" {
+			host, raw = lane.next(exclude)
+		}
+		if raw != "" {
 			err := c.Pool.QueryRow(ctx, start+` AND host=$2 AND url=$3 `+condition+end, exclude, host, raw).Scan(&it.URL, &it.Host, &it.SiteID, &it.Depth, &it.Priority, &it.IsHome, &it.Attempts)
 			if err == nil {
 				it.Productive, it.Localized = !local, local

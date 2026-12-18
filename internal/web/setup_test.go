@@ -24,6 +24,7 @@ func TestFirstAdministrator(t *testing.T) {
 		r := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		r.Header.Set("Sec-Fetch-Site", origin)
+		r.Header.Set("Accept-Language", "ja-JP")
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		if w.Code != code {
@@ -33,13 +34,15 @@ func TestFirstAdministrator(t *testing.T) {
 	}
 	visit("/", "GET", "", nil, 303)
 	body := visit("/setup", "GET", "", nil, 200)
-	if strings.Count(body, `name="ui"`) != 12 || strings.Contains(body, cfg.SetupToken) {
+	if !strings.Contains(body, `value="ja" checked`) || !strings.Contains(body, "管理者アカウントの作成") || strings.Count(body, `name="ui"`) != 12 || strings.Contains(body, cfg.SetupToken) {
 		t.Fatal("setup options or secret leak")
 	}
 	pass := "installation-test-only"
 	form := url.Values{"token": {"bad"}, "username": {"owner"}, "password": {pass}, "confirm": {pass}, "ui": {"fr"}}
 	visit("/setup", "POST", "cross-site", form, 403)
-	visit("/setup", "POST", "same-origin", form, 200)
+	if retry := visit("/setup", "POST", "same-origin", form, 200); !strings.Contains(retry, `value="fr" checked`) || !strings.Contains(retry, "Vérifiez le code") {
+		t.Fatal("setup lost chosen language after validation")
+	}
 	form.Set("token", cfg.SetupToken)
 	form.Set("confirm", "bad")
 	visit("/setup", "POST", "same-origin", form, 200)

@@ -13,7 +13,7 @@ import (
 type resourceLang struct{ Code, Name string }
 
 var resourceLangs = []resourceLang{
-	{"zh", "中文"}, {"en", "English"}, {"ja", "日本語"}, {"ko", "한국어"}, {"de", "Deutsch"}, {"fr", "Français"},
+	{"en", "English"}, {"zh", "中文"}, {"ja", "日本語"}, {"ko", "한국어"}, {"de", "Deutsch"}, {"fr", "Français"},
 	{"es", "Español"}, {"ru", "Русский"}, {"pt", "Português"}, {"it", "Italiano"}, {"th", "ไทย"},
 }
 
@@ -30,6 +30,11 @@ func localizedLanguages(locale string) []resourceLang {
 
 func (s *Server) uiLanguage(r *http.Request) (string, bool) {
 	ui, explicit := langOf(r)
+	// A new visitor sees the welcome screen in their preferred language,
+	// even on an instance whose owner chose a different interface.
+	if _, err := r.Cookie("lr-guided"); !explicit && err != nil && r.Header.Get("Accept-Language") != "" {
+		return browserLanguage(r), false
+	}
 	if !explicit && s.Settings != nil {
 		if saved := s.Settings.Get(r.Context()).UILanguage; i18n.Valid(saved) {
 			return saved, false
@@ -113,10 +118,7 @@ func (s *Server) preferences(w http.ResponseWriter, r *http.Request) {
 			// First visit has a single control. Initialize both preferences.
 			choice := ui
 			if choice == "auto" {
-				choice = i18n.Match(r.Header.Get("Accept-Language"))
-				if choice == "" {
-					choice = i18n.Source
-				}
+				choice = browserLanguage(r)
 			}
 			lang = collectionLanguage(choice)
 		}
@@ -133,7 +135,7 @@ func (s *Server) preferences(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		set("lr-display", lang, admin)
-		set("lr-lang", ui, ui == "auto")
+		set("lr-lang", ui, false)
 	}
 	set("lr-guided", "1", false)
 	if r.Header.Get("Accept") == "application/json" {

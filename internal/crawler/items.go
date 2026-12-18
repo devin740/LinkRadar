@@ -78,8 +78,16 @@ func pageCandidates(it item, site siteInfo, links []linkid.Found, m pageMeta) []
 		label := itemLabel(f)
 		name, key, desc, h := title, it.URL, m.Description, hint
 		meta := ingest.Meta{PageLanguage: m.Lang}
-		if f.ResourceLanguage != "" {
-			meta.Languages = []ingest.LanguageEvidence{{Aspect: "resource", Language: f.ResourceLanguage, Source: "distribution_language", Confidence: 90}}
+		aspect := "resource"
+		if f.AudioWork != "" {
+			aspect, h = "audio", "有声书"
+			if label == "" {
+				label = linkid.FileTitle(f.Link)
+			}
+			label = f.AudioWork + " · " + label
+		}
+		for _, code := range f.ResourceLanguages {
+			meta.Languages = append(meta.Languages, ingest.LanguageEvidence{Aspect: aspect, Language: code, Source: "distribution_language", Confidence: 90})
 		}
 		edition := publisherLanguage(f)
 		if edition != "" {
@@ -87,7 +95,7 @@ func pageCandidates(it item, site siteInfo, links []linkid.Found, m pageMeta) []
 			meta.PageLanguage = m.Lang
 			h = "数据集"
 		}
-		if edition != "" || f.ResourceLanguage != "" && label != "" && len(links) > 1 || listing || magnets > 1 && label != "" {
+		if edition != "" || f.AudioWork != "" || len(f.ResourceLanguages) > 0 && label != "" && len(links) > 1 || listing || magnets > 1 && label != "" {
 			if label == "" {
 				continue
 			}

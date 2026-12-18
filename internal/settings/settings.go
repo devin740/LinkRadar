@@ -69,7 +69,8 @@ type Settings struct {
 // Defaults derives settings from environment configuration.
 func Defaults(c *config.Config) Settings {
 	return Settings{
-		SiteName: "LinkRadar", Tagline: "全网资源雷达，一搜即达", Theme: "auto", PageSize: 24,
+		CollectionLanguage: "en",
+		SiteName:           "LinkRadar", Tagline: "全网资源雷达，一搜即达", Theme: "auto", PageSize: 24,
 		PublicStatus: true, ShowHotSearches: true,
 		AutoPublish: c.AutoPublish, HideAdult: c.HideAdult,
 		OnlineSearchEnabled: true, OnlineSearchPerMinute: c.OnlineSearchPerMinute, LocalSearchPerMinute: c.LocalSearchPerMinute,
@@ -95,6 +96,9 @@ func clamp(v, lo, hi, def int) int {
 
 // Normalize enforces bounds so a bad value can never disable safety limits.
 func (s *Settings) Normalize(def Settings) {
+	if s.CollectionLanguage == "" {
+		s.CollectionLanguage = def.CollectionLanguage
+	}
 	s.SiteName = strings.TrimSpace(s.SiteName)
 	if s.SiteName == "" {
 		s.SiteName = def.SiteName

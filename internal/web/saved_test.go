@@ -38,6 +38,7 @@ func TestSavedFlow(t *testing.T) {
 		}
 		r := httptest.NewRequest(method, "/admin/saved", strings.NewReader("csrf=fixture&"+body))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.AddCookie(&http.Cookie{Name: "lr-lang", Value: "zh-CN"})
 		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: strings.Repeat(user, 16)})
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)

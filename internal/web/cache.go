@@ -37,6 +37,16 @@ func cached[T any](s *Server, key string, ttl time.Duration, f func(ctx context.
 // Public chrome can omit optional details while the first snapshot is loading.
 // Share the same in-flight refresh with the full dashboard and other callers.
 func loadCached[T any](s *Server, key string, ttl time.Duration, wait bool, f func(ctx context.Context) (T, error)) T {
+	return cachedValue(s, key, ttl, wait, false, f)
+}
+
+// A snapshot is also exposed by the JSON endpoint. Wait for the single
+// pending refresh after expiry so the table and API share one generation.
+func cachedSnapshot[T any](s *Server, key string, ttl time.Duration, f func(context.Context) (T, error)) T {
+	return cachedValue(s, key, ttl, true, true, f)
+}
+
+func cachedValue[T any](s *Server, key string, ttl time.Duration, wait, waitRefresh bool, f func(context.Context) (T, error)) T {
 	var zero T
 	c := &s.cache
 	c.mu.Lock()
@@ -44,8 +54,12 @@ func loadCached[T any](s *Server, key string, ttl time.Duration, wait bool, f fu
 		c.m = map[string]*swrEntry{}
 	}
 	e, ok := c.m[key]
-	if !ok {
-		e = &swrEntry{ready: make(chan struct{}), refreshing: true}
+	if !ok || (waitRefresh && !e.refreshing && time.Since(e.at) > ttl) {
+		replacement := &swrEntry{ready: make(chan struct{}), refreshing: true}
+		if ok {
+			replacement.v = e.v
+		}
+		e = replacement
 		c.m[key] = e
 		c.mu.Unlock()
 		if !wait {
@@ -173,9 +187,9 @@ func (s *Server) detail(ctx context.Context) *metrics.Detail {
 // warm loads the data every page needs, so the first visitors after a start do not wait.
 func (s *Server) warm() {
 	ctx := context.Background()
+	_, _ = s.overview(ctx, s.st(ctx).CollectionPaused)
 	_, _ = s.categoryCounts(ctx)
 	_ = s.menu(ctx)
-	_, _ = s.overview(ctx, s.st(ctx).CollectionPaused)
 }
 
 // seedCounts groups the current starting URLs by their best language hint.

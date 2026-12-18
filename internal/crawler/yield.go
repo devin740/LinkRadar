@@ -108,8 +108,9 @@ func (c *Crawler) saveYield(ctx context.Context, log *yieldLog) (int, error) {
 }
 
 type siteBatch struct {
-	host string
-	urls []string
+	proven bool
+	host   string
+	urls   []string
 }
 
 // Select work once per run, never aggregate the frontier in the claim loop.
@@ -153,6 +154,7 @@ func (c *Crawler) productiveSites(ctx context.Context, budget int64) ([]siteBatc
 		if err := rows.Scan(&b.host, &b.urls); err != nil {
 			return nil, err
 		}
+		b.preferWorkTitles(c.Cfg.PreferredLanguage)
 		batches = append(batches, b)
 	}
 	return batches, rows.Err()
@@ -229,7 +231,9 @@ func (c *Crawler) sitesForLanguage(ctx context.Context, budget int64, lang strin
         WHERE r.origin_source LIKE 'web:%' AND r.category<>'adult'
         GROUP BY r.origin_source HAVING count(*) FILTER(WHERE $1=ANY(l.codes))>0
     ), history AS MATERIALIZED (
-        SELECT y.site_id, sum(y.hits)::float8/(sum(d.new_searchable)+8) AS score
+        SELECT y.site_id, sum(y.hits)::float8/(sum(d.new_searchable)+8)
+          + least(4.0,sum(y.hits)::float8/(sum(d.attempts)+16))
+          + least(1.5,ln(1+sum(y.hits)::float8)/5) AS score
         FROM crawl_language_yield y JOIN crawl_site_yield d USING(day,site_id)
         WHERE y.code=$1 AND y.day BETWEEN (now() AT TIME ZONE 'UTC')::date-6 AND (now() AT TIME ZONE 'UTC')::date
         GROUP BY y.site_id ORDER BY score DESC,y.site_id LIMIT 256
@@ -253,18 +257,18 @@ func (c *Crawler) sitesForLanguage(ctx context.Context, budget int64, lang strin
         ) q GROUP BY id,host
         ORDER BY max(score) DESC,id DESC
     ), selected AS (
-		SELECT h.host,x.urls FROM candidates h CROSS JOIN LATERAL (
+		SELECT h.host,x.urls,h.score FROM candidates h CROSS JOIN LATERAL (
 			SELECT array_agg(url ORDER BY priority DESC,next_at) urls FROM (
 				SELECT * FROM (
 					SELECT url,priority,next_at FROM crawl_frontier
 					WHERE host=h.host AND site_id=h.id AND state='queued' AND next_at<=now() LIMIT 96
 				) sample ORDER BY priority DESC,next_at LIMIT $3
 			) best
-		) x WHERE x.urls IS NOT NULL LIMIT 96
+		) x WHERE x.urls IS NOT NULL ORDER BY h.score DESC,h.id LIMIT 96
 	)
-	SELECT f.host,array_agg(f.url ORDER BY f.priority DESC,f.next_at) FROM crawl_frontier f JOIN sites s ON s.id=f.site_id
+	SELECT f.host,array_agg(f.url ORDER BY f.priority DESC,f.next_at),1.0::float8 AS score FROM crawl_frontier f JOIN sites s ON s.id=f.site_id
 	WHERE f.url=ANY($4::text[]) AND f.state='queued' AND f.next_at<=now() AND s.status IN ('ok','pending')
-	GROUP BY f.host UNION ALL SELECT * FROM selected`, lang, names, max(1, min(32, budget/24)), paths)
+	GROUP BY f.host UNION ALL SELECT * FROM selected ORDER BY score DESC,host`, lang, names, max(1, min(64, budget/12)), paths)
 	if err != nil {
 		return nil, err
 	}
@@ -272,9 +276,12 @@ func (c *Crawler) sitesForLanguage(ctx context.Context, budget int64, lang strin
 	var batches []siteBatch
 	for rows.Next() {
 		var b siteBatch
-		if err := rows.Scan(&b.host, &b.urls); err != nil {
+		var score float64
+		if err := rows.Scan(&b.host, &b.urls, &score); err != nil {
 			return nil, err
 		}
+		b.preferWorkTitles(lang)
+		b.proven = score > 3
 		batches = append(batches, b)
 	}
 	return batches, rows.Err()
