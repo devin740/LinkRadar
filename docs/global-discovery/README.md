@@ -1,5 +1,9 @@
 # LinkRadar 全球发现升级验收
 
+[系统设置、原生 DHT 对比、爬虫与文件分类](discovery-throughput.md) · 2026-12-18 · 迁移 0048
+
+[首访语言和英语入库验证](english-yield.md) · 2026-12-18 · 迁移 0046
+
 [手机卡片、语言偏好与采集验证](language-preferences.md) · 2026-12-18 · 沿用迁移 0046
 
 [上一阶段双机实测，语言产出、Kiwix 和原生 DHT](next-yield.md) · 2026-12-18 · 迁移 0046
