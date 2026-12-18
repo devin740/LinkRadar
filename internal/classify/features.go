@@ -44,11 +44,21 @@ var BuiltinParents = map[string]string{
 }
 
 // FeaturesVersion changes whenever features change, so stored classifications are redone.
-const FeaturesVersion = "features-v18"
+const FeaturesVersion = "features-v19"
 
 // A title can describe the packaged work directly. These signals should not
 // fire on a footer or a recommendation list copied into the description.
 var titleFeatures = []feature{
+	f("software", 1.6, "虚拟机工具镜像", `^(?:vboxguestadditions|virtualbox guest additions|vmware tools)(?:[ .-][a-z0-9.-]+)*\.iso(?:\.torrent)?$`),
+	f("windows", 1.6, "Windows 安装介质", `(?:\bwindows[ .-]*(?:7|8|10|11|server)|\bclientmulti[ .-](?:a64|x64|arm64|x86)).{0,100}\.iso(?:\.torrent)?$`),
+	f("macos", 1.35, "Macintosh 平台发行包", `\((?:anglais|français|allemand|japonais|espagnol|italien|portugais|russe|chinois|coréen)/macintosh\)$`).unless(`\b(?:manual|guide|book|pdf|ebook|cours|tutorial)\b`),
+	f("movie", 1.3, "电影类型与年份", `[（(](?:19|20)\d{2}[)）].{0,36}(?:电影|電影|劇場版|영화|полнометражный фильм)`).unless(`游戏|遊戲|原声|原聲|配乐|小说|字幕|解说|合集|ost|电视剧|剧集|\.epub`),
+	f("tv", 1.25, "多语种剧集编号", `(?:第[ 　]*[0-9一二三四五六七八九十百]+[ 　]*[話话]|[0-9]{1,3}[ ]*(?:화|회)|[0-9]{1,3}[ .-]*(?:сезон|серия|серии|серий)(?:$|[^\pL]))`).unless(`マンガ|漫画|まんが|小说|小説|電子書籍|강의|웹툰|\.cb[rz]|\.epub|\.m4b|\.fb2`),
+	f("comic", 1.3, "多语种漫画发行", `(?:コミック|マンガ|まんが|웹툰|만화책|комикс(?:ы)?|bande dessinée|historieta|quadrinhos|漫画)[ .-]*(?:第?\d+|全集|全巻)|(?:\[コミック\]|\[漫画\]|\[만화\])`).unless(`\.mkv|\.mp4|アニメ|动画|改编`),
+	f("paper", 1.25, "学术论文", `博士論文|修士論文|学位論文|학위논문|박사논문|硕士论文|博士论文|диссертация|thèse de doctorat|tesis doctoral|tese de doutorado|doctoral dissertation|ph\.?d\.? thesis`).unless(`模板|范文|写作|教程|template|how to|guide to`),
+	f("document", 1.15, "政府公报与规划文件", `^(?:о внесении изменений в правила|правила землепользования и застройки|boletín oficial del estado|journal officiel de la république|gaceta oficial de|官報 令和|政府工作报告)`),
+	f("dataset", 1.2, "多语种统计数据", `(?:統計データ|통계자료|статистические данные|datos estadísticos|données statistiques|statistical data).{0,45}\.(?:csv|tsv|parquet|xlsx|json)(?:\.gz|\.zip)?$`),
+
 	f("k12", 1.45, "基础教育课程", `(?:小学|初中|高中|初[一二三]|高[一二三]|[一二三四五六七八九]年级).{0,12}(?:语文|数学|英语|物理|化学|生物|地理|历史|教辅|同步|课程)|(?:elementary|primary|middle|high) school (?:math|science|english|course)`).unless(`电影|电视剧|小说|漫画|青春剧`),
 	f("course", 1.45, "高等教育课程", `(?:大学|本科|研究生|硕士|博士|考研).{0,16}(?:公开课|专业课|课程|教程|高等数学|线性代数|微积分|讲座|视频课)|(?:undergraduate|graduate|doctoral|university) (?:course|lecture|seminar)|大学講義|대학 강의`),
 	f("skill", 1.2, "职业与兴趣课程", `(?:烘焙|烹饪|急救|园艺|摄影|绘画|编曲|会计|电工|焊工|木工|瑜伽|健身|室内设计|电商运营).{0,8}(?:教程|实操课|培训|训练营|课程|入门课)|(?:cooking|woodworking|photography|accounting|gardening) (?:course|lessons|masterclass)`),

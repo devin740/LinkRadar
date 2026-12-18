@@ -184,6 +184,10 @@ const withoutDeadResources = `r.id NOT IN (
  AND NOT EXISTS (SELECT FROM resource_links mirror WHERE mirror.resource_id=bad.resource_id
  AND mirror.status='active' AND mirror.check_state<>'invalid'))`
 
+func titlePriority(q string) string {
+	return "CASE WHEN lower(r.title)=lower(" + q + ") THEN 2 WHEN strpos(lower(r.title),lower(" + q + "))>0 THEN 1 ELSE 0 END DESC, "
+}
+
 func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	if f.PerPage <= 0 || f.PerPage > 200 {
 		f.PerPage = 24
@@ -342,7 +346,30 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	if err := tx.QueryRow(ctx, prefix+countSQL, args...).Scan(&res.Total); err != nil {
+	// Keep matched rows inside one statement. Count and rank the same bounded
+	// set, then read mirrors only for the requested page in this snapshot.
+	ranked := rank != "0" && (f.Sort == "" || f.Sort == "relevance") && !f.BrowseCategory && f.TaskID == "" && f.HybridTask == ""
+	var ids []int64
+	if ranked {
+		q := arg(queryTitle)
+		priority := titlePriority(q) + languageOrder(queryTitle, f.Language, arg) + "(strpos(lower(r.title),lower(" + q + "))=1) DESC, " + order
+		// Avoid detoasting descriptions and wide metadata while selecting the
+		// newest 4000 matches. Include older exact titles via their own index.
+		const cols = "r.id,r.title,r.meta,r.search_tsv,r.content_updated_at"
+		sql := `WITH recent AS MATERIALIZED (
+ SELECT ` + cols + ` FROM resources r WHERE ` + w + ` ORDER BY r.id DESC LIMIT 4000
+), matches AS (
+ SELECT * FROM recent
+ UNION ALL
+ SELECT * FROM (SELECT ` + cols + ` FROM resources r WHERE (SELECT count(*) FROM recent)=4000
+ AND lower(left(r.title,256))=lower(left(` + q + `::text,256)) AND lower(r.title)=lower(` + q + `)
+ AND ` + w + ` ORDER BY r.id DESC LIMIT 2000) exact WHERE exact.id NOT IN (SELECT id FROM recent)
+)
+ SELECT (SELECT count(*) FROM recent), ARRAY(SELECT r.id FROM matches r ORDER BY ` + priority + fmt.Sprintf(" LIMIT %d)", min(capN, f.Page*f.PerPage))
+		if err := tx.QueryRow(ctx, sql, append([]any{pgx.QueryExecModeExec}, args...)...).Scan(&res.Total, &ids); err != nil {
+			return nil, err
+		}
+	} else if err := tx.QueryRow(ctx, prefix+countSQL, args...).Scan(&res.Total); err != nil {
 		return nil, err
 	}
 	if res.Total == 0 && f.TaskID == "" && f.Query != "" && !textsearch.ParseFilters(f.Query).Advanced() {
@@ -362,7 +389,7 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	}
 	res.Pages = (res.Total + f.PerPage - 1) / f.PerPage
 	res.Page = min(res.Page, max(1, res.Pages))
-	if rank != "0" && (f.Sort == "" || f.Sort == "relevance") {
+	if !ranked && rank != "0" && (f.Sort == "" || f.Sort == "relevance") {
 		if f.TaskID != "" {
 			order = strings.Replace(order, "TASK_RANK", arg(textsearch.ParseQuery(queryTitle).TSQuery()), 1)
 		}
@@ -376,7 +403,7 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
  (select max(case check_state when 'valid' then 2 when 'invalid' then 0 else 1 end) from resource_links where resource_id=r.id) DESC, `
 		}
 		// Keep exact and literal title matches ahead of body-only hits.
-		order = "CASE WHEN lower(r.title)=lower(" + q + ") THEN 2 WHEN strpos(lower(r.title),lower(" + q + "))>0 THEN 1 ELSE 0 END DESC, " +
+		order = titlePriority(q) +
 			evidence + languageOrder(langQuery, f.Language, arg) + quality + "(strpos(lower(r.title),lower(" + q + "))=1) DESC, " + order
 	}
 	if f.HybridTask != "" && (f.Sort == "" || f.Sort == "relevance") {
@@ -387,15 +414,34 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	// A global date index can scan most of the library before finding even
 	// one page in a sparse language. Bound the prefix per category and then
 	// merge them in date order before applying a single global offset.
-	recentIDs := func(limit int) string {
+	recentIDs := func(limit int, direction string) string {
 		if !f.BrowseCategory || categorySet == "" || f.Query != "" || f.TaskID != "" || f.Sort == "updated" {
 			return "SELECT r.id,r.created_at FROM resources r WHERE " + w
 		}
 		return "SELECT r.* FROM (" + categorySet + ") cat CROSS JOIN LATERAL (" +
 			"SELECT r.id,r.created_at FROM resources r WHERE r.category=cat.slug AND " + baseWhere +
-			" ORDER BY " + order + fmt.Sprintf(" LIMIT %d) r", limit)
+			" ORDER BY " + direction + fmt.Sprintf(" LIMIT %d) r", limit)
 	}
-	if f.Sort == "language" && f.Language != "" && f.ResourceLanguage == "" && f.TaskID == "" && f.Query == "" {
+	// Scan from the nearest end of the date index. The exact count and
+	// rows share the repeatable-read snapshot, including a partial last page.
+	dateWindow := func(offset, size int) string {
+		remaining := res.Total - offset
+		direction := order
+		if f.BrowseCategory && categorySet != "" && f.Query == "" && f.TaskID == "" && order == "r.created_at DESC, r.id DESC" && remaining < offset {
+			direction = "r.created_at ASC, r.id ASC"
+			size = min(size, remaining)
+			offset = remaining - size
+		}
+		return recentIDs(offset+size, direction) + " ORDER BY " + direction + fmt.Sprintf(" LIMIT %d OFFSET %d", size, offset)
+	}
+	if ranked {
+		offset := (res.Page - 1) * f.PerPage
+		if offset >= len(ids) {
+			return res, nil
+		}
+		args = []any{ids[offset:min(offset+f.PerPage, len(ids))]}
+		cardsSQL += `JOIN unnest($1::bigint[]) WITH ORDINALITY p(id,pos) ON p.id=r.id ORDER BY p.pos`
+	} else if f.Sort == "language" && f.Language != "" && f.ResourceLanguage == "" && f.TaskID == "" && f.Query == "" {
 		// Rerank bounded, disjoint windows of recent IDs before pagination.
 		// Avoid a language scan of the whole library and keep older items reachable.
 		pages := max(1, 600/f.PerPage)
@@ -404,9 +450,8 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		// Apply the expensive script/metadata tie breakers only within the bounded ID window.
 		localized := languageOrder("", f.Language, arg) + order
 		size := pages * f.PerPage
-		candidates := recentIDs(offset + size)
+		candidates := dateWindow(offset, size)
 		cardsSQL += "JOIN (SELECT r.id,row_number() over (ORDER BY " + localized + ") pos FROM (" + candidates +
-			" ORDER BY " + order + fmt.Sprintf(" LIMIT %d OFFSET %d", size, offset) +
 			") ids JOIN resources r ON r.id=ids.id ORDER BY " + localized + fmt.Sprintf(" LIMIT %d OFFSET %d", f.PerPage, within) +
 			") p ON p.id=r.id ORDER BY p.pos"
 	} else if res.Capped && rank != "0" && (f.Sort == "" || f.Sort == "relevance") {
@@ -417,7 +462,8 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		cardsSQL += "JOIN (SELECT r.id FROM resources r JOIN (" + candidates + ") hot ON hot.id=r.id " + window + ") win ON win.id=r.id ORDER BY " + order
 	} else if f.BrowseCategory || res.Page > 1 || rank != "0" && f.TaskID == "" {
 		// Fetch link summaries for just the current page, even for deep offsets.
-		cardsSQL += `JOIN (` + recentIDs(res.Page*f.PerPage) + window + `) p ON p.id=r.id ORDER BY ` + order
+		candidates := dateWindow((res.Page-1)*f.PerPage, f.PerPage)
+		cardsSQL += `JOIN (` + candidates + `) p ON p.id=r.id ORDER BY ` + order
 	} else {
 		cardsSQL += `WHERE ` + w + window
 	}

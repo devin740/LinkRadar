@@ -55,22 +55,29 @@ func (c *Crawler) claim(ctx context.Context, turn int64) (item, bool, error) {
 			}
 		}
 		var host, raw string
-		if turn%8 == 0 {
+		if turn%8 == 0 || turn%8 == 4 {
 			host, raw = c.proven.next(exclude)
 		}
-		if raw == "" {
-			host, raw = lane.next(exclude)
-		}
-		if raw != "" {
+		// A multilingual host may have already been leased by another
+		// rotation. Try a different host once before giving up the turn.
+		for attempt := 0; attempt < 2; attempt++ {
+			if raw == "" {
+				host, raw = lane.next(exclude)
+			}
+			if raw == "" {
+				break
+			}
 			err := c.Pool.QueryRow(ctx, start+` AND host=$2 AND url=$3 `+condition+end, exclude, host, raw).Scan(&it.URL, &it.Host, &it.SiteID, &it.Depth, &it.Priority, &it.IsHome, &it.Attempts)
 			if err == nil {
 				it.Productive, it.Localized = !local, local
+				it.EnglishTurn = local && (lane == &c.english || c.Cfg.PreferredLanguage == "en")
 				c.queueSize.Add(-1)
 				return it, true, nil
 			}
 			if !errors.Is(err, pgx.ErrNoRows) {
 				return it, false, err
 			}
+			raw = ""
 		}
 	}
 	for _, lane := range lanes {

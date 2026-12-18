@@ -1,0 +1,57 @@
+package web
+
+import (
+	"github.com/devin740/LinkRadar/internal/metrics"
+	"github.com/devin740/LinkRadar/internal/testdb"
+	"testing"
+	"time"
+)
+
+func TestDashboardRestart(t *testing.T) {
+	ctx := t.Context()
+	pool := testdb.New(t)
+	src := &Server{Pool: pool}
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	src.saveDashboard(ctx, "overview:false", at, &metrics.Overview{GeneratedAt: at, Resources: 15})
+	src.saveDashboard(ctx, "overview:false", at.Add(-time.Second), &metrics.Overview{GeneratedAt: at.Add(-time.Second), Resources: 4})
+	src.saveDashboard(ctx, "resource-distribution", at, &resourceDistribution{AsOf: at, All: languageSeries{Total: 15}})
+	src.saveDashboard(ctx, "detail", at, &metrics.Detail{GeneratedAt: at, Pages1h: 29})
+	dst := &Server{Pool: pool}
+	dst.restoreDashboard(ctx)
+	if o := dst.loadOverview(false, true); o == nil || o.Resources != 15 || !o.GeneratedAt.Equal(at) {
+		t.Fatalf("overview %+v", o)
+	}
+	if d := dst.distribution("en", true); d == nil || d.All.Total != 15 || d.All.Name != "All" {
+		t.Fatalf("distribution %+v", d)
+	}
+	if d := dst.detail(ctx); d == nil || d.Pages1h != 29 {
+		t.Fatal("detail missing")
+	}
+	if _, err := pool.Exec(ctx, `UPDATE dashboard_snapshots SET sampled_at=now()-interval '12 minutes'`); err != nil {
+		t.Fatal(err)
+	}
+	expired := &Server{Pool: pool}
+	expired.restoreDashboard(ctx)
+	if len(expired.cache.m) != 0 {
+		t.Fatal("restored stale dashboard")
+	}
+}
+
+func TestLateCategoryPageAndOlderExactHit(t *testing.T) {
+	s := &Server{Pool: testdb.New(t)}
+	_, err := s.Pool.Exec(t.Context(), `INSERT INTO resources(title,search_tsv,category,created_at)
+ SELECT CASE WHEN i=1 THEN 'Ubuntu' ELSE 'Ubuntu '||i END,to_tsvector('simple','Ubuntu'),'dataset',now()+i*interval '1 second' FROM generate_series(1,4010)i`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.list(t.Context(), Filter{Query: "Ubuntu", Language: "en"})
+	if err != nil || !got.Capped || len(got.Cards) != 24 || got.Cards[0].Title != "Ubuntu" {
+		t.Fatalf("exact hit lost: %v", err)
+	}
+	for _, sort := range []string{"language", "new"} {
+		got, err := s.list(t.Context(), Filter{Category: "dataset", BrowseCategory: true, Sort: sort, Language: "en", Page: 170, PerPage: 24})
+		if err != nil || got.Total != 4010 || got.Page != 168 || len(got.Cards) != 2 || got.Cards[0].Title != "Ubuntu 2" || got.Cards[1].Title != "Ubuntu" {
+			t.Fatalf("last page %s: %+v %v", sort, got, err)
+		}
+	}
+}

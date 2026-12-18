@@ -39,7 +39,11 @@ func (s *Server) distribution(locale string, pageLoad bool) *resourceDistributio
 		load = pageSnapshot[*resourceDistribution]
 	}
 	d := load(s, "resource-distribution", 3*time.Minute, func(ctx context.Context) (*resourceDistribution, error) {
-		return s.countLanguages(ctx, time.Now())
+		d, err := s.countLanguages(ctx, time.Now())
+		if err == nil && d != nil {
+			s.saveDashboard(ctx, "resource-distribution", d.AsOf, d)
+		}
+		return d, err
 	})
 	if d == nil {
 		return nil

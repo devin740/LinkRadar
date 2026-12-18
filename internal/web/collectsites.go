@@ -12,6 +12,7 @@ type CollectStats struct {
 
 func (s *Server) collectStats(ctx context.Context) CollectStats {
 	return cached(s, "collectsites", 2*time.Minute, func(ctx context.Context) (CollectStats, error) {
+		at := time.Now()
 		var st CollectStats
 		if err := s.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE kind NOT IN ('peer','federation_push','federation_pull')),
 			count(*) FILTER (WHERE kind='rss' AND id LIKE 'feed-%') FROM sources WHERE enabled`).Scan(&st.Sources, &st.Feeds); err != nil {
@@ -23,6 +24,7 @@ count(*) FILTER (WHERE discovered_from='seed') FROM sites WHERE resource_pages>0
 			return st, err
 		}
 		st.Total = st.Sources + sites
+		s.saveDashboard(ctx, "collectsites", at, st)
 		return st, nil
 	})
 }

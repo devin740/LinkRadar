@@ -141,6 +141,8 @@ type ItemFetch struct {
 type WebYield struct {
 	BrowserDeferred int  `json:"browser_deferred,omitempty"`
 	LanguageSites   int  `json:"language_sites"`
+	EnglishSites    int  `json:"english_reserved_sites,omitempty"`
+	EnglishClaims   int  `json:"english_claims,omitempty"`
 	LanguageClaims  int  `json:"language_claims"`
 	EligibleSites   int  `json:"eligible_sites"`
 	ReservedClaims  int  `json:"reserved_claims"`

@@ -258,11 +258,11 @@ func (c *Crawler) sitesForLanguage(ctx context.Context, budget int64, lang strin
         ORDER BY max(score) DESC,id DESC
     ), selected AS (
 		SELECT h.host,x.urls,h.score FROM candidates h CROSS JOIN LATERAL (
-			SELECT array_agg(url ORDER BY priority DESC,next_at) urls FROM (
+			SELECT array_agg(url ORDER BY (fetched_at IS NULL AND NOT is_home) DESC,priority DESC,next_at) urls FROM (
 				SELECT * FROM (
-					SELECT url,priority,next_at FROM crawl_frontier
+					SELECT url,priority,next_at,fetched_at,is_home FROM crawl_frontier
 					WHERE host=h.host AND site_id=h.id AND state='queued' AND next_at<=now() LIMIT 96
-				) sample ORDER BY priority DESC,next_at LIMIT $3
+				) sample ORDER BY (fetched_at IS NULL AND NOT is_home) DESC,priority DESC,next_at LIMIT $3
 			) best
 		) x WHERE x.urls IS NOT NULL ORDER BY h.score DESC,h.id LIMIT 96
 	)

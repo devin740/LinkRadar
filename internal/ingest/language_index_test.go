@@ -113,3 +113,16 @@ func TestUpgradeOldDumpLanguage(t *testing.T) {
 		t.Fatal(n, err)
 	}
 }
+
+func TestCatalogEditionEvidence(t *testing.T) {
+	for title, want := range map[string]string{
+		"Example (japonais/Macintosh)": "ja", "Example (anglais/Macintosh)": "en", "An example (coréen/Windows)": "ko",
+		"Romaji [English] [Digital].cbz": "en", "Film [English] [sub:fr] WEB-DL.mkv": "",
+		"Another long collection [Digital].zip": "", "Film [audio:ja] [English] WEB-DL.mkv": "ja",
+		"Українська історія": "uk", "Беларуская мова ў школе": "be",
+	} {
+		if got := strings.Join(languageCodes(title, Meta{TitleLanguage: "ht"}), ","); got != want {
+			t.Errorf("%s => %s want %s", title, got, want)
+		}
+	}
+}

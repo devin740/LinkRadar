@@ -141,14 +141,14 @@ type runStats struct {
 }
 
 type item struct {
-	URL                   string
-	Host                  string
-	SiteID                int64
-	Depth                 int
-	Priority              int
-	IsHome                bool
-	Attempts              int
-	Productive, Localized bool
+	URL                                string
+	Host                               string
+	SiteID                             int64
+	Depth                              int
+	Priority                           int
+	IsHome                             bool
+	Attempts                           int
+	Productive, Localized, EnglishTurn bool
 }
 
 type siteInfo struct {
@@ -211,13 +211,18 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _
 	c.productive = siteRotation{batches: batches}
 	languageCtx, stopLanguage := context.WithTimeout(ctx, 4*time.Second)
 	localized, languageErr := c.languageSites(languageCtx, budget)
+	stopLanguage()
 	c.english = siteRotation{}
-	if c.Cfg.PreferredLanguage != "en" && languageErr == nil {
+	var englishErr error
+	if c.Cfg.PreferredLanguage != "en" {
+		// A costly or sparse preferred language must not exhaust the English
+		// reservation. Both lookups are bounded and keep independent results.
+		enCtx, stopEnglish := context.WithTimeout(ctx, 4*time.Second)
 		var en []siteBatch
-		en, languageErr = c.sitesForLanguage(languageCtx, budget/3, "en")
+		en, englishErr = c.sitesForLanguage(enCtx, budget/3, "en")
+		stopEnglish()
 		c.english = siteRotation{batches: en}
 	}
-	stopLanguage()
 	c.localized = siteRotation{batches: localized}
 	// Both rotations share the slice, so a claimed URL disappears from both.
 	n := 0
@@ -226,7 +231,7 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _
 	}
 	c.proven = siteRotation{batches: localized[:n]}
 	c.rankingUnavailable = scheduleErr != nil || languageErr != nil
-	evidence := &sources.WebYield{EligibleSites: len(batches), LanguageSites: len(localized), LoadFailed: c.rankingUnavailable}
+	evidence := &sources.WebYield{EligibleSites: len(batches), LanguageSites: len(localized), EnglishSites: len(c.english.batches), LoadFailed: c.rankingUnavailable || englishErr != nil}
 	interval := env.Source.RequestInterval()
 	if interval < time.Second {
 		interval = time.Second
@@ -259,6 +264,9 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _
 				if ok {
 					if it.Localized {
 						evidence.LanguageClaims++
+						if it.EnglishTurn {
+							evidence.EnglishClaims++
+						}
 					}
 					if it.Productive {
 						evidence.ReservedClaims++

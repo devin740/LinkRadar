@@ -113,7 +113,7 @@ func TestEnglishReservationWithOtherPreference(t *testing.T) {
 		t.Fatal(err)
 	}
 	it, ok, err := c.claim(ctx, 6)
-	if err != nil || !ok || it.Host != "global.test" || !it.Localized {
+	if err != nil || !ok || it.Host != "global.test" || !it.Localized || !it.EnglishTurn {
 		t.Fatal(it, ok, err)
 	}
 }
@@ -143,5 +143,28 @@ func TestColdRankingAndBrowserContention(t *testing.T) {
 	if err := c.Pool.QueryRow(ctx, `SELECT state='queued' AND attempts=0 AND lease_until IS NULL
 		AND next_at>now() AND etag='' AND last_modified='' FROM crawl_frontier WHERE url=$1`, home.URL).Scan(&deferred); err != nil || !deferred || c.queueSize.Load() != 1 || len(c.blocked) != 0 {
 		t.Fatal(deferred, err)
+	}
+}
+
+func TestEnglishRetryAndFreshDetail(t *testing.T) {
+	c := &Crawler{Pool: testdb.New(t), Cfg: Config{PreferredLanguage: "ja", NoBuiltinSeeds: true}}
+	ctx := t.Context()
+	_, err := c.Pool.Exec(ctx, `INSERT INTO sites(host,url,status,lang) VALUES ('fresh.test','https://fresh.test/','ok','en');
+ INSERT INTO crawl_frontier(url,host,site_id,priority,fetched_at)
+ SELECT url||'known',host,id,100,now() FROM sites WHERE host='fresh.test';
+ INSERT INTO crawl_frontier(url,host,site_id,priority)
+ SELECT url||'fresh',host,id,10 FROM sites WHERE host='fresh.test';
+ INSERT INTO crawl_frontier(url,host,priority) VALUES ('https://fallback.test/','fallback.test',101)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bs, err := c.sitesForLanguage(ctx, 12, "en")
+	if err != nil || len(bs) != 1 {
+		t.Fatal(err, bs)
+	}
+	c.english.batches = append([]siteBatch{{host: "expired.test", urls: []string{"https://expired.test/old"}}}, bs...)
+	it, ok, err := c.claim(ctx, 6)
+	if err != nil || !ok || it.URL != "https://fresh.test/fresh" || !it.EnglishTurn {
+		t.Fatal(it, err)
 	}
 }

@@ -198,13 +198,26 @@ func (s *Server) overview(ctx context.Context, paused bool) (*metrics.Overview, 
 }
 func (s *Server) loadOverview(paused, wait bool) *metrics.Overview {
 	return loadCached(s, "overview:"+strconv.FormatBool(paused), time.Minute, wait, func(ctx context.Context) (*metrics.Overview, error) {
-		return s.Metrics.Overview(ctx, paused)
+		o, err := s.Metrics.Overview(ctx, paused)
+		if err == nil && o != nil {
+			s.saveDashboard(ctx, "overview:"+strconv.FormatBool(paused), o.GeneratedAt, o)
+		}
+		return o, err
 	})
 
 }
 
 func (s *Server) detail(ctx context.Context) *metrics.Detail {
-	return cached(s, "detail", 20*time.Second, func(ctx context.Context) (*metrics.Detail, error) { return s.Metrics.Detail(ctx), nil })
+	return cached(s, "detail", 20*time.Second, func(ctx context.Context) (*metrics.Detail, error) {
+		d := s.Metrics.Detail(ctx)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if d != nil {
+			s.saveDashboard(ctx, "detail", d.GeneratedAt, d)
+		}
+		return d, nil
+	})
 }
 
 // warm loads the data every page needs, so the first visitors after a start do not wait.

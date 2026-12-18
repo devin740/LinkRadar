@@ -74,6 +74,14 @@ var audioPrefix = regexp.MustCompile(`(?i)\b(?:audio|dubbed|dub|voice)[. :-]+(en
 var audioNames = map[string]string{
 	"english": "en", "chinese": "zh", "japanese": "ja", "korean": "ko", "french": "fr", "russian": "ru", "german": "de", "spanish": "es", "italian": "it", "portuguese": "pt", "thai": "th", "eng": "en", "jpn": "ja", "kor": "ko", "rus": "ru", "fra": "fr", "fre": "fr", "deu": "de", "ger": "de", "esp": "es", "spa": "es", "ita": "it", "por": "pt", "tha": "th", "zho": "zh", "chi": "zh", "chs": "zh", "cht": "zh"}
 
+// A localized product listing can specify a different edition than the
+// language of its catalog, e.g. "(japonais/Macintosh)" on a French page.
+var platformEdition = regexp.MustCompile(`(?i)\((anglais|français|allemand|japonais|espagnol|italien|portugais|russe|chinois|coréen)/(?:macintosh|windows|dos|amiga|linux)\)\s*$`)
+var catalogLanguages = map[string]string{"anglais": "en", "français": "fr", "allemand": "de", "japonais": "ja", "espagnol": "es", "italien": "it", "portugais": "pt", "russe": "ru", "chinois": "zh", "coréen": "ko"}
+var textPayload = regexp.MustCompile(`(?i)\.(?:cbz|cbr|epub|pdf|mobi|azw3|fb2|djvu)(?:\.(?:zip|rar|torrent))?$`)
+var translation = regexp.MustCompile(`(?i)\[(english|chinese|japanese|korean|french|german|spanish|italian|russian|portuguese|thai)\]`)
+var sceneMetadata = regexp.MustCompile(`(?i)\[(?:digital|scanlation|raw|translated)\]|(?:^|[ ._-])(?:web-?dl|bluray|bdrip|remux|x26[45]|hevc)(?:$|[ ._-])`)
+
 // Retrieval evidence only. Never infer a file's language from the page,
 // download platform, user's locale, or the presence of translated subtitles.
 func languageCodes(title string, m Meta) []string {
@@ -115,6 +123,15 @@ func languageCodes(title string, m Meta) []string {
 		}
 	}
 	audio(title)
+	if len(out) == 0 {
+		if platform := platformEdition.FindStringSubmatch(title); platform != nil {
+			add(catalogLanguages[strings.ToLower(platform[1])])
+		} else if textPayload.MatchString(title) || strings.HasSuffix(strings.ToLower(title), "[digital].zip") {
+			for _, m := range translation.FindAllStringSubmatch(title, 8) {
+				add(audioNames[strings.ToLower(m[1])])
+			}
+		}
+	}
 	// Consider only actual media basenames. Subtitle files, directory
 	// names, translated descriptions and page locale are not audio.
 	if m.Upstream == "native-dht" {
@@ -164,8 +181,26 @@ func languageCodes(title string, m Meta) []string {
 		if han > 0 && kana == 0 && hangul == 0 && (han >= 5 || (han >= 2 && zhClues.MatchString(title))) {
 			add("zh")
 		}
+		if len(out) == 0 && sceneMetadata.MatchString(title) {
+			// A detector trained on prose misreads long strings of release
+			// groups and codecs. Keep explicit audio and script evidence above.
+			if latin >= 9 {
+				add(ShortTitleLanguage(title))
+			}
+			if cyrillic == 0 {
+				return out
+			}
+		}
 		if len(out) == 0 {
-			add(m.TitleLanguage)
+			if cyrillic >= 4 && strings.ContainsAny(title, "їЇєЄґҐ") {
+				add("uk")
+			}
+			if cyrillic >= 4 && strings.ContainsAny(title, "ўЎ") {
+				add("be")
+			}
+			if len(out) == 0 {
+				add(m.TitleLanguage)
+			}
 			if len(out) == 0 {
 				add(textsearch.ProseLanguage(title))
 			}

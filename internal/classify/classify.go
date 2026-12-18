@@ -285,7 +285,7 @@ func (e *Engine) Classify(in Input) Result {
 	}
 	// Cloud shares often have only a display name. A real payload list wins
 	// over a misleading label and is never counted twice.
-	if !e.site && len(in.Files) == 0 {
+	if !e.site && len(in.Files) == 0 && in.Profile == nil {
 		name := strings.TrimSuffix(strings.TrimSpace(title), ".torrent")
 		if ext(name) != "" {
 			files = analyzeFiles([]File{{Path: name}}, false)
@@ -352,7 +352,9 @@ func (e *Engine) Classify(in Input) Result {
 	}
 	ev = append(ev, languageScores(e.site, title, scores)...)
 	if !e.site {
-		ev = append(ev, featureScores(in, scores)...)
+		structural := in
+		structural.Title = title
+		ev = append(ev, featureScores(structural, scores)...)
 		for _, v := range files.evidence() {
 			// A container describes the medium, not the subject of a lesson or audiobook.
 			if (v.Category == "music" || v.Category == "video") && (scores["course"] >= Threshold || scores["audiobook"] >= Threshold) {

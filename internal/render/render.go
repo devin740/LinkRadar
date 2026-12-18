@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 
@@ -29,7 +28,6 @@ import (
 type Renderer struct {
 	URL   string // DevTools endpoint, e.g. http://browser:9222
 	slots chan struct{}
-	once  sync.Once
 }
 
 // New returns nil when url is empty (rendering disabled).
@@ -68,7 +66,10 @@ func (r *Renderer) Render(ctx context.Context, pageURL string, timeout time.Dura
 	}
 	actx, cancelA := chromedp.NewRemoteAllocator(ctx, endpoint)
 	defer cancelA()
-	tctx, cancelT := chromedp.NewContext(actx)
+	// The remote allocator opens a dedicated DevTools connection per job.
+	// Dispose its isolated browser context on disconnect, even if a timeout
+	// interrupts target.CloseTarget. This also reclaims popup tabs and workers.
+	tctx, cancelT := chromedp.NewContext(actx, chromedp.WithNewBrowserContext())
 	defer cancelT()
 	tctx, cancel := context.WithTimeout(tctx, timeout)
 	defer cancel()

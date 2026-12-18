@@ -544,6 +544,7 @@ func (s *Server) Handler() http.Handler {
 		w.WriteHeader(404)
 		s.render(w, r, "error", "页面不存在", map[string]string{"Message": "页面不存在"})
 	})
+	s.restoreDashboard(context.Background())
 	go s.warm()
 	return s.middleware(gzipText(mux))
 }

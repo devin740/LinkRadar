@@ -2,6 +2,7 @@ package render
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -71,5 +72,47 @@ func TestBusyBrowserDoesNotBlockCrawler(t *testing.T) {
 	defer cancel()
 	if _, _, err := r.Render(ctx, "https://page.invalid", time.Second); err != ErrBusy {
 		t.Fatalf("full browser should defer immediately: %v", err)
+	}
+}
+
+func TestRemoteDeadlineReleasesTargets(t *testing.T) {
+	endpoint := os.Getenv("LR_TEST_BROWSER")
+	if endpoint == "" {
+		t.Skip("requires disposable headless Chrome")
+	}
+	count := func() int {
+		resp, err := http.Get(endpoint + "/json/list")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var tabs []struct{ Type string }
+		if err = json.NewDecoder(resp.Body).Decode(&tabs); err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, tab := range tabs {
+			if tab.Type == "page" {
+				n++
+			}
+		}
+		return n
+	}
+	initial := count()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "<body aria-busy=true>waiting</body>") }))
+	defer srv.Close()
+	renderer := New(endpoint, 1)
+	for range 4 {
+		_, _, err := renderer.Render(t.Context(), srv.URL, 600*time.Millisecond)
+		if err == nil || !strings.Contains(err.Error(), "deadline exceeded") {
+			t.Fatalf("expected deadline, got %v", err)
+		}
+	}
+	until := time.Now().Add(4 * time.Second)
+	for count() > initial && time.Now().Before(until) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if got := count(); got > initial {
+		t.Fatalf("page targets %d -> %d", initial, got)
 	}
 }
