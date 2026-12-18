@@ -33,8 +33,12 @@ type resourceDistribution struct {
 	DayStarts   [30]time.Time    `json:"day_starts"`
 }
 
-func (s *Server) distribution(locale string) *resourceDistribution {
-	d := cachedSnapshot(s, "resource-distribution", 3*time.Minute, func(ctx context.Context) (*resourceDistribution, error) {
+func (s *Server) distribution(locale string, pageLoad bool) *resourceDistribution {
+	load := cachedSnapshot[*resourceDistribution]
+	if pageLoad {
+		load = pageSnapshot[*resourceDistribution]
+	}
+	d := load(s, "resource-distribution", 3*time.Minute, func(ctx context.Context) (*resourceDistribution, error) {
 		return s.countLanguages(ctx, time.Now())
 	})
 	if d == nil {

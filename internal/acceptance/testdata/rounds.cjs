@@ -39,6 +39,14 @@ const base = process.argv[2];
  assert.equal(await guide.count(),0);
  await page.context().addCookies([{url:base,name:"lr-view-list",value:"list"}]);
  await page.setViewportSize({width:393,height:852});
+ const nav=page.locator("[data-nav-toggle]");
+ await nav.click();
+ await page.keyboard.press("Escape");
+ assert.equal(await nav.getAttribute("aria-expanded"),"false");
+ await nav.click();
+ await page.evaluate(()=>document.body.click());
+ assert.equal(await nav.getAttribute("aria-expanded"),"false");
+ assert.ok(await page.locator(".search-scope").evaluate(n=>n.clientWidth>140));
  await page.fill("#bq","LR-Fixture");
  const removed='.hot, .index-actions, #lr-content, .search-hint, .ls-meta';
  assert.equal(await page.locator(removed).count(),0);
@@ -51,6 +59,7 @@ const base = process.argv[2];
  assert.equal(await toggle.isVisible(),true);
  assert.equal(await titleClamp(),"1");
  assert.equal(await page.locator(removed).count(),0);
+ await page.evaluate(()=>{location.hash="results"});
  await page.focus("#sq");
  // Host throttling can let X render before Y even reaches its HTTP handler.
  // Wait for receipt of Y before releasing it, independently of the first render.

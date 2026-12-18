@@ -48,3 +48,48 @@ func TestColdLoadRetriesBeforeServingAnotherEmptyOverview(t *testing.T) {
 		t.Fatal("cold failure cached")
 	}
 }
+
+func TestPageDoesNotBlockOnExpiredLanguageSnapshot(t *testing.T) {
+	s := &Server{}
+	var calls atomic.Int32
+	finish := make(chan struct{})
+	started := make(chan struct{})
+	load := func(ctx context.Context) (int32, error) {
+		n := calls.Add(1)
+		if n == 2 {
+			close(started)
+			select {
+			case <-finish:
+			case <-ctx.Done():
+				return 0, ctx.Err()
+			}
+		}
+		return n, nil
+	}
+	if pageSnapshot(s, "lang", time.Minute, load) != 1 {
+		t.Fatal("missing first generation")
+	}
+	s.cache.m["lang"].at = time.Now().Add(-time.Hour)
+	old := make(chan int32, 1)
+	go func() { old <- pageSnapshot(s, "lang", time.Minute, load) }()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("refresh not started")
+	}
+	select {
+	case v := <-old:
+		if v != 1 {
+			t.Fatal(v)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("page waited for refresh")
+	}
+	if pageSnapshot(s, "lang", time.Minute, load) != 1 {
+		t.Fatal("lost generation during refresh")
+	}
+	close(finish)
+	if cachedSnapshot(s, "lang", time.Minute, load) != 2 || calls.Load() != 2 {
+		t.Fatal("inconsistent refreshed generation")
+	}
+}

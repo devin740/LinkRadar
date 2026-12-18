@@ -62,7 +62,10 @@ func (c *Collector) recentFrontier(ctx context.Context) *frontierTotals {
 	if last != nil && last.frontier != nil && time.Since(at) < time.Minute {
 		return last.frontier
 	}
-	f, _ := c.frontier(ctx)
+	f, err := c.frontier(ctx)
+	if err != nil {
+		return &frontierTotals{}
+	}
 	return f
 }
 
@@ -120,11 +123,11 @@ func (c *Collector) Detail(ctx context.Context) *Detail {
 	}
 	_ = p.QueryRow(ctx, `SELECT coalesce(sum((stats->>'new_links')::bigint),0)
         FROM crawl_runs WHERE source_id='native-dht' AND started_at > now() - interval '24 hours'`).Scan(&d.DHTLinks24h)
-	if rows, err := p.Query(ctx, `SELECT date_trunc('day', created_at),
+	if rows, err := p.Query(ctx, `SELECT date_trunc('day', created_at, 'Asia/Shanghai'),
 		count(*) FILTER (WHERE origin_source NOT LIKE 'web:%' AND origin_source NOT LIKE 'search-%' AND origin_source NOT IN ('import','dht','native-dht')),
 		count(*) FILTER (WHERE origin_source LIKE 'web:%'), count(*) FILTER (WHERE origin_source LIKE 'search-%'),
 		count(*) FILTER (WHERE origin_source IN ('import','dht','native-dht'))
-		FROM resources WHERE created_at > now() - interval '14 days' GROUP BY 1 ORDER BY 1 DESC`); err == nil {
+		FROM resources WHERE status='published' AND created_at >= $1 GROUP BY 1 ORDER BY 1 DESC`, dashboardDay(d.GeneratedAt).AddDate(0, 0, -13)); err == nil {
 		for rows.Next() {
 			var o OriginDay
 			if rows.Scan(&o.Day, &o.Site, &o.Web, &o.Search, &o.Other) == nil {

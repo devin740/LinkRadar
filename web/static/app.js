@@ -127,13 +127,15 @@
   });
 
   // ---------- instant navigation: fetch a page while the pointer rests on its link ----------
-  var prefetched = {};
+  var prefetched = new Set();
   function prefetch(a) {
     if (!a || a.origin !== location.origin || a.target || a.hasAttribute("download")) return;
     if (/^\/(search|admin|lang|api|internal|feed\.xml)/.test(a.pathname)) return;
     var u = a.href.split("#")[0];
-    if (prefetched[u] || u === location.href.split("#")[0]) return;
-    prefetched[u] = 1;
+    if (prefetched.has(u) || u === location.href.split("#")[0]) return;
+    var network = navigator.connection;
+    if (document.hidden || prefetched.size >= 6 || (network && (network.saveData || /2g$/.test(network.effectiveType)))) return;
+    prefetched.add(u);
     var l = document.createElement("link");
     l.rel = "prefetch"; l.href = u; l.as = "document";
     document.head.appendChild(l);
@@ -148,10 +150,7 @@
     var a = e.target.closest && e.target.closest("a[href]");
     if (a) clearTimeout(a._lrPrefetch);
   }, { passive: true });
-  document.addEventListener("touchstart", function (e) {
-    var a = e.target.closest && e.target.closest("a[href]");
-    if (a) prefetch(a);
-  }, { passive: true });
+
 
 
   // ---------- live console: what the collector is doing right now ----------
@@ -257,12 +256,25 @@
 
   // ---------- mobile nav ----------
   $$("[data-nav-toggle]").forEach(function (b) {
+    var nav = document.getElementById(b.getAttribute("aria-controls"));
+    if (!nav) return;
+    function setOpen(open) {
+      nav.classList.toggle("open", open);
+      b.setAttribute("aria-expanded", String(open));
+    }
     b.addEventListener("click", function () {
-      var nav = document.getElementById(b.getAttribute("aria-controls"));
-      if (!nav) return;
-      var open = nav.classList.toggle("open");
-      b.setAttribute("aria-expanded", open ? "true" : "false");
+      setOpen(!nav.classList.contains("open"));
     });
+    document.addEventListener("click", function (e) {
+      if (!nav.contains(e.target) && !b.contains(e.target)) setOpen(false);
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && nav.classList.contains("open")) {
+        setOpen(false);
+        b.focus({preventScroll:true});
+      }
+    });
+    window.matchMedia("(max-width: 1220px)").addEventListener("change", function () { setOpen(false); });
   });
 
   // ---------- copy ----------
@@ -271,16 +283,29 @@
     if (!b) return;
     var text = b.getAttribute("data-copy");
     var done = function () { toast(T("已复制到剪贴板")); };
+    function manual() {
+      if (fallback(text)) done();
+      else window.prompt(T("无法自动复制，请手动复制"), text);
+    }
     if (navigator.clipboard && window.isSecureContext) {
-      navigator.clipboard.writeText(text).then(done, function () { fallback(text); done(); });
-    } else { fallback(text); done(); }
+      navigator.clipboard.writeText(text).then(done, manual);
+    } else manual();
   });
   function fallback(text) {
     var ta = document.createElement("textarea");
     ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
-    document.body.appendChild(ta); ta.select();
-    try { document.execCommand("copy"); } catch (_) {}
-    document.body.removeChild(ta);
+    var previous = document.activeElement;
+    document.body.appendChild(ta);
+    try {
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      return document.execCommand("copy");
+    } catch (_) {
+      return false;
+    } finally {
+      ta.remove();
+      if (previous) previous.focus({preventScroll:true});
+    }
   }
 
   // ---------- confirm & select-all ----------
@@ -321,7 +346,10 @@
   // ---------- public live status strip ----------
   var strip = $("[data-live-status]");
   if (strip) {
+    var stripBusy = false;
     var refreshStrip = function () {
+      if (document.hidden || stripBusy) return;
+      stripBusy = true;
       fetch("/api/status", { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
         if (!d) return;
         var set = function (k, v) {
@@ -344,10 +372,11 @@
           set("workers", T("Worker %d 个在线", d.workers_alive));
           $("[data-paused]", overall).hidden = !d.paused;
         }
-        set("new_24h", d.new_24h);
-      }).catch(function () {});
+        if (!document.getElementById("breakdown")) set("new_24h", d.new_24h);
+      }).catch(function () {}).finally(function () { stripBusy = false; });
     };
-    setInterval(function () { if (!document.hidden) refreshStrip(); }, 30000);
+    setInterval(refreshStrip, 30000);
+    document.addEventListener("visibilitychange", refreshStrip);
   }
 
   // ---------- admin dashboard auto refresh (re-renders the page body) ----------
@@ -383,7 +412,7 @@
     stopRound();
   });
   var root = $("#round"), input = $("#sq"), epoch = 0, request, timer, failures = 0;
-  var address = location.href, changed = false, replayed = false;
+  var address = location.href.split("#")[0], changed = false, replayed = false;
   function stopRound() {
     epoch++;
     clearTimeout(timer);
@@ -408,7 +437,7 @@
   }
   function syncRound() {
     stopRound();
-    if (document.hidden || busy || location.href !== address) return;
+    if (document.hidden || busy || location.href.split("#")[0] !== address) return;
     var id = epoch, controller = request = new AbortController(), delay = 0;
     var limit = setTimeout(function () { controller.abort(); }, 9000);
     fetch(address, {headers: {"X-LR-Partial": "1"}, cache: "no-store", signal: controller.signal})
@@ -424,7 +453,7 @@
         if (!response.ok) throw Error();
         return response.text();
       }).then(function (html) {
-        if (epoch !== id || document.hidden || location.href !== address) return;
+        if (epoch !== id || document.hidden || location.href.split("#")[0] !== address) return;
         var node = new DOMParser().parseFromString(html || "", "text/html").querySelector("#round");
         if (!node || node.dataset.task !== root.dataset.task ||
             !/^(online|hybrid|offline)$/.test(node.dataset.scope) ||
@@ -445,7 +474,7 @@
           if (!changed) timer = setTimeout(syncRound, 3000);
         } else if (/^(running|queued)$/.test(node.dataset.status)) timer = setTimeout(syncRound, 900);
       }).catch(function () {
-        if (epoch !== id || document.hidden || location.href !== address) return;
+        if (epoch !== id || document.hidden || location.href.split("#")[0] !== address) return;
         showError("结果刷新失败，请刷新结果", false);
         if (++failures <= 4) timer = setTimeout(syncRound, delay || 1000 * Math.pow(2, failures));
       }).finally(function () { clearTimeout(limit); });
@@ -523,11 +552,16 @@
   // breakdown on the same snapshot, including when a suspended tab resumes.
   var stamp = root.querySelector(".panel-head time");
   if (!stamp) return;
+  function alignStrip() {
+    var count = document.querySelector('[data-live="new_24h"]');
+    if (count) count.textContent = root.querySelector("tbody tr").cells[3].textContent;
+  }
+  alignStrip();
   var fetching = false;
   function refreshDistribution() {
     if (document.hidden || fetching || Date.now() - Date.parse(stamp.dateTime) < 180000) return;
     fetching = true;
-    fetch("/api/status?breakdown=1", {credentials:"same-origin", cache:"no-store"})
+    fetch("/api/status?breakdown=1", {credentials:"same-origin", cache:"no-store", headers:{"X-LR-Partial":"1"}})
       .then(function (r) { if (r.ok) return r.json(); })
       .then(function (data) {
         var d = data && data.breakdown;
@@ -549,7 +583,13 @@
             options.appendChild(opt);
           }
         });
+        if (data.summary_html) {
+          var cards = document.querySelector("[data-status-summary]");
+          var next = new DOMParser().parseFromString(data.summary_html, "text/html").querySelector("[data-status-summary]");
+          if (cards && next) cards.replaceWith(next);
+        }
         body.replaceChildren(rows);
+        alignStrip();
         select.replaceChildren(options);
         select.value = code;
         if (select.selectedIndex < 0) select.selectedIndex = 0;

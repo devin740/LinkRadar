@@ -46,6 +46,24 @@ func cachedSnapshot[T any](s *Server, key string, ttl time.Duration, f func(cont
 	return cachedValue(s, key, ttl, true, true, f)
 }
 
+// A page may use the last successful snapshot while the JSON endpoint
+// waits for the new one. Both use the same entry, including during refresh.
+func pageSnapshot[T any](s *Server, key string, ttl time.Duration, f func(context.Context) (T, error)) T {
+	c := &s.cache
+	c.mu.Lock()
+	e := c.m[key]
+	if e != nil {
+		if previous, ok := e.v.(T); ok {
+			c.mu.Unlock()
+			// Trigger a refresh only when expired. Do not wait for the scan.
+			cachedValue(s, key, ttl, false, true, f)
+			return previous
+		}
+	}
+	c.mu.Unlock()
+	return cachedSnapshot(s, key, ttl, f)
+}
+
 func cachedValue[T any](s *Server, key string, ttl time.Duration, wait, waitRefresh bool, f func(context.Context) (T, error)) T {
 	var zero T
 	c := &s.cache
@@ -188,9 +206,15 @@ func (s *Server) detail(ctx context.Context) *metrics.Detail {
 // warm loads the data every page needs, so the first visitors after a start do not wait.
 func (s *Server) warm() {
 	ctx := context.Background()
-	_, _ = s.overview(ctx, s.st(ctx).CollectionPaused)
+	st := s.st(ctx)
+	o, _ := s.overview(ctx, st.CollectionPaused)
 	_, _ = s.categoryCounts(ctx)
 	_ = s.menu(ctx)
+	// Avoid caching an empty library during first-time setup and import.
+	if st.PublicStatus && o != nil && o.Resources > 0 {
+		s.distribution("en", false)
+		s.detail(ctx)
+	}
 }
 
 // seedCounts groups the current starting URLs by their best language hint.
@@ -227,4 +251,20 @@ func (s *Server) facetGroups(ctx context.Context, section string, slugs []string
 	return cached(s, "fg:"+lang+":"+section+":"+strings.Join(slugs, ","), 2*time.Minute, func(ctx context.Context) ([]FacetGroup, error) {
 		return s.facetGroupsDB(ctx, section, slugs, lang), nil
 	})
+}
+
+// Read the latest completion through crawl_runs_finished_idx independently
+// of the expensive overview. Do not move the clock backwards on cache hits.
+func (s *Server) latestRun(fallback *time.Time) *time.Time {
+	run := cached(s, "last-completed-run", 10*time.Second, func(ctx context.Context) (*time.Time, error) {
+		ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		defer cancel()
+		var t *time.Time
+		err := s.Pool.QueryRow(ctx, `SELECT max(finished_at) FROM crawl_runs WHERE finished_at IS NOT NULL`).Scan(&t)
+		return t, err
+	})
+	if run != nil && (fallback == nil || run.After(*fallback)) {
+		return run
+	}
+	return fallback
 }

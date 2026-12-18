@@ -339,7 +339,7 @@ func (s *Server) statusStrip(ctx context.Context) *StatusStrip {
 	if o == nil {
 		return nil
 	}
-	return &StatusStrip{Level: o.Level, Text: o.LevelText, LastRun: o.LastRun, New24h: o.New24h, Resources: o.Resources, SourcesOK: o.SourcesOK, Sources: o.SourcesTotal,
+	return &StatusStrip{Level: o.Level, Text: o.LevelText, LastRun: s.latestRun(o.LastRun), New24h: o.New24h, Resources: o.Resources, SourcesOK: o.SourcesOK, Sources: o.SourcesTotal,
 		Collect: s.collectStats(ctx).Total}
 }
 
@@ -370,7 +370,7 @@ type page struct {
 }
 
 // jsStrings are the texts app.js displays (translated per page into page.JS).
-var jsStrings = []string{"保存失败，请刷新后重试", "已切换到深色主题", "已切换到浅色主题", "已复制到剪贴板", "刚刚", "%d 分钟前", "%d 小时前", "数据更新于",
+var jsStrings = []string{"保存失败，请刷新后重试", "已切换到深色主题", "已切换到浅色主题", "已复制到剪贴板", "无法自动复制，请手动复制", "刚刚", "%d 分钟前", "%d 小时前", "数据更新于",
 	"结果刷新失败，请刷新结果", "该搜索已失效，请重新搜索",
 	"%d/%d 个来源正常", "Worker %d 个在线", "可用", "正在工作",
 	"合并 %d 个资源", "新增链接 %d 条", "已用 %d 秒"}

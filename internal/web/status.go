@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"encoding/xml"
 	"fmt"
 	"github.com/devin740/LinkRadar/internal/i18n"
@@ -41,8 +42,9 @@ func (s *Server) handleStatusPage(w http.ResponseWriter, r *http.Request) {
 	// On a cold server, let the essential overview finish before scanning
 	// the library for languages. Overlap the latter with the detail panels.
 	series := make(chan *resourceDistribution, 1)
-	go func() { series <- s.distribution(lang) }()
+	go func() { series <- s.distribution(lang, true) }()
 	oc := *o
+	oc.LastRun = s.latestRun(o.LastRun)
 	oc.Sources = publicSources(o.Sources)
 	oc.SiteSources = nil
 	for _, site := range o.SiteSources {
@@ -57,11 +59,7 @@ func (s *Server) handleStatusPage(w http.ResponseWriter, r *http.Request) {
 	if breakdown != nil {
 		// The overview is refreshed more often. Use one timestamp for all
 		// resource totals, the delta and the calendar sparkline on this page.
-		oc.Resources, oc.New24h, oc.NewPrev24h = breakdown.All.Total, breakdown.All.Day, breakdown.PreviousDay
-		oc.Daily30 = make([]int, len(breakdown.All.Days))
-		for i, n := range breakdown.All.Days {
-			oc.Daily30[len(oc.Daily30)-1-i] = n
-		}
+		applyDistribution(&oc, breakdown)
 		seedCount = breakdown.All.Seeds
 	} else {
 		for _, n := range s.seedCounts() {
@@ -75,6 +73,14 @@ func (s *Server) handleStatusPage(w http.ResponseWriter, r *http.Request) {
 		Collect      CollectStats
 		Distribution *resourceDistribution
 	}{&oc, activity, seedCount, collect, breakdown})
+}
+
+func applyDistribution(oc *metrics.Overview, breakdown *resourceDistribution) {
+	oc.Resources, oc.New24h, oc.NewPrev24h = breakdown.All.Total, breakdown.All.Day, breakdown.PreviousDay
+	oc.Daily30 = make([]int, len(breakdown.All.Days))
+	for i, n := range breakdown.All.Days {
+		oc.Daily30[len(oc.Daily30)-1-i] = n
+	}
 }
 
 // handleStatusAPI is the public JSON status (no error texts, no internals).
@@ -105,23 +111,34 @@ func (s *Server) handleStatusAPI(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	last := s.latestRun(o.LastRun)
 	body := map[string]any{
 		"generated_at": o.GeneratedAt, "level": o.Level, "level_text": i18n.T(lang, o.LevelText), "paused": o.Paused,
 		"resources": o.Resources, "links": o.Links, "new_24h": o.New24h, "updated_24h": o.Updated24h,
-		"last_run": o.LastRun, "last_run_ago": func() string {
-			if o.LastRun == nil {
+		"last_run": last, "last_run_ago": func() string {
+			if last == nil {
 				return "—"
 			}
-			return agoIn(lang, *o.LastRun)
+			return agoIn(lang, *last)
 		}(), "sources_ok": o.SourcesOK, "sources_enabled": o.SourcesTotal,
 		"discovered_sites": o.DiscoveredSites, "pending_sites": o.PendingSites, "web_sites": o.WebSites, "resource_sites": o.ResourceSites,
 		"crawl_queue": o.CrawlQueue, "pages_day": o.PagesDay, "pages_hour": o.PagesHour,
 		"workers_alive": o.WorkersAlive, "sources": srcs, "hourly": o.Hourly,
 	}
 	if r.URL.Query().Get("breakdown") == "1" {
-		if d := s.distribution(lang); d != nil {
+		if d := s.distribution(lang, false); d != nil {
 			body["breakdown"] = d
 			body["resources"], body["new_24h"] = d.All.Total, d.All.Day
+			// Refresh all four cards and their chart with the same generation as
+			// the language totals. The normal API remains JSON data only.
+			if r.Header.Get("X-LR-Partial") == "1" {
+				summary := *o
+				applyDistribution(&summary, d)
+				var buf bytes.Buffer
+				if err := s.pages[lang]["status"].ExecuteTemplate(&buf, "status-summary", &summary); err == nil {
+					body["summary_html"] = buf.String()
+				}
+			}
 		}
 	}
 	writeJSON(w, 200, body)

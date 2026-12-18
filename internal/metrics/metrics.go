@@ -114,30 +114,36 @@ var checkNames = map[string]string{"unchecked": "未检查", "valid": "有效", 
 var levelText = map[string]string{Good: "正常", Warning: "部分降级", Serious: "异常", Critical: "停止", Idle: "未启用"}
 
 type Collector struct {
-	detail detailCache
-	pool   *pgxpool.Pool
-	mu     sync.Mutex
-	last   *Overview
-	at     time.Time
+	detail  detailCache
+	pool    *pgxpool.Pool
+	refresh sync.Mutex
+	mu      sync.Mutex
+	last    *Overview
+	at      time.Time
 }
 
 func New(pool *pgxpool.Pool) *Collector { return &Collector{pool: pool} }
 
 // Overview returns cached data (at most 10 s old).
 func (c *Collector) Overview(ctx context.Context, paused bool) (*Overview, error) {
+	// Detail readers can reuse a published snapshot while a slow scan runs.
+	c.refresh.Lock()
+	defer c.refresh.Unlock()
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.last != nil && time.Since(c.at) < 10*time.Second && c.last.Paused == paused {
-		return c.last, nil
+	last, at := c.last, c.at
+	c.mu.Unlock()
+	if last != nil && time.Since(at) < 10*time.Second && last.Paused == paused {
+		return last, nil
 	}
 	o, err := c.compute(ctx, paused)
 	if err != nil {
-		if c.last != nil {
-			return c.last, nil
-		}
+		// The web cache already retains the last good value on error.
+		// Returning it as fresh here would reset its TTL on every timeout.
 		return nil, err
 	}
+	c.mu.Lock()
 	c.last, c.at = o, time.Now()
+	c.mu.Unlock()
 	return o, nil
 }
 
@@ -186,9 +192,9 @@ func (c *Collector) compute(ctx context.Context, paused bool) (*Overview, error)
 		rows.Close()
 	}
 	// grouped by top-level category (subcategories count toward their parent)
-	rows, err = p.Query(ctx, `SELECT t.slug, t.name, count(r.id) FROM categories t
+	rows, err = p.Query(ctx, `SELECT t.slug, t.name, coalesce(sum(r.n),0)::bigint FROM categories t
 		LEFT JOIN categories c ON c.slug=t.slug OR c.parent=t.slug
-		LEFT JOIN resources r ON r.category=c.slug AND r.status='published'
+		LEFT JOIN (SELECT category,count(*) n FROM resources WHERE status='published' GROUP BY category) r ON r.category=c.slug
 		WHERE t.parent IS NULL GROUP BY t.slug, t.name, t.sort ORDER BY 3 DESC, t.sort`)
 	if err == nil {
 		for rows.Next() {
@@ -295,11 +301,19 @@ func (c *Collector) compute(ctx context.Context, paused bool) (*Overview, error)
 	return o, nil
 }
 
-// Group once for lifetime totals, rolling windows and both UTC charts.
+// Keep all calendar charts on the same UTC+8 boundary as the language table.
+var dashboardZone = time.FixedZone("UTC+8", 8*3600)
+
+func dashboardDay(at time.Time) time.Time {
+	t := at.In(dashboardZone)
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, dashboardZone)
+}
+
+// Group once for lifetime totals and rolling windows.
 // Older months form one bucket regardless of archive age.
 func (c *Collector) resourceTotals(ctx context.Context, o *Overview) error {
 	now := o.GeneratedAt
-	hour, day := now.Truncate(time.Hour), now.Truncate(24*time.Hour)
+	hour, day := now.Truncate(time.Hour), dashboardDay(now)
 	o.Hourly = make([]HourPoint, 48)
 	o.Daily30 = make([]int, 30)
 	for i := range o.Hourly {
@@ -331,7 +345,7 @@ func (c *Collector) resourceTotals(ctx context.Context, o *Overview) error {
 			if i := 47 - int(hour.Sub(*bucket)/time.Hour); i >= 0 && i < 48 {
 				o.Hourly[i].Created = total
 			}
-			if i := 29 - int(day.Sub(bucket.UTC().Truncate(24*time.Hour))/(24*time.Hour)); i >= 0 && i < 30 {
+			if i := 29 - int(day.Sub(dashboardDay(*bucket))/(24*time.Hour)); i >= 0 && i < 30 {
 				o.Daily30[i] += total
 			}
 		}
@@ -375,9 +389,9 @@ func (c *Collector) sources(ctx context.Context) ([]SourceHealth, error) {
 		idx[out[i].ID] = i
 		out[i].Daily7d = make([]int, 7)
 	}
-	start := time.Now().In(time.Local).Truncate(24*time.Hour).AddDate(0, 0, -6)
-	if rows, err := c.pool.Query(ctx, `SELECT source_id, date_trunc('day', started_at) d, coalesce(sum((stats->>'created')::int),0) FROM crawl_runs
-		WHERE started_at > now() - interval '7 days' GROUP BY 1, 2`); err == nil {
+	start := dashboardDay(time.Now()).AddDate(0, 0, -6)
+	if rows, err := c.pool.Query(ctx, `SELECT source_id, date_trunc('day', started_at, 'Asia/Shanghai') d, coalesce(sum((stats->>'created')::int),0) FROM crawl_runs
+		WHERE started_at >= $1 GROUP BY 1, 2`, start); err == nil {
 		for rows.Next() {
 			var id string
 			var d time.Time

@@ -25,3 +25,21 @@ func TestTotalsAndHours(t *testing.T) {
 		t.Fatal(o)
 	}
 }
+
+func TestDashboardDayBoundary(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.New(t)
+	at := time.Date(2026, 12, 1, 16, 10, 0, 0, time.UTC)
+	_, err := db.Exec(ctx, `INSERT INTO resources(title,created_at,status) SELECT x,$1::timestamptz-x::interval,'published'
+ FROM unnest(ARRAY['10 minutes','11 minutes']) x`, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := &Overview{GeneratedAt: at}
+	if err = New(db).resourceTotals(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+	if o.Daily30[29] != 1 || o.Daily30[28] != 1 || o.New24h != 2 {
+		t.Fatalf("UTC+8 midnight split %v", o.Daily30)
+	}
+}

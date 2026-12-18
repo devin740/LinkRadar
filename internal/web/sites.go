@@ -165,21 +165,42 @@ type SiteCategoryCount struct {
 	Children                 []SiteCategoryCount
 }
 
+// Only the three fixed public directory previews are cached. Searches,
+// pagination and administrator listings always use the live query.
+func (s *Server) directoryPreview(ctx context.Context, f SiteFilter) *SiteListing {
+	key := fmt.Sprintf("sitepreview:%t:%s:%s", s.st(ctx).HideAdult, f.Preferred, f.Sort)
+	return cached(s, key, time.Minute, func(ctx context.Context) (*SiteListing, error) {
+		return s.siteList(ctx, f)
+	})
+}
+
 // siteCategories returns top-level website categories with their subcategories nested.
 func (s *Server) siteCategories(ctx context.Context, public bool) []SiteCategoryCount {
+	if !public {
+		out, _ := s.siteCategoriesDB(ctx, false)
+		return out
+	}
+	hide := s.st(ctx).HideAdult
+	return cached(s, "sitecategories:"+strconv.FormatBool(hide), time.Minute, func(ctx context.Context) ([]SiteCategoryCount, error) {
+		return s.siteCategoriesDB(ctx, hide)
+	})
+}
+
+func (s *Server) siteCategoriesDB(ctx context.Context, hide bool) ([]SiteCategoryCount, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT c.slug, c.name, c.icon, coalesce(c.parent,''), count(s.id) FROM site_categories c
 		LEFT JOIN sites s ON s.category=c.slug AND s.status='ok' WHERE NOT ($1 AND c.slug='adult')
-		GROUP BY c.slug, c.name, c.icon, c.parent, c.sort ORDER BY c.sort`, public && s.st(ctx).HideAdult)
+		GROUP BY c.slug, c.name, c.icon, c.parent, c.sort ORDER BY c.sort`, hide)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer rows.Close()
 	var flat []SiteCategoryCount
 	for rows.Next() {
 		var c SiteCategoryCount
-		if rows.Scan(&c.Slug, &c.Name, &c.Icon, &c.Parent, &c.Count) == nil {
-			flat = append(flat, c)
+		if err := rows.Scan(&c.Slug, &c.Name, &c.Icon, &c.Parent, &c.Count); err != nil {
+			return nil, err
 		}
+		flat = append(flat, c)
 	}
 	idx := map[string]int{}
 	var out []SiteCategoryCount
@@ -195,7 +216,7 @@ func (s *Server) siteCategories(ctx context.Context, public bool) []SiteCategory
 			out[i].Count += c.Count
 		}
 	}
-	return out
+	return out, rows.Err()
 }
 
 // siteTagCounts returns the most used website tags (optionally within a category).
@@ -232,6 +253,9 @@ func (s *Server) directoryStatsDB(ctx context.Context) DirectoryStats {
 
 func (s *Server) handleSites(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	if ctx.Err() != nil {
+		return
+	}
 	q := r.URL.Query()
 	f := SiteFilter{Preferred: collectionLanguage(s.displayLanguage(r)), Query: strings.TrimSpace(q.Get("q")), Category: q.Get("cat"), Tag: q.Get("tag"), Sort: q.Get("sort"), Resource: q.Get("resource") == "1",
 		PerPage: pageSize(r, 24), Page: atoiDefault(q.Get("page"), 1), Public: true}
@@ -279,9 +303,9 @@ func (s *Server) handleSites(w http.ResponseWriter, r *http.Request) {
 		} {
 			section.filter.Preferred = f.Preferred
 			section.filter.Public, section.filter.preview = true, true
-			listing, err := s.siteList(ctx, section.filter)
-			if err != nil {
-				s.fail(w, r, err)
+			listing := s.directoryPreview(ctx, section.filter)
+			if listing == nil {
+				s.fail(w, r, fmt.Errorf("directory preview unavailable"))
 				return
 			}
 			data[section.key] = listing.Cards
@@ -292,7 +316,9 @@ func (s *Server) handleSites(w http.ResponseWriter, r *http.Request) {
 	if f.Query != "" {
 		title = "搜索网站 " + f.Query
 	}
-	s.render(w, r, "sites", title, data)
+	if ctx.Err() == nil {
+		s.render(w, r, "sites", title, data)
+	}
 }
 
 func (s *Server) handleSite(w http.ResponseWriter, r *http.Request) {

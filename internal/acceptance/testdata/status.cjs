@@ -37,6 +37,17 @@ const base = process.argv[2];
       await check("hours",row);
       await panel.locator('[data-period="days"]').click();
       await check("days",row);
+      const updated = page.waitForResponse(r=>r.url().includes("/api/status?breakdown=1"));
+      await page.evaluate(()=>{
+        document.querySelector("[data-status-summary] .k-value").textContent="stale";
+        document.querySelector("#breakdown .panel-head time").dateTime="2000-01-01T00:00:00Z";
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      assert.equal((await updated).status(),200);
+      await page.waitForFunction(()=>document.querySelector("[data-status-summary] .k-value").textContent!=="stale");
+      assert.equal(await panel.locator("select").inputValue(),"en");
+      assert.equal(await page.locator('[data-live="new_24h"]').textContent(),String(all.new_24h));
+      await check("days",row);
       await panel.locator("select").selectOption("");
       await check("days",all);
       await panel.locator('[data-period="hours"]').click();
