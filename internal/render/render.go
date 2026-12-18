@@ -43,7 +43,10 @@ func New(url string, concurrency int) *Renderer {
 	return &Renderer{URL: strings.TrimRight(url, "/"), slots: make(chan struct{}, concurrency)}
 }
 
-// Render returns the DOM after the page settled, and the final URL.
+// ErrBusy lets a crawler release its lease and continue with a static page.
+var ErrBusy = errors.New("browser slots busy")
+
+// Render returns the settled DOM and final URL, or ErrBusy if all slots are in use.
 func (r *Renderer) Render(ctx context.Context, pageURL string, timeout time.Duration) (string, string, error) {
 	if r == nil {
 		return "", "", errors.New("rendering disabled")
@@ -53,6 +56,8 @@ func (r *Renderer) Render(ctx context.Context, pageURL string, timeout time.Dura
 		defer func() { <-r.slots }()
 	case <-ctx.Done():
 		return "", "", ctx.Err()
+	default:
+		return "", "", ErrBusy
 	}
 	if timeout <= 0 {
 		timeout = 25 * time.Second

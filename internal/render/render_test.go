@@ -63,3 +63,13 @@ window.addEventListener('scroll',()=>{const b=document.createElement('button'); 
 		t.Fatalf("late item missing: %v, %s", err, page)
 	}
 }
+
+func TestBusyBrowserDoesNotBlockCrawler(t *testing.T) {
+	r := New("http://unused.invalid", 1)
+	r.slots <- struct{}{}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if _, _, err := r.Render(ctx, "https://page.invalid", time.Second); err != ErrBusy {
+		t.Fatalf("full browser should defer immediately: %v", err)
+	}
+}

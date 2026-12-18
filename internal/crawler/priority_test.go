@@ -117,3 +117,31 @@ func TestEnglishReservationWithOtherPreference(t *testing.T) {
 		t.Fatal(it, ok, err)
 	}
 }
+
+func TestColdRankingAndBrowserContention(t *testing.T) {
+	ctx := t.Context()
+	c := &Crawler{Pool: testdb.New(t), rankingUnavailable: true}
+	_, err := c.Pool.Exec(ctx, `INSERT INTO crawl_frontier(url,host,is_home,priority,etag,last_modified) VALUES
+	('https://home.test/', 'home.test', true,100,'v1','old'),
+	('https://catalog.test/book', 'catalog.test', false,40,'','')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.queueSize.Store(2)
+	detail, ok, err := c.claim(ctx, 0)
+	if err != nil || !ok || detail.Host != "catalog.test" {
+		t.Fatal(detail, ok, err)
+	}
+	home, ok, err := c.claim(ctx, 1)
+	if err != nil || !ok || !home.IsHome {
+		t.Fatal(home, ok, err)
+	}
+	if err := c.deferBrowser(ctx, home); err != nil {
+		t.Fatal(err)
+	}
+	var deferred bool
+	if err := c.Pool.QueryRow(ctx, `SELECT state='queued' AND attempts=0 AND lease_until IS NULL
+		AND next_at>now() AND etag='' AND last_modified='' FROM crawl_frontier WHERE url=$1`, home.URL).Scan(&deferred); err != nil || !deferred || c.queueSize.Load() != 1 || len(c.blocked) != 0 {
+		t.Fatal(deferred, err)
+	}
+}

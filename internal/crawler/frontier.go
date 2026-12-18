@@ -29,6 +29,12 @@ func (c *Crawler) claim(ctx context.Context, turn int64) (item, bool, error) {
         RETURNING url,host,coalesce(site_id,0),depth,priority,is_home,attempts`
 	const normal = " ORDER BY priority DESC,next_at"
 	lanes := []string{normal}
+	// If ranking timed out on a cold database, high-priority seed home
+	// pages can occupy every slot. Use the existing exploration index to
+	// keep detail pages moving, after any available ranked reservations.
+	if c.rankingUnavailable && turn%2 == 0 {
+		lanes = []string{" AND NOT is_home AND priority<70 ORDER BY next_at", normal}
+	}
 	switch turn % 8 {
 	case 1:
 		lanes = []string{" AND is_home AND fetched_at IS NULL" + normal, normal}
@@ -135,4 +141,17 @@ func (c *Crawler) deferHost(ctx context.Context, it item, d time.Duration) {
 	_, _ = c.Pool.Exec(ctx, `UPDATE crawl_frontier SET state='queued', lease_until=NULL, attempts=greatest(attempts-1,0),
         next_at=now()+$2*interval '1 millisecond' WHERE url=$1`, it.URL, d.Milliseconds())
 	c.queueSize.Add(1)
+}
+
+// Browser capacity belongs to this instance, not the remote site. Defer
+// just the shell, preserving the retry budget and all other host work.
+func (c *Crawler) deferBrowser(ctx context.Context, it item) error {
+	tag, err := c.Pool.Exec(ctx, `UPDATE crawl_frontier SET state='queued',lease_until=NULL,
+		attempts=greatest(attempts-1,0),next_at=now()+interval '5 minutes',
+		etag='',last_modified=''
+		WHERE url=$1 AND state='running'`, it.URL)
+	if err == nil {
+		c.queueSize.Add(tag.RowsAffected())
+	}
+	return err
 }

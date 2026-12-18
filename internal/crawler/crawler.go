@@ -126,6 +126,7 @@ type Crawler struct {
 	boiler                                 map[string]map[string]int // host -> link identity -> pages in this run
 	queueSize                              atomic.Int64
 	productive, localized, english, proven siteRotation
+	rankingUnavailable                     bool
 	exclude                                []string
 }
 
@@ -134,6 +135,7 @@ func (c *Crawler) Capabilities() []string {
 }
 
 type runStats struct {
+	browserDeferred                                                                                                             atomic.Int64
 	yield                                                                                                                       yieldLog
 	pages, failed, skipped, resourcePages, candidates, links, newSites, newPages, requests, rendered, sitemapPages, notModified atomic.Int64
 }
@@ -223,7 +225,8 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _
 		n++
 	}
 	c.proven = siteRotation{batches: localized[:n]}
-	evidence := &sources.WebYield{EligibleSites: len(batches), LanguageSites: len(localized), LoadFailed: scheduleErr != nil || languageErr != nil}
+	c.rankingUnavailable = scheduleErr != nil || languageErr != nil
+	evidence := &sources.WebYield{EligibleSites: len(batches), LanguageSites: len(localized), LoadFailed: c.rankingUnavailable}
 	interval := env.Source.RequestInterval()
 	if interval < time.Second {
 		interval = time.Second
@@ -283,6 +286,7 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _
 	saveCtx, stopSave := context.WithTimeout(ctx, 8*time.Second)
 	visible, saveErr := c.saveYield(saveCtx, &st.yield)
 	stopSave()
+	evidence.BrowserDeferred = int(st.browserDeferred.Load())
 	evidence.NewSearchable, evidence.SaveFailed = visible, saveErr != nil
 	res.Stats = sources.Stats{WebYield: evidence, ListPages: int(st.pages.Load()), DetailPages: int(st.resourcePages.Load()), DetailErrors: int(st.failed.Load()),
 		Candidates: int(st.candidates.Load()), Links: int(st.links.Load()), NewItems: int(st.newSites.Load()), Requests: int(st.requests.Load()), Skipped: int(st.skipped.Load()),
@@ -472,7 +476,7 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 		st.skipped.Add(1)
 		return
 	}
-	// do not reserve a politeness slot for a host that is not ready (reserving moves it on)
+	// Skip long waits before loading the robots policy or reserving a worker.
 	var wait time.Duration
 	var nextAt *time.Time
 	_ = c.Pool.QueryRow(ctx, `SELECT greatest(next_at, coalesce(blocked_until, next_at)) FROM host_throttle WHERE host=$1`, strings.ToLower(u.Hostname())).Scan(&nextAt)
@@ -590,7 +594,7 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 	}
 	final := resp.FinalURL
 	shell := !plain && render.LooksLikeShell(body)
-	renderFailed := false
+	var renderFailed, renderBusy bool
 	if shell && c.Render != nil && !c.Cfg.NoRender {
 		// Validate the static redirect target and its robots rules before running JS.
 		if target, e := c.Fetch.ValidateURL(final, nil); e == nil && HostKey(target) == it.Host {
@@ -598,6 +602,7 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 			if e == nil && policy.Allowed(target.RequestURI()) {
 				html, fin, rerr := c.Render.Render(ctx, final, 25*time.Second)
 				renderFailed = rerr != nil
+				renderBusy = errors.Is(rerr, render.ErrBusy)
 				if rerr == nil && len(html) > 0 && len(html) <= 3<<20 {
 					if dest, err := c.Fetch.ValidateURL(fin, nil); err == nil && dest.Scheme == target.Scheme &&
 						dest.Host == target.Host && policy.Allowed(dest.RequestURI()) {
@@ -652,6 +657,16 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 		// Keep the page retryable even when it has ETag/Last-Modified.
 		_, _ = c.Pool.Exec(bg, "UPDATE crawl_frontier SET etag='', last_modified='' WHERE url=$1", it.URL)
 		c.fail(bg, it, resp.Status, "ingest failed", "ingest_error", st)
+		return
+	}
+	if renderBusy && nLinks == 0 {
+		// Retain static navigation links even if the main listing needs JS.
+		c.followLinks(bg, it, site, base, doc, st)
+		if err := c.deferBrowser(bg, it); err != nil {
+			c.fail(bg, it, resp.Status, "browser requeue failed", "render_error", st)
+		} else {
+			st.browserDeferred.Add(1)
+		}
 		return
 	}
 	if renderFailed && nLinks == 0 && doc.Find("a[href], [data-href], [data-url]").Length() == 0 {
