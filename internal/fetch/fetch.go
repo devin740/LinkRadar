@@ -26,6 +26,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/net/html/charset"
 )
@@ -103,6 +104,7 @@ type Options struct {
 }
 
 type Response struct {
+	Elapsed     time.Duration `json:"-"` // transfer time excluding the host queue
 	URL         string
 	FinalURL    string
 	Status      int
@@ -346,32 +348,53 @@ func (f *Fetcher) reserve(ctx context.Context, host string, interval, maxWait ti
 	if maxWait <= 0 {
 		maxWait = 2 * time.Minute
 	}
-	var slot time.Time
-	var blockedUntil *time.Time
+	// Check and take the slot in one operation. A rejected reservation
+	// must not postpone the very request that will retry it.
+	var wait time.Duration
 	if f.pool != nil {
+		var micros int64
 		err := f.pool.QueryRow(ctx, `
-			INSERT INTO host_throttle (host, next_at) VALUES ($1, now() + $2 * interval '1 millisecond')
-			ON CONFLICT (host) DO UPDATE SET next_at = greatest(host_throttle.next_at, now()) + $2 * interval '1 millisecond'
-			RETURNING next_at - $2 * interval '1 millisecond', blocked_until`, host, interval.Milliseconds()).Scan(&slot, &blockedUntil)
+			INSERT INTO host_throttle (host, next_at) VALUES ($1, now() + $2 * interval '1 microsecond')
+			ON CONFLICT (host) DO UPDATE SET next_at = greatest(host_throttle.next_at, now()) + $2 * interval '1 microsecond'
+			WHERE (host_throttle.blocked_until IS NULL OR host_throttle.blocked_until<=now())
+			  AND host_throttle.next_at<=now()+$3 * interval '1 microsecond'
+			RETURNING (extract(epoch FROM next_at-now())*1000000)::bigint`,
+			host, interval.Microseconds(), maxWait.Microseconds()).Scan(&micros)
+		if errors.Is(err, pgx.ErrNoRows) {
+			// The retry estimate is advisory. A later caller still has to
+			// acquire its own slot, even if the deadline has since expired.
+			var blocked bool
+			var retryMS int64
+			err = f.pool.QueryRow(ctx, `SELECT coalesce(blocked_until>now(),false),
+				greatest(1,ceil(extract(epoch FROM greatest(next_at,blocked_until)-now())*1000))::bigint
+				FROM host_throttle WHERE host=$1`, host).Scan(&blocked, &retryMS)
+			if err == nil {
+				kind := KindThrottled
+				if blocked {
+					kind = KindRateLimited
+				}
+				return &Error{Kind: kind, RetryAfter: time.Duration(retryMS) * time.Millisecond, Err: fmt.Errorf("host %s not ready", host)}
+			}
+		}
 		if err != nil {
 			return &Error{Kind: KindNetwork, Err: fmt.Errorf("throttle: %w", err)}
 		}
+		wait = time.Duration(micros-interval.Microseconds()) * time.Microsecond
 	} else {
 		f.mu.Lock()
+		now := time.Now()
 		next := f.local[host]
-		if next.Before(time.Now()) {
-			next = time.Now()
+		if next.Before(now) {
+			next = now
 		}
-		slot = next
-		f.local[host] = next.Add(interval)
+		wait = next.Sub(now)
+		if wait <= maxWait {
+			f.local[host] = next.Add(interval)
+		}
 		f.mu.Unlock()
-	}
-	if blockedUntil != nil && blockedUntil.After(time.Now()) {
-		return &Error{Kind: KindRateLimited, RetryAfter: time.Until(*blockedUntil), Err: fmt.Errorf("host %s blocked until %s", host, blockedUntil.Format(time.RFC3339))}
-	}
-	wait := time.Until(slot)
-	if wait > maxWait {
-		return &Error{Kind: KindThrottled, RetryAfter: wait, Err: fmt.Errorf("next slot for %s in %s", host, wait.Round(time.Second))}
+		if wait > maxWait {
+			return &Error{Kind: KindThrottled, RetryAfter: wait, Err: fmt.Errorf("next slot for %s in %s", host, wait.Round(time.Second))}
+		}
 	}
 	if wait > 0 {
 		t := time.NewTimer(wait)
@@ -394,14 +417,17 @@ func (f *Fetcher) blockHost(host string, d time.Duration, reason string) {
 	}
 	if f.pool == nil {
 		f.mu.Lock()
-		f.local[host] = time.Now().Add(d)
+		if until := time.Now().Add(d); until.After(f.local[host]) {
+			f.local[host] = until
+		}
 		f.mu.Unlock()
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, _ = f.pool.Exec(ctx, `INSERT INTO host_throttle (host, blocked_until, block_reason) VALUES ($1, now() + $2 * interval '1 second', $3)
-		ON CONFLICT (host) DO UPDATE SET blocked_until = now() + $2 * interval '1 second', block_reason = $3`, host, int(d.Seconds()), reason)
+		ON CONFLICT (host) DO UPDATE SET blocked_until=excluded.blocked_until, block_reason=excluded.block_reason
+		WHERE host_throttle.blocked_until IS NULL OR host_throttle.blocked_until < excluded.blocked_until`, host, int64((d+time.Second-1)/time.Second), reason)
 }
 
 func parseRetryAfter(v string) time.Duration {
@@ -530,6 +556,7 @@ func (f *Fetcher) Do(ctx context.Context, raw string, opt Options) (*Response, e
 			return nil, err
 		}
 	}
+	started := time.Now()
 	resp, err := client.Do(req)
 	if err != nil && ps != nil && ps.mode == ProxyFallback && ctx.Err() == nil && !isBlocked(err) && opt.Body == nil {
 		// direct connection failed (blocked, reset, timeout): retry once through the proxy
@@ -558,6 +585,7 @@ func (f *Fetcher) Do(ctx context.Context, raw string, opt Options) (*Response, e
 	out := &Response{URL: raw, FinalURL: resp.Request.URL.String(), Status: resp.StatusCode, Header: resp.Header, ContentType: resp.Header.Get("Content-Type")}
 	limited := io.LimitReader(resp.Body, maxBytes+1)
 	data, err := io.ReadAll(limited)
+	out.Elapsed = time.Since(started)
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return out, &Error{Kind: KindTimeout, Status: resp.StatusCode, Err: err}

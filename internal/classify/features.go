@@ -44,7 +44,7 @@ var BuiltinParents = map[string]string{
 }
 
 // FeaturesVersion changes whenever features change, so stored classifications are redone.
-const FeaturesVersion = "features-v17"
+const FeaturesVersion = "features-v18"
 
 // A title can describe the packaged work directly. These signals should not
 // fire on a footer or a recommendation list copied into the description.
@@ -53,6 +53,7 @@ var titleFeatures = []feature{
 	f("course", 1.45, "高等教育课程", `(?:大学|本科|研究生|硕士|博士|考研).{0,16}(?:公开课|专业课|课程|教程|高等数学|线性代数|微积分|讲座|视频课)|(?:undergraduate|graduate|doctoral|university) (?:course|lecture|seminar)|大学講義|대학 강의`),
 	f("skill", 1.2, "职业与兴趣课程", `(?:烘焙|烹饪|急救|园艺|摄影|绘画|编曲|会计|电工|焊工|木工|瑜伽|健身|室内设计|电商运营).{0,8}(?:教程|实操课|培训|训练营|课程|入门课)|(?:cooking|woodworking|photography|accounting|gardening) (?:course|lessons|masterclass)`),
 	f("book", 1.1, "文学选集", `(?:古典名著|四大名著|名家文集|文学散文|诗词选集|散文集|诗歌集)`).unless(`有声|听书|讲解|课程|电视剧|电影`),
+	f("dataset", 1.4, "维基多流索引", `^[a-z -]{2,24}(?:wiki[a-z]*|wiktionary)-(?:latest|[0-9]{8})-pages-articles-multistream-index[0-9]*\.txt(?:-p[0-9]+p[0-9]+)?\.bz2$`),
 	f("dataset", 1.3, "离线百科与语料库", `(?:wikipedia|wiktionary|wikibooks|wikisource|wikiquote|wikiversity|wikivoyage)_[a-z]{2}_.+\.zim\b|[a-z]{2}(?:wiki(?:books|source|quote|voyage|versity)?|wiktionary)-latest-(?:pages-|all-titles)|^(?:Tatoeba|CC-100|Multilingual LibriSpeech) ·`),
 	f("movie", 1.4, "电影年份与主演", `[（(](?:19|20)\d{2}[)）]\s*[丨|]\s*\d(?:\.\d)?分.{0,56}主演`).unless(`电视剧|短剧|第.{1,4}[季集]`),
 	f("exam", 1.0, "备考资料", `(?:面试|雅思|托福|考研).{0,10}(?:真题|资料|题库)`),
@@ -156,7 +157,7 @@ var features = []feature{
 	f("skill", 0.75, "生活技能", `健身|减肥|瘦身|减脂|瑜伽|塑形|轻食|养生|口才|演讲|沟通技巧|情商|人性弱点|销售技巧|谈判|穿搭|化妆|美妆|烹饪|厨艺|家常菜|书法|吉他教学|钢琴教学|绘画教程|手绘|育儿|理财`).unless(`小说|电影|剧|游戏|音乐|歌`),
 	f("course", 0.7, "速成", `\d+\s*(天|小时|分钟|节课|讲|堂课)\s*(精通|学会|入门|搞定|掌握|陪你|见证|速成|突破)|精通|速成|从零开始|零基础`).unless(`小说|电影|剧|游戏`),
 	// ---- books ----
-	f("book", 0.8, "电子书", `\.(epub|azw3|mobi|pdf|txt|djvu)\b|电子书|全本|完本|精校|kindle`),
+	f("book", 0.8, "电子书", `\.(epub|azw3|mobi|pdf|txt|djvu)\b|电子书|全本|完本|精校|kindle`).unless(`-multistream-index[0-9]*\.txt(?:-p[0-9]+p[0-9]+)?\.bz2$`),
 	f("novel", 0.6, "小说", `小说|网文|玄幻|仙侠|都市|言情|穿越|重生|txt全集|完结小说`).unless(`\d{1,2}\s*[(（](19|20)\d\d[)）]\s*$|蓝光|1080p|2160p`),
 	f("audiobook", 0.95, "有声", `有声剧|有声书|有声小说|多人有声|广播剧|评书|听书`),
 	f("comic", 0.8, "漫画", `漫画|连载|话\s*全|\bcomic\b|manga`).unless(`短剧|\d+\s*集|漫画软件|漫画app|日剧|韩剧|美剧|电视剧|剧集|电影|动画|番剧|全集`),

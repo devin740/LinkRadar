@@ -37,7 +37,7 @@ func terms(pairs ...string) []Term {
 var datasetFormat = Dimension{Key: "fmt", Label: "格式", Terms: terms(
 	"SQL", `\.sql\b`, "SQLite", `\.sqlite3?\b`, "DuckDB", `\.duckdb\b`,
 	"JSONL", `\.(?:jsonl|ndjson)\b`, "JSON", `\.json\b`,
-	"XML", `\.xml\b`, "CSV", `\.csv\b`, "TSV", `\.tsv\b`,
+	"XML", `\.xml\b`, "TXT", `\.txt\b`, "CSV", `\.csv\b`, "TSV", `\.tsv\b`,
 	"Parquet", `\.parquet\b`, "Arrow", `\.arrow\b`, "HDF5", `\.(?:h5|hdf5)\b`,
 	"GeoJSON", `\.geojson\b`, "GeoPackage", `\.gpkg\b`, "ZIM", `\.zim\b`,
 	"GZIP", `\.gz\b`, "BZIP2", `\.bz2\b`, "Zstandard", `\.zst\b`, "XZ", `\.xz\b`, "7z", `\.7z\b`,

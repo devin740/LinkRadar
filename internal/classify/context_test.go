@@ -148,3 +148,24 @@ func TestCompoundFileTypes(t *testing.T) {
 		}
 	}
 }
+
+func TestDumpIndexWithNovelKeywordRules(t *testing.T) {
+	// Production has both legacy text rules. A compressed table of
+	// offsets is still an index, even with a historical library vote.
+	e := NewEngine([]Rule{
+		{Category: "novel", Kind: "keyword", Pattern: "txt", Weight: .4},
+		{Category: "novel", Kind: "keyword", Pattern: `re:\.txt\b`, Weight: .7},
+	})
+	for _, title := range []string{
+		"frwikiquote-20260401-pages-articles-multistream-index.txt.bz2",
+		"ruwiki-20261201-pages-articles-multistream-index6.txt-p11085766p11691458.bz2",
+	} {
+		r := e.Classify(Input{Title: title, LibraryCategory: "novel"})
+		if r.Category != "dataset" || !slices.Contains(r.Tags, "TXT") || !slices.Contains(r.Tags, "BZIP2") {
+			t.Errorf("%s: %+v", title, r)
+		}
+	}
+	if got := e.Classify(Input{Title: "小说全集.txt"}).Category; got != "novel" {
+		t.Errorf("lost real novel: %s", got)
+	}
+}

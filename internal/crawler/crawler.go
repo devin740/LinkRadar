@@ -539,7 +539,13 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 	defer func() { st.yield.observe(it, time.Since(t0), success, ingested) }()
 	resp, err := c.Fetch.Do(ctx, it.URL, fetch.Options{Timeout: 15 * time.Second, RequestInterval: iv, MaxWait: 10 * time.Second, MaxBytes: 3 << 20, Header: hdr})
 	if err == nil {
-		c.observeLatency(it.Host, time.Since(t0))
+		// The shared throttle can spend seconds waiting for an earlier
+		// reservation. Only the actual response time feeds AutoThrottle.
+		// While a host cools, other ready hosts can use this worker.
+		c.observeLatency(it.Host, resp.Elapsed)
+		if remaining := iv - resp.Elapsed; remaining > 0 {
+			c.coolHost(it.Host, remaining)
+		}
 	}
 	if err == nil && resp.Status == http.StatusNotModified && it.IsHome {
 		_, _ = c.Pool.Exec(bg, `UPDATE sites SET next_crawl_at=now()+(CASE WHEN resource_pages>0 THEN $2 ELSE $3 END)::int *interval '1 hour' WHERE id=$1`, it.SiteID, c.Cfg.ResourceRecrawlHours, c.Cfg.RecrawlHours)
