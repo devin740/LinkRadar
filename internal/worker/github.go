@@ -287,6 +287,10 @@ func (a *githubAdapter) discovered(ctx context.Context, opts fetch.Options, limi
 		}
 		saved += n
 		created += c
+		// store deferred this name. Do not delete its pending verification.
+		if n == 0 && strings.ToLower(r.FullName) == name {
+			continue
+		}
 		_, err = a.rt.Pool.Exec(ctx, "DELETE FROM repo_discoveries WHERE full_name=$1", name)
 		if err != nil {
 			return
@@ -323,10 +327,13 @@ func (a *githubAdapter) store(ctx context.Context, items []ghRepo) (saved, creat
 			}
 			tt, bt := repoTSV(r)
 			var inserted bool
-			if err := tx.QueryRow(ctx, `INSERT INTO repos (id, full_name, description, homepage, language, topics, license, stars, forks, open_issues,
+			// A transfer or rename can leave an old ID holding a now reused
+			// name. Never merge identities or move star history by name.
+			err := tx.QueryRow(ctx, `INSERT INTO repos (id, full_name, description, homepage, language, topics, license, stars, forks, open_issues,
 					archived, is_fork, gh_created_at, pushed_at, category, cat_path, cat_score, cat_version, search_tsv)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
-					setweight(array_to_tsvector($19::text[]),'A') || setweight(array_to_tsvector($20::text[]),'B'))
+				SELECT $1::bigint,$2::text,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
+					setweight(array_to_tsvector($19::text[]),'A') || setweight(array_to_tsvector($20::text[]),'B')
+				WHERE NOT EXISTS (SELECT FROM repos WHERE full_name=$2 AND id<>$1)
 				ON CONFLICT (id) DO UPDATE SET full_name=EXCLUDED.full_name, description=EXCLUDED.description, homepage=EXCLUDED.homepage,
 					language=EXCLUDED.language, topics=EXCLUDED.topics, license=EXCLUDED.license, stars=EXCLUDED.stars, forks=EXCLUDED.forks,
 					open_issues=EXCLUDED.open_issues, archived=EXCLUDED.archived, is_fork=EXCLUDED.is_fork, pushed_at=EXCLUDED.pushed_at,
@@ -334,7 +341,19 @@ func (a *githubAdapter) store(ctx context.Context, items []ghRepo) (saved, creat
 					search_tsv=EXCLUDED.search_tsv, synced_at=now()
 				RETURNING (xmax = 0)`,
 				r.ID, r.FullName, truncateRunes(r.Description, 1000), truncateRunes(r.Homepage, 300), r.Language, r.Topics, lic, r.Stars, r.Forks, r.OpenIssues,
-				r.Archived, r.Fork, r.CreatedAt, r.PushedAt, cr.Slug, path, cr.Score, codecat.Version, tt, bt).Scan(&inserted); err != nil {
+				r.Archived, r.Fork, r.CreatedAt, r.PushedAt, cr.Slug, path, cr.Score, codecat.Version, tt, bt).Scan(&inserted)
+			if errors.Is(err, pgx.ErrNoRows) {
+				// Verify again within the normal discovery budget. Keep
+				// an existing web provenance and any longer backoff intact.
+				if _, err := tx.Exec(ctx, `INSERT INTO repo_discoveries(full_name,discovered_from,next_at)
+					VALUES ($1,'github-name-conflict',now()+interval '1 day')
+					ON CONFLICT(full_name) DO UPDATE SET next_at=excluded.next_at
+					WHERE repo_discoveries.next_at<=now()`, strings.ToLower(r.FullName)); err != nil {
+					return err
+				}
+				continue
+			}
+			if err != nil {
 				return err
 			}
 			if inserted {
@@ -351,7 +370,10 @@ func (a *githubAdapter) store(ctx context.Context, items []ghRepo) (saved, creat
 			WHERE h.repo_id = r.id AND h.day >= current_date - 7 ORDER BY h.day LIMIT 1), r.stars) WHERE r.id = ANY($1)`, ids)
 		return err
 	})
-	return saved, created, err
+	if err != nil {
+		return 0, 0, err
+	}
+	return saved, created, nil
 }
 
 // reclassify redoes classifications made by an older taxonomy version (bounded per run;
