@@ -829,6 +829,8 @@ body:has(.welcome[open]) {overflow:hidden}
   .lr-count-table tbody td:nth-child(4),.lr-count-table tbody td:nth-child(5) {text-align:center}
 }
 
+.guest-language { margin-top:20px; padding-top:16px; border-top:1px solid var(--line); }
+.guest-language summary { cursor:pointer; font-size:.9rem; color:var(--text-2); }
 .language-settings { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:14px; margin:18px 0 10px; }
 .language-settings label { font-weight:600; display:grid; gap:6px; min-width:0; margin:0; }
 .language-settings select { width:100%; min-width:0; padding:9px 12px; min-height:44px; font-weight:400; font-size:1rem; }

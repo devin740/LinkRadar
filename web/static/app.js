@@ -16,31 +16,16 @@
     document.cookie = "lr-per-page=" + input.value + "; path=/; max-age=31536000; samesite=lax";
     input.form.requestSubmit();
   });
-  var welcome = $("#lr-welcome") || $("#lr-personal");
+  var welcome = $("#lr-welcome");
   if (welcome && welcome.showModal) {
     var prefForm = $("form", welcome);
-    var showPrefs = function () {
-      prefForm.reset();
-      welcome.showModal();
-      $("input:checked", welcome).focus();
-    };
-    if (welcome.hasAttribute("data-first-visit")) {
-      welcome.addEventListener("cancel", function (e) {
-        e.preventDefault();
-        prefForm.requestSubmit($("[name=skip]", welcome));
-      });
-      showPrefs();
-    } else {
-      $$("[data-open-preferences]").forEach(function (link) {
-        link.addEventListener("click", function (e) {
-          if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-          e.preventDefault();
-          prefForm.reset();
-          welcome.showModal();
-        });
-      });
-      $("[data-close-preferences]", welcome).addEventListener("click", function () { welcome.close(); });
-    }
+    welcome.addEventListener("cancel", function (e) {
+      e.preventDefault();
+      prefForm.requestSubmit($("[name=skip]", welcome));
+    });
+    prefForm.reset();
+    welcome.showModal();
+    $("input:checked", welcome).focus();
     prefForm.addEventListener("submit", async function (e) {
       e.preventDefault();
       var data = new FormData(prefForm);

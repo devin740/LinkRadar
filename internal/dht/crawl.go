@@ -12,6 +12,20 @@ import (
 	"time"
 )
 
+// Larger batches require explicit source settings. Small installations and
+// targeted refreshes keep the conservative clocks and in-flight limits.
+const MaxLookups = 768
+const MinSpacingMS = 10
+
+func pacing(limit int, requested time.Duration) (udp, tcp time.Duration, workers int) {
+	udp, tcp, workers = 35*time.Millisecond, 50*time.Millisecond, 12
+	if limit > 128 && requested >= MinSpacingMS*time.Millisecond && requested < udp {
+		udp, tcp = requested, requested
+		workers = min(80, int(time.Second/requested))
+	}
+	return max(udp, requested), max(tcp, requested), min(limit, workers)
+}
+
 type Options struct {
 	targets          []string
 	Bootstrap        string
@@ -96,9 +110,12 @@ func crawl(ctx context.Context, opts Options, cur *Cursor, allow func(netip.Addr
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
-	c := client{conn: conn, id: random(20), spacing: max(opts.Spacing, 35*time.Millisecond), wait: wait, allow: allow,
+	limit := min(max(opts.Lookups, 1), MaxLookups)
+	queueLimit := max(256, 2*limit)
+	udp, _, _ := pacing(limit, opts.Spacing)
+	c := client{conn: conn, id: random(20), spacing: udp, wait: wait, allow: allow,
 		nodes: map[netip.Addr]node{}, stats: &stats}
-	limit := min(max(opts.Lookups, 1), 128)
+
 	c.budget = max(100, limit*4)
 	c.routes = map[netip.Addr]routeHint{}
 	now := time.Now().Unix()
@@ -153,6 +170,9 @@ func crawl(ctx context.Context, opts Options, cur *Cursor, allow func(netip.Addr
 			active = append(active, a.addr)
 		}
 	}
+	if len(cur.Queue) > queueLimit {
+		cur.Queue = ordered(cur.Queue, limit, cur.lowRetryYield())[:queueLimit]
+	}
 	fresh := 0
 	for _, t := range cur.Queue {
 		if t.Attempts == 0 && allow(t.From) {
@@ -200,9 +220,7 @@ func crawl(ctx context.Context, opts Options, cur *Cursor, allow func(netip.Addr
 		}
 	}
 	seen := map[string]bool{}
-	if len(cur.Queue) > 256 {
-		cur.Queue = cur.Queue[:256]
-	}
+
 	unique := cur.Queue[:0]
 	for _, task := range cur.Queue {
 		if seen[task.Hash] {
@@ -213,8 +231,8 @@ func crawl(ctx context.Context, opts Options, cur *Cursor, allow func(netip.Addr
 	}
 	// A queue full of retries should not suppress fresh samples.
 	cur.Queue = unique
-	if fresh < limit && len(cur.Queue) < 256 {
-		c.sample(ctx, min(max(opts.Samples, 1), 64), cur, seen, &active, min(256, len(cur.Queue)+limit-fresh+8))
+	if fresh < limit && len(cur.Queue) < queueLimit {
+		c.sample(ctx, min(max(opts.Samples, 1), 64), cur, seen, &active, min(queueLimit, len(cur.Queue)+limit-fresh+max(8, limit/10)))
 	}
 	if len(active) > 0 {
 		// Prefer new responsive nodes over repeatedly contacting bootstrap routers.
@@ -372,10 +390,14 @@ func (c *client) resolve(ctx context.Context, cur *Cursor, opts Options, limit i
 	}
 	// Only the caller owns the UDP socket, routing table, stats and cursor.
 	// Each worker has a private counter and shares the TCP pacing clock.
-	tick := time.NewTicker(max(50*time.Millisecond, c.spacing))
+	_, delay, workers := pacing(limit, opts.Spacing)
+	tick := time.NewTicker(max(delay, c.spacing))
 	defer tick.Stop()
 	results := make(chan result, limit)
-	slots := make(chan struct{}, min(12, limit))
+	slots := make(chan struct{}, workers)
+	// Dialing is cheap relative to allocating the peer-declared metadata.
+	// Keep a separate bound on simultaneous transfers even on busy networks.
+	transfers := make(chan struct{}, 16)
 	c.stats.RetryReserve = retryReserve(limit, c.shortRetry)
 	cur.Queue = ordered(cur.Queue, limit, c.shortRetry)
 	// A reservation alone doesn't bound retries when BEP 51 returns
@@ -414,7 +436,7 @@ func (c *client) resolve(ctx context.Context, cur *Cursor, opts Options, limit i
 		submitted += len(tasks)
 		peers := c.lookup(ctx, tasks, func(task pending, addrs []netip.AddrPort) {
 			c.stats.WithPeers++
-			worker := client{allow: c.allow, spacing: c.spacing, stats: &Stats{}, dialTick: tick.C}
+			worker := client{allow: c.allow, spacing: c.spacing, stats: &Stats{}, dialTick: tick.C, transfers: transfers}
 			go func(t pending, addrs []netip.AddrPort) {
 				slots <- struct{}{}
 				defer func() { <-slots }()
@@ -527,7 +549,7 @@ func (c *client) fetchFromPeers(ctx context.Context, peers []netip.AddrPort, has
 			c.stats.Connections++
 			go func() {
 				var st Stats
-				attemptClient := client{allow: c.allow, stats: &st}
+				attemptClient := client{allow: c.allow, stats: &st, transfers: c.transfers}
 				m, err := attemptClient.metadata(ctx, peer, hash)
 				results <- attempt{st, m, err}
 			}()
@@ -595,7 +617,10 @@ func (c *client) sample(ctx context.Context, budget int, cur *Cursor, seen map[s
 				asked[ip] = true
 			}
 		}
-		batch = append(batch, c.closest(target, asked)...)
+		// Small serial rounds otherwise wait an entire UDP timeout for
+		// every group of four, leaving no time for live peer transfers.
+		width := min(32, max(4, (goal-len(cur.Queue)+11)/12))
+		batch = append(batch, c.nearest(target, asked, width)...)
 		eligible := batch[:0]
 		for _, n := range batch {
 			ip := n.addr.Addr()
@@ -630,7 +655,7 @@ func (c *client) sample(ctx context.Context, budget int, cur *Cursor, seen map[s
 			*active = append(*active, a.addr)
 			// Bound the influence of any one sampler and keep the next
 			// round open to other routers.
-			for n := 0; n < 24 && len(raw) > 0 && len(cur.Queue) < 256; n++ {
+			for n := 0; n < 24 && len(raw) > 0 && len(cur.Queue) < goal; n++ {
 				hash := hex.EncodeToString([]byte(raw[:20]))
 				raw = raw[20:]
 				if seen[hash] {

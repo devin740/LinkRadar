@@ -123,12 +123,12 @@
       {{template "theme-choice"}}
       {{if .Site.PublicStatus}}<a class="icon-btn status-icon" href="/status" title="{{t "运行状态"}}" aria-label="{{t "运行状态"}}"{{if eq .Nav "status"}} aria-current="page"{{end}}>{{template "icon-pulse"}}{{with .Status}}<span class="dot {{.Level}}" aria-hidden="true"></span>{{end}}</a>{{end}}
       <a class="icon-btn" href="{{.Repo}}" target="_blank" rel="noopener" title="{{t "开源项目 · GitHub"}}" aria-label="GitHub">{{template "icon-github"}}</a>
-      <a class="icon-btn" href="/admin/settings" {{if not .PrefCSRF}}data-open-preferences{{end}} title="{{t "设置"}}" aria-label="{{t "设置"}}">{{template "icon-gear"}}</a>
+      <a class="icon-btn" href="/admin/settings" title="{{t "设置"}}" aria-label="{{t "设置"}}">{{template "icon-gear"}}</a>
       <button class="icon-btn nav-toggle" type="button" aria-controls="main-nav" aria-expanded="false" data-nav-toggle aria-label="{{t "菜单"}}">{{template "icon-menu"}}</button>
     </div>
   </div>
 </header>
-{{if .FirstVisit}}{{template "welcome" .}}{{else if not .PrefCSRF}}{{template "personalPreferences" .}}{{end}}
+{{if .FirstVisit}}{{template "welcome" .}}{{end}}
 {{with .Status}}
 <div class="pulsebar" data-live-status>
   <div class="wrap pulsebar-row">

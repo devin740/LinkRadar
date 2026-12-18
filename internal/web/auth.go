@@ -170,7 +170,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	ip := s.clientIP(r)
 	if !s.allow(ctx, "login:"+ip, 10, 15*time.Minute) {
 		w.WriteHeader(429)
-		s.render(w, r, "login", "管理员登录", map[string]any{"Error": "尝试次数过多，请 15 分钟后再试"})
+		s.render(w, r, "login", "管理员登录", map[string]any{"Error": "尝试次数过多，请 15 分钟后再试", "Next": r.PostFormValue("next")})
 		return
 	}
 	user := strings.TrimSpace(r.FormValue("username"))
@@ -183,7 +183,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(pass)) != nil || id == 0 {
 		w.WriteHeader(401)
-		s.render(w, r, "login", "管理员登录", map[string]any{"Error": "用户名或密码错误"})
+		s.render(w, r, "login", "管理员登录", map[string]any{"Error": "用户名或密码错误", "Next": r.PostFormValue("next")})
 		return
 	}
 	token := randomHex(32)

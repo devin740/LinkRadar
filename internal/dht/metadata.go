@@ -294,6 +294,14 @@ func (c *client) metadata(ctx context.Context, peer netip.AddrPort, hash string)
 				window = int(reqq)
 			}
 			total, id = int(n), byte(code)
+			if c.transfers != nil {
+				select {
+				case c.transfers <- struct{}{}:
+					defer func() { <-c.transfers }()
+				case <-ctx.Done():
+					return Metadata{}, ctx.Err()
+				}
+			}
 			data = make([]byte, total)
 			got = make([]bool, (total+blockSize-1)/blockSize)
 		} else {

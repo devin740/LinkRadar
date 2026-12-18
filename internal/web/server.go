@@ -586,6 +586,9 @@ func (s *Server) middleware(h http.Handler) http.Handler {
 			http.Redirect(w, r, "/setup", http.StatusSeeOther)
 			return
 		}
+		if r.URL.Path == "/admin" || strings.HasPrefix(r.URL.Path, "/admin/") {
+			hd.Set("Cache-Control", "private, no-store")
+		}
 		if s.Cfg.PrivateMode && r.URL.Path != "/setup" && !strings.HasPrefix(r.URL.Path, "/static/") && r.URL.Path != "/healthz" && r.URL.Path != "/readyz" {
 			hd.Set("Cache-Control", "private, no-store")
 			hd.Add("Vary", "Cookie")

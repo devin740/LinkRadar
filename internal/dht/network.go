@@ -41,6 +41,7 @@ type client struct {
 	nodes         map[netip.Addr]node
 	stats         *Stats
 	dialTick      <-chan time.Time
+	transfers     chan struct{}
 	budget        int
 	shortRetry    bool
 	routes        map[netip.Addr]routeHint
@@ -170,7 +171,15 @@ func (c *client) pump(ctx context.Context, method string, batch []query, retries
 	}
 	var buf [4097]byte
 	var out []answer
-	for reads := 0; reads < 256 && ctx.Err() == nil; {
+	// Bound stray packets, but allow a valid reply for every query.
+	maxReads := 256 + min(len(batch), c.remaining())
+	window := 16
+	var sent map[netip.Addr]time.Time
+	if c.spacing > 0 && c.spacing < 35*time.Millisecond {
+		window = 64
+		sent = make(map[netip.Addr]time.Time)
+	}
+	for reads := 0; reads < maxReads && ctx.Err() == nil; {
 		now := time.Now()
 		var deadline time.Time
 		for tx, f := range pending {
@@ -183,7 +192,26 @@ func (c *client) pump(ctx context.Context, method string, batch []query, retries
 				deadline = f.until
 			}
 		}
-		if len(batch) > 0 && c.remaining() > 0 && len(pending) < 16 {
+		if len(batch) > 0 && c.remaining() > 0 && len(pending) < window {
+			// A larger global window must not accelerate repeated requests
+			// to the same sampler. Other routers can use its waiting time.
+			if sent != nil && !now.Before(c.next) {
+				var earliest time.Time
+				for i, q := range batch {
+					at := sent[q.addr.Addr()]
+					if !now.Before(at) {
+						batch[0], batch[i] = batch[i], batch[0]
+						earliest = time.Time{}
+						break
+					}
+					if earliest.IsZero() || at.Before(earliest) {
+						earliest = at
+					}
+				}
+				if !earliest.IsZero() {
+					c.next = earliest
+				}
+			}
 			if !now.Before(c.next) {
 				n := batch[0]
 				batch = batch[1:]
@@ -194,6 +222,9 @@ func (c *client) pump(ctx context.Context, method string, batch []query, retries
 				args := dict{"id": c.id, key: n.target}
 				b := encode(dict{"t": tx, "y": "q", "ro": 1, "q": method, "a": args})
 				c.next = now.Add(c.spacing)
+				if sent != nil {
+					sent[n.addr.Addr()] = now.Add(50 * time.Millisecond)
+				}
 				c.stats.Queries++
 				if retries[n.target] {
 					c.stats.RetryQueries++
@@ -257,6 +288,10 @@ func (c *client) pump(ctx context.Context, method string, batch []query, retries
 }
 
 func (c *client) closest(target string, asked map[netip.Addr]bool) []node {
+	return c.nearest(target, asked, 4)
+}
+
+func (c *client) nearest(target string, asked map[netip.Addr]bool, count int) []node {
 	set := make([]node, 0, len(c.nodes))
 	for ip, n := range c.nodes {
 		if !asked[ip] {
@@ -272,7 +307,7 @@ func (c *client) closest(target string, asked map[netip.Addr]bool) []node {
 		}
 		return false
 	})
-	return set[:min(len(set), 4)]
+	return set[:min(len(set), count)]
 }
 
 // Query the node that supplied each sample first. Lookup targets share

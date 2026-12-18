@@ -689,3 +689,53 @@ func TestProductiveHintsSurviveCooldown(t *testing.T) {
 		t.Fatal(n, len(cur.Routes))
 	}
 }
+
+func TestLargeBatchRequiresExplicitPacing(t *testing.T) {
+	for _, tc := range []struct{ n, ms, udp, tcp, slots int }{
+		{96, 50, 50, 50, 12}, {128, 10, 35, 50, 12}, {768, 0, 35, 50, 12},
+		{768, 10, 10, 10, 80}, {768, 20, 20, 20, 50}, {4, 125, 125, 125, 4},
+	} {
+		u, d, w := pacing(tc.n, time.Duration(tc.ms)*time.Millisecond)
+		if u.Milliseconds() != int64(tc.udp) || d.Milliseconds() != int64(tc.tcp) || w != tc.slots {
+			t.Errorf("pacing %+v: %s %s %d", tc, u, d, w)
+		}
+	}
+}
+
+func TestPumpAcceptsMoreThan256MatchedReplies(t *testing.T) {
+	listen := func() *net.UDPConn {
+		c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		return c
+	}
+	conn, router := listen(), listen()
+	const count = 320
+	go func() {
+		for range count {
+			var b [512]byte
+			n, addr, err := router.ReadFromUDP(b[:])
+			if err != nil {
+				return
+			}
+			q, _, err := decode(b[:n])
+			if err != nil {
+				return
+			}
+			router.WriteToUDP(encode(dict{"t": q["t"], "y": "r", "r": dict{"id": strings.Repeat("q", 20)}}), addr)
+		}
+	}()
+	c := client{conn: conn, id: strings.Repeat("c", 20), budget: count, wait: time.Second, nodes: map[netip.Addr]node{}, allow: func(ap netip.AddrPort) bool { return ap.Addr().IsLoopback() }, stats: &Stats{}}
+	batch := make([]query, count)
+	for i := range batch {
+		batch[i] = query{router.LocalAddr().(*net.UDPAddr).AddrPort(), fmt.Sprintf("%020d", i)}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	got := c.exchange(ctx, "get_peers", batch)
+	if len(got) != count || c.stats.Queries != count {
+		t.Fatalf("got %d: %+v", len(got), c.stats)
+	}
+}

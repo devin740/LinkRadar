@@ -42,18 +42,3 @@
 </div>
 <p class="small muted">{{if .PrefCSRF}}{{t "优先采集、搜索和展示所选语言的资源。英语始终采集，其他语言仍可查看。"}}{{else}}{{t "优先搜索和展示所选语言的资源。登录管理员后可调整采集偏好，英语始终采集。"}}{{end}}</p>
 {{end}}
-
-{{define "personalPreferences"}}
-<dialog class="welcome" id="lr-personal" aria-labelledby="personal-title">
-  <form action="/preferences" method="post" class="welcome-body">
-    <h2 id="personal-title">{{t "语言偏好"}}</h2>
-    {{template "languageSettings" .}}
-    <a href="/admin/settings#preferences">{{t "系统设置"}} ↗</a>
-    <p class="pref-note" role="status"></p>
-    <div class="welcome-actions">
-      <button type="button" class="btn ghost" data-close-preferences>{{t "取消"}}</button>
-      <button class="btn primary" type="submit">{{t "保存"}}</button>
-    </div>
-  </form>
-</dialog>
-{{end}}

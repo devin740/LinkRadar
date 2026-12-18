@@ -10,6 +10,15 @@
       <label>{{t "密码"}} <input name="password" type="password" autocomplete="current-password" required></label>
       <button type="submit" class="primary">{{t "登录"}}</button>
     </form>
+    {{if eq .Data.Next "/admin/settings"}}
+    <details class="guest-language">
+      <summary>{{t "语言偏好"}}</summary>
+      <form action="/preferences" method="post">
+        {{template "languageSettings" .}}
+        <button class="primary" type="submit">{{t "保存"}}</button>
+      </form>
+    </details>
+    {{end}}
   </div>
 </section>
 {{template "bottom" .}}{{end}}
