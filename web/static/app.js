@@ -715,10 +715,12 @@
 // aggregates so an in-progress query, focus and card layout are preserved.
 (function () {
   if (typeof document === "undefined" || !document.querySelector("#home-overview")) return;
-  var waits = [1500, 3500, 8000, 15000, 30000, 60000];
+  var waits = [1500, 3500, 8000, 15000, 30000, 60000, 90000, 120000];
+  var markers = "[data-pending], [data-menu-snapshot]";
   function pending() {
-    return ["#home-overview", ".cat-tiles", "#home-charts"].filter(function (selector) {
-      return document.querySelector(selector + " [data-pending]");
+    return ["#home-overview", "#home-categories", "#home-charts"].filter(function (selector) {
+      var block = document.querySelector(selector);
+      return block && block.querySelector(markers);
     });
   }
   async function retry() {
@@ -729,7 +731,8 @@
         var next = new DOMParser().parseFromString(await response.text(), "text/html");
         pending().forEach(function (selector) {
           var block = next.querySelector(selector);
-          if (block && !block.querySelector("[data-pending]")) document.querySelector(selector).replaceWith(block);
+          var current = document.querySelector(selector);
+          if (block && !block.querySelector(markers) && !current.contains(document.activeElement)) current.replaceWith(block);
         });
       }
     } catch (_) { /* the next retry may succeed */ }

@@ -10,6 +10,8 @@ import (
 // RepoURL is the project's source repository (header GitHub icon).
 const RepoURL = "https://github.com/devin740/LinkRadar"
 
+const menuTTL = 5 * time.Minute
+
 // MenuItem is one entry of the top navigation. Children are the dropdown's category columns
 // (with their own Children for real trees: 网址, 代码); Groups are the section's facet rows
 // (题材 / 地区 / 用途 …), listed once for the whole section rather than under every column.
@@ -18,6 +20,7 @@ type MenuItem struct {
 	NameEN          string // own English name (code taxonomy); otherwise Name is translated
 	Count           int
 	Pending         bool
+	SnapshotAt      *time.Time `json:"-"` // restored counts awaiting refresh
 	Children        []MenuItem
 	Groups          []MenuGroup
 }
@@ -37,7 +40,7 @@ func (s *Server) menu(ctx context.Context) []MenuItem {
 	}
 	// The first page needs the category links immediately. Build the optional
 	// facet, website and project dropdowns once in the background.
-	full := loadCached(s, key, 5*time.Minute, false, func(ctx context.Context) ([]MenuItem, error) {
+	full := loadCached(s, key, menuTTL, false, func(ctx context.Context) ([]MenuItem, error) {
 		at := time.Now()
 		items, err := s.buildMenu(ctx, hide, true)
 		if err == nil {

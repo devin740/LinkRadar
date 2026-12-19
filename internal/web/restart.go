@@ -15,10 +15,14 @@ func (s *Server) restoreDashboard(ctx context.Context) {
 	if s.Pool == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, 900*time.Millisecond)
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
+	// Counting large libraries can outlast the live dashboard's freshness
+	// window. Only category menus get a longer, timestamped fallback. Keep
+	// filtered and unfiltered menus under their original, separate keys.
 	rows, err := s.Pool.Query(ctx, `SELECT name,sampled_at,payload FROM dashboard_snapshots
- WHERE sampled_at BETWEEN now()-interval '10 minutes' AND now()`)
+ WHERE sampled_at <= now() AND (sampled_at >= now()-interval '10 minutes'
+ OR (name IN ('menu','menu:filtered') AND sampled_at >= now()-interval '24 hours'))`)
 	if err != nil {
 		return
 	}
@@ -52,6 +56,11 @@ func (s *Server) restoreDashboard(ctx context.Context) {
 		case *[]MenuItem:
 			if len(*x) != len(sections)+2 {
 				continue
+			}
+			if time.Since(at) > menuTTL {
+				for i := range *x {
+					(*x)[i].SnapshotAt = &at
+				}
 			}
 			v = *x
 		case *CollectStats:

@@ -75,3 +75,25 @@ func TestMenuKeepsLastSuccessOnSettingsEdit(t *testing.T) {
 		t.Fatal("unfiltered snapshot reused")
 	}
 }
+
+func TestRestartCanShowYesterdayCountsWithoutReusingLiveStatus(t *testing.T) {
+	ctx := t.Context()
+	pool := testdb.New(t)
+	src := &Server{Pool: pool}
+	at := time.Now().UTC().Add(-25 * time.Minute).Truncate(time.Microsecond)
+	items := make([]MenuItem, len(sections)+2)
+	items[0] = MenuItem{Key: "video", Count: 73}
+	src.saveDashboard(ctx, "menu:filtered", at, items)
+	src.saveDashboard(ctx, "menu", at.Add(-24*time.Hour), items)
+	src.saveDashboard(ctx, "overview:false", at, &metrics.Overview{GeneratedAt: at, Resources: 73})
+	dst := &Server{Pool: pool}
+	dst.restoreDashboard(ctx)
+	e := dst.cache.m["menu:filtered"]
+	if e == nil || !e.at.Equal(at) || len(dst.cache.m) != 1 {
+		t.Fatalf("only the recent filtered menu may be restored: %v", dst.cache.m)
+	}
+	first := e.v.([]MenuItem)[0]
+	if first.Pending || first.Count != 73 || first.SnapshotAt == nil || !first.SnapshotAt.Equal(at) {
+		t.Fatalf("missing sampled category count: %+v", first)
+	}
+}

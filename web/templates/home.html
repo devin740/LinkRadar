@@ -43,8 +43,10 @@
 
 {{template "console-mini" $}}
 
-<section class="section" aria-labelledby="cat-h">
-  <div class="section-head"><h2 id="cat-h">{{t "分类浏览"}}</h2></div>
+<section class="section" id="home-categories" aria-labelledby="cat-h">
+  <div class="section-head"><h2 id="cat-h">{{t "分类浏览"}}</h2>
+    {{with $.Menu}}{{with (index . 0).SnapshotAt}}<span class="small faint" data-menu-snapshot>{{t "数据更新于"}} {{ago .}}</span>{{end}}{{end}}
+  </div>
   <ul class="cat-tiles">
     {{range $.Menu}}<li class="cat-tile">
       <a class="cat-tile-head" href="{{.Href}}"><span class="cat-tile-ico" aria-hidden="true">{{template "glyph" .Key}}</span><span class="cat-tile-name">{{t .Name}}</span><span class="cat-tile-count">{{if .Pending}}<span data-pending>…</span>{{else}}{{compact .Count}}{{end}}</span></a>

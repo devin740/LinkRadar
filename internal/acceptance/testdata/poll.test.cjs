@@ -7,6 +7,37 @@ const start = source.indexOf("// A rendered POST form");
 assert(start>0);
 const round = source.slice(start,source.indexOf("})();",start));
 const flush = () => new Promise(resolve=>setImmediate(resolve));
+test("home keeps a dated category snapshot until fresh counts arrive and focus leaves", async () => {
+  const begin = source.indexOf("// A cold instance");
+  assert(begin > 0);
+  let timer, fresh = false, focused = false, updated = false;
+  const current = {
+    querySelector: s => !updated && s.includes("[data-menu-snapshot]"),
+    contains: () => focused,
+    replaceWith: () => { updated = true; }
+  };
+  const document = {querySelector: s => s === "#home-categories" ? current :
+    s === "#home-overview" ? {querySelector: () => null} : null};
+  vm.runInNewContext(source.slice(begin), {
+    document,
+    setTimeout(fn) { timer = fn; },
+    fetch: async () => ({ok:true, text:async () => ""}),
+    DOMParser: class { parseFromString() { return {querySelector: () => ({querySelector: () => !fresh})}; } }
+  });
+  await timer();
+  assert.equal(updated, false);
+  fresh = true;
+  focused = true;
+  await timer();
+  assert.equal(updated, false);
+  focused = false;
+  const last = timer;
+  timer = null;
+  await last();
+  assert.equal(updated, true);
+  assert.equal(timer, null);
+});
+
 function harness(){
   const events={}, requests=[], timers=new Map(), label={}, input={addEventListener(){}};
   function node(status,body) {
