@@ -286,3 +286,50 @@ func (c *Crawler) sitesForLanguage(ctx context.Context, budget int64, lang strin
 	}
 	return batches, rows.Err()
 }
+
+// globalSites interleaves recent producers and discovery candidates by
+// language. Keep all probes out of the claim loop and bound the work even
+// on a large frontier. The normal claim still rechecks eligibility.
+func (c *Crawler) globalSites(ctx context.Context) ([]siteBatch, error) {
+	rows, err := c.Pool.Query(ctx, `WITH observed AS MATERIALIZED (
+ SELECT site_id, code, sum(hits) AS hits FROM crawl_language_yield
+ WHERE day BETWEEN (now() AT TIME ZONE 'UTC')::date-6 AND (now() AT TIME ZONE 'UTC')::date
+ AND code NOT IN ('en','und','',$1)
+ GROUP BY site_id,code ORDER BY hits DESC,site_id,code LIMIT 512
+ ), candidate AS (
+ SELECT s.id,s.host,o.code,o.hits FROM observed o JOIN sites s ON s.id=o.site_id WHERE s.status='ok'
+ UNION ALL
+ (SELECT id,host,split_part(lower(replace(lang,'_','-')),'-',1) AS code,0 AS hits FROM sites
+ WHERE status IN ('ok','pending') AND lang NOT IN ('','und')
+ AND split_part(lower(replace(lang,'_','-')),'-',1) NOT IN ('en','und','',$1)
+ ORDER BY last_crawled_at DESC NULLS LAST,id LIMIT 2048)
+ ), hosts AS (
+ SELECT DISTINCT ON (id) id,host,code,hits FROM candidate WHERE code ~ '^[a-z]{2,3}$'
+ ORDER BY id,hits DESC,code
+ ), ranked AS (
+ SELECT *,row_number() OVER (PARTITION BY code ORDER BY hits DESC,id) AS pos FROM hosts
+ ), shortlist AS MATERIALIZED (
+ SELECT * FROM ranked ORDER BY pos,code LIMIT 256
+ )
+ SELECT h.host,x.urls FROM shortlist h CROSS JOIN LATERAL (
+ SELECT array_agg(url) AS urls FROM (
+ SELECT url FROM crawl_frontier WHERE host=h.host AND site_id=h.id AND state='queued'
+ AND NOT is_home AND fetched_at IS NULL AND next_at<=now() LIMIT 8
+ ) pending
+ ) x WHERE x.urls IS NOT NULL
+ ORDER BY row_number() OVER (PARTITION BY h.code ORDER BY h.pos),md5(h.code||floor(extract(epoch FROM now())/900)::text),h.id
+ LIMIT 64`, c.Cfg.PreferredLanguage)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var batches []siteBatch
+	for rows.Next() {
+		var b siteBatch
+		if err := rows.Scan(&b.host, &b.urls); err != nil {
+			return nil, err
+		}
+		batches = append(batches, b)
+	}
+	return batches, rows.Err()
+}

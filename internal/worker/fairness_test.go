@@ -116,3 +116,36 @@ func TestExplicitTopicLanguageKeepsOtherHarvestTopics(t *testing.T) {
 		t.Fatalf("unexpected language rotation %v %v", got, err)
 	}
 }
+
+func TestRecentSearchChecksShareBatch(t *testing.T) {
+	db := testdb.New(t)
+	ctx := t.Context()
+	_, err := db.Exec(ctx, `INSERT INTO resources(title,name_key) VALUES ('test','test');
+ INSERT INTO resource_links(resource_id,provider,identity,canonical_url,raw_uri,check_due_at)
+ SELECT (SELECT id FROM resources LIMIT 1),'direct',i::text,'https://h'||i||'.example/a.zip','',now()-interval '1 hour'*i FROM generate_series(1,40)i;
+ INSERT INTO search_tasks(id,keyword,query_key) VALUES(gen_random_uuid(),'query','key');
+ INSERT INTO search_evidence(task_id,engine,link_id,version,generation)
+ SELECT (select id from search_tasks limit 1),'fixture',id,1,1 FROM resource_links WHERE identity in ('1','2','3','4')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.Query(ctx, dueChecksSQL, []string{"direct"}, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	n, recent := 0, 0
+	for rows.Next() {
+		var d dueLink
+		if err = rows.Scan(&d.id, &d.provider, &d.url, &d.raw, &d.code); err != nil {
+			t.Fatal(err)
+		}
+		n++
+		if d.id <= 4 {
+			recent++
+		}
+	}
+	if n != 4 || recent != 2 || rows.Err() != nil {
+		t.Fatal(n, recent, rows.Err())
+	}
+}

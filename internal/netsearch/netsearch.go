@@ -196,15 +196,46 @@ func numberedMatch(s string, parts []string) bool {
 	// A query for a numbered release must not match a different version.
 	for _, form := range []string{prefix + suffix, prefix + " " + suffix} {
 		for rest := s; len(rest) > 0; {
-			_, tail, ok := strings.Cut(rest, form)
+			before, tail, ok := strings.Cut(rest, form)
 			if !ok {
 				break
 			}
-			if len(tail) == 0 || tail[0] < '0' || tail[0] > '9' {
+			if (len(before) == 0 || before[len(before)-1] < 'a' || before[len(before)-1] > 'z') && (len(tail) == 0 || tail[0] < '0' || tail[0] > '9') {
 				return true
 			}
 			rest = tail
 		}
+	}
+	return false
+}
+
+// Short Latin terms are particularly noisy as substrings ("go" in
+// "google", "ai" in "railway"). Keep CJK substring search, release
+// separators and adjacent numbers, e.g. Python3 and Windows11.
+func termMatch(text, term string) bool {
+	if len(term) > 5 {
+		return strings.Contains(text, term)
+	}
+	for _, r := range term {
+		if r < 'a' || r > 'z' {
+			return strings.Contains(text, term)
+		}
+	}
+	letter := func(b byte) bool { return b >= 'a' && b <= 'z' }
+	for offset := 0; offset < len(text); {
+		i := strings.Index(text[offset:], term)
+		if i < 0 {
+			return false
+		}
+		i += offset
+		end := i + len(term)
+		if end < len(text) && text[end] == 's' && len(term) > 2 {
+			end++
+		}
+		if (i == 0 || !letter(text[i-1])) && (end == len(text) || !letter(text[end])) {
+			return true
+		}
+		offset = i + 1
 	}
 	return false
 }
@@ -249,11 +280,11 @@ func Relevant(hits []Hit, kw string) []Hit {
 		} else {
 			for _, term := range terms {
 				switch {
-				case strings.Contains(title, term):
+				case termMatch(title, term):
 					score += 4
-				case strings.Contains(files, term):
+				case termMatch(files, term):
 					score += 2
-				case strings.Contains(body, term):
+				case termMatch(body, term):
 					score++
 				default:
 					score = -1

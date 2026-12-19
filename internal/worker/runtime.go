@@ -375,7 +375,7 @@ func (rt *Runtime) periodics() []periodic {
 	return []periodic{
 		{"saved_matches", time.Minute, jobs.Spec{Kind: "saved_matches", Lane: jobs.LaneMaintenance, DedupeKey: "saved_matches"}, always},
 		{"ingest_staged", time.Minute, jobs.Spec{Kind: "ingest_staged", Lane: jobs.LaneBackground, Priority: stagingPriority, DedupeKey: "ingest_staged"}, always},
-		{"check_links", 10 * time.Minute, jobs.Spec{Kind: "check_links", Lane: jobs.LaneCheck, DedupeKey: "check_links", MaxAttempts: 2}, always},
+		{"check_links", 2 * time.Minute, jobs.Spec{Kind: "check_links", Lane: jobs.LaneCheck, DedupeKey: "check_links", MaxAttempts: 2}, always},
 		{"retention", time.Hour, jobs.Spec{Kind: "retention", Lane: jobs.LaneMaintenance, DedupeKey: "retention", MaxAttempts: 2}, always},
 		{"backup", 15 * time.Minute, jobs.Spec{Kind: "backup", Lane: jobs.LaneMaintenance, DedupeKey: "backup", MaxAttempts: 1}, always},
 	}

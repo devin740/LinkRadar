@@ -209,6 +209,7 @@
     {{if .Summary}}<p class="rc-desc">{{.Summary}}</p>{{end}}
     <div class="rc-meta">
       <span class="rc-providers">{{range .Providers}}{{template "provbadge" .}}{{end}}</span>
+      {{if .Valid}}<span class="pill rc-valid" title="{{t "有效"}}{{with .CheckedAt}} · {{ago .}}{{end}}">✓ {{t "有效"}}</span>{{end}}
       <span class="pill rc-lang" title="{{t "资源语言"}}">{{with resourceLabel .Languages}}{{.}}{{else}}{{t "未知"}}{{end}}</span>
     </div>
     <div class="rc-foot">
@@ -427,4 +428,12 @@
     {{template "meter" (dict "Key" "mem" "Label" (t "内存") "Value" (usageText .MemPct) "Pct" (clampPct .MemPct) "Level" (usageLevel .MemPct) "Sub" (printf "%s / %s" (size .MemUsed) (size .MemTotal)))}}
     {{template "meter" (dict "Key" "disk" "Label" (t "磁盘") "Value" (usageText .DiskPct) "Pct" (clampPct .DiskPct) "Level" .DiskLevel "Sub" (printf "%s %s" (t "可用") (size .DiskFree)))}}
     </div>
+{{end}}
+
+{{define "langfacet"}}{{$selected := (.Query.Get "resource_lang")}}
+  <div class="facet-row" data-language-filter><span class="facet-label">{{t "资源语言"}}</span><div class="facet-chips">
+    <a class="chip{{if or (not $selected) (eq $selected "all")}} active{{end}}" href="{{qs $.Query "resource_lang" "all" "page" ""}}">{{t "全部"}}</a>
+    {{range $.ResourceLangs}}<a class="chip{{if eq $selected .Code}} active{{end}}" href="{{qs $.Query "resource_lang" .Code "page" ""}}">{{.Name}}</a>{{end}}
+    <a class="chip{{if eq $selected "und"}} active{{end}}" href="{{qs $.Query "resource_lang" "und" "page" ""}}">{{t "未知"}}</a>
+  </div></div>
 {{end}}

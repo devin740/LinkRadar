@@ -178,11 +178,41 @@ func Crawlable(u *url.URL) bool {
 
 // TLDHints returns classifier hints derived from the host name ("tld:gov.cn", ...).
 func TLDHints(host string) []string {
-	h := strings.ToLower(host)
+	h := strings.TrimSuffix(strings.ToLower(host), ".")
 	if i := strings.IndexByte(h, ':'); i >= 0 {
 		h = h[:i]
 	}
 	var out []string
+	// Only match whole labels. A name like gov.uk.example.org is not a government TLD.
+	labels := strings.Split(h, ".")
+	if n := len(labels); n >= 3 {
+		if len(labels[n-1]) == 2 && labels[n-1] != "cn" {
+			switch labels[n-2] {
+			case "gov", "gob", "gouv", "gobierno":
+				out = append(out, "site:gov")
+			case "edu", "sch":
+				out = append(out, "site:edu-school")
+			case "ac":
+				switch labels[n-1] {
+				case "uk", "jp", "kr", "nz", "in", "th", "za", "id", "il", "at":
+					out = append(out, "site:edu-school")
+				}
+			case "go":
+				switch labels[n-1] {
+				case "jp", "kr", "id", "th", "ke":
+					out = append(out, "site:gov")
+				}
+			}
+		}
+		switch {
+		case strings.HasSuffix(h, ".readthedocs.io"), labels[0] == "developer", labels[0] == "developers":
+			out = append(out, "site:tech-dev")
+		case strings.HasSuffix(h, ".blogspot.com"), strings.HasSuffix(h, ".hatenablog.com"):
+			out = append(out, "site:blog")
+		case labels[0] == "opendata", labels[0] == "datasets", labels[0] == "researchdata":
+			out = append(out, "site:research")
+		}
+	}
 	for _, s := range []string{"gov.cn", "edu.cn", "org.cn", "ac.cn"} {
 		if strings.HasSuffix(h, "."+s) {
 			out = append(out, "tld:"+s)

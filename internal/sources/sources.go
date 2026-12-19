@@ -144,6 +144,8 @@ type WebYield struct {
 	ClaimIntervalMS int64 `json:"claim_interval_ms,omitempty"`
 	BrowserDeferred int   `json:"browser_deferred,omitempty"`
 	LanguageSites   int   `json:"language_sites"`
+	GlobalSites     int   `json:"global_reserved_sites,omitempty"`
+	GlobalClaims    int   `json:"global_claims,omitempty"`
 	EnglishSites    int   `json:"english_reserved_sites,omitempty"`
 	EnglishClaims   int   `json:"english_claims,omitempty"`
 	LanguageClaims  int   `json:"language_claims"`

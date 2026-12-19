@@ -53,9 +53,8 @@ func longIdentifierQuery(q string) string {
 	return ""
 }
 
-func indexQuery(q, lang string) string {
+func indexForms(q, lang string) []string {
 	p := netsearch.NewPlan(q, lang, "", "", "")
-	var queries []string
 	var forms []string
 	for _, v := range p.Variants {
 		forms = append(forms, v.Text)
@@ -63,6 +62,11 @@ func indexQuery(q, lang string) string {
 	if len(p.Phrases) == 0 {
 		forms = append(forms, textsearch.LocalForms(p.Keywords)...)
 	}
+	return forms
+}
+func indexQuery(q, lang string) string {
+	forms := indexForms(q, lang)
+	var queries []string
 	seen := map[string]bool{}
 	for _, v := range forms {
 		ts := textsearch.ParseQuery(v)

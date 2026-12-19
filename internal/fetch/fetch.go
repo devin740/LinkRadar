@@ -98,9 +98,11 @@ type Options struct {
 	AllowedHosts    []string      // if set, the URL and all redirects must stay on these hosts (or subdomains)
 	Referer         string
 	MaxBytes        int64
-	Method          string
-	Body            []byte
-	Header          http.Header
+	// ReadPrefix returns at most MaxBytes of raw content even if a server ignores Range.
+	ReadPrefix bool
+	Method     string
+	Body       []byte
+	Header     http.Header
 }
 
 type Response struct {
@@ -583,7 +585,11 @@ func (f *Fetcher) Do(ctx context.Context, raw string, opt Options) (*Response, e
 	}
 	defer resp.Body.Close()
 	out := &Response{URL: raw, FinalURL: resp.Request.URL.String(), Status: resp.StatusCode, Header: resp.Header, ContentType: resp.Header.Get("Content-Type")}
-	limited := io.LimitReader(resp.Body, maxBytes+1)
+	limit := maxBytes + 1
+	if opt.ReadPrefix {
+		limit = maxBytes
+	}
+	limited := io.LimitReader(resp.Body, limit)
 	data, err := io.ReadAll(limited)
 	out.Elapsed = time.Since(started)
 	if err != nil {
@@ -595,7 +601,7 @@ func (f *Fetcher) Do(ctx context.Context, raw string, opt Options) (*Response, e
 	if int64(len(data)) > maxBytes {
 		return out, &Error{Kind: KindTooLarge, Status: resp.StatusCode, Err: fmt.Errorf("body exceeds %d bytes", maxBytes)}
 	}
-	if isText(out.ContentType) {
+	if !opt.ReadPrefix && isText(out.ContentType) {
 		if r, err := charset.NewReader(bytes.NewReader(data), out.ContentType); err == nil {
 			if dec, err := io.ReadAll(r); err == nil {
 				data = dec

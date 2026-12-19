@@ -93,3 +93,30 @@ func TestI10I11Evidence(t *testing.T) {
 		}
 	}
 }
+
+func TestDownloadEvidence(t *testing.T) {
+	for _, s := range []string{"bytes 0-0/0", "bytes 0-2/9", "bytes 1-1/2", "bytes 0-0/garbage"} {
+		if validRange(s, 1) {
+			t.Error(s)
+		}
+	}
+	for _, body := range []string{"<", " <form>login", `{"error":"denied"}`} {
+		c := Checker{Fetch: fixture{resp: &fetch.Response{Status: 200, ContentType: "application/octet-stream", Body: []byte(body)}}}
+		if c.direct(t.Context(), "file").State == OK {
+			t.Errorf("accepted %q", body)
+		}
+	}
+}
+
+func TestKiwixMetadata(t *testing.T) {
+	u := "https://lb.download.kiwix.org/zim/wikipedia/wikipedia_en_100_full_2026-11.zim.meta4"
+	r := &fetch.Response{Status: 200, ContentType: "application/metalink4+xml", Body: []byte(`<?xml version="1.0"?><metalink xmlns="urn:ietf:params:xml:ns:metalink"><file name="archive.zim">`)}
+	c := Checker{Fetch: fixture{resp: r}}
+	if got := c.Check(t.Context(), u, ""); got.State != OK {
+		t.Error(got)
+	}
+	r.Body = []byte("<html>login</html>")
+	if c.Check(t.Context(), u, "").State == OK {
+		t.Fatal("accepted login")
+	}
+}

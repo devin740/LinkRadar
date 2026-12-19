@@ -120,15 +120,15 @@ type Crawler struct {
 	// AllowLocal lets tests crawl 127.0.0.1 test servers (never set in production).
 	AllowLocal bool
 
-	mu                                     sync.Mutex
-	robots                                 map[string]*Robots
-	blocked                                map[string]time.Time
-	latency                                sync.Map                  // host -> smoothed response time
-	boiler                                 map[string]map[string]int // host -> link identity -> pages in this run
-	queueSize                              atomic.Int64
-	productive, localized, english, proven siteRotation
-	rankingUnavailable                     bool
-	exclude                                []string
+	mu                                             sync.Mutex
+	robots                                         map[string]*Robots
+	blocked                                        map[string]time.Time
+	latency                                        sync.Map                  // host -> smoothed response time
+	boiler                                         map[string]map[string]int // host -> link identity -> pages in this run
+	queueSize                                      atomic.Int64
+	productive, localized, english, global, proven siteRotation
+	rankingUnavailable                             bool
+	exclude                                        []string
 }
 
 func (c *Crawler) Capabilities() []string {
@@ -142,14 +142,14 @@ type runStats struct {
 }
 
 type item struct {
-	URL                                string
-	Host                               string
-	SiteID                             int64
-	Depth                              int
-	Priority                           int
-	IsHome                             bool
-	Attempts                           int
-	Productive, Localized, EnglishTurn bool
+	URL                                            string
+	Host                                           string
+	SiteID                                         int64
+	Depth                                          int
+	Priority                                       int
+	IsHome                                         bool
+	Attempts                                       int
+	Productive, Localized, EnglishTurn, GlobalTurn bool
 }
 
 type siteInfo struct {
@@ -224,6 +224,10 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _
 		stopEnglish()
 		c.english = siteRotation{batches: en}
 	}
+	globalCtx, stopGlobal := context.WithTimeout(ctx, 1500*time.Millisecond)
+	global, globalErr := c.globalSites(globalCtx)
+	stopGlobal()
+	c.global = siteRotation{batches: global}
 	c.localized = siteRotation{batches: localized}
 	// Both rotations share the slice, so a claimed URL disappears from both.
 	n := 0
@@ -232,7 +236,7 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _
 	}
 	c.proven = siteRotation{batches: localized[:n]}
 	c.rankingUnavailable = scheduleErr != nil || languageErr != nil
-	evidence := &sources.WebYield{EligibleSites: len(batches), LanguageSites: len(localized), EnglishSites: len(c.english.batches), LoadFailed: c.rankingUnavailable || englishErr != nil}
+	evidence := &sources.WebYield{EligibleSites: len(batches), LanguageSites: len(localized), EnglishSites: len(c.english.batches), GlobalSites: len(global), LoadFailed: c.rankingUnavailable || englishErr != nil || globalErr != nil}
 	interval := env.Source.RequestInterval()
 	if interval < time.Second {
 		interval = time.Second
@@ -290,6 +294,9 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _
 						if it.EnglishTurn {
 							evidence.EnglishClaims++
 						}
+					}
+					if it.GlobalTurn {
+						evidence.GlobalClaims++
 					}
 					if it.Productive {
 						evidence.ReservedClaims++
@@ -453,7 +460,7 @@ func (c *Crawler) reclassifyPending(ctx context.Context) {
 	}
 	// uncategorized websites, and websites classified with an older rule set (new rules or
 	// subcategories apply to the whole directory within a few runs)
-	rows, err := c.Pool.Query(ctx, `SELECT id, host FROM sites WHERE title <> '' AND status='ok' AND NOT ('category' = ANY(manual_locks))
+	rows, err := c.Pool.Query(ctx, `SELECT id FROM sites WHERE title <> '' AND status='ok' AND NOT ('category' = ANY(manual_locks))
 		AND (category='uncategorized' OR coalesce(category_evidence->>'version','') <> $1)
 		ORDER BY (coalesce(category_evidence->>'version','') <> $1) DESC,
             CASE WHEN coalesce(category_evidence->>'version','') <> $1 THEN inbound+least(resource_pages,500) END DESC NULLS LAST,
@@ -461,21 +468,16 @@ func (c *Crawler) reclassifyPending(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	type sh struct {
-		id   int64
-		host string
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return
 	}
-	var list []sh
-	for rows.Next() {
-		var x sh
-		if rows.Scan(&x.id, &x.host) == nil {
-			list = append(list, x)
+	for len(ids) > 0 {
+		n := min(100, len(ids))
+		if err := c.reclassifySites(ctx, ids[:n]); err != nil {
+			return
 		}
-	}
-	rows.Close()
-	for _, x := range list {
-		c.reclassifySite(ctx, x.id, x.host)
-		_, _ = c.Pool.Exec(ctx, `UPDATE sites SET updated_at=now() WHERE id=$1`, x.id)
+		ids = ids[n:]
 	}
 }
 
@@ -671,6 +673,12 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 		return
 	}
 	page := readPage(doc)
+	// A challenge or a placeholder often has HTTP 200 and a valid ETag.
+	// Never commit it as a successful site or store its outbound links.
+	if kind := placeholderKind(page.Title); kind != "" {
+		c.fail(bg, it, resp.Status, "placeholder: "+kind, kind, st)
+		return
+	}
 	if it.IsHome {
 		if page.Icon != "" {
 			icon, err := base.Parse(page.Icon)
@@ -1155,7 +1163,7 @@ func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, base
 		// newly found resource site: crawl it deeper and soon, and reclassify with the new fact
 		_, _ = c.Pool.Exec(ctx, `UPDATE crawl_frontier SET priority=greatest(priority, 80) WHERE site_id=$1 AND state='queued'`, site.ID)
 		_, _ = c.Pool.Exec(ctx, `UPDATE sites SET next_crawl_at=least(next_crawl_at, now() + interval '10 minutes') WHERE id=$1`, site.ID)
-		c.reclassifySite(ctx, site.ID, it.Host)
+		_ = c.reclassifySites(ctx, []int64{site.ID})
 	}
 	return count
 }
@@ -1409,4 +1417,14 @@ func ExcludedHosts(input []string) []string {
 	}
 
 	return out
+}
+
+func placeholderKind(title string) string {
+	switch strings.ToLower(strings.Trim(strings.TrimSpace(title), "!.！… ")) {
+	case "making sure you're not a bot", "正在确认你是不是机器人", "bot detection", "checking your browser", "just a moment", "verify you are human", "attention required! | cloudflare", "verifying you are human":
+		return "blocked"
+	case "iis windows server", "welcome to nginx", "apache2 ubuntu default page: it works", "apache2 debian default page: it works":
+		return "unreachable"
+	}
+	return ""
 }

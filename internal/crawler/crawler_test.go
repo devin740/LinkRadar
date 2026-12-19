@@ -163,3 +163,12 @@ func TestFormatLabels(t *testing.T) {
 		}
 	}
 }
+
+func TestTrustedDomainLabels(t *testing.T) {
+	for host, want := range map[string]string{"www.gov.uk": "site:gov", "stats.go.jp": "site:gov", "catalogue.ac.uk": "site:edu-school", "book.readthedocs.io": "site:tech-dev", "gov.uk.invalid.com": "", "fakegov.br": ""} {
+		got := TLDHints(host)
+		if len(got) == 0 && want != "" || len(got) > 0 && got[0] != want {
+			t.Errorf("%s => %v", host, got)
+		}
+	}
+}

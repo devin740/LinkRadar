@@ -6,7 +6,7 @@
     <label class="sr" for="sq">{{t "搜索资源"}}</label>
     {{template "icon-search"}}
     <input id="sq" type="search" name="q" value="{{.Filter.Query}}" placeholder="{{t "输入片名、软件名、课程名…"}}" maxlength="4096" autocomplete="off">
-    {{range $k := (list "cat" "provider" "check" "days" "sort" "genre" "region" "year" "tag" "fmt" "per_page")}}{{if $.Query.Get $k}}<input type="hidden" name="{{$k}}" value="{{$.Query.Get $k}}">{{end}}{{end}}
+    {{range $k := (list "cat" "provider" "check" "days" "sort" "genre" "region" "year" "tag" "fmt" "resource_lang" "per_page")}}{{if $.Query.Get $k}}<input type="hidden" name="{{$k}}" value="{{$.Query.Get $k}}">{{end}}{{end}}
     <select class="search-scope" name="scope" aria-label="{{t "搜索范围"}}">
  <option value="online">{{t "联网搜索"}}</option>
       <option value="library" {{if or (eq .Online.Scope "library") (eq .Online.Scope "dht") (not .OnlineSearch)}}selected{{end}}>{{t "本地搜索"}}</option>
@@ -32,6 +32,7 @@
     <a href="{{qs $.Query "cat" "" "page" ""}}" class="chip{{if not ($.Query.Get "cat")}} active{{end}}">{{t "全部"}}</a>
     {{range .Categories}}{{if .Count}}<a href="{{qs $.Query "cat" .Slug "page" ""}}" class="chip{{if eq ($.Query.Get "cat") .Slug}} active{{end}}">{{t .Name}} <small>{{compact .Count}}</small></a>{{end}}{{end}}
   </div></div>
+  {{template "langfacet" $}}
   {{template "commonfacets" (dict_filters "" $ false false)}}
 </section>
 

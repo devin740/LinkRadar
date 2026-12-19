@@ -29,6 +29,21 @@ type Variant struct {
 }
 
 var aliases = [][]Variant{
+	{{"维基百科", "zh"}, {"Wikipedia", "en"}, {"維基百科", "zh"}, {"ウィキペディア", "ja"}, {"Википедия", "ru"}, {"위키백과", "ko"}, {"Wikipédia", "fr"}, {"ويكيبيديا", "ar"}},
+	{{"维基词典", "zh"}, {"Wiktionary", "en"}, {"維基詞典", "zh"}, {"ウィクショナリー", "ja"}, {"Викисловарь", "ru"}},
+	{{"维基导游", "zh"}, {"Wikivoyage", "en"}, {"維基導遊", "zh"}},
+	{{"维基教科书", "zh"}, {"Wikibooks", "en"}, {"維基教科書", "zh"}},
+	{{"古腾堡计划", "zh"}, {"Project Gutenberg", "en"}, {"古騰堡計劃", "zh"}},
+	{{"人工智能", "zh"}, {"artificial intelligence", "en"}, {"人工知能", "ja"}, {"인공지능", "ko"}, {"intelligence artificielle", "fr"}, {"inteligencia artificial", "es"}, {"künstliche intelligenz", "de"}, {"искусственный интеллект", "ru"}},
+	{{"深度学习", "zh"}, {"deep learning", "en"}, {"深度學習", "zh"}, {"深層学習", "ja"}, {"딥러닝", "ko"}, {"aprendizaje profundo", "es"}, {"apprentissage profond", "fr"}},
+	{{"计算机视觉", "zh"}, {"computer vision", "en"}, {"電腦視覺", "zh"}, {"コンピュータビジョン", "ja"}, {"컴퓨터 비전", "ko"}},
+	{{"图神经网络", "zh"}, {"graph neural networks", "en"}, {"圖神經網路", "zh"}, {"グラフニューラルネットワーク", "ja"}},
+	{{"自然语言处理", "zh"}, {"natural language processing", "en"}, {"自然語言處理", "zh"}, {"自然言語処理", "ja"}, {"자연어 처리", "ko"}},
+	{{"气候变化", "zh"}, {"climate change", "en"}, {"氣候變遷", "zh"}, {"気候変動", "ja"}, {"cambio climático", "es"}, {"changement climatique", "fr"}, {"klimawandel", "de"}},
+	{{"战争与和平", "zh"}, {"War and Peace", "en"}, {"Война и мир", "ru"}, {"戦争と平和", "ja"}, {"Guerre et Paix", "fr"}},
+	{{"简爱", "zh"}, {"Jane Eyre", "en"}, {"簡愛", "zh"}, {"ジェーン・エア", "ja"}},
+	{{"堂吉诃德", "zh"}, {"Don Quixote", "en"}, {"Don Quijote", "es"}, {"ドン・キホーテ", "ja"}},
+	{{"福尔摩斯", "zh"}, {"Sherlock Holmes", "en"}, {"福爾摩斯", "zh"}, {"シャーロック・ホームズ", "ja"}, {"Шерлок Холмс", "ru"}},
 	{{"傲慢与偏见", "zh"}, {"Pride and Prejudice", "en"}, {"傲慢與偏見", "zh"}},
 	{{"金银岛", "zh"}, {"Treasure Island", "en"}, {"金銀島", "zh"}},
 	{{"弗兰肯斯坦", "zh"}, {"Frankenstein", "en"}, {"科学怪人", "zh"}},
@@ -39,12 +54,37 @@ var aliases = [][]Variant{
 	{{"機械学習 データセット", "ja"}, {"machine learning dataset", "en"}, {"机器学习 数据集", "zh"}},
 	{{"夏目漱石", "ja"}, {"Natsume Soseki", "en"}, {"なつめそうせき", "ja"}},
 	{{"吾輩は猫である", "ja"}, {"I Am a Cat", "en"}, {"我是猫", "zh"}},
-	{{"公共数据", "zh"}, {"open data", "en"}, {"オープンデータ", "ja"}},
-	{{"机器学习", "zh"}, {"machine learning", "en"}, {"機械学習", "ja"}},
+	{{"公共数据", "zh"}, {"open data", "en"}, {"オープンデータ", "ja"}, {"开放数据", "zh"}, {"開放資料", "zh"}, {"datos abiertos", "es"}, {"dados abertos", "pt"}, {"données ouvertes", "fr"}, {"offene daten", "de"}, {"открытые данные", "ru"}},
+	{{"机器学习", "zh"}, {"machine learning", "en"}, {"機械学習", "ja"}, {"機器學習", "zh"}, {"기계 학습", "ko"}, {"maschinelles lernen", "de"}, {"aprendizaje automático", "es"}, {"apprentissage automatique", "fr"}, {"машинное обучение", "ru"}, {"aprendizado de máquina", "pt"}, {"apprendimento automatico", "it"}},
 	{{"电子书", "zh"}, {"電子書", "zh"}, {"ebooks", "en"}},
 	{{"软件", "zh"}, {"軟體", "zh"}, {"software", "en"}},
 	{{"有声书", "zh"}, {"有聲書", "zh"}, {"audiobooks", "en"}},
 }
+
+// The same plan is built by submission, lookup and live polling. Normalize
+// the immutable vocabulary once, and never reorder its shared slices.
+func aliasKey(s string) string {
+	return strings.ReplaceAll(textsearch.Normalize(s), " ", "")
+}
+
+var byAlias = func() map[string][]Variant {
+	out := make(map[string][]Variant)
+	for _, group := range aliases {
+		for _, v := range group {
+			key := aliasKey(v.Text)
+			out[key] = []Variant{v}
+			for _, alt := range group {
+				if alt != v {
+					out[key] = append(out[key], alt)
+				}
+			}
+		}
+	}
+	out["機器學習資料集"] = out["机器学习数据集"]
+	out["machinelearningdatasets"] = out["machinelearningdataset"]
+	return out
+}()
+
 var numberedName = regexp.MustCompile(`(?i)^([a-z]{2,20})[-_. ]?([0-9]{1,4})$`)
 var latinWord = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9 ._+'-]*$`)
 var arch = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(x86[_-]64|amd64|x64|aarch64|arm64|armv7|i[3-6]86|x86)(?:$|[^a-z0-9])`)
@@ -75,29 +115,35 @@ func NewPlan(q, ui, preferred, cat, platform string) Plan {
 	if p.Language == "" || (latinWord.MatchString(f.Keywords) && slices.Contains([]string{"zh", "ja", "ko", "ru", "th"}, p.Language)) {
 		p.Language = "en"
 	}
-	key := strings.ReplaceAll(textsearch.Normalize(f.Keywords), " ", "")
+	key := aliasKey(f.Keywords)
 	var extra []Variant
-	for _, g := range aliases {
-		for _, a := range g {
-			if key == strings.ReplaceAll(textsearch.Normalize(a.Text), " ", "") || key == "機器學習資料集" && a.Language == "zh" && a.Text == "机器学习 数据集" || key == "machinelearningdatasets" && a.Text == "machine learning dataset" {
-				p.Language = a.Language
-				for _, v := range g {
-					if v != a {
-						extra = append(extra, v)
-					}
-				}
-				break
-			}
-		}
-		if len(extra) > 0 {
-			break
-		}
+	if group := byAlias[key]; len(group) > 0 {
+		p.Language = group[0].Language
+		extra = slices.Clone(group[1:])
 	}
 	if preferred != "" && preferred != "auto" {
 		p.Language = preferred
 	}
 	p.Variants = []Variant{{f.Keywords, p.Language}}
 	if len(f.Phrases) == 0 {
+		// Never fan out to the whole dictionary. Prioritize the UI locale
+		// and the two catalog languages, then fill the remaining slots.
+		locale, _, _ := strings.Cut(ui, "-")
+		if len(extra) > 3 {
+			priority := func(v Variant) int {
+				switch v.Language {
+				case "en":
+					return 0
+				case locale:
+					return 1
+				case "zh":
+					return 2
+				}
+				return 3
+			}
+			slices.SortStableFunc(extra, func(a, b Variant) int { return priority(a) - priority(b) })
+			extra = extra[:3]
+		}
 		p.Variants = append(p.Variants, extra...)
 		// Catalogs tokenize release names differently. Keep the actual
 		// submitted form first, and never split an exact phrase.
@@ -133,7 +179,7 @@ func (p Plan) Route(engines []Engine) (first, more []Engine) {
 	if p.Sources != nil && p.Language != "zh" {
 		rank := func(id string) int {
 			switch id {
-			case "publishers", "webtorrent", "ubuntu", "japan":
+			case "kiwix", "publishers", "webtorrent", "ubuntu", "japan":
 				return 0
 			case "origin", "torrentscsv", "archive", "releases", "searxng", "torznab":
 				return 1
@@ -179,6 +225,10 @@ func (p Plan) eligible(engines []Engine) (first []Engine) {
 		switch e.ID() {
 		case "torznab", "torrentscsv", "knaben", "bitsearch":
 			if p.Sources == nil || p.Platform != "" && p.Platform != "magnet" {
+				continue
+			}
+		case "kiwix":
+			if !kiwixQuery(p) {
 				continue
 			}
 		case "publishers":
@@ -262,7 +312,7 @@ func fits(kw, file string) bool {
 }
 func (p Plan) ForEngine(id string) []Variant {
 	// Spend a catalog's single request on a known translation.
-	if (id == "gutendex" || id == "librivox" || id == "arxiv") && p.Language != "en" && len(p.Phrases) == 0 {
+	if (id == "kiwix" || id == "gutendex" || id == "librivox" || id == "zenodo" || id == "arxiv") && len(p.Phrases) == 0 {
 		for _, alt := range p.Variants {
 			if alt.Language == "en" {
 				return []Variant{alt}

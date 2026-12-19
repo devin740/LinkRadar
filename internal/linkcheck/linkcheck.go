@@ -10,6 +10,7 @@
 package linkcheck
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"encoding/xml"
@@ -18,6 +19,7 @@ import (
 	"math/rand"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -34,7 +36,7 @@ const (
 )
 
 // Version identifies the checker logic in check records.
-const Version = "linkcheck-2"
+const Version = "linkcheck-3"
 
 // Supported lists the providers this package can check.
 var Supported = map[string]bool{linkid.Baidu: true, linkid.Quark: true, linkid.Aliyun: true, linkid.UC: true, linkid.Tianyi: true, linkid.P123: true, linkid.Direct: true}
@@ -76,7 +78,7 @@ func (c *Checker) Check(ctx context.Context, rawURL, code string) Result {
 	l, err := linkid.Parse(rawURL)
 	if err != nil {
 		if u, e := url.Parse(rawURL); e == nil && linkid.AttachmentURL(u, "") {
-			res, problem := c.Fetch.Do(ctx, rawURL, fetch.Options{Timeout: 15 * time.Second, NoRedirect: true, AllowedHosts: []string{u.Hostname()}, RequestInterval: 2 * time.Second, MaxBytes: 4096, Header: http.Header{"Range": {"bytes=0-1023"}}})
+			res, problem := c.Fetch.Do(ctx, rawURL, fetch.Options{Timeout: 15 * time.Second, NoRedirect: true, AllowedHosts: []string{u.Hostname()}, RequestInterval: 2 * time.Second, MaxBytes: 4096, ReadPrefix: true, Header: http.Header{"Range": {"bytes=0-1023"}}})
 			if res != nil && (res.Status == 404 || res.Status == 410) {
 				return Result{State: Bad, Summary: "文件不存在", Status: res.Status}
 			}
@@ -441,10 +443,10 @@ func firstNonEmpty(v ...string) string {
 	return ""
 }
 
-// direct checks an ordinary download link with a one-byte range request.
+// direct checks an ordinary download link with a bounded range request.
 func (c *Checker) direct(ctx context.Context, u string) Result {
-	resp, err := c.Fetch.Do(ctx, u, fetch.Options{Timeout: 20 * time.Second, MaxBytes: 64 << 10, RequestInterval: 2 * time.Second,
-		Header: map[string][]string{"Range": {"bytes=0-0"}, "Accept": {"*/*"}}})
+	resp, err := c.Fetch.Do(ctx, u, fetch.Options{Timeout: 20 * time.Second, MaxBytes: 4096, ReadPrefix: true, RequestInterval: 2 * time.Second,
+		Header: map[string][]string{"Range": {"bytes=0-4095"}, "Accept-Encoding": {"identity"}, "Accept": {"*/*"}}})
 	if resp != nil && (resp.Status == 404 || resp.Status == 410) {
 		return Result{State: Bad, Summary: "文件不存在", Status: resp.Status}
 	}
@@ -456,11 +458,52 @@ func (c *Checker) direct(ctx context.Context, u string) Result {
 	}
 	ct := strings.ToLower(resp.ContentType)
 	sniff := strings.ToLower(http.DetectContentType(resp.Body))
-	if len(resp.Body) == 0 || (resp.Status != 200 && resp.Status != 206) || has(ct, "html", "json", "xml") || has(sniff, "html", "xml") {
+	body := bytes.TrimSpace(bytes.TrimPrefix(resp.Body, []byte{0xef, 0xbb, 0xbf}))
+	if len(resp.Body) == 0 || (resp.Status != 200 && resp.Status != 206) || has(ct, "html", "json") || has(sniff, "html") {
+		return unreadable(resp)
+	}
+	if resp.Status == 206 && !validRange(resp.Header.Get("Content-Range"), len(resp.Body)) {
+		return unreadable(resp)
+	}
+	if linkid.KiwixMetalink(u) {
+		// A readable descriptor is not proof of availability of its ZIM mirrors.
+		d := xml.NewDecoder(bytes.NewReader(resp.Body))
+		for {
+			token, err := d.Token()
+			if err != nil {
+				return unreadable(resp)
+			}
+			if start, ok := token.(xml.StartElement); ok {
+				if start.Name.Local != "metalink" || start.Name.Space != "urn:ietf:params:xml:ns:metalink" {
+					return unreadable(resp)
+				}
+				return Result{State: OK, Summary: "Metalink 描述文件可读取", Status: resp.Status}
+			}
+		}
+	}
+	if has(ct, "xml") || has(sniff, "xml") || bytes.HasPrefix(body, []byte("<")) || json.Valid(body) && (body[0] == '{' || body[0] == '[') {
 		return Result{State: Uncertain, Summary: "未收到可确认的文件内容", Status: resp.Status}
 	}
-	if resp.Status == 206 && !strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Range")), "bytes 0-") {
+	if linkid.ArxivPDF(u) && !bytes.HasPrefix(body, []byte("%PDF-")) {
 		return unreadable(resp)
 	}
 	return Result{State: OK, Summary: "文件可读取", Status: resp.Status}
+}
+
+// The probe starts at zero. Reject truncated responses and impossible sizes.
+func validRange(header string, n int) bool {
+	value, ok := strings.CutPrefix(strings.ToLower(strings.TrimSpace(header)), "bytes 0-")
+	if !ok || n < 1 {
+		return false
+	}
+	last, size, ok := strings.Cut(value, "/")
+	end, err := strconv.ParseUint(last, 10, 64)
+	if !ok || err != nil || end != uint64(n-1) {
+		return false
+	}
+	if size == "*" {
+		return true
+	}
+	total, err := strconv.ParseUint(size, 10, 64)
+	return err == nil && total > end
 }

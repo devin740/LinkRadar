@@ -27,6 +27,7 @@ type Capability struct {
 
 var capabilities = map[string]Capability{
 	"arxiv":       {"arXiv", "https://export.arxiv.org", "", "document", 1},
+	"kiwix":       {"Kiwix · OPDS", "https://opds.library.kiwix.org", "", "book", 1},
 	"librivox":    {"LibriVox", "https://librivox.org", "", "book", 1},
 	"modrinth":    {"Modrinth", "https://api.modrinth.com", "", "game", 2},
 	"gutendex":    {"Project Gutenberg · Gutendex", "https://gutendex.com", "", "book", 1},
@@ -73,6 +74,9 @@ func SearxURL() string {
 func (a catalog) Search(ctx context.Context, c *Client, kw string) ([]Hit, error) {
 	if a.Home() == "" {
 		return nil, errors.New("not_configured")
+	}
+	if a == "kiwix" {
+		return kiwix(ctx, c, kw)
 	}
 	if a == "arxiv" {
 		return papers(ctx, c, kw)

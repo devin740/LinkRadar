@@ -168,3 +168,52 @@ func TestEnglishRetryAndFreshDetail(t *testing.T) {
 		t.Fatal(it, err)
 	}
 }
+
+func TestGlobalRotationAndPlaceholder(t *testing.T) {
+	ctx := t.Context()
+	c := &Crawler{Pool: testdb.New(t), Cfg: Config{PreferredLanguage: "zh"}}
+	_, err := c.Pool.Exec(ctx, `INSERT INTO sites(host,url,status,lang) VALUES
+ ('eng.test','https://eng.test/','ok','en'), ('fra.test','https://fra.test/','ok','fr-CA'),
+ ('local.test','https://local.test/','ok','zh'), ('invalid.test','https://invalid.test/','blocked','de');
+ INSERT INTO crawl_frontier(url,host,site_id,priority) SELECT url||'book',host,id,CASE WHEN host='fra.test' THEN 5 ELSE 90 END FROM sites`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.global.batches, err = c.globalSites(ctx)
+	if err != nil || len(c.global.batches) != 1 {
+		t.Fatalf("%+v err=%v", c.global, err)
+	}
+	it, ok, err := c.claim(ctx, 13)
+	if err != nil || !ok || it.Host != "fra.test" || !it.GlobalTurn || it.EnglishTurn || it.Localized {
+		t.Fatal(it, err)
+	}
+	for title, want := range map[string]string{"正在确认你是不是机器人！": "blocked", "Making sure you're not a bot!": "blocked", "IIS Windows Server": "unreachable", "Welcome to nginx!": "unreachable", "Guide to bot detection": "", "Windows Server ISO": ""} {
+		if got := placeholderKind(title); got != want {
+			t.Errorf("%s -> %s", title, got)
+		}
+	}
+}
+
+func TestBatchSiteVotesAndManualLocks(t *testing.T) {
+	ctx := t.Context()
+	c := &Crawler{Pool: testdb.New(t), Classify: &SiteClassifier{}}
+	if err := c.Classify.Load(ctx, c.Pool); err != nil {
+		t.Fatal(err)
+	}
+	_, err := c.Pool.Exec(ctx, `INSERT INTO sites(id,host,url,title,category,status)
+ SELECT i,'h'||i||'.example','https://h'||i||'.example/',CASE WHEN i>=5 THEN 'Aster' ELSE 'Museum' END,
+ CASE WHEN i<=4 OR i=7 THEN 'culture' ELSE 'uncategorized' END,'ok' FROM generate_series(1,7)i;
+ UPDATE sites SET manual_locks=ARRAY['category'] WHERE id=7;
+ UPDATE sites SET category_evidence='{"link_graph":"culture"}' WHERE id=4;
+ INSERT INTO site_links(from_site,to_site) VALUES (1,5),(5,1),(5,2),(5,4),(1,6),(2,6),(6,3)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.reclassifySites(ctx, []int64{5, 6, 7}); err != nil {
+		t.Fatal(err)
+	}
+	var categories string
+	if err := c.Pool.QueryRow(ctx, `SELECT string_agg(category,',' ORDER BY id) FROM sites WHERE id>=5`).Scan(&categories); err != nil || categories != "uncategorized,culture,culture" {
+		t.Fatal(categories, err)
+	}
+}

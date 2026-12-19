@@ -24,11 +24,7 @@
   </div></div>{{end}}
   <details class="facet-more"{{if or $selected ($.Query.Get "provider") ($.Query.Get "check") ($.Query.Get "days")}} open{{end}}>
     <summary>{{t "更多筛选"}}</summary>
-  <div class="facet-row" data-language-filter><span class="facet-label">{{t "资源语言"}}</span><div class="facet-chips">
-    <a class="chip{{if not $selected}} active{{end}}" href="{{qs $.Query "resource_lang" "all" "page" ""}}">{{t "全部"}}</a>
-    {{range $.ResourceLangs}}<a class="chip{{if eq $selected .Code}} active{{end}}" href="{{qs $.Query "resource_lang" .Code "page" ""}}">{{.Name}}</a>{{end}}
-    <a class="chip{{if eq $selected "und"}} active{{end}}" href="{{qs $.Query "resource_lang" "und" "page" ""}}">{{t "未知"}}</a>
-  </div></div>
+  {{template "langfacet" $}}
     {{template "commonfacets" (dict_filters "" $ false false)}}
   </details>
 </section>

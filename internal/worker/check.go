@@ -65,18 +65,30 @@ type dueLink struct {
 
 // Limit the ranking window, keeping explicit requests and the oldest due
 // link first. A large mirror import should not monopolize a whole batch.
-const dueChecksSQL = `WITH due AS (
- SELECT id, manual_check_at, check_due_at,
- CASE WHEN provider='direct' THEN lower(split_part(canonical_url,'/',3)) ELSE provider END AS host
- FROM resource_links WHERE status='active' AND provider = ANY($1) AND check_due_at <= now()
- ORDER BY manual_check_at NULLS LAST,check_due_at,id LIMIT ($2::int * 12)
+const dueChecksSQL = `WITH recent AS (
+ SELECT l.id, max(e.observed_at) AS seen
+ FROM (SELECT link_id, observed_at FROM search_evidence
+       WHERE observed_at>now()-interval '30 minutes' ORDER BY observed_at DESC LIMIT ($2::int*25)) e
+ JOIN resource_links l ON l.id=e.link_id
+ WHERE l.status='active' AND l.provider=ANY($1) AND l.check_state='unchecked' AND l.check_due_at<=now()
+ GROUP BY l.id ORDER BY seen DESC,l.id LIMIT ($2::int/2)
+), due AS (
+ (SELECT id FROM resource_links WHERE manual_check_at IS NOT NULL AND status='active'
+  AND provider=ANY($1) AND check_due_at<=now() ORDER BY manual_check_at,id LIMIT $2)
+ UNION
+ (SELECT id FROM resource_links WHERE status='active' AND provider=ANY($1) AND check_due_at<=now()
+  ORDER BY check_due_at LIMIT ($2::int * 12))
+ UNION SELECT id FROM recent
 ), ranked AS (
- SELECT id, row_number() OVER (PARTITION BY host ORDER BY check_due_at,id) AS seq FROM due
+ SELECT l.id, recent.seen, row_number() OVER (PARTITION BY
+  CASE WHEN provider='direct' THEN lower(split_part(canonical_url,'/',3)) ELSE provider END
+  ORDER BY recent.seen DESC NULLS LAST,check_due_at,id) AS seq
+ FROM due JOIN resource_links l USING(id) LEFT JOIN recent USING(id)
 )
 SELECT l.id,l.provider,l.canonical_url,l.raw_uri,l.share_code
 FROM ranked JOIN resource_links l USING(id)
 WHERE l.status='active' AND l.check_due_at<=now() AND l.provider=ANY($1)
-ORDER BY l.manual_check_at NULLS LAST,ranked.seq,l.check_due_at,l.id LIMIT $2 FOR UPDATE OF l SKIP LOCKED`
+ORDER BY l.manual_check_at NULLS LAST,ranked.seq,ranked.seen DESC NULLS LAST,l.check_due_at,l.id LIMIT $2 FOR UPDATE OF l SKIP LOCKED`
 
 // handleCheckLinks checks a bounded batch of due share links. It has its own lane and
 // worker count so checking never starves discovery. A batch where almost everything comes

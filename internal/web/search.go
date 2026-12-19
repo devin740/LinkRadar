@@ -156,7 +156,7 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 		b.Platform = r.PostFormValue("platform")
 		b.Q = r.PostFormValue("q")
 		b.ID = r.PostFormValue("request_id")
-		for _, k := range []string{"cat", "provider", "check", "days", "sort", "genre", "region", "year", "tag", "fmt", "per_page"} {
+		for _, k := range []string{"cat", "provider", "check", "days", "sort", "genre", "region", "year", "tag", "fmt", "resource_lang", "per_page"} {
 			if val := r.PostFormValue(k); val != "" {
 				v.Set(k, val)
 			}
@@ -384,6 +384,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	st := s.st(ctx)
 	v := r.URL.Query()
 	f := filterFromQuery(v)
+	f.ResourceLanguage = categoryLanguage(v.Get("resource_lang"))
 	api := r.PathValue("id") != ""
 	f.Language = s.displayLanguage(r)
 	if f.Query == "" && f.Sort == "" && !v.Has("task") && !v.Has("view") && !api {
@@ -428,8 +429,8 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		f.Query = o.Keyword
 		// Respect an explicit preference. Otherwise a Latin query from a
 		// Chinese interface should also rank matching English editions highly.
-		if o.Language == "en" {
-			f.Language = "en"
+		if o.Language != "" {
+			f.Language = o.Language
 		}
 		if o.Preference != "" && o.Preference != "auto" {
 			f.Language = o.Preference
@@ -462,6 +463,9 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.Query = local.Q
+		if local.Q != "" {
+			f.Language = netsearch.NewPlan(local.Q, f.Language, "", "", "").Language
+		}
 		o.Scope = local.Scope
 		f.NativeDHT = local.Scope == "dht"
 		if local.Scope == "offline" {

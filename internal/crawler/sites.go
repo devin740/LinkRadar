@@ -120,66 +120,94 @@ func locked(locks []string, f string) bool {
 	return false
 }
 
-// reclassifySite classifies a website again from what is stored (e.g. once it is known to
-// publish resource links).
-func (c *Crawler) reclassifySite(ctx context.Context, id int64, host string) {
-	if c.Classify == nil {
-		return
+// Classify a bounded batch using a consistent set of source fields.
+// Check updated_at at write time so an intervening crawl or manual change wins.
+func (c *Crawler) reclassifySites(ctx context.Context, ids []int64) error {
+	if c.Classify == nil || len(ids) == 0 {
+		return nil
 	}
-	var title, desc, kw string
-	var resPages int
-	var locks []string
-	if err := c.Pool.QueryRow(ctx, `SELECT title, description, keywords, resource_pages, manual_locks FROM sites WHERE id=$1`, id).
-		Scan(&title, &desc, &kw, &resPages, &locks); err != nil || locked(locks, "category") || title == "" {
-		return
+	type input struct {
+		id                          int64
+		host, title, desc, keywords string
+		pages                       int
+		updated                     time.Time
+		category                    string
+		confidence                  float64
+		evidence                    []byte
 	}
-	hints := TLDHints(host)
-	if resPages > 0 {
-		hints = append(hints, "has_resource_links")
-	}
-	cat, conf, ev := c.Classify.Classify(title, desc, kw, host, hints)
-	if cat == classify.Uncategorized {
-		// no rule decides: the websites it links to and that link to it usually share its
-		// kind (resource sites link to resource sites); portals are left out (they link to
-		// everything)
-		if gc, share := c.graphCategory(ctx, id); gc != "" {
-			cat, conf = gc, 0.3*share
-			ev, _ = json.Marshal(map[string]any{"link_graph": gc, "share": share, "version": c.Classify.Version()})
-		}
-	}
-	_, _ = c.Pool.Exec(ctx, `UPDATE sites SET category=$2, category_confidence=$3, category_evidence=$4, tags=$5, updated_at=now()
-		WHERE id=$1 AND NOT ('category' = ANY(manual_locks))`, id, cat, conf, ev, siteTags(kw, title))
-}
-
-// graphCategory returns the top-level category shared by most classified neighbours of a
-// website (at least 3 neighbours, at least 60% agreeing).
-func (c *Crawler) graphCategory(ctx context.Context, id int64) (string, float64) {
-	rows, err := c.Pool.Query(ctx, `SELECT coalesce(sc.parent, n.category), count(*) FROM site_links l
-		JOIN sites n ON n.id = CASE WHEN l.from_site=$1 THEN l.to_site ELSE l.from_site END
-		LEFT JOIN site_categories sc ON sc.slug = n.category
-		WHERE (l.from_site=$1 OR l.to_site=$1) AND n.status='ok' AND n.category NOT IN ('uncategorized','portal')
-		AND coalesce(n.category_evidence->>'link_graph','') = ''
-		GROUP BY 1 ORDER BY 2 DESC`, id)
+	rows, err := c.Pool.Query(ctx, `SELECT id,host,title,description,keywords,resource_pages,updated_at
+ FROM sites WHERE id=ANY($1) AND title<>'' AND NOT ('category'=ANY(manual_locks)) ORDER BY id`, ids)
 	if err != nil {
-		return "", 0
+		return err
 	}
-	defer rows.Close()
-	best, total, top := "", 0, 0
-	for rows.Next() {
-		var cat string
-		var n int
-		if rows.Scan(&cat, &n) != nil {
-			continue
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*input, error) {
+		v := new(input)
+		err := row.Scan(&v.id, &v.host, &v.title, &v.desc, &v.keywords, &v.pages, &v.updated)
+		return v, err
+	})
+	if err != nil {
+		return err
+	}
+	unresolved := map[int64]*input{}
+	var pending []int64
+	for _, v := range items {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		if best == "" {
-			best, top = cat, n
+		hints := TLDHints(v.host)
+		if v.pages > 0 {
+			hints = append(hints, "has_resource_links")
 		}
-		total += n
+		v.category, v.confidence, v.evidence = c.Classify.Classify(v.title, v.desc, v.keywords, v.host, hints)
+		if v.category == classify.Uncategorized {
+			unresolved[v.id] = v
+			pending = append(pending, v.id)
+		}
 	}
-	if total < 3 || float64(top)/float64(total) < 0.6 {
-		return "", 0
+	if len(pending) > 0 {
+		// Reciprocal links count as a single neighbour. Never propagate a
+		// propagated or portal category. At least three votes and 60% agreement.
+		rows, err := c.Pool.Query(ctx, `WITH edges AS (
+       SELECT from_site AS id,to_site AS neighbour FROM site_links WHERE from_site=ANY($1)
+       UNION SELECT to_site,from_site FROM site_links WHERE to_site=ANY($1)
+    ), votes AS (
+       SELECT e.id,coalesce(sc.parent,n.category) AS category,
+              count(*)::float8/sum(count(*)) OVER (PARTITION BY e.id) AS share,
+              sum(count(*)) OVER (PARTITION BY e.id) AS total
+       FROM edges e JOIN sites n ON n.id=e.neighbour
+       LEFT JOIN site_categories sc ON sc.slug=n.category
+       WHERE n.id<>e.id AND n.status='ok' AND n.category NOT IN ('uncategorized','portal')
+         AND coalesce(n.category_evidence->>'link_graph','')=''
+       GROUP BY 1,2
+    ) SELECT id,category,share FROM votes WHERE total>=3 AND share>=0.6`, pending)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var id int64
+			var category string
+			var share float64
+			if err := rows.Scan(&id, &category, &share); err != nil {
+				rows.Close()
+				return err
+			}
+			v := unresolved[id]
+			v.category, v.confidence = category, 0.3*share
+			v.evidence, _ = json.Marshal(map[string]any{"link_graph": category, "share": share, "version": c.Classify.Version()})
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
 	}
-	return best, float64(top) / float64(total)
+	batch := &pgx.Batch{}
+	for _, v := range items {
+		batch.Queue(`UPDATE sites SET category=$2,category_confidence=$3,category_evidence=$4,tags=$5,updated_at=now()
+       WHERE id=$1 AND updated_at=$6 AND NOT ('category'=ANY(manual_locks))`, v.id, v.category, v.confidence, v.evidence, siteTags(v.keywords, v.title), v.updated)
+	}
+	if batch.Len() == 0 {
+		return nil
+	}
+	return c.Pool.SendBatch(ctx, batch).Close()
 }
 
 var genericSiteTags = map[string]bool{"of": true, "or": true, "to": true, "on": true, "in": true, "the": true, "and": true, "for": true, "by": true, "with": true, "from": true, "com": true, "www": true, "http": true, "https": true, "en": true}

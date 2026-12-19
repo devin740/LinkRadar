@@ -122,7 +122,7 @@ const cardCols = `r.id, r.title, r.category, c.name, r.tags, coalesce((r.meta->>
 const linkSummary = ` CROSS JOIN LATERAL (
  SELECT coalesce(array_agg(DISTINCT provider ORDER BY provider),'{}') providers,
  count(*) FILTER (WHERE check_state='valid') valid, count(*) FILTER (WHERE check_state='invalid') invalid,
- array_agg(DISTINCT check_state) states, count(*) active, max(checked_at) checked_at
+ array_agg(DISTINCT check_state) states, count(*) active, coalesce(max(checked_at) FILTER (WHERE check_state='valid'),max(checked_at)) checked_at
  FROM resource_links WHERE resource_id=r.id AND status='active') lc `
 
 func scanCards(rows interface {
@@ -188,7 +188,7 @@ const withoutDeadResources = `r.id NOT IN (
  AND mirror.status='active' AND mirror.check_state<>'invalid'))`
 
 func titlePriority(q string) string {
-	return "CASE WHEN lower(r.title)=lower(" + q + ") THEN 2 WHEN strpos(lower(r.title),lower(" + q + "))>0 THEN 1 ELSE 0 END DESC, "
+	return "CASE WHEN lower(r.title)=lower(" + q + ") THEN 3 WHEN starts_with(lower(r.title),lower(" + q + ")) THEN 2 WHEN strpos(lower(r.title),lower(" + q + "))>0 THEN 1 ELSE 0 END DESC, "
 }
 
 func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
@@ -386,7 +386,16 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		if f.HybridTask != "" {
 			fresh = "r.id=ANY(ARRAY(SELECT l.resource_id FROM search_evidence e JOIN resource_links l ON l.id=e.link_id WHERE e.task_id=" + arg(f.HybridTask) + " AND e.version<=" + arg(f.Version) + " AND l.status='active' AND l.check_state<>'invalid')) DESC, "
 		}
-		priority := titlePriority(q) + languageOrder(queryTitle, f.Language, arg) + fresh + "(strpos(lower(r.title),lower(" + q + "))=1) DESC, " + order
+		// Rank a representative of each work before repeat editions or chapters.
+		// Allow a known translation to surface before repeated editions.
+		// Keep body-only matches behind titles, including repeat editions.
+		inTitle := "strpos(lower(r.title),lower(" + q + "))>0"
+		if forms := indexForms(f.Query, f.Language); len(forms) > 1 {
+			inTitle += " OR EXISTS(SELECT FROM unnest(" + arg(forms[1:min(len(forms), 8)]) + "::text[]) AS alt(word) WHERE word<>'' AND strpos(lower(r.title),lower(word))>0)"
+		}
+		const verified = `EXISTS (SELECT FROM resource_links ck WHERE ck.resource_id=r.id
+          AND ck.status='active' AND ck.check_state='valid') DESC, `
+		priority := titlePriority(q) + languageOrder(queryTitle, f.Language, arg) + verified + fresh + order
 		// Avoid detoasting descriptions and wide metadata while selecting the
 		// newest 4000 matches. Include older exact titles via their own index.
 		const cols = "r.id,r.title,r.meta,r.search_tsv,r.content_updated_at"
@@ -398,8 +407,16 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
  SELECT * FROM (SELECT ` + cols + ` FROM resources r WHERE (SELECT count(*) FROM recent)=4000
  AND lower(left(r.title,256))=lower(left(` + q + `::text,256)) AND lower(r.title)=lower(` + q + `)
  AND ` + w + ` ORDER BY r.id DESC LIMIT 2000) exact WHERE exact.id NOT IN (SELECT id FROM recent)
+), ranked AS (
+ SELECT r.id, row_number() OVER (ORDER BY ` + priority + `) AS pos,
+   (` + inTitle + `) AS literal,
+   translate(lower(left(split_part(r.title,' · ',1),256)), '_/:–—-', '      ') AS work
+ FROM matches r
+), editions AS (
+ SELECT id, pos, literal, row_number() OVER (PARTITION BY work ORDER BY pos) AS edition FROM ranked
 )
- SELECT (SELECT count(*) FROM recent), ARRAY(SELECT r.id FROM matches r ORDER BY ` + priority + fmt.Sprintf(" LIMIT %d)", min(capN, f.Page*f.PerPage))
+ SELECT (SELECT count(*) FROM recent), ARRAY(SELECT id FROM editions
+ ORDER BY literal DESC, edition, pos` + fmt.Sprintf(" LIMIT %d)", min(capN, f.Page*f.PerPage))
 		if err := tx.QueryRow(ctx, sql, append([]any{pgx.QueryExecModeExec}, args...)...).Scan(&res.Total, &ids); err != nil {
 			return nil, err
 		}

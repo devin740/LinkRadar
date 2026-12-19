@@ -57,3 +57,34 @@ func TestLanguageOrdering(t *testing.T) {
 		t.Fatalf("exact/literal/body ranking: %v %+v", err, l)
 	}
 }
+
+func TestWorkDiversityAndOrdering(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.New(t)
+	s, err := New(db, &config.Config{AutoPublish: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	titles := []string{"Ubuntu ISO", "Ubuntu · chapter 1", "Ubuntu · chapter 2", "Complete Ubuntu guide", "Ubuntu ISO", "Linux"}
+	for i, title := range titles {
+		if _, err := db.Exec(ctx, `INSERT INTO resources(title,name_key,status,search_tsv) VALUES ($1,$2,'published',to_tsvector('simple','Ubuntu'))`, title, fmt.Sprint(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen := map[int64]bool{}
+	for page := 1; page <= 2; page++ {
+		l, err := s.list(ctx, Filter{Query: "Ubuntu", PerPage: 3, Page: page})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(l.Cards) != 3 || l.Total != 6 || page == 1 && l.Cards[2].Title != "Complete Ubuntu guide" || page == 2 && l.Cards[2].Title != "Linux" {
+			t.Fatal(l.Cards)
+		}
+		for _, card := range l.Cards {
+			if seen[card.ID] {
+				t.Fatal(card)
+			}
+			seen[card.ID] = true
+		}
+	}
+}

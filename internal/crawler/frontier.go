@@ -50,7 +50,11 @@ func (c *Crawler) claim(ctx context.Context, turn int64) (item, bool, error) {
 		lane, condition := &c.productive, " AND NOT is_home AND fetched_at IS NULL"
 		if local {
 			lane, condition = &c.localized, ""
-			if turn%8 == 6 && c.Cfg.PreferredLanguage != "en" {
+			// Rotate one out of every sixteen opportunities across other
+			// languages. With no eligible host use the normal preference.
+			if turn%16 == 13 && len(c.global.batches) > 0 {
+				lane = &c.global
+			} else if turn%8 == 6 && c.Cfg.PreferredLanguage != "en" {
 				lane = &c.english
 			}
 		}
@@ -69,8 +73,9 @@ func (c *Crawler) claim(ctx context.Context, turn int64) (item, bool, error) {
 			}
 			err := c.Pool.QueryRow(ctx, start+` AND host=$2 AND url=$3 `+condition+end, exclude, host, raw).Scan(&it.URL, &it.Host, &it.SiteID, &it.Depth, &it.Priority, &it.IsHome, &it.Attempts)
 			if err == nil {
-				it.Productive, it.Localized = !local, local
-				it.EnglishTurn = local && (lane == &c.english || c.Cfg.PreferredLanguage == "en")
+				it.GlobalTurn = lane == &c.global
+				it.Productive, it.Localized = !local, local && !it.GlobalTurn
+				it.EnglishTurn = it.Localized && (lane == &c.english || c.Cfg.PreferredLanguage == "en")
 				c.queueSize.Add(-1)
 				return it, true, nil
 			}

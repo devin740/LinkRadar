@@ -23,7 +23,7 @@ import (
 // All returns every built-in engine.
 func All() []Engine {
 	return []Engine{
-		originEngine{}, originEngine{publishers: true}, swarmEngine{}, catalog("torrentscsv"), catalog("gutendex"), catalog("modrinth"), catalog("commons"), catalog("zenodo"), catalog("openverse"), catalog("librivox"), catalog("arxiv"), catalog("torznab"), catalog("knaben"), catalog("bitsearch"),
+		originEngine{}, originEngine{publishers: true}, swarmEngine{}, catalog("torrentscsv"), catalog("gutendex"), catalog("kiwix"), catalog("modrinth"), catalog("commons"), catalog("zenodo"), catalog("openverse"), catalog("librivox"), catalog("arxiv"), catalog("torznab"), catalog("knaben"), catalog("bitsearch"),
 		catalog("ubuntu"), catalog("webtorrent"), catalog("japan"), catalog("releases"), catalog("searxng"),
 		archiveSearch{base: "https://archive.org"},
 		magnetSearch{"xcili", "ØMagnet xcili.net", "https://xcili.net/", "search?q=", 2 * time.Second},

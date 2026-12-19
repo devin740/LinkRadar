@@ -92,3 +92,12 @@ func TestWebsiteDirectoriesAndDefaults(t *testing.T) {
 		}
 	}
 }
+
+func TestInternationalSiteEvidence(t *testing.T) {
+	e := NewSiteEngine(nil, nil)
+	for title, want := range map[string]string{"DSpace Repository": "research", "Open Data - Helsinki": "research", "Example 株式会社": "company", "厦门环保科技有限公司": "company", "Museo del Prado": "culture", "서울대학교": "education", "Public Health Services": "health", "Documentation – x": "tech-dev", "My homepage": Uncategorized} {
+		if got := e.Classify(Input{Title: title}); got.Category != want {
+			t.Errorf("%s => %s (%v)", title, got.Category, got.Scores)
+		}
+	}
+}

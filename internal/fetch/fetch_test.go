@@ -98,3 +98,13 @@ func TestProxyStillBlocksPrivateTargets(t *testing.T) {
 		t.Fatalf("expected blocked literal ip, got %v", err)
 	}
 }
+
+func TestPrefixAgainstServerIgnoringRange(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(make([]byte, 128<<10)) }))
+	defer srv.Close()
+	f := New(nil, 1<<20, "test", true)
+	res, err := f.Do(t.Context(), srv.URL, Options{ReadPrefix: true, MaxBytes: 4096})
+	if err != nil || len(res.Body) != 4096 {
+		t.Fatalf("prefix: %v %v", res, err)
+	}
+}
