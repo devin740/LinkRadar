@@ -1,0 +1,1 @@
+Selected brand marks from [Simple Icons 16.41.0](https://github.com/simple-icons/simple-icons/tree/16.41.0) with local fill colors. See LICENSE.md and the [trademark disclaimer](https://github.com/simple-icons/simple-icons/blob/16.41.0/DISCLAIMER.md).

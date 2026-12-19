@@ -881,5 +881,18 @@
  "DHT 元数据已验证": "Metadados DHT verificados",
  "默认综合搜索": "Pesquisa híbrida por padrão",
  "仅本轮": "Apenas ao vivo",
- "先显示本机收录，本轮发现或复核的资源会自动标记。": "Os resultados locais aparecem primeiro. Os novos e os reverificados são marcados."
+ "先显示本机收录，本轮发现或复核的资源会自动标记。": "Os resultados locais aparecem primeiro. Os novos e os reverificados são marcados.",
+ "开源软件商店": "Loja de código aberto",
+ "搜索软件": "Buscar aplicativos",
+ "文件管理": "Arquivos",
+ "没有找到匹配的资源": "Nenhum recurso encontrado",
+ "运行与统计": "Status e estatísticas",
+ "可替代": "Alternativa a",
+ "部署信息": "Implantação",
+ "安装包": "Pacotes",
+ "开发工具": "Desenvolvimento",
+ "数据保留": "Retenção de dados",
+ "采集与发布": "Coleta e publicação",
+ "笔记与协作": "Notas e colaboração",
+ "教育": "Educação"
 }

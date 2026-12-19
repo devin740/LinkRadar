@@ -147,6 +147,10 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 		}
 	} else {
 		b.Scope = r.PostFormValue("scope")
+		if r.URL.Path == "/search" && b.Scope == "round" {
+			b.Scope = "online"
+			v.Set("scope", "online")
+		}
 		b.Language = r.PostFormValue("language")
 		b.Category = r.PostFormValue("category")
 		b.Platform = r.PostFormValue("platform")
@@ -235,6 +239,9 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 		}
 		if r.URL.Path == "/search" {
 			v.Set("task", id)
+			if !hybrid && v.Get("scope") != "online" {
+				v.Set("mix", "1")
+			}
 			http.Redirect(w, r, "/search?"+v.Encode(), 303)
 			return
 		}
@@ -496,12 +503,22 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		v.Del("q")
 		r.URL.RawQuery = v.Encode()
 	}
+	// Polls without new evidence do not need to rank or render the same page again.
+	if partial && !api && o.TaskID != "" && (o.Status == "queued" || o.Status == "running") && r.Header.Get("X-LR-Version") == strconv.FormatInt(o.Version, 10) && r.Header.Get("X-LR-Status") == o.Status {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	var l *Listing
 	var err error
+	// HTML form submissions combine library and live evidence. Preserve the same union when paging a frozen version.
+	merged := v.Get("scope") != "online" && (o.Hybrid || (!api && o.Scope == "online" && v.Get("mix") == "1"))
 	if o.Scope != "prefill" {
 		view := f
-		if o.Hybrid && v.Get("scope") != "online" {
-			o.Scope = "hybrid"
+		if merged {
+			if o.Hybrid {
+				o.Scope = "hybrid"
+			}
+			view.withFacets = !api
 			view.HybridTask, view.TaskID, view.Before = f.TaskID, "", o.Created
 		}
 		l, err = s.list(ctx, view)
@@ -556,10 +573,29 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	// Search the durable index once, independently of live evidence.
 	// Keep the default task API and pinned views strictly round-scoped.
-	if !partial && (!api || v.Get("index") == "1" || o.Scope == "hybrid") && v.Get("fixed") != "1" &&
+	if !partial && (api || v.Get("scope") != "online") && (!api || v.Get("index") == "1" || o.Scope == "hybrid") && v.Get("fixed") != "1" &&
 		(o.Scope == "hybrid" || strings.HasPrefix(o.Scope, "local_") || o.Scope == "online" || o.Scope == "offline" || o.Scope == "library") {
 		refPage := min(100000, max(1, atoiDefault(v.Get("ref_page"), 1)))
-		o.Indexed = s.indexed(ctx, f, o.Created, refPage, st.HideAdult, st.AutoPublish, o.Scope == "online" && !o.Hybrid && v.Get("scope") != "online")
+		o.Indexed = s.indexed(ctx, f, o.Created, refPage, st.HideAdult, st.AutoPublish, api && o.Scope == "online" && !o.Hybrid && v.Get("scope") != "online")
+	}
+	if !api && (len(o.References) > 0 || o.Indexed != nil) {
+		plan := netsearch.NewPlan(f.Query, o.Language, o.Preference, f.Category, f.Provider)
+		refs := o.References[:0]
+		for _, ref := range o.References {
+			if f.Page <= 1 && f.Category == "" && f.Provider == "" && f.Check == "" && plan.MatchesTitle(ref.Title) {
+				refs = append(refs, ref)
+			}
+		}
+		o.References = refs
+		if o.Indexed != nil {
+			matches := o.Indexed.References[:0]
+			for _, ref := range o.Indexed.References {
+				if plan.MatchesTitle(ref.Title) {
+					matches = append(matches, ref)
+				}
+			}
+			o.Indexed.References = matches
+		}
 	}
 	o.describe()
 	if o.Scope == "hybrid" && o.Status == "completed" && o.Latest == 0 {
@@ -571,7 +607,9 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	data := map[string]any{"HybridDefault": st.HybridDefault, "Listing": l, "Filter": f, "Online": o, "OnlineSearch": st.OnlineSearchEnabled}
 	{
-		if f.TaskID == "" || o.Scope == "hybrid" {
+		if merged && l != nil {
+			data["Categories"], data["Providers"] = l.categories, l.providers
+		} else if f.TaskID == "" {
 			data["Categories"], _ = s.publicCategories(ctx)
 			data["Providers"] = s.providers(ctx)
 		} else {
@@ -676,6 +714,10 @@ func (s *Server) taskFacets(ctx context.Context, f Filter) ([]CategoryCount, []s
 	if err != nil {
 		return nil, nil, err
 	}
+	return scanSearchFacets(rows)
+}
+
+func scanSearchFacets(rows pgx.Rows) ([]CategoryCount, []string, error) {
 	defer rows.Close()
 	var cats []CategoryCount
 	providers := []string{}

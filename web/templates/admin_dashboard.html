@@ -40,7 +40,13 @@
 
 <section class="panel section">
   <div class="panel-head"><h2>来源健康</h2><span class="sub">最近 24 小时</span><div class="actions"><a class="btn btn-sm" href="/admin/sources">管理来源</a></div></div>
-  <div class="table-wrap"><table>
+  <div class="health-pages" hidden>
+    <button type="button" class="btn btn-sm" aria-label="上一页">‹</button>
+    <input type="range" aria-label="来源健康" min="1" value="1" step="1">
+    <output aria-live="polite"></output>
+    <button type="button" class="btn btn-sm" aria-label="下一页">›</button>
+  </div>
+  <div class="table-wrap health-scroll" tabindex="0"><table>
     <thead><tr><th>来源</th><th>状态</th><th>上次成功</th><th>运行（24h）</th><th class="num">新增（24h）</th><th>近 7 天</th><th>下次运行</th><th>最近错误</th></tr></thead>
     <tbody>
     {{range $o.Sources}}<tr>

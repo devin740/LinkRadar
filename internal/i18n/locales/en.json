@@ -881,5 +881,18 @@
  "DHT 元数据已验证": "Verified DHT metadata",
  "默认综合搜索": "Use hybrid search by default",
  "仅本轮": "Live only",
- "先显示本机收录，本轮发现或复核的资源会自动标记。": "Local results appear first. New and rechecked items are marked automatically."
+ "先显示本机收录，本轮发现或复核的资源会自动标记。": "Local results appear first. New and rechecked items are marked automatically.",
+ "开源软件商店": "Open Source Store",
+ "搜索软件": "Search apps",
+ "文件管理": "File management",
+ "没有找到匹配的资源": "No matching resources",
+ "运行与统计": "Status & statistics",
+ "可替代": "Alternative to",
+ "部署信息": "Deployment",
+ "安装包": "Packages",
+ "开发工具": "Developer tools",
+ "数据保留": "Data retention",
+ "采集与发布": "Collection & publishing",
+ "笔记与协作": "Notes & collaboration",
+ "教育": "Education"
 }

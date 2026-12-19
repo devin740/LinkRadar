@@ -50,3 +50,21 @@
 
 * 测试机直连 sm3.cc 等站点 TCP 超时，须经 `LR_FETCH_PROXY`（显式配置的出口代理）访问。爬虫默认**不会**使用 `HTTP(S)_PROXY` 环境变量。
 * 本网络无法访问 Telegram；不使用 Telegram 频道作为来源。
+
+## 联网搜索与开源软件商店
+
+首页和顶部搜索框把本机结果与本轮证据按资源 ID 合并，在分类栏下统一排序。参考资料单独标注不可下载，不计入资源数。选择“仅本轮”可核对这次搜索实际发现的链接。查询精确链接和长标识仍走本地。任务 API 原有的轮次、版本和访问控制保持不变。
+
+在“采集设置 → 在线搜索来源”开启外部搜索后，可按来源开关控制关键词发送。以下来源只参与用户发起的联网搜索，每次最多一个请求，Modrinth 额外批量获取版本文件。来源失效或超时不会清空本机结果。
+
+| 接口 | 用途 |
+| --- | --- |
+| [Gutendex](https://gutendex.com/) | Gutenberg 图书，同一版本合并 EPUB 和 ZIP，保留上游语种 |
+| [Zenodo](https://developers.zenodo.org/) | 公开数据集中带有可识别下载后缀的文件 |
+| [Wikimedia Commons](https://www.mediawiki.org/wiki/API:Imageinfo) | 原始音视频文件及说明页 |
+| [Openverse](https://docs.openverse.org/api/reference/usage.html) | 排除标记为敏感内容及预览路径的 CC0 音频 |
+| [Modrinth](https://docs.modrinth.com/api/operations/searchprojects/) | 校验项目、版本和 CDN 路径后提供正式版的主文件 |
+
+商店使用随包公开元数据快照，浏览时不向 GitHub 发送查询。启用 GitHub 采集后，常规增量任务在现有预算内每轮最多检查三个候选仓库，使用 [GitHub Releases](https://docs.github.com/en/rest/releases/releases) 的最新正式版。优先检查有桌面或移动客户端主题的热门项目和内置项目，按支持的开源许可证、用途及安装包筛选。命中和未命中都写入 `shop_releases`，默认七天后再检查，上游有新提交时可缩短至一天。临时请求失败保留旧结果。网页目录缓存两分钟。
+
+下载会跳到对应项目的 GitHub 发行文件。详情页列出文件名、架构和 GitHub 返回的 SHA-256（若有）。项目没有明确标记架构时请核对文件名及发行说明。商店不托管安装包，也未对第三方软件做安全审计。

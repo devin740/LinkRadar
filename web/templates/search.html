@@ -10,42 +10,26 @@
     <select class="search-scope" name="scope" aria-label="{{t "搜索范围"}}">
  <option value="online">{{t "联网搜索"}}</option>
  <option value="hybrid" {{if or (eq .Online.Scope "hybrid") (and .HybridDefault (ne .Online.Scope "online") (ne .Online.Scope "library") (ne .Online.Scope "dht"))}}selected{{end}}>{{t "综合搜索"}}</option>
+ <option value="round" {{if eq ($.Query.Get "scope") "online"}}selected{{end}}>{{t "仅本轮"}}</option>
  <option value="library" {{if eq .Online.Scope "library"}}selected{{end}}>{{t "本机收录库"}}</option>
  <option value="dht" {{if eq .Online.Scope "dht"}}selected{{end}}>{{t "本机 DHT 索引"}}</option>
  </select>
  <button type="submit" class="primary">{{t "搜索"}}</button>
   </form>
-{{if eq .Online.Scope "hybrid"}}<p class="small faint">{{t "先显示本机收录，本轮发现或复核的资源会自动标记。"}} <a href="/search?task={{.Online.TaskID}}&amp;scope=online">{{t "仅本轮"}}</a></p>{{end}}
+{{if eq .Online.Scope "hybrid"}}<p class="small faint"> <a href="/search?task={{.Online.TaskID}}&amp;scope=online">{{t "仅本轮"}}</a></p>{{end}}
 {{if .SaveCSRF}}<form action="/admin/saved" method="post"><input type="hidden" name="csrf" value="{{.SaveCSRF}}"><input type="hidden" name="q" value="{{.Filter.Query}}">
 {{range $k := (list "cat" "provider" "check" "genre" "region" "year" "tag" "fmt")}}{{if $.Query.Get $k}}<input type="hidden" name="{{$k}}" value="{{$.Query.Get $k}}">{{end}}{{end}}
 <button name="action" value="create">{{t "保存搜索 · 仅自己可见"}}</button> <a href="/admin/saved">{{t "查看新增"}}</a></form>{{end}}
 </header>
 
-{{$filter := .Filter}}
-{{with .Online.Indexed}}{{$hits := .}}
-<section class="index-hits">
-  {{with .Resources}}
-  <div class="index-block">
-    <h2>{{t "已收录资源"}}</h2>
-    <div class="index-grid">{{range $i,$item := .}}{{if lt $i 4}}{{template "index-resource" $item}}{{end}}{{end}}</div>
-    {{if gt (len .) 4}}<details><summary>{{t "更多"}}</summary><div class="index-grid">{{range $i,$item := .}}{{if ge $i 4}}{{template "index-resource" $item}}{{end}}{{end}}</div>
-    {{if ge (len .) 24}}<form action="/search" method="post">
-      <input type="hidden" name="q" value="{{$filter.Query}}"><input type="hidden" name="scope" value="library">
-      <button class="more" type="submit">{{t "查看全部"}} →</button>
-    </form>{{end}}</details>{{end}}
-  </div>{{end}}
-  {{with .References}}
-  <div class="index-block" id="index-refs">
-    <h2>{{t "参考资料（非下载）"}}</h2>
-    <div class="index-grid">{{range $i,$item := .}}{{if lt $i 4}}{{template "index-ref" $item}}{{end}}{{end}}</div>
-    {{if gt (len .) 4}}<details {{if gt $hits.RefPage 1}}open{{end}}><summary>{{t "更多"}}</summary><div class="index-grid">{{range $i,$item := .}}{{if ge $i 4}}{{template "index-ref" $item}}{{end}}{{end}}</div>
-    {{if $hits.MoreRefs}}<a class="more" href="{{qs $.Query "ref_page" (printf "%d" (add $hits.RefPage 1))}}#index-refs">{{t "下一页"}} →</a>{{end}}
-    </details>{{end}}
-    {{if gt $hits.RefPage 1}}<a class="more" href="{{qs $.Query "ref_page" (printf "%d" (sub $hits.RefPage 1))}}#index-refs">← {{t "上一页"}}</a>{{end}}
-  </div>{{end}}
-</section>
-{{end}}
 {{template "round" $}}
+{{with .Online.Indexed}}{{$hits:=.}}
+<div class="index-grid" id="index-refs">
+ {{range .References}}<a class="result-reference" rel="noopener noreferrer nofollow" href="{{.Page}}"><strong>{{.Title}}</strong><small>{{t "参考资料（非下载）"}} · {{.Label}}</small></a>{{end}}
+</div>
+{{if gt $hits.RefPage 1}}<a class="more" href="{{qs $.Query "ref_page" (printf "%d" (sub $hits.RefPage 1))}}#index-refs">← {{t "上一页"}}</a>{{end}}
+{{if $hits.MoreRefs}}<a class="more" href="{{qs $.Query "ref_page" (printf "%d" (add $hits.RefPage 1))}}#index-refs">{{t "下一页"}} →</a>{{end}}
+{{end}}
 {{end}}{{template "bottom" .}}{{end}}
 
 {{define "round"}}{{with .Data}}
@@ -58,8 +42,6 @@
   {{template "commonfacets" (dict_filters "" $ false false)}}
 </section>
 
-{{if .Online.References}}<details class="lr-refs"><summary>{{t "参考资料（非下载）"}} · {{len .Online.References}}</summary>
-{{range .Online.References}}<p><a href="{{.Page}}" rel="noopener noreferrer nofollow">{{.Title}}</a> {{if .Variant}}{{t "跨语言别名"}}{{end}} <small>{{.Rights}}</small></p>{{end}}</details>{{end}}
 {{if .Online.Note}}
 <div class="live-search is-on" id="live-search" role="status" aria-live="polite">
  <span id="ls-text">{{t .Online.Note}}</span>
@@ -77,13 +59,13 @@
       <span class="count">{{tf "共 %s 个资源" (printf "%s%s" (compact .Listing.Total) (or (and .Listing.Capped "+") ""))}}</span>
       {{template "viewtoggle" (list "list" $.ViewList)}}{{template "sorttabs" (dict_sort $.Query (ne .Filter.Query ""))}}
     </div>
-    <div class="res-wrap{{if eq $.ViewList "list"}} is-list{{end}}" data-view-target="list">{{template "cards" .Listing.Cards}}</div>
+    <div class="res-wrap{{if eq $.ViewList "list"}} is-list{{end}}" data-view-target="list">{{template "cards" .Listing.Cards}}
+      {{range .Online.References}}<a class="result-reference" href="{{.Page}}" rel="noopener noreferrer nofollow">
+        <strong>{{.Title}}</strong><small>{{t "参考资料（非下载）"}}{{if .Rights}} · {{.Rights}}{{end}}</small>
+      </a>{{end}}</div>
     {{template "pager" (dict_pager .Listing $.Query)}}
     {{end}}
   {{else}}<div class="empty">{{t "输入关键词，或选择分类、平台等条件。"}}</div>{{end}}
 </section>
 </div>
 {{end}}{{end}}
-
-{{define "index-resource"}}<a class="index-row" href="{{.Page}}" title="{{.Title}}"><strong>{{.Title}}</strong>{{template "provbadge" .Label}}</a>{{end}}
-{{define "index-ref"}}<a class="index-row" rel="noopener noreferrer nofollow" href="{{.Page}}" title="{{.Title}} · {{.Label}}"><strong>{{.Title}}</strong><small>{{.Label}}</small></a>{{end}}

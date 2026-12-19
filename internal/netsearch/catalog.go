@@ -26,6 +26,11 @@ type Capability struct {
 }
 
 var capabilities = map[string]Capability{
+	"modrinth":    {"Modrinth", "https://api.modrinth.com", "", "game", 2},
+	"gutendex":    {"Project Gutenberg · Gutendex", "https://gutendex.com", "", "book", 1},
+	"zenodo":      {"Zenodo", "https://zenodo.org", "", "dataset", 1},
+	"commons":     {"Wikimedia Commons", "https://commons.wikimedia.org", "", "all", 1},
+	"openverse":   {"Openverse", "https://api.openverse.org", "", "music", 1},
 	"knaben":      {"Knaben", "https://api.knaben.org", "", "all", 1},
 	"bitsearch":   {"BitSearch", "https://bitsearch.eu", "", "all", 1},
 	"torrentscsv": {"Torrents-CSV", "https://torrents-csv.com", "", "all", 2},
@@ -66,6 +71,12 @@ func SearxURL() string {
 func (a catalog) Search(ctx context.Context, c *Client, kw string) ([]Hit, error) {
 	if a.Home() == "" {
 		return nil, errors.New("not_configured")
+	}
+	if a == "modrinth" {
+		return mods(ctx, c, kw)
+	}
+	if OpenCatalog(a.ID()) {
+		return a.open(ctx, c, kw)
 	}
 	switch a {
 	case "torrentscsv", "torznab", "knaben", "bitsearch":

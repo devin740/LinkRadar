@@ -112,7 +112,7 @@ func (s *Server) adminSettings(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	s.render(w, r, "admin_settings", "系统设置", map[string]any{"Recent": recent, "S": st, "D": s.Settings.Defaults(), "EnvProxy": s.Cfg.FetchProxy != "",
+	s.render(w, r, "admin_settings", "设置", map[string]any{"Recent": recent, "S": st, "D": s.Settings.Defaults(), "EnvProxy": s.Cfg.FetchProxy != "",
 		"Env": map[string]any{"llm": s.Cfg.LLMProvider, "internal_api": s.Cfg.InternalToken != "",
 			"workers": fmt.Sprintf("%d / %d / %d / %d", s.Cfg.WorkersBackground, s.Cfg.WorkersInteractive, s.Cfg.WorkersCheck, s.Cfg.WorkersMaintenance),
 			"proxy":   s.Cfg.FetchProxy != ""}})
@@ -131,16 +131,9 @@ func (s *Server) adminSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 	section := r.FormValue("section")
 	next := cur
 	switch section {
-	case "site":
-		next.SiteName, next.Tagline = r.FormValue("site_name"), strings.TrimSpace(r.FormValue("tagline"))
-		next.Logo, next.Notice, next.FooterText = strings.TrimSpace(r.FormValue("logo")), strings.TrimSpace(r.FormValue("notice")), strings.TrimSpace(r.FormValue("footer_text"))
-		next.Theme, next.PageSize = r.FormValue("theme"), n("page_size", cur.PageSize)
+	case "statistics":
 		next.ReuseSearches = on("reuse_searches")
 		next.PublicStatus, next.ShowHotSearches = on("public_status"), on("show_hot_searches")
-		if next.Logo != "" && !strings.HasPrefix(next.Logo, "/static/") {
-			redirectFlash(w, r, "/admin/settings", "Logo 只支持 /static/ 下的路径")
-			return
-		}
 	case "pause":
 		next.CollectionPaused = on("collection_paused")
 	case "collection":
@@ -155,7 +148,11 @@ func (s *Server) adminSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 		next.CheckIntervalDays, next.CheckBatch = n("check_interval_days", cur.CheckIntervalDays), n("check_batch", cur.CheckBatch)
 	case "ai":
 		next.AIEnabled = on("ai_enabled")
-		next.AIToken = strings.TrimSpace(r.FormValue("ai_token"))
+		if token := strings.TrimSpace(r.FormValue("ai_token")); token != "" {
+			next.AIToken = token
+		} else if on("clear_token") {
+			next.AIToken = ""
+		}
 	case "proxy":
 		next.ProxyMode = r.FormValue("proxy_mode")
 		next.ProxyURL = strings.TrimSpace(r.FormValue("proxy_url"))
@@ -200,7 +197,7 @@ func (s *Server) adminSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func sectionName(s string) string {
-	return map[string]string{"site": "站点与外观", "collection": "采集与发布", "pause": "自动采集", "search": "搜索", "check": "链接检查", "retention": "数据保留", "reset": "恢复默认"}[s]
+	return map[string]string{"statistics": "运行与统计", "ai": "AI 接入", "proxy": "网络代理", "collection": "采集与发布", "pause": "自动采集", "search": "搜索", "check": "链接检查", "retention": "数据保留", "reset": "恢复默认"}[s]
 }
 
 // ---------------- create source ----------------

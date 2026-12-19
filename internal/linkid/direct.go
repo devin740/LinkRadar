@@ -35,6 +35,9 @@ var DirectExts = map[string]bool{
 // Do not enable arbitrary .meta4 URLs or resolve the listed mirrors.
 var kiwixMetalink = regexp.MustCompile(`^https://lb\.download\.kiwix\.org/zim/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-][a-zA-Z0-9._-]*\.zim\.meta4$`)
 
+// Project Gutenberg exposes ebook formats through extension-like routes.
+var gutenbergEPUB = regexp.MustCompile(`^https://www[.]gutenberg[.]org/ebooks/[0-9]+[.]epub3?[.](no)?images$`)
+
 func KiwixMetalink(raw string) bool {
 	return len(raw) <= 500 && kiwixMetalink.MatchString(raw)
 }
@@ -67,7 +70,7 @@ func ParseDirect(raw string) (Link, bool) {
 		p = u.Path
 	}
 	e := strings.ToLower(strings.TrimPrefix(path.Ext(p), "."))
-	if !DirectExts[e] && !KiwixMetalink(raw) {
+	if !DirectExts[e] && !KiwixMetalink(raw) && !gutenbergEPUB.MatchString(raw) {
 		return Link{}, false
 	}
 	return directIdentity(u, raw)

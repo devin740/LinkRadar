@@ -116,9 +116,9 @@ func TestIndependentDispatchOnUpgrade(t *testing.T) {
 	}
 	check("search-origin,search-publishers")
 	exec(`UPDATE sources SET config=config||'{"external_search":true}' WHERE id='netsearch'`)
-	check("search-lemonto,search-origin,search-publishers")
+	check("search-commons,search-gutendex,search-lemonto,search-modrinth,search-openverse,search-origin,search-publishers,search-zenodo")
 	exec(`UPDATE sources SET cooldown_until=now()+interval '1 hour' WHERE id='search-lemonto'`)
-	check("search-origin,search-publishers")
+	check("search-commons,search-gutendex,search-modrinth,search-openverse,search-origin,search-publishers,search-zenodo")
 	exec(`UPDATE sources SET enabled=false WHERE id='webcrawl'`)
-	check("")
+	check("search-commons,search-gutendex,search-modrinth,search-openverse,search-zenodo")
 }

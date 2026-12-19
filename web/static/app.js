@@ -441,7 +441,7 @@
   if (!root || !input || (!root.dataset.task && root.dataset.scope !== "offline")) return;
   input.addEventListener("input", function () { changed = true; });
   function showError(msg, clear) {
-    if (clear) root.replaceChildren();
+    if (clear) { root.replaceChildren(); var refs = $("#index-refs"); if (refs) refs.remove(); }
     root.hidden = false;
     var label = $("#ls-text", root);
     if (!label) { label = document.createElement("p"); label.setAttribute("role","alert"); root.prepend(label); }
@@ -452,9 +452,19 @@
     if (document.hidden || busy || location.href.split("#")[0] !== address) return;
     var id = epoch, controller = request = new AbortController(), delay = 0;
     var limit = setTimeout(function () { controller.abort(); }, 9000);
-    fetch(address, {headers: {"X-LR-Partial": "1"}, cache: "no-store", signal: controller.signal})
+    var headers = {"X-LR-Partial": "1"};
+    if (!failures && !root.hidden && root.dataset.version) {
+      headers["X-LR-Version"] = root.dataset.version;
+      headers["X-LR-Status"] = root.dataset.status;
+    }
+    fetch(address, {headers: headers, cache: "no-store", signal: controller.signal})
       .then(function (response) {
         if (epoch !== id) return;
+        if (response.status === 204) {
+          stopRound();
+          timer = setTimeout(syncRound, 900);
+          return;
+        }
         if ([401,403,404,410].includes(response.status)) {
           stopRound(); showError("该搜索已失效，请重新搜索", true); return;
         }
@@ -622,4 +632,81 @@
   setTimeout(refreshDistribution, 4000);
   setInterval(refreshDistribution, 30000);
   document.addEventListener("visibilitychange", refreshDistribution);
+})();
+
+(function () {
+  var pages = document.querySelector(".health-pages");
+  if (pages) {
+    var pane = pages.nextElementSibling;
+    var rows = pane.querySelectorAll("tbody tr");
+    var range = pages.querySelector("input");
+    var buttons = pages.querySelectorAll("button");
+    var size = 8;
+    range.max = Math.ceil(rows.length / size);
+    function show(page) {
+      range.value = page;
+      page = Number(range.value);
+      rows.forEach(function (r, i) { r.hidden = Math.floor(i / size) !== page - 1; });
+      pages.querySelector("output").textContent = page + " / " + range.max;
+      buttons[0].disabled = page === 1;
+      buttons[1].disabled = page === Number(range.max);
+      pane.scrollTop = 0;
+    }
+    if (rows.length > size) {
+      pages.hidden = false;
+      buttons[0].onclick = function () { show(Number(range.value) - 1); };
+      buttons[1].onclick = function () { show(Number(range.value) + 1); };
+      range.oninput = function () { show(range.value); };
+      show(range.value);
+    }
+  }
+  var sections = document.querySelectorAll(".section-link");
+  if (sections.length && location.pathname === "/admin/settings") {
+    function current() {
+      sections.forEach(function (a) {
+        if (a.hash === (location.hash || "#preferences")) {
+          a.setAttribute("aria-current", "location");
+          var sidebar = a.closest(".sidebar");
+          if (sidebar && sidebar.scrollHeight > sidebar.clientHeight) {
+            sidebar.scrollTop = Math.max(0, a.offsetTop - sidebar.clientHeight / 2);
+          }
+        }
+        else a.removeAttribute("aria-current");
+      });
+    }
+    window.addEventListener("hashchange", current);
+    current();
+  }
+})();
+
+(function () {
+  var grid = document.querySelector(".app-grid");
+  if (!grid) return;
+  var ua = navigator.userAgent;
+  var preferred = grid.dataset.os || (/Android/i.test(ua) ? "Android" :
+    /Windows/i.test(ua) ? "Windows" : /Macintosh/i.test(ua) ? "macOS" : /Linux/i.test(ua) ? "Linux" : "");
+  function select(link) {
+    var cell = link.closest(".app-cell");
+    var download = cell.querySelector(".app-download");
+    cell.querySelectorAll(".app-os").forEach(function (a) {
+      a.setAttribute("aria-pressed", String(a === link));
+    });
+    download.href = link.href;
+    download.download = download.title = link.download;
+    var version = cell.querySelector(".app-version");
+    version.hash = link.dataset.system;
+    version.querySelector("span").textContent = link.dataset.system + " " + link.dataset.arch;
+  }
+  grid.querySelectorAll(".app-os").forEach(function (link) {
+    link.setAttribute("role", "button");
+    link.setAttribute("aria-pressed", link.getAttribute("aria-current"));
+    link.removeAttribute("aria-current");
+    link.addEventListener("click", function (e) { e.preventDefault(); select(link); });
+    link.addEventListener("keydown", function (e) {
+      if (e.key === " ") { e.preventDefault(); select(link); }
+    });
+  });
+  grid.querySelectorAll(".app-os").forEach(function (a) {
+    if (a.dataset.system === preferred) select(a);
+  });
 })();

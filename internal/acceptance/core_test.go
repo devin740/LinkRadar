@@ -829,3 +829,46 @@ func TestStatusBreakdownBrowser(t *testing.T) {
 	}
 	t.Log(string(out))
 }
+
+func TestMergedFormAndIdlePoll(t *testing.T) {
+	f := setup(t)
+	other := hit("Z")
+	other.Title = "Unrelated publication"
+	if _, err := f.rt.Pipeline.Ingest(t.Context(), netsearch.Candidates("X", []netsearch.Hit{other})[0]); err != nil {
+		t.Fatal(err)
+	}
+	w := f.send("POST", "/search", "q="+term+"&scope=online&request_id=merged-fixture", "a", false)
+	target := w.Header().Get("Location")
+	if w.Code != 303 || !strings.Contains(target, "mix=1") {
+		t.Fatal(w.Code, target)
+	}
+	body := f.send("GET", target, "", "a", false).Body.String()
+	if strings.Contains(body, "index-hits") || strings.Count(body, `class="rc-title"`) != 2 || strings.Index(body, `class="facets"`) > strings.Index(body, `class="rc-title"`) {
+		t.Fatal("expected two local cards below facets")
+	}
+	facets, _, _ := strings.Cut(body, `id="results"`)
+	if !strings.Contains(facets, "<small>2</small>") {
+		t.Fatal("category counts should include only matching resources, once per resource")
+	}
+	filtered := f.send("GET", target+"&check=valid", "", "a", true)
+	if filtered.Code != 200 || strings.Count(filtered.Body.String(), `class="rc-title"`) != 1 {
+		t.Fatal("expected only the verified mirror's resource", filtered.Code)
+	}
+	r := httptest.NewRequest("GET", target, nil)
+	r.AddCookie(&http.Cookie{Name: "lr-search", Value: strings.Repeat("a", 64)})
+	r.Header.Set("X-LR-Partial", "1")
+	r.Header.Set("X-LR-Status", "queued")
+	r.Header.Set("X-LR-Version", "0")
+	resp := httptest.NewRecorder()
+	f.h.ServeHTTP(resp, r)
+	if resp.Code != 204 || resp.Body.Len() != 0 {
+		t.Fatal(resp.Code)
+	}
+	f.unblock()
+	runPending(t, f.rt, jobs.LaneInteractive)
+	resp = httptest.NewRecorder()
+	f.h.ServeHTTP(resp, r)
+	if resp.Code != 200 || strings.Count(resp.Body.String(), `class="rc-title"`) != 4 {
+		t.Fatal("expected combined, deduplicated results", resp.Code)
+	}
+}

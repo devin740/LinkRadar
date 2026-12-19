@@ -86,6 +86,7 @@ func (s *Server) buildMenu(ctx context.Context, hide, details bool) ([]MenuItem,
 		}
 		out = append(out, it)
 		if sec.Slug == "software" {
+			out = append(out, MenuItem{Key: "apps", Name: "开源软件商店", Href: "/apps"})
 			if details {
 				out = append(out, s.codeMenu(ctx))
 			} else {

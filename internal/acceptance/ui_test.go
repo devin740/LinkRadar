@@ -203,15 +203,17 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 			t.Fatalf("POST %s: %v %v", path, err, resp)
 		}
 	}
-	// site settings take effect immediately for the web process
+	// The retired appearance form cannot modify deployment branding.
+	before := settings.NewStore(pool, cfg).Get(ctx)
 	post("/admin/settings", url.Values{"section": {"site"}, "site_name": {"雷达测试站"}, "tagline": {"x"}, "theme": {"dark"}, "page_size": {"999"}})
 	home = get("/")
-	if !strings.Contains(home, "雷达测试站") || !strings.Contains(home, `data-theme="dark"`) {
-		t.Fatal("site settings not applied")
+	if strings.Contains(home, "雷达测试站") {
+		t.Fatal("legacy form changed branding")
 	}
+	post("/admin/settings", url.Values{"section": {"statistics"}})
 	saved := settings.NewStore(pool, cfg).Get(ctx)
-	if saved.PageSize != 200 || saved.PublicStatus {
-		t.Fatalf("bounds/checkbox handling wrong: %+v", saved)
+	if saved.PageSize != before.PageSize || saved.Theme != before.Theme || saved.PublicStatus {
+		t.Fatal("unexpected settings after statistics update")
 	}
 	// public status disabled -> 404
 	resp, _ := c.Get(srv.URL + "/api/status")

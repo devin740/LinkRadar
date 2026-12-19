@@ -1,0 +1,27 @@
+package web
+
+var storeIcons = map[string]string{
+	"FreeCAD/FreeCAD": "freecad",
+	"Heroic-Games-Launcher/HeroicGamesLauncher": "heroicgameslauncher",
+	"Kong/insomnia":                   "insomnia",
+	"LMMS/lmms":                       "lmms",
+	"lutris/lutris":                   "lutris",
+	"ONLYOFFICE/DesktopEditors":       "onlyoffice",
+	"ShareX/ShareX":                   "sharex",
+	"VSCodium/vscodium":               "vscodium",
+	"Zettlr/Zettlr":                   "zettlr",
+	"brave/brave-browser":             "brave",
+	"cryptomator/cryptomator":         "cryptomator",
+	"dbeaver/dbeaver":                 "dbeaver",
+	"jellyfin/jellyfin-android":       "jellyfin",
+	"jellyfin/jellyfin-androidtv":     "jellyfin",
+	"jellyfin/jellyfin-desktop":       "jellyfin",
+	"lapce/lapce":                     "lapce",
+	"localsend/localsend":             "localsend",
+	"obsproject/obs-studio":           "obsstudio",
+	"rustdesk/rustdesk":               "rustdesk",
+	"siyuan-note/siyuan":              "siyuan",
+	"streetwriters/notesnook":         "notesnook",
+	"telegramdesktop/tdesktop":        "telegram",
+	"thunderbird/thunderbird-android": "thunderbird",
+}

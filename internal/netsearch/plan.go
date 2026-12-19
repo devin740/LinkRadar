@@ -39,7 +39,7 @@ var aliases = [][]Variant{
 	{{"有声书", "zh"}, {"有聲書", "zh"}, {"audiobooks", "en"}},
 }
 var numberedName = regexp.MustCompile(`(?i)^([a-z]{2,20})[-_. ]?([0-9]{1,4})$`)
-var latinWord = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._+-]*$`)
+var latinWord = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9 ._+'-]*$`)
 var arch = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(x86[_-]64|amd64|x64|aarch64|arm64|armv7|i[3-6]86|x86)(?:$|[^a-z0-9])`)
 var osName = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(windows|win64|win32|linux|darwin|macos|osx|android)(?:$|[^a-z0-9])`)
 var version = regexp.MustCompile(`(?i)\bv?([0-9]{1,4}(?:\.[0-9]+){1,3})\b`)
@@ -142,6 +142,14 @@ func (p Plan) eligible(engines []Engine) (first []Engine) {
 			continue
 		}
 		k := textsearch.Normalize(p.Keywords)
+		if OpenCatalog(e.ID()) {
+			if p.Sources == nil || p.Platform != "" && p.Platform != "direct" {
+				continue
+			}
+			if p.Category != "" && p.Category != capabilities[e.ID()].Category && !(e.ID() == "commons" && (p.Category == "music" || p.Category == "video" || p.Category == "movie")) && !(p.Category == "file" && e.ID() == "zenodo") {
+				continue
+			}
+		}
 		switch e.ID() {
 		case "torznab", "torrentscsv", "knaben", "bitsearch":
 			if p.Sources == nil || p.Platform != "" && p.Platform != "magnet" {

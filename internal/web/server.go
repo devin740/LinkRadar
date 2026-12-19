@@ -460,6 +460,8 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, tit
 	switch path := r.URL.Path; {
 	case path == "/":
 		p.Nav = "home"
+	case path == "/apps" || strings.HasPrefix(path, "/apps/"):
+		p.Nav = "apps"
 	case path == "/code" || strings.HasPrefix(path, "/code/"):
 		p.Nav = "code"
 	case path == "/settings":
@@ -510,6 +512,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /c/{slug}", s.handleCategory)
 	mux.HandleFunc("GET /sites", s.handleSites)
 	mux.HandleFunc("GET /sites/{id}", s.handleSite)
+	mux.HandleFunc("GET /apps", s.handleApps)
+	mux.HandleFunc("GET /apps/{owner}/{repo}", s.handleApps)
 	mux.HandleFunc("GET /code", s.handleCode)
 	mux.HandleFunc("GET /code/rank", s.handleCode)
 	mux.HandleFunc("GET /code/{owner}/{repo}", s.handleRepo)

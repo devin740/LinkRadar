@@ -75,6 +75,7 @@ func cardSummary(desc, title string) string {
 
 type Filter struct {
 	HybridTask       string
+	withFacets       bool
 	Before           time.Time
 	NativeDHT        bool
 	ResourceLanguage string
@@ -103,13 +104,15 @@ type Filter struct {
 }
 
 type Listing struct {
-	Cards  []Card
-	Total  int
-	Capped bool
-	Page   int
-	Pages  int
-	Filter Filter
-	Empty  bool // query had no searchable terms
+	categories []CategoryCount
+	providers  []string
+	Cards      []Card
+	Total      int
+	Capped     bool
+	Page       int
+	Pages      int
+	Filter     Filter
+	Empty      bool // query had no searchable terms
 }
 
 const cardCols = `r.id, r.title, r.category, c.name, r.tags, coalesce((r.meta->>'size')::bigint,0), r.first_seen_at, r.content_updated_at,
@@ -203,7 +206,8 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
 	if len(f.Statuses) == 0 {
 		where = append(where, "r.status='published'")
-		if f.Check == "" && f.TaskID == "" {
+		// A mixed search already requires a surviving active mirror below.
+		if f.Check == "" && f.TaskID == "" && f.HybridTask == "" {
 			where = append(where, withoutDeadResources)
 		}
 	} else {
@@ -236,12 +240,13 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 			p = arg(expr)
 			match := "r.search_tsv @@ " + p + "::tsquery"
 			if f.HybridTask != "" {
-				// Union IDs from two independently indexed branches, then enforce all
-				// publication, language and mirror predicates once on the visible set.
+				// Force a primary-key lookup on the union. IN (subquery) can turn
+				// a handful of hits into a hash join over the entire resource table.
+				// ANY tests membership, so duplicate mirrors need no separate sort.
 				task, ver, before := arg(f.HybridTask), arg(f.Version), arg(f.Before)
-				match = `r.id IN (SELECT r.id FROM resources r WHERE ` + match + ` AND r.first_seen_at<` + before + `
- UNION SELECT l.resource_id FROM search_evidence e JOIN resource_links l ON l.id=e.link_id
- WHERE e.task_id=` + task + ` AND e.version<=` + ver + ` AND l.status='active' AND l.check_state<>'invalid')`
+				match = `r.id=ANY(ARRAY(SELECT r.id FROM resources r WHERE ` + match + ` AND r.first_seen_at<` + before + `
+ UNION ALL SELECT l.resource_id FROM search_evidence e JOIN resource_links l ON l.id=e.link_id
+ WHERE e.task_id=` + task + ` AND e.version<=` + ver + ` AND l.status='active' AND l.check_state<>'invalid'))`
 			}
 			where = append(where, match)
 		}
@@ -264,16 +269,6 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		}
 		rank = "ts_rank(r.search_tsv, " + p + "::tsquery)"
 	}
-	var categorySet string
-	if f.Category != "" {
-		// a top-level category includes its subcategories; a section lists several
-		cats := strings.Split(f.Category, ",")
-		if f.Public {
-			cats = publicMembers(cats, s.st(ctx).HideAdult)
-		}
-		codes := arg(cats)
-		categorySet = "SELECT slug FROM categories WHERE slug = ANY(" + codes + ") OR parent = ANY(" + codes + ")"
-	}
 	if f.ResourceLanguage == "und" {
 		where = append(where, "NOT EXISTS (SELECT FROM resource_languages rl WHERE rl.resource_id=r.id AND cardinality(rl.codes)>0)")
 	} else if f.ResourceLanguage != "" {
@@ -289,6 +284,13 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		if t != "" {
 			where = append(where, "r.tags @> ARRAY["+arg(t)+"]::text[]")
 		}
+	}
+	// Preserve the keyword and visibility predicates before applying chips.
+	// Bound the facet work separately so a selected category can be changed.
+	var facetWhere string
+	facetArgs := args
+	if f.withFacets && f.HybridTask != "" {
+		facetWhere = strings.Join(where, " AND ")
 	}
 	// A resource may have several mirrors. Both filters must match one link.
 	prefix := ""
@@ -314,6 +316,16 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	}
 	if f.Days > 0 {
 		where = append(where, "r.content_updated_at > now() - "+arg(f.Days)+" * interval '1 day'")
+	}
+	var categorySet string
+	if f.Category != "" {
+		// a top-level category includes its subcategories; a section lists several
+		cats := strings.Split(f.Category, ",")
+		if f.Public {
+			cats = publicMembers(cats, s.st(ctx).HideAdult)
+		}
+		codes := arg(cats)
+		categorySet = "SELECT slug FROM categories WHERE slug = ANY(" + codes + ") OR parent = ANY(" + codes + ")"
 	}
 	baseWhere := strings.Join(where, " AND ")
 	w := baseWhere
@@ -346,9 +358,27 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if facetWhere != "" {
+		rows, err := tx.Query(ctx, `WITH hits AS MATERIALIZED (
+ SELECT r.id,r.category FROM resources r WHERE `+facetWhere+`
+ AND EXISTS (SELECT FROM resource_links l WHERE l.resource_id=r.id AND l.status='active' AND l.check_state<>'invalid')
+ ORDER BY r.id DESC LIMIT 4000
+)
+ SELECT coalesce(c.parent,c.slug),coalesce(p.name,c.name),count(distinct h.id),array_agg(distinct l.provider)
+ FROM hits h JOIN categories c ON c.slug=h.category LEFT JOIN categories p ON p.slug=c.parent
+ JOIN resource_links l ON l.resource_id=h.id WHERE l.status='active' AND l.check_state<>'invalid'
+ GROUP BY 1,2 ORDER BY 3 DESC,1`, append([]any{pgx.QueryExecModeExec}, facetArgs...)...)
+		if err != nil {
+			return nil, err
+		}
+		res.categories, res.providers, err = scanSearchFacets(rows)
+		if err != nil {
+			return nil, err
+		}
+	}
 	// Keep matched rows inside one statement. Count and rank the same bounded
 	// set, then read mirrors only for the requested page in this snapshot.
-	ranked := rank != "0" && (f.Sort == "" || f.Sort == "relevance") && !f.BrowseCategory && f.TaskID == "" && f.HybridTask == ""
+	ranked := rank != "0" && (f.Sort == "" || f.Sort == "relevance") && !f.BrowseCategory && f.TaskID == ""
 	var ids []int64
 	if ranked {
 		q := arg(queryTitle)
@@ -406,9 +436,7 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		order = titlePriority(q) +
 			evidence + languageOrder(langQuery, f.Language, arg) + quality + "(strpos(lower(r.title),lower(" + q + "))=1) DESC, " + order
 	}
-	if f.HybridTask != "" && (f.Sort == "" || f.Sort == "relevance") {
-		order = "(r.first_seen_at<" + arg(f.Before) + ") DESC, " + order
-	}
+
 	window := ` ORDER BY ` + order + fmt.Sprintf(" LIMIT %d OFFSET %d", f.PerPage, (res.Page-1)*f.PerPage)
 	cardsSQL := `SELECT ` + cardCols + ` FROM resources r JOIN categories c ON c.slug=r.category ` + linkSummary
 	// A global date index can scan most of the library before finding even

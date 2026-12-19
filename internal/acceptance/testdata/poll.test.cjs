@@ -18,7 +18,7 @@ function harness(){
   const target={addEventListener(k,fn){events[k]=fn}};
   const document={...target,hidden:false};
   vm.runInNewContext("(function(){"+round+"})();",{
-    $:s=>s==="#lr-content"?null:s==="#sq"?input:s==="#round"?root:label,$$:()=>[],T:s=>s,
+    $:s=>s==="#lr-content"||s==="#index-refs"?null:s==="#sq"?input:s==="#round"?root:label,$$:()=>[],T:s=>s,
     document,window:target,location:{href:"/search?task=id"},AbortController,
     DOMParser:class {parseFromString(text){return {querySelector:()=>text==="bad"?null:node(text,"two")}}},
     setTimeout(fn,ms){timers.set(fn,ms);return fn},clearTimeout(fn){timers.delete(fn)},
@@ -55,4 +55,11 @@ test("invalid fragment retry budget",async()=>{
   const h=harness();
   for(let i=0;i<5;i++){h.requests[i](200,"bad");await flush();if(i<4)h.tick(2000*2**i)}
   assert.equal(h.timers.size,0);assert.match(h.label.textContent,/刷新失败/);
+});
+test("unchanged poll reuses cards and schedules exactly one refresh",async()=>{
+ const h=harness(), initial=h.root();
+ h.requests[0](204);await flush();
+ assert.equal(h.root(),initial);assert.equal(h.timers.size,1);
+ h.tick(900);h.requests[1](200,"completed");await flush();
+ assert.equal(h.root().dataset.status,"completed");assert.equal(h.timers.size,0);
 });

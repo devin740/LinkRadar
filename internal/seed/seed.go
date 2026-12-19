@@ -91,7 +91,7 @@ func defaults() []src {
 			prefix = "磁力搜索 · "
 		}
 		out = append(out, src{ID: netsearch.SourceID(e.ID()), Kind: "search", Name: prefix + e.Name(), BaseURL: e.Home(),
-			Caps: []string{"search"}, Config: map[string]any{}, Enabled: e.ID() == "origin" || e.ID() == "publishers" || e.ID() == "swarm", Interval: 86400, ReqMS: 400, Pages: 1, Timeout: 30, Cooldown: 1800})
+			Caps: []string{"search"}, Config: map[string]any{}, Enabled: netsearch.OpenCatalog(e.ID()) || e.ID() == "origin" || e.ID() == "publishers" || e.ID() == "swarm", Interval: 86400, ReqMS: 400, Pages: 1, Timeout: 30, Cooldown: 1800})
 	}
 	return out
 }

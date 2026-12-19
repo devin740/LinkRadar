@@ -161,6 +161,19 @@ func (a *githubAdapter) Discover(ctx context.Context, env *sources.Env, mode str
 			_, _ = a.rt.Pool.Exec(ctx, `UPDATE sources SET cooldown_until=greatest(cooldown_until,now()+interval '30 minutes') WHERE id='search-releases'`)
 		}
 	}
+	if mode != "backfill" && requests < budget {
+		n, err := a.refreshStore(ctx, opts, min(budget-requests, 3))
+		requests += n
+		if err != nil {
+			res.Notes = append(res.Notes, "商店发行包暂不可用，保留上次结果")
+			var fe *fetch.Error
+			if errors.As(err, &fe) && (fe.Status == 403 || fe.Status == 429) {
+				res.Partial = true
+				res.Cursor = raw
+				return res, nil
+			}
+		}
+	}
 	save := func() { res.Cursor, _ = json.Marshal(cur) }
 	for requests < budget && ctx.Err() == nil {
 		query, pageNo := cur.dailyQuery(time.Now())

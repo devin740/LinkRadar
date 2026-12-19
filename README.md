@@ -67,6 +67,7 @@ See the [collection report](docs/DISCOVERY.md) for tested listings, feeds and so
 - **Not tied to any site.** The crawler rotates through [international directories](docs/DISCOVERY.md) hourly, follows public links and recognizes multilingual downloads, cloud shares, magnets, ed2k and direct files. Reach depends on connectivity, site policies and crawl budgets.
 - **Crawls like a professional.** It follows robots.txt, adapts its speed to each site (AutoThrottle), skips unchanged pages (ETag and Last-Modified), avoids trap URLs, and reads sitemaps and RSS/Atom feeds to find every detail page and new post.
 - **Gets smarter as it runs.** Sites that yield resources are crawled deeper and more often, and their feeds are subscribed automatically. Headless Chrome renders JavaScript-only pages.
+- **Open Source Store** at `/apps` lets you find alternatives, filter by system and download client builds from GitHub Releases. Each app has a page with available architectures, file sizes and publisher-provided checksums.
 - **Collects every kind of link**: 35+ cloud drives (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox and more), magnet (BTIH v1, BTMH v2 and hybrid), ed2k, and direct downloads (archives, installers, ISOs, APKs, e-books, audio, video, `thunder://`).
 - **Harvests open source, too.** It continuously collects public GitHub repositories, slicing star and date windows to get past the 1,000-result search limit, and records stars every day.
 - **Shows its work.** A live console shows the pages being crawled right now, with pages per minute, new resources per hour, per-source health, and CPU, memory, disk, network and database usage.
@@ -200,7 +201,7 @@ Access is read-only and rate-limited per client, and an access token can be requ
 
 ## ⚙️ Configuration
 
-Most settings live in **Admin → Settings** and **Admin → Collection** and take effect within 10 seconds, with no restart: crawl speed and depth, seeds and exclusions, live search, link checks, proxy, adult-content visibility, site name, logo, theme and more. Deployment options are in `.env`:
+Most settings live in **Admin → Settings** and **Admin → Collection** and take effect within 10 seconds, with no restart: crawl speed and depth, seeds and exclusions, live search, link checks, proxy, adult-content visibility and statistics. Site branding is fixed at deployment. Deployment options are in `.env`:
 
 | Variable | Purpose |
 | --- | --- |
