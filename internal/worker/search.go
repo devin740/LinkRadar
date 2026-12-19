@@ -162,7 +162,10 @@ func (rt *Runtime) handleOnlineSearch(ctx context.Context, j *jobs.Job) (Outcome
 				return
 			}
 		}
-		write, stop := context.WithTimeout(ctx, 8*time.Second)
+		// Large sources can deliver 90+ items at once. Keep the atomic batch
+		// and bound its write allowance independently of network timeouts.
+		writeBudget := min(24*time.Second, 8*time.Second+time.Duration(len(candidates))*180*time.Millisecond)
+		write, stop := context.WithTimeout(ctx, writeBudget)
 		defer stop()
 		err := rt.commitSearchBatch(write, j, p.TaskID, candidates, &batch)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {

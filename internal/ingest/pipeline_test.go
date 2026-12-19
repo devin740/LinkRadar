@@ -3,6 +3,7 @@ package ingest
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -337,5 +338,26 @@ func TestMultilingualPublication(t *testing.T) {
 		if err != nil || cat != tc.category || lang != tc.lang {
 			t.Errorf("%q: %s/%s, want %s/%s (%v)", tc.title, cat, lang, tc.category, tc.lang, err)
 		}
+	}
+}
+
+func TestOriginIndexAvailableToPreparedLookups(t *testing.T) {
+	ctx := t.Context()
+	_, pool := setup(t)
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	// A fixture is tiny. Disable the sequential path to check index eligibility.
+	if _, err = tx.Exec(ctx, `SET LOCAL enable_seqscan=off; SET LOCAL plan_cache_mode=force_generic_plan; PREPARE lookup_test(text,text) AS `+lookupOrigin); err != nil {
+		t.Fatal(err)
+	}
+	var plan []byte
+	if err = tx.QueryRow(ctx, `EXPLAIN (FORMAT JSON) EXECUTE lookup_test('search-X','A')`).Scan(&plan); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(plan), "resources_origin_idx") {
+		t.Fatalf("origin index unavailable: %s", plan)
 	}
 }

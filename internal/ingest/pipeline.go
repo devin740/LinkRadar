@@ -200,6 +200,10 @@ func (p *Pipeline) IngestTx(ctx context.Context, tx pgx.Tx, c Candidate) (ItemRe
 	return res, err
 }
 
+// ItemKey is nonempty by contract. Keep the partial index predicate explicit
+// so a prepared lookup can use resources_origin_idx even with a generic plan.
+const lookupOrigin = `SELECT id FROM resources WHERE origin_source=$1 AND origin_key=$2 AND origin_key<>''`
+
 func (p *Pipeline) ingestTx(ctx context.Context, tx pgx.Tx, eng *classify.Engine, opt Options, c Candidate, links []parsedLink, res *ItemResult) (bool, error) {
 	// Serialise concurrent writers touching the same page or the same links. Locks are taken
 	// in a deterministic order to avoid deadlocks.
@@ -242,7 +246,7 @@ func (p *Pipeline) ingestTx(ctx context.Context, tx pgx.Tx, eng *classify.Engine
 
 	// Resolve target resource: same page first, then a resource already owning one of the links.
 	var resourceID int64
-	err := tx.QueryRow(ctx, `SELECT id FROM resources WHERE origin_source=$1 AND origin_key=$2`, c.SourceID, c.ItemKey).Scan(&resourceID)
+	err := tx.QueryRow(ctx, lookupOrigin, c.SourceID, c.ItemKey).Scan(&resourceID)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return false, err
 	}
@@ -387,7 +391,7 @@ func (p *Pipeline) ingestTx(ctx context.Context, tx pgx.Tx, eng *classify.Engine
 			}
 		}
 		if c.PublishedAt != nil {
-			if _, err := tx.Exec(ctx, `UPDATE resources SET source_published_at = LEAST(COALESCE(source_published_at, $2), $2) WHERE id=$1`, resourceID, c.PublishedAt); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE resources SET source_published_at=$2 WHERE id=$1 AND (source_published_at IS NULL OR source_published_at>$2)`, resourceID, c.PublishedAt); err != nil {
 				return false, err
 			}
 		}
@@ -466,27 +470,33 @@ func (p *Pipeline) ingestTx(ctx context.Context, tx pgx.Tx, eng *classify.Engine
 
 	// Classification (rules); manual category lock wins.
 	uncertain := false
-	hints := []string{}
-	if c.SourceCategory != "" {
-		hints = append(hints, c.SourceCategory)
-	}
-	rows, err := tx.Query(ctx, `SELECT DISTINCT o.source_category FROM link_occurrences o JOIN resource_links l ON l.id=o.link_id
-		WHERE l.resource_id=$1 AND o.source_category <> '' ORDER BY o.source_category LIMIT 10`, resourceID)
-	if err != nil {
-		return false, err
-	}
-	for rows.Next() {
-		var h string
-		_ = rows.Scan(&h)
-		hints = append(hints, h)
-	}
-	rows.Close()
-	sort.Strings(hints)
-	hints = uniq(hints)
-	in := classify.Input{Title: title, Description: desc, SourceHints: hints, UpstreamType: curMeta.UpstreamType, Files: curMeta.Files, Profile: curMeta.Profile}
 	// A second source can add a category hint even when the link is already
 	// known. ApplyClassification skips duplicate evidence using the input hash.
 	if created || changed || c.SourceCategory != "" {
+		hints := []string{}
+		if c.SourceCategory != "" {
+			hints = append(hints, c.SourceCategory)
+		}
+		rows, err := tx.Query(ctx, `SELECT DISTINCT o.source_category FROM link_occurrences o JOIN resource_links l ON l.id=o.link_id
+		WHERE l.resource_id=$1 AND o.source_category <> '' ORDER BY o.source_category LIMIT 10`, resourceID)
+		if err != nil {
+			return false, err
+		}
+		for rows.Next() {
+			var h string
+			if err := rows.Scan(&h); err != nil {
+				rows.Close()
+				return false, err
+			}
+			hints = append(hints, h)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return false, err
+		}
+		sort.Strings(hints)
+		hints = uniq(hints)
+		in := classify.Input{Title: title, Description: desc, SourceHints: hints, UpstreamType: curMeta.UpstreamType, Files: curMeta.Files, Profile: curMeta.Profile}
 		uncertain, err = ApplyClassification(ctx, tx, eng, resourceID, in, locked("category"), locked("tags"), false)
 		if err != nil {
 			return false, err
