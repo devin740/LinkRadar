@@ -131,31 +131,45 @@ func (rt *Runtime) handleOnlineSearch(ctx context.Context, j *jobs.Job) (Outcome
 	client.Total = netsearch.Budget(int32(min(72, 42+3*len(todo))))
 	proxy, _ := rt.Fetch.ProxyInfo()
 	client.Observe = func(host string, err error) {
-		meter, stop := context.WithTimeout(ctx, 2*time.Second)
-		defer stop()
-		if _, e := rt.Pool.Exec(meter, `WITH emitted AS (UPDATE search_tasks SET requests=requests+1 WHERE id=$1 RETURNING requests) INSERT INTO search_buckets(requests,started) SELECT 1,(requests=1)::int FROM emitted ON CONFLICT(bucket,term) DO UPDATE SET requests=search_buckets.requests+1,started=search_buckets.started+excluded.started`, p.TaskID); e != nil {
-			cancel()
-		}
 		// Let concurrent routes finish. A reachable domain rules out an
 		// instance-wide outage even if failures raced ahead of it.
 		d.observe(time.Now(), host, err, proxy != "")
 	}
-	var mu sync.Mutex
+	// Receipts for a single task already serialize on its database row.
+	// Queue here before borrowing a connection or starting a write timeout.
+	// Network requests and other tasks remain concurrent.
+	var receipts sync.Mutex
 	var storeErr error
 	start := time.Now()
 	emit := func(e netsearch.Engine, hits []netsearch.Hit, rep netsearch.EngineReport) {
 		candidates := netsearch.Candidates(e.ID(), hits)
 		rep.Candidates = len(candidates)
 		batch := searchBatch{report: rep, started: start, hits: hits, plan: query}
+		receipts.Lock()
+		// Count observed requests once per engine, outside the receipt transaction
+		// so even a rolled-back ingestion retains its real network usage.
+		if rep.Requests > 0 {
+			meter, done := context.WithTimeout(ctx, 2*time.Second)
+			_, err := rt.Pool.Exec(meter, `WITH emitted AS (
+ UPDATE search_tasks SET requests=requests+$2 WHERE id=$1 RETURNING requests)
+ INSERT INTO search_buckets(requests,started) SELECT $2::int,(requests=$2)::int FROM emitted
+ ON CONFLICT(bucket,term) DO UPDATE SET requests=search_buckets.requests+excluded.requests,
+ started=search_buckets.started+excluded.started`, p.TaskID, rep.Requests)
+			done()
+			if err != nil {
+				storeErr = errors.New("search_storage")
+				receipts.Unlock()
+				return
+			}
+		}
 		write, stop := context.WithTimeout(ctx, 8*time.Second)
 		defer stop()
 		err := rt.commitSearchBatch(write, j, p.TaskID, candidates, &batch)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			storeErr = errors.New("search_storage")
+		}
+		receipts.Unlock()
 		if err != nil {
-			if !errors.Is(err, pgx.ErrNoRows) {
-				mu.Lock()
-				storeErr = errors.New("search_storage")
-				mu.Unlock()
-			}
 			return
 		}
 		for _, r := range batch.committed {

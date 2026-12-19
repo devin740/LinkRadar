@@ -872,3 +872,24 @@ func TestMergedFormAndIdlePoll(t *testing.T) {
 		t.Fatal("expected combined, deduplicated results", resp.Code)
 	}
 }
+
+// A slow first receipt holds the task row. A second source must still be
+// counted, even when its response arrives during that transaction.
+func TestSlowReceiptDoesNotCancelOtherRoutes(t *testing.T) {
+	f := setup(t)
+	f.unblock()
+	f.latency.Store(450)
+	if _, err := f.pool.Exec(t.Context(), `CREATE FUNCTION slow_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN IF NEW.source_id='search-X' THEN PERFORM pg_sleep(3); END IF; RETURN NEW; END $$;
+ CREATE TRIGGER delayed BEFORE INSERT ON crawl_runs FOR EACH ROW EXECUTE FUNCTION slow_receipt()`); err != nil {
+		t.Fatal(err)
+	}
+	id := f.submit(t, "slow-receipt")
+	runPending(t, f.rt, jobs.LaneInteractive)
+	if count(t, f.pool, `SELECT count(*) FROM search_tasks WHERE id=$1 AND status='completed' AND result_version=2 AND requests=2`, id) != 1 ||
+		count(t, f.pool, `SELECT sum(requests) FROM search_buckets`) != 2 ||
+		count(t, f.pool, `SELECT sum(started) FROM search_buckets`) != 1 {
+		t.Fatal("one slow source blocked the second source or its request accounting")
+	}
+	f.check(t, id, "BCD")
+}
