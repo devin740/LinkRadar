@@ -137,9 +137,10 @@ func (s *Server) adminSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 	case "pause":
 		next.CollectionPaused = on("collection_paused")
 	case "collection":
+		next.CrawlerCPU = n("crawler_cpu", cur.CrawlerCPU)
 		next.CollectionPaused, next.AutoPublish, next.HideAdult = on("collection_paused"), on("auto_publish"), !on("show_adult")
 	case "search":
-		next.HybridDefault = on("hybrid_default")
+		next.HybridDefault = false
 		next.OnlineSearchEnabled = on("online_search_enabled")
 		next.OnlineSearchPerMinute, next.LocalSearchPerMinute = n("online_search_per_minute", cur.OnlineSearchPerMinute), n("local_search_per_minute", cur.LocalSearchPerMinute)
 		next.SearchBudgetSeconds = n("search_budget_seconds", cur.SearchBudgetSeconds)

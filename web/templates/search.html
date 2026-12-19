@@ -9,17 +9,10 @@
     {{range $k := (list "cat" "provider" "check" "days" "sort" "genre" "region" "year" "tag" "fmt" "per_page")}}{{if $.Query.Get $k}}<input type="hidden" name="{{$k}}" value="{{$.Query.Get $k}}">{{end}}{{end}}
     <select class="search-scope" name="scope" aria-label="{{t "搜索范围"}}">
  <option value="online">{{t "联网搜索"}}</option>
- <option value="hybrid" {{if or (eq .Online.Scope "hybrid") (and .HybridDefault (ne .Online.Scope "online") (ne .Online.Scope "library") (ne .Online.Scope "dht"))}}selected{{end}}>{{t "综合搜索"}}</option>
- <option value="round" {{if eq ($.Query.Get "scope") "online"}}selected{{end}}>{{t "仅本轮"}}</option>
- <option value="library" {{if eq .Online.Scope "library"}}selected{{end}}>{{t "本机收录库"}}</option>
- <option value="dht" {{if eq .Online.Scope "dht"}}selected{{end}}>{{t "本机 DHT 索引"}}</option>
- </select>
+      <option value="library" {{if or (eq .Online.Scope "library") (eq .Online.Scope "dht") (not .OnlineSearch)}}selected{{end}}>{{t "本地搜索"}}</option>
+    </select>
  <button type="submit" class="primary">{{t "搜索"}}</button>
   </form>
-{{if eq .Online.Scope "hybrid"}}<p class="small faint"> <a href="/search?task={{.Online.TaskID}}&amp;scope=online">{{t "仅本轮"}}</a></p>{{end}}
-{{if .SaveCSRF}}<form action="/admin/saved" method="post"><input type="hidden" name="csrf" value="{{.SaveCSRF}}"><input type="hidden" name="q" value="{{.Filter.Query}}">
-{{range $k := (list "cat" "provider" "check" "genre" "region" "year" "tag" "fmt")}}{{if $.Query.Get $k}}<input type="hidden" name="{{$k}}" value="{{$.Query.Get $k}}">{{end}}{{end}}
-<button name="action" value="create">{{t "保存搜索 · 仅自己可见"}}</button> <a href="/admin/saved">{{t "查看新增"}}</a></form>{{end}}
 </header>
 
 {{template "round" $}}

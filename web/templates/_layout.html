@@ -62,7 +62,6 @@
     <a class="side-link" href="/admin/collect" {{if hasPrefix .Path "/admin/collect"}}aria-current="page"{{end}}>{{template "icon-gear"}}{{t "采集设置"}}</a>
     <a class="side-link" href="/admin/federation" {{if hasPrefix .Path "/admin/federation"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="m8.6 10.6 6.8-3.2M8.6 13.4l6.8 3.2"/></svg>{{t "数据共享"}}</a>
     <a class="side-link" href="/admin/backups" {{if hasPrefix .Path "/admin/backups"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>{{t "数据备份"}}</a>
-    <a class="side-link" href="/admin/saved" {{if eq .Path "/admin/saved"}}aria-current="page"{{end}}>{{t "保存的搜索"}}</a>
     <a class="side-link" href="/admin/jobs" {{if or (hasPrefix .Path "/admin/jobs") (hasPrefix .Path "/admin/runs")}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h10M4 18h7"/><circle cx="18" cy="17" r="3"/></svg>{{t "任务中心"}}</a>
     <a class="side-link" href="/admin/events" {{if hasPrefix .Path "/admin/events"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 8v5l3 2"/><circle cx="12" cy="12" r="9"/></svg>{{t "事件日志"}}</a>
     <div class="side-group">{{t "内容"}}</div>
@@ -76,6 +75,7 @@
     <a class="side-link section-link" href="/admin/settings#collection">{{t "采集与发布"}}</a>
     <a class="side-link section-link" href="/admin/settings#statistics">{{t "运行与统计"}}</a>
     <a class="side-link section-link" href="/admin/settings#search">{{t "搜索"}}</a>
+    <a class="side-link section-link" href="/admin/saved" {{if eq .Path "/admin/saved"}}aria-current="page"{{end}}>{{t "保存的搜索"}}</a>
     <a class="side-link section-link" href="/admin/settings#proxy">{{t "网络代理"}}</a>
     <a class="side-link section-link" href="/admin/settings#ai">{{t "AI 接入"}}</a>
     <a class="side-link section-link" href="/admin/settings#backup">{{t "数据备份"}}</a>
@@ -177,7 +177,7 @@
       </div>
       <nav class="footer-col footer-col-2" aria-label="{{t "资源"}}"><h4>{{t "资源"}}</h4><div class="fc-grid">{{range .Menu}}<a href="{{.Href}}">{{t .Name}}</a>{{end}}</div></nav>
       <nav class="footer-col" aria-label="{{t "发现"}}"><h4>{{t "发现"}}</h4>
-        <a href="/search?sort=new">{{t "最近新增"}}</a><a href="/sites">{{t "网址"}}</a><a href="/code">{{t "代码"}}</a><a href="/feed.xml">{{t "RSS 订阅"}}</a></nav>
+        <a href="/search?sort=new">{{t "最近新增"}}</a><a href="/sites">{{t "网站"}}</a><a href="/code">{{t "代码"}}</a><a href="/feed.xml">{{t "RSS 订阅"}}</a></nav>
       <nav class="footer-col" aria-label="{{t "开发者"}}"><h4>{{t "开发者"}}</h4>
         <a href="/ai">{{t "AI 接入"}}</a><a href="/ai#api">JSON API</a><a href="/admin/federation">{{t "数据共享"}}</a><a href="{{.Repo}}" target="_blank" rel="noopener">GitHub</a></nav>
       <nav class="footer-col" aria-label="{{t "帮助"}}"><h4>{{t "帮助"}}</h4>
@@ -384,11 +384,7 @@
   <aside class="console-side">
     <h3>{{t "服务器"}}{{if $a.Sys.Uptime}} <span class="faint small">· {{tf "已运行 %d 天" (days $a.Sys.Uptime)}}</span>{{end}}</h3>
     {{with $a.Sys}}
-    <div class="gauges-row">
-    {{template "meter" (dict "Key" "cpu" "Label" (t "CPU") "Value" (usageText .CPUPct) "Pct" (clampPct .CPUPct) "Level" (usageLevel .CPUPct) "Sub" (tf "%d 核" .CPUs))}}
-    {{template "meter" (dict "Key" "mem" "Label" (t "内存") "Value" (usageText .MemPct) "Pct" (clampPct .MemPct) "Level" (usageLevel .MemPct) "Sub" (printf "%s / %s" (size .MemUsed) (size .MemTotal)))}}
-    {{template "meter" (dict "Key" "disk" "Label" (t "磁盘") "Value" (usageText .DiskPct) "Pct" (clampPct .DiskPct) "Level" .DiskLevel "Sub" (printf "%s %s" (t "可用") (size .DiskFree)))}}
-    </div>
+    {{template "server-meters" .}}
     <div class="side-facts">
       <div class="sf"><span class="sf-ico" aria-hidden="true">🗄️</span><span>{{t "数据库"}}</span><strong data-act="db_size">{{size .DBSize}}</strong></div>
       <div class="sf"><span class="sf-ico" aria-hidden="true">⬇️</span><span>{{t "下载"}}</span><strong data-act="net_rx">{{rate .NetRx}}</strong></div>
@@ -419,3 +415,16 @@
 {{end}}
 
 {{define "searchNotice"}}<p class="small">外部搜索默认关闭，需在采集设置中单独授权。授权后，实例会直接向勾选的外部来源发送正向关键词、受控别名和语言偏好，并按需请求公开项目、目录和文件元数据。后台采集共用此选择。SearXNG 还会转交给配置的上游。来源可见实例的出口 IP。完整分享链接、哈希和排除词留在本机。</p>{{end}}
+
+{{define "software-tabs"}}<nav class="software-tabs" aria-label="{{t "软件"}}">
+ <a href="/c/software" {{if not .}}aria-current="page"{{end}}>{{t "软件资源"}}</a>
+ <a href="/apps" {{if .}}aria-current="page"{{end}}>{{t "开源软件"}}</a>
+</nav>{{end}}
+
+{{define "server-meters"}}
+    <div class="gauges-row">
+    {{template "meter" (dict "Key" "cpu" "Label" (t "CPU") "Value" (usageText .CPUPct) "Pct" (clampPct .CPUPct) "Level" (usageLevel .CPUPct) "Sub" (tf "%d 核" .CPUs))}}
+    {{template "meter" (dict "Key" "mem" "Label" (t "内存") "Value" (usageText .MemPct) "Pct" (clampPct .MemPct) "Level" (usageLevel .MemPct) "Sub" (printf "%s / %s" (size .MemUsed) (size .MemTotal)))}}
+    {{template "meter" (dict "Key" "disk" "Label" (t "磁盘") "Value" (usageText .DiskPct) "Pct" (clampPct .DiskPct) "Level" .DiskLevel "Sub" (printf "%s %s" (t "可用") (size .DiskFree)))}}
+    </div>
+{{end}}

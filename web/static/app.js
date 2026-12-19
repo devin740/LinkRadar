@@ -203,7 +203,7 @@
     };
     var usageText = function (v) { return Number.isFinite(v) && v >= 0 ? Math.min(100, v) + "%" : "—"; };
     var meter = function (key, pct, sub, lvl) {
-      var m = $('[data-meter="' + key + '"]', con);
+      var m = $('[data-meter="' + key + '"]');
       if (!m) return;
       m.className = "gauge " + (lvl || level(pct));
       var valid = Number.isFinite(pct) && pct >= 0;
@@ -709,4 +709,31 @@
   grid.querySelectorAll(".app-os").forEach(function (a) {
     if (a.dataset.system === preferred) select(a);
   });
+})();
+
+// A cold instance renders the search box immediately. Fill only missing
+// aggregates so an in-progress query, focus and card layout are preserved.
+(function () {
+  if (typeof document === "undefined" || !document.querySelector("#home-overview")) return;
+  var waits = [1500, 3500, 8000, 15000, 30000, 60000];
+  function pending() {
+    return ["#home-overview", ".cat-tiles", "#home-charts"].filter(function (selector) {
+      return document.querySelector(selector + " [data-pending]");
+    });
+  }
+  async function retry() {
+    if (!pending().length) return;
+    try {
+      var response = await fetch("/", {cache: "no-store"});
+      if (response.ok) {
+        var next = new DOMParser().parseFromString(await response.text(), "text/html");
+        pending().forEach(function (selector) {
+          var block = next.querySelector(selector);
+          if (block && !block.querySelector("[data-pending]")) document.querySelector(selector).replaceWith(block);
+        });
+      }
+    } catch (_) { /* the next retry may succeed */ }
+    if (waits.length && pending().length) setTimeout(retry, waits.shift());
+  }
+  if (pending().length) setTimeout(retry, waits.shift());
 })();

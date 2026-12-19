@@ -211,7 +211,7 @@ func (c *Client) quota(ctx context.Context, host string) error {
 	// Reserve interactive slots even on anonymous installations.
 	limit := 48
 	if c.Background {
-		limit = 16
+		limit = 28
 	}
 	tag, err := c.Pool.Exec(ctx, `INSERT INTO discovery_quota(bucket,family,used) VALUES(date_trunc('hour',now()),'github-public',1)
  ON CONFLICT(bucket,family) DO UPDATE SET used=discovery_quota.used+1 WHERE discovery_quota.used<$1`, limit)

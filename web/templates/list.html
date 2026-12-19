@@ -1,4 +1,5 @@
 {{define "list.html"}}{{template "top" .}}
+{{if eq .Nav "software"}}{{template "software-tabs" false}}{{end}}
 {{with .Data}}
 <header class="page-title">
   <div class="title-row">

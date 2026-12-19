@@ -34,6 +34,8 @@ func (s *Server) restoreDashboard(ctx context.Context) {
 		switch name {
 		case "overview:true", "overview:false":
 			v = &metrics.Overview{}
+		case "menu", "menu:filtered":
+			v = &[]MenuItem{}
 		case "collectsites":
 			v = &CollectStats{}
 		case "detail":
@@ -47,6 +49,11 @@ func (s *Server) restoreDashboard(ctx context.Context) {
 			continue
 		}
 		switch x := v.(type) {
+		case *[]MenuItem:
+			if len(*x) != len(sections)+2 {
+				continue
+			}
+			v = *x
 		case *CollectStats:
 			v = *x
 		case *metrics.Overview:

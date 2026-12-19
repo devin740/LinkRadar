@@ -50,3 +50,45 @@ func TestEditionAndDocumentContext(t *testing.T) {
 		t.Errorf("ignored verified profile: %+v", got)
 	}
 }
+
+func TestWorkEvidenceAndWebsiteSubject(t *testing.T) {
+	e := NewEngine([]Rule{{Category: "game", Kind: "keyword", Pattern: "GTA6", Weight: 1.1}})
+	for title, want := range map[string]string{
+		"Treasure Island (version 5) · treasureisland 34 stevenson 64kb": "audiobook",
+		"GTA6 Grand Theft Auto VI - The Album":                           "music",
+		"GTA6 Repack with soundtrack":                                    "game",
+		"GTA6 原声专辑":                                                      "ost",
+		"Banda sonora original":                                          "music",
+		"Treasure Island · LibriVox":                                     "audiobook",
+	} {
+		if got := e.Classify(Input{Title: title}); got.Category != want {
+			t.Errorf("%q got %s, %v", title, got.Category, got.Scores)
+		}
+	}
+	site := NewSiteEngine([]Rule{{Category: "resource", Kind: "source_hint", Pattern: "has_resource_links", Weight: .9}}, map[string]string{"tech-oss": "tech", "read-ebook": "reading"})
+	for name, want := range map[string]string{"Get openSUSE": "tech-oss", "F-Droid – Free and Open Source Android App Repository": "tech-oss", "Free Audiobooks": "read-ebook", "Royalty-Free Music": "music", "University of Tokyo": "education", "Bibliothèque nationale de France": "reading"} {
+		if got := site.Classify(Input{Title: name, SourceHints: []string{"has_resource_links"}}); got.Category != want {
+			t.Errorf("%s got %s %v", name, got.Category, got.Scores)
+		}
+	}
+}
+
+func TestWebsiteDirectoriesAndDefaults(t *testing.T) {
+	site := NewSiteEngine(nil, nil)
+	for name, want := range map[string]string{
+		"AI Tools Directory":                             "ai",
+		"The Best SaaS Directory for Builders":           "portal",
+		"Portale Opendata":                               "portal",
+		"Open Data - Comune di Piacenza":                 "gov",
+		"京都国立博物館オンラインショップ":                               "shopping",
+		"Read the Docs":                                  "tech-dev",
+		"Explore - Find your favorite videos on TikTok":  "video-online",
+		"WARNING PAGE - THIS WEBSITE IS FOR ADULTS ONLY": "adult",
+		"IIS Windows Server":                             Uncategorized,
+		"Adult education and literacy":                   "education",
+	} {
+		if got := site.Classify(Input{Title: name}); got.Category != want {
+			t.Errorf("%s: %s want %s (%v)", name, got.Category, want, got.Scores)
+		}
+	}
+}

@@ -162,7 +162,11 @@ func (a *githubAdapter) Discover(ctx context.Context, env *sources.Env, mode str
 		}
 	}
 	if mode != "backfill" && requests < budget {
-		n, err := a.refreshStore(ctx, opts, min(budget-requests, 3))
+		storeBudget := 6
+		if token != "" {
+			storeBudget = 16
+		}
+		n, err := a.refreshStore(ctx, opts, min(budget-requests, storeBudget))
 		requests += n
 		if err != nil {
 			res.Notes = append(res.Notes, "商店发行包暂不可用，保留上次结果")

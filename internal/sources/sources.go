@@ -139,16 +139,19 @@ type ItemFetch struct {
 }
 
 type WebYield struct {
-	BrowserDeferred int  `json:"browser_deferred,omitempty"`
-	LanguageSites   int  `json:"language_sites"`
-	EnglishSites    int  `json:"english_reserved_sites,omitempty"`
-	EnglishClaims   int  `json:"english_claims,omitempty"`
-	LanguageClaims  int  `json:"language_claims"`
-	EligibleSites   int  `json:"eligible_sites"`
-	ReservedClaims  int  `json:"reserved_claims"`
-	NewSearchable   int  `json:"new_searchable"`
-	LoadFailed      bool `json:"load_failed,omitempty"`
-	SaveFailed      bool `json:"save_failed,omitempty"`
+	CPUPercent      int   `json:"cpu_percent,omitempty"`
+	CrawlSlots      int   `json:"crawl_slots,omitempty"`
+	ClaimIntervalMS int64 `json:"claim_interval_ms,omitempty"`
+	BrowserDeferred int   `json:"browser_deferred,omitempty"`
+	LanguageSites   int   `json:"language_sites"`
+	EnglishSites    int   `json:"english_reserved_sites,omitempty"`
+	EnglishClaims   int   `json:"english_claims,omitempty"`
+	LanguageClaims  int   `json:"language_claims"`
+	EligibleSites   int   `json:"eligible_sites"`
+	ReservedClaims  int   `json:"reserved_claims"`
+	NewSearchable   int   `json:"new_searchable"`
+	LoadFailed      bool  `json:"load_failed,omitempty"`
+	SaveFailed      bool  `json:"save_failed,omitempty"`
 }
 
 type Stats struct {

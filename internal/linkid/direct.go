@@ -38,6 +38,11 @@ var kiwixMetalink = regexp.MustCompile(`^https://lb\.download\.kiwix\.org/zim/[a
 // Project Gutenberg exposes ebook formats through extension-like routes.
 var gutenbergEPUB = regexp.MustCompile(`^https://www[.]gutenberg[.]org/ebooks/[0-9]+[.]epub3?[.](no)?images$`)
 
+// The publisher exposes versioned PDFs without a file extension.
+var arxivPDF = regexp.MustCompile(`^https://arxiv[.]org/pdf/[0-9]{4}[.][0-9]{4,5}v[1-9][0-9]{0,2}$`)
+
+func ArxivPDF(raw string) bool { return arxivPDF.MatchString(raw) }
+
 func KiwixMetalink(raw string) bool {
 	return len(raw) <= 500 && kiwixMetalink.MatchString(raw)
 }
@@ -70,7 +75,7 @@ func ParseDirect(raw string) (Link, bool) {
 		p = u.Path
 	}
 	e := strings.ToLower(strings.TrimPrefix(path.Ext(p), "."))
-	if !DirectExts[e] && !KiwixMetalink(raw) && !gutenbergEPUB.MatchString(raw) {
+	if !DirectExts[e] && !KiwixMetalink(raw) && !gutenbergEPUB.MatchString(raw) && !ArxivPDF(raw) {
 		return Link{}, false
 	}
 	return directIdentity(u, raw)

@@ -973,3 +973,19 @@ body:has(.welcome[open]) {overflow:hidden}
  .app-tags.systems,.app-tags.categories { flex-wrap:nowrap; overflow:auto; scrollbar-width:thin; padding-bottom:4px; }
  .app-tags.systems a,.app-tags.categories a { flex:none; }
 }
+
+.software-tabs { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 18px; border-bottom:1px solid var(--line) }
+.software-tabs a { padding:10px 14px; font-weight:650; color:var(--text-2); border-bottom:3px solid transparent }
+.software-tabs [aria-current], .software-tabs a:hover { color:var(--accent); border-color:currentColor }
+.saved-list { display:grid; gap:16px; margin-top:20px; grid-template-columns:minmax(0,1fr) }
+.saved-create input { flex:1; min-width:120px; max-width:480px }
+.saved-create, .saved-actions, .saved-actions .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center }
+.saved-entry .panel-body { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; overflow-wrap:anywhere }
+.saved-entry :is(p,h2,.row,details,form) { margin:0 }
+.saved-entry p:empty { display:none }
+.home-server .gauge-sub { overflow-wrap:anywhere }
+.saved-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr)); gap:12px; align-items:end; padding:14px }
+.saved-fields p { grid-column:1/-1 }
+.saved-fields label { display:grid; gap:4px; min-width:0 }
+.saved-fields input { width:100%; min-width:0 }
+#home-overview [data-pending] { color:var(--text-3); padding:12px }

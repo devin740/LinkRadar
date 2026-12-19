@@ -298,7 +298,6 @@ func (s *Server) handleSites(w http.ResponseWriter, r *http.Request) {
 			filter SiteFilter
 		}{
 			{"Popular", SiteFilter{PerPage: 24}},
-			{"ResourceSites", SiteFilter{Resource: true, Sort: "resource", PerPage: 12}},
 			{"Recent", SiteFilter{Sort: "new", PerPage: 12}},
 		} {
 			section.filter.Preferred = f.Preferred
@@ -312,7 +311,7 @@ func (s *Server) handleSites(w http.ResponseWriter, r *http.Request) {
 		}
 		data["Tags"] = s.siteTagCounts(ctx, "", 30)
 	}
-	title := "网址"
+	title := "网站"
 	if f.Query != "" {
 		title = "搜索网站 " + f.Query
 	}

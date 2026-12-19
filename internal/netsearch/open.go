@@ -17,7 +17,7 @@ import (
 // to the same source snapshot, external-search consent and quota as other engines.
 func OpenCatalog(id string) bool {
 	switch id {
-	case "gutendex", "zenodo", "commons", "openverse", "modrinth":
+	case "arxiv", "librivox", "gutendex", "zenodo", "commons", "openverse", "modrinth":
 		return true
 	}
 	return false

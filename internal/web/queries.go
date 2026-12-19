@@ -382,7 +382,11 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	var ids []int64
 	if ranked {
 		q := arg(queryTitle)
-		priority := titlePriority(q) + languageOrder(queryTitle, f.Language, arg) + "(strpos(lower(r.title),lower(" + q + "))=1) DESC, " + order
+		fresh := ""
+		if f.HybridTask != "" {
+			fresh = "r.id=ANY(ARRAY(SELECT l.resource_id FROM search_evidence e JOIN resource_links l ON l.id=e.link_id WHERE e.task_id=" + arg(f.HybridTask) + " AND e.version<=" + arg(f.Version) + " AND l.status='active' AND l.check_state<>'invalid')) DESC, "
+		}
+		priority := titlePriority(q) + languageOrder(queryTitle, f.Language, arg) + fresh + "(strpos(lower(r.title),lower(" + q + "))=1) DESC, " + order
 		// Avoid detoasting descriptions and wide metadata while selecting the
 		// newest 4000 matches. Include older exact titles via their own index.
 		const cols = "r.id,r.title,r.meta,r.search_tsv,r.content_updated_at"

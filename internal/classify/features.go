@@ -44,11 +44,17 @@ var BuiltinParents = map[string]string{
 }
 
 // FeaturesVersion changes whenever features change, so stored classifications are redone.
-const FeaturesVersion = "features-v19"
+const FeaturesVersion = "features-v20"
 
 // A title can describe the packaged work directly. These signals should not
 // fire on a footer or a recommendation list copied into the description.
 var titleFeatures = []feature{
+	f("music", 2.1, "原声专辑", `\b(?:original (?:motion picture |game )?soundtrack|soundtrack album|the album(?:$|[ .·-])|soundtrack|banda sonora original)\b|原[声聲](?:带|帶|专辑|專輯)|サウンドトラック`).unless(`\b(?:repack|gameplay|walkthrough|installer|patch|dlc)\b|\.mkv|\.mp4|含原声|附赠原声`),
+	f("audiobook", 2.2, "分章朗读", `\b(?:librivox|read by [a-z]+ [a-z]+|unabridged audiobook)\b|(?:[·]|version [0-9]+).{1,85}\b[0-9]{1,3} [a-z]{3,26} (?:64|128)kb(?:$|[ .])`).unless(`\b(?:epub|pdf|mobi)\b`),
+	f("book", 1.2, "电子书出版信息", `\b(?:isbn(?:-1[03])?[: -]*[0-9-]{10,17}|project gutenberg|kindle edition|electronic edition)\b`).unless(`\b(?:audiobook|librivox|audiobooks)\b`),
+	f("software", 1.4, "系统安装映像", `\b(?:ubuntu|fedora|almalinux|debian|opensuse|archlinux|linuxmint|rocky)[ .-].*(?:amd64|x86 64|aarch64|arm64|livecd|netinst).{0,45}\.iso(?:\.torrent)?$`),
+	f("course", 1.3, "课程系列", `\b(?:complete course|masterclass|video lectures|online course|course materials|cours complet|curso completo)\b|강의자료|オンライン講座`).unless(`\b(?:ebook|epub)\b`),
+
 	f("software", 1.6, "虚拟机工具镜像", `^(?:vboxguestadditions|virtualbox guest additions|vmware tools)(?:[ .-][a-z0-9.-]+)*\.iso(?:\.torrent)?$`),
 	f("windows", 1.6, "Windows 安装介质", `(?:\bwindows[ .-]*(?:7|8|10|11|server)|\bclientmulti[ .-](?:a64|x64|arm64|x86)).{0,100}\.iso(?:\.torrent)?$`),
 	f("macos", 1.35, "Macintosh 平台发行包", `\((?:anglais|français|allemand|japonais|espagnol|italien|portugais|russe|chinois|coréen)/macintosh\)$`).unless(`\b(?:manual|guide|book|pdf|ebook|cours|tutorial)\b`),

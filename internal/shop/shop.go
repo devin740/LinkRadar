@@ -179,17 +179,17 @@ var rules = []struct {
 }{
 	{"video", regexp.MustCompile(`(?i)(?:\b(?:screen recorder|streaming|multimedia|media player|video editor|video player|video)\b|录屏|视频|動画|vídeo|видео)`)},
 	{"music", regexp.MustCompile(`(?i)(?:\b(?:audio|music|midi|player audio|podcast|musique|musik)\b|音乐|音频|音楽|música|музык)`)},
-	{"design", regexp.MustCompile(`(?i)(?:\b(?:photo|graphics|drawing|image editor|vector graphics|cad|3d modeling|pixel art|animation)\b|图像|绘画|画像|дизайн)`)},
+	{"design", regexp.MustCompile(`(?i)(?:\b(?:photo|graphics|drawing|image viewer|image processing|color picker|image converter|image optimization|image editor|vector graphics|cad|3d modeling|pixel art|animation)\b|图像|绘画|画像|дизайн)`)},
 	{"notes", regexp.MustCompile(`(?i)(?:\b(?:markdown|notebook|knowledge base|note taking|notes|notizen)\b|笔记|ノート|замет)`)},
 	{"office", regexp.MustCompile(`(?i)(?:\b(?:pdf|document|spreadsheet|office|diagram|ebook|epub|reader|lecteur)\b|阅读|文档|電子書籍|книг)`)},
 	{"education", regexp.MustCompile(`(?i)(?:\b(?:education|flashcards|learning|dictionary|education app|language learning|apprentissage)\b|学习|教育|辞書)`)},
 	{"science", regexp.MustCompile(`(?i)(?:\b(?:astronomy|mathematics|statistics|astronomie)\b|科学|数学|化学)`)},
 	{"security", regexp.MustCompile(`(?i)(?:\b(?:encryption|password manager|authenticator|privacy|2fa)\b|密码|加密|認証|contraseña)`)},
-	{"files", regexp.MustCompile(`(?i)(?:\b(?:file manager|file sharing|file transfer|archiver|file sync|file explorer|download manager|archivos|fichiers|dateien)\b|文件|网盘|ファイル)`)},
-	{"community", regexp.MustCompile(`(?i)(?:\b(?:messenger|chat|messaging|social network|matrix client|email|telegram)\b|聊天|社交|邮箱|チャット|邮件)`)},
-	{"dev", regexp.MustCompile(`(?i)(?:\b(?:ide|terminal|code editor|developer tools|git client|sql|database|api client|debugger)\b|开发工具|终端|代码编辑|開発)`)},
+	{"files", regexp.MustCompile(`(?i)(?:\b(?:file manager|file sharing|cloud storage|sync client|ftp client|file browser|file renamer|file transfer|archiver|file sync|file explorer|download manager|archivos|fichiers|dateien)\b|文件|网盘|ファイル)`)},
+	{"community", regexp.MustCompile(`(?i)(?:\b(?:messenger|chat|messaging|social network|matrix client|social media|messaging app|mail client|mastodon|email|telegram)\b|聊天|社交|邮箱|チャット|邮件)`)},
+	{"dev", regexp.MustCompile(`(?i)(?:\b(?:ide|terminal|code editor|developer tools|git client|sql|database|api client|debugger|developer tool|code formatter|text editor|git gui|docker desktop|android development|http client|linux terminal)\b|开发工具|终端|代码编辑|開発)`)},
 	{"games", regexp.MustCompile(`(?i)(?:\b(?:game launcher|game engine|gaming|game|emulator|juegos)\b|游戏|ゲーム|игр)`)},
-	{"tools", regexp.MustCompile(`(?i)(?:\b(?:remote desktop|browser|calculator|system utility|productivity|desktop app|desktop application|screenshot|navegador)\b|截图|浏览器|工具|桌面应用|デスクトップ)`)},
+	{"tools", regexp.MustCompile(`(?i)(?:\b(?:remote desktop|browser|calculator|system utility|productivity|desktop app|desktop application|screenshot|navegador|window manager|macos app|menubar|menu bar|clipboard manager|android app|desktop client|application launcher|system monitor|battery|screen capture|personal assistant|desktop utility|task manager|window switcher)\b|截图|浏览器|工具|桌面应用|デスクトップ)`)},
 }
 var nonClient = regexp.MustCompile(`(?i)\b(sdk|framework|command line|cli|daemon|headless|server only|template|boilerplate|library|plugin|bindings)\b|命令行|脚手架`)
 

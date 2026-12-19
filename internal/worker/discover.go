@@ -196,6 +196,7 @@ func (rt *Runtime) handleDiscover(ctx context.Context, j *jobs.Job) (Outcome, er
 	}
 	if web, ok := adapter.(*crawler.Crawler); ok {
 		web.Cfg.PreferredLanguage = rt.Settings.Get(ctx).CollectionLanguage
+		web.CPUPercent = func(ctx context.Context) int { return rt.Settings.Get(ctx).CrawlerCPU }
 	}
 	if err != nil {
 		rt.finishRun(context.Background(), runID, src, p.Mode, nil, err)

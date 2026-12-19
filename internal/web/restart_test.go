@@ -55,3 +55,23 @@ func TestLateCategoryPageAndOlderExactHit(t *testing.T) {
 		}
 	}
 }
+
+func TestMenuKeepsLastSuccessOnSettingsEdit(t *testing.T) {
+	ctx := t.Context()
+	pool := testdb.New(t)
+	s := &Server{Pool: pool}
+	items := make([]MenuItem, len(sections)+2)
+	items[0] = MenuItem{Key: "video", Count: 98}
+	s.saveDashboard(ctx, "menu", time.Now(), items)
+	s.restoreDashboard(ctx)
+	s.invalidate("")
+	s.cache.mu.Lock()
+	defer s.cache.mu.Unlock()
+	e := s.cache.m["menu"]
+	if e == nil || e.v.([]MenuItem)[0].Count != 98 || e.at.IsZero() || time.Since(e.at) < 5*time.Minute {
+		t.Fatalf("lost stale menu: %v", e)
+	}
+	if s.cache.m["menu:filtered"] != nil {
+		t.Fatal("unfiltered snapshot reused")
+	}
+}

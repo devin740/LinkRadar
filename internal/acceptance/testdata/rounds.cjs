@@ -47,8 +47,15 @@ const base = process.argv[2];
  await page.evaluate(()=>document.body.click());
  assert.equal(await nav.getAttribute("aria-expanded"),"false");
  assert.ok(await page.locator(".search-scope").evaluate(n=>n.clientWidth>140));
- // This fixture asserts strict round isolation. The default UI merges the library.
- await page.selectOption(".search-scope","round");
+ assert.deepEqual(await page.locator(".search-scope option").evaluateAll(opts=>opts.map(o=>o.value)),["online","library"]);
+ // Preserve the legacy isolated-round test without exposing a third UI option.
+ await page.route("**/search", route=>{
+   const r=route.request();
+   if(r.method()!=="POST")return route.continue();
+   const body=new URLSearchParams(r.postData());
+   body.set("scope","round");
+   return route.continue({postData:body.toString()});
+ });
  await page.fill("#bq","LR-Fixture");
  const removed='.hot, .index-actions, #lr-content, .search-hint, .ls-meta';
  assert.equal(await page.locator(removed).count(),0);

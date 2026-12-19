@@ -108,11 +108,12 @@ var candidateCategories = map[string]bool{"resource": true, "video": true, "anim
 var resourceHint = map[string]string{"video": "影视", "anime": "动漫", "music": "音乐", "reading": "书籍", "game": "游戏", "education": "课程", "edu-course": "课程", "edu-exam": "课程", "res-soft": "软件", "game-download": "游戏", "read-novel": "书籍", "read-ebook": "书籍", "video-online": "影视", "adult": "成人"}
 
 type Crawler struct {
-	Pool     *pgxpool.Pool
-	Fetch    *fetch.Fetcher
-	Ingest   func(ctx context.Context, cands []ingest.Candidate) ([]ingest.ItemResult, error)
-	Classify *SiteClassifier
-	Cfg      Config
+	CPUPercent func(context.Context) int
+	Pool       *pgxpool.Pool
+	Fetch      *fetch.Fetcher
+	Ingest     func(ctx context.Context, cands []ingest.Candidate) ([]ingest.ItemResult, error)
+	Classify   *SiteClassifier
+	Cfg        Config
 	// Render, when set, loads pages whose static HTML is an empty JavaScript shell in a
 	// headless browser before reading them.
 	Render *render.Renderer
@@ -241,7 +242,12 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _
 	var st runStats
 	// A run is leased to one worker process. Serialize only lease claims
 	// so the next SQL snapshot sees the preceding host reservation.
+	pace := newPace(workers, c.CPUPercent)
 	var claimMu sync.Mutex
+	// Dormant slots do not call claim. Share the idle window so they can
+	// exit with active slots and resume if the profile changes during a run.
+	var emptySince time.Time
+	idleWindow := time.Duration(c.Cfg.IdleSeconds) * time.Second
 	var claimed int64
 	var claimErr error
 	var wg sync.WaitGroup
@@ -249,19 +255,36 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			lastWork := time.Now()
+
 			for rctx.Err() == nil {
 				claimMu.Lock()
-				if claimed >= budget || claimErr != nil {
+				if claimed >= budget || claimErr != nil || (!emptySince.IsZero() && time.Since(emptySince) >= idleWindow) {
 					claimMu.Unlock()
 					return
+				}
+				now := time.Now()
+				pace.refresh(rctx, now)
+				slots, spacing := pace.limits()
+				delay := pace.next.Sub(now)
+				if i >= slots || delay > 0 {
+					claimMu.Unlock()
+					if i >= slots {
+						delay = 500 * time.Millisecond
+					}
+					sleepCtx(rctx, delay)
+					continue
 				}
 				it, ok, err := c.claim(rctx, claimed)
 				if err != nil && rctx.Err() == nil {
 					claimErr = err
 					cancel()
 				}
+				if !ok && emptySince.IsZero() {
+					emptySince = time.Now()
+				}
 				if ok {
+					emptySince = time.Time{}
+					pace.next = now.Add(spacing)
 					if it.Localized {
 						evidence.LanguageClaims++
 						if it.EnglishTurn {
@@ -278,13 +301,9 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _
 					return
 				}
 				if !ok {
-					if time.Since(lastWork) > time.Duration(c.Cfg.IdleSeconds)*time.Second {
-						return // queue empty (or nothing due) for a while
-					}
 					sleepCtx(rctx, 500*time.Millisecond)
 					continue
 				}
-				lastWork = time.Now()
 
 				c.process(rctx, env, it, interval, &st)
 			}
@@ -294,6 +313,10 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _
 	saveCtx, stopSave := context.WithTimeout(ctx, 8*time.Second)
 	visible, saveErr := c.saveYield(saveCtx, &st.yield)
 	stopSave()
+	evidence.CPUPercent = pace.target
+	slots, spacing := pace.limits()
+	evidence.CrawlSlots = slots
+	evidence.ClaimIntervalMS = spacing.Milliseconds()
 	evidence.BrowserDeferred = int(st.browserDeferred.Load())
 	evidence.NewSearchable, evidence.SaveFailed = visible, saveErr != nil
 	res.Stats = sources.Stats{WebYield: evidence, ListPages: int(st.pages.Load()), DetailPages: int(st.resourcePages.Load()), DetailErrors: int(st.failed.Load()),
@@ -347,6 +370,11 @@ func (c *Crawler) prepare(ctx context.Context) error {
 		return err
 	}
 	slots := max(0, c.Cfg.QueueCap-queued)
+	added, err := c.autoSeeds(ctx, slots)
+	if err != nil {
+		return err
+	}
+	slots -= added
 	// A backlog of rotating home pages must not starve publisher directories.
 	// Reserve a small part of the free space for the current fixed batch,
 	// never beyond the same global queue cap.
@@ -394,7 +422,7 @@ func (c *Crawler) prepare(ctx context.Context) error {
 	homes, err := c.Pool.Exec(ctx, `UPDATE crawl_frontier f SET state='queued', next_at=now(), lease_until=NULL,
 			priority = CASE WHEN s.resource_pages > 0 THEN 90 ELSE 35 END
 		FROM sites s WHERE f.url = s.url AND f.state IN ('done','failed','skipped') AND s.id IN (
-			SELECT id FROM sites WHERE status IN ('ok','unreachable') AND next_crawl_at <= now() ORDER BY resource_pages DESC, next_crawl_at LIMIT $1)`, min(500, slots))
+			SELECT id FROM sites WHERE status IN ('ok','unreachable') AND (auto_seed_at IS NULL OR status='unreachable') AND next_crawl_at <= now() ORDER BY resource_pages DESC, next_crawl_at LIMIT $1)`, min(500, slots))
 	if err != nil {
 		return err
 	}
@@ -427,7 +455,9 @@ func (c *Crawler) reclassifyPending(ctx context.Context) {
 	// subcategories apply to the whole directory within a few runs)
 	rows, err := c.Pool.Query(ctx, `SELECT id, host FROM sites WHERE title <> '' AND status='ok' AND NOT ('category' = ANY(manual_locks))
 		AND (category='uncategorized' OR coalesce(category_evidence->>'version','') <> $1)
-		ORDER BY (coalesce(category_evidence->>'version','') <> $1) DESC, updated_at, resource_pages DESC LIMIT 1000`, c.Classify.Version())
+		ORDER BY (coalesce(category_evidence->>'version','') <> $1) DESC,
+            CASE WHEN coalesce(category_evidence->>'version','') <> $1 THEN inbound+least(resource_pages,500) END DESC NULLS LAST,
+            updated_at, id LIMIT 1000`, c.Classify.Version())
 	if err != nil {
 		return
 	}

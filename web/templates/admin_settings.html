@@ -19,11 +19,18 @@
   <div class="panel-head"><h2>{{t "采集与发布"}}</h2></div>
   <form method="post" action="/admin/settings" class="panel-body">
     {{template "csrf" $}}<input type="hidden" name="section" value="collection">
+    <div class="switch-row"><div class="sw-text"><label for="crawler-cpu" class="sw-title">爬虫性能</label>
+      <div class="hint" id="crawler-cpu-note">按采集进程可用的 CPU 配额调节并发与抓取间隔。短时用量可能超过目标，站点限速仍然生效。</div></div>
+      <select id="crawler-cpu" name="crawler_cpu" aria-describedby="crawler-cpu-note">
+        <option value="20" {{if eq $s.CrawlerCPU 20}}selected{{end}}>低 · 20%</option>
+        <option value="50" {{if eq $s.CrawlerCPU 50}}selected{{end}}>中 · 50%</option>
+        <option value="80" {{if eq $s.CrawlerCPU 80}}selected{{end}}>高 · 80%</option>
+      </select></div>
     <div class="switch-row"><div class="sw-text"><div class="sw-title">暂停全部自动采集</div><div class="hint">维护或排查时使用。调度器不再派发采集任务；手动“立即运行”与在线搜索不受影响。</div></div>
       <label class="switch"><input type="checkbox" name="collection_paused" {{if $s.CollectionPaused}}checked{{end}} aria-label="暂停全部自动采集"><span></span></label></div>
     <div class="switch-row"><div class="sw-text"><div class="sw-title">新资源自动发布</div><div class="hint">关闭后新发现的资源进入“待审核”，需在资源页手动发布。</div></div>
       <label class="switch"><input type="checkbox" name="auto_publish" {{if $s.AutoPublish}}checked{{end}} aria-label="新资源自动发布"><span></span></label></div>
-    <div class="switch-row"><div class="sw-text"><div class="sw-title">显示成人内容</div><div class="hint">在影视和网址中显示成人分类。</div></div>
+    <div class="switch-row"><div class="sw-text"><div class="sw-title">显示成人内容</div><div class="hint">在影视和网站中显示成人分类。</div></div>
       <label class="switch"><input type="checkbox" name="show_adult" {{if not $s.HideAdult}}checked{{end}} aria-label="显示成人内容"><span></span></label></div>
     <div style="margin-top:12px"><button type="submit" class="primary">保存</button></div>
   </form>
@@ -46,7 +53,7 @@
   <form method="post" action="/admin/settings" class="panel-body form-grid">
     {{template "csrf" $}}<input type="hidden" name="section" value="search">
     <label class="check wide"><input type="checkbox" name="online_search_enabled" {{if $s.OnlineSearchEnabled}}checked{{end}}> 搜索时自动联网搜索外部网盘来源</label>
-    <label class="check wide"><input type="checkbox" name="hybrid_default" {{if $s.HybridDefault}}checked{{end}}> {{t "默认综合搜索"}}</label>
+    <div class="wide"><a class="btn" href="/admin/saved">{{t "保存的搜索"}} →</a></div>
     <label>每 IP 每分钟在线搜索 <input name="online_search_per_minute" type="number" min="1" max="60" value="{{$s.OnlineSearchPerMinute}}"></label>
     <label>每 IP 每分钟本地搜索 <input name="local_search_per_minute" type="number" min="10" max="1000" value="{{$s.LocalSearchPerMinute}}"></label>
     <label>单次在线搜索预算（秒） <input name="search_budget_seconds" type="number" min="20" max="300" value="{{$s.SearchBudgetSeconds}}"><span class="hint">超时后任务标记为 timeout，已入库结果保留</span></label>

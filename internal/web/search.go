@@ -426,8 +426,11 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.Query = o.Keyword
-		// Route sources by query script, but rank using the resource
-		// preference. A single Latin product name need not mean English.
+		// Respect an explicit preference. Otherwise a Latin query from a
+		// Chinese interface should also rank matching English editions highly.
+		if o.Language == "en" {
+			f.Language = "en"
+		}
 		if o.Preference != "" && o.Preference != "auto" {
 			f.Language = o.Preference
 		}
@@ -620,11 +623,6 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 			}
 			data["Categories"] = cats
 			data["Providers"] = providers
-		}
-	}
-	if !partial && o.Scope == "online" && safeKeyword(f.Query) {
-		if a := s.currentAdmin(r); a != nil && !a.MustChange {
-			data["SaveCSRF"] = a.CSRF
 		}
 	}
 	s.render(w, r, "search", "资源搜索", data)

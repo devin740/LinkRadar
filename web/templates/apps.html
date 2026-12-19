@@ -1,9 +1,10 @@
 {{define "os-icon"}}{{if eq . "Windows"}}<svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true" fill="currentColor"><path d="M1 3l7-1v7H1zm8-1.1L19 .5V9H9zM1 10h7v8l-7-1zm8 0h10v9.5L9 18z"/></svg>{{else}}<img class="os-icon" width="18" height="18" alt="" src="/static/apps/{{if eq . "macOS"}}apple{{else if eq . "Linux"}}linux{{else}}android{{end}}.svg">{{end}}{{end}}
 {{define "app-icon"}}<span class="app-mark" data-kind="{{.Cat}}" aria-hidden="true">{{if .Icon}}<img width="32" height="32" src="/static/apps/{{.Icon}}.svg" alt="" loading="lazy">{{else}}{{.Initial}}{{end}}</span>{{end}}
 {{define "apps.html"}}{{template "top" .}}
+{{template "software-tabs" true}}
 {{with .Data}}
 {{if .Detail}}{{with .Detail}}
-<a class="store-back" href="/apps">‹ {{t "开源软件商店"}}</a>
+<a class="store-back" href="/apps">‹ {{t "开源软件"}}</a>
 <article class="app-detail">
  <header class="app-name">{{template "app-icon" .}}<div><h1>{{.Name}}</h1>
  <a href="https://github.com/{{.Repo}}" rel="noreferrer">{{.Repo}} ↗</a></div><span class="stars">★ {{compact .Stars}}</span></header>
@@ -23,7 +24,7 @@
 </article>
 {{end}}{{else}}
 <div class="store-top">
- <h1>{{t "开源软件商店"}} <small>{{.Total}}</small></h1>
+ <h1>{{t "开源软件"}} <small>{{.Total}}</small></h1>
  <form action="/apps" method="get" role="search">
  {{if .OS}}<input type="hidden" name="os" value="{{.OS}}">{{end}}{{if .Category}}<input type="hidden" name="cat" value="{{.Category}}">{{end}}
  <input type="search" name="q" value="{{.Search}}" maxlength="120" aria-label="{{t "搜索软件"}}" placeholder="{{t "搜索软件"}} · OBS, Visio, TeamViewer">

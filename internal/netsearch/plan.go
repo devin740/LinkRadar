@@ -29,6 +29,13 @@ type Variant struct {
 }
 
 var aliases = [][]Variant{
+	{{"傲慢与偏见", "zh"}, {"Pride and Prejudice", "en"}, {"傲慢與偏見", "zh"}},
+	{{"金银岛", "zh"}, {"Treasure Island", "en"}, {"金銀島", "zh"}},
+	{{"弗兰肯斯坦", "zh"}, {"Frankenstein", "en"}, {"科学怪人", "zh"}},
+	{{"爱丽丝梦游仙境", "zh"}, {"Alice in Wonderland", "en"}, {"不思議の国のアリス", "ja"}},
+	{{"基督山伯爵", "zh"}, {"The Count of Monte Cristo", "en"}, {"Le Comte de Monte-Cristo", "fr"}},
+	{{"悲惨世界", "zh"}, {"Les Misérables", "fr"}, {"Les Miserables", "en"}},
+
 	{{"機械学習 データセット", "ja"}, {"machine learning dataset", "en"}, {"机器学习 数据集", "zh"}},
 	{{"夏目漱石", "ja"}, {"Natsume Soseki", "en"}, {"なつめそうせき", "ja"}},
 	{{"吾輩は猫である", "ja"}, {"I Am a Cat", "en"}, {"我是猫", "zh"}},
@@ -121,9 +128,28 @@ func NewPlan(q, ui, preferred, cat, platform string) Plan {
 // dispatch. A retry cannot expand the snapshot or change the query.
 func (p Plan) Route(engines []Engine) (first, more []Engine) {
 	first = p.eligible(engines)
+	// Keep a full international shortlist even when a high-yield regional
+	// aggregator has many matches in the background. Prefer the requested medium.
+	if p.Sources != nil && p.Language != "zh" {
+		rank := func(id string) int {
+			switch id {
+			case "publishers", "webtorrent", "ubuntu", "japan":
+				return 0
+			case "origin", "torrentscsv", "archive", "releases", "searxng", "torznab":
+				return 1
+			case "swarm":
+				return 3
+			}
+			if International(id) || id == "nyaa" {
+				return 2
+			}
+			return 4
+		}
+		slices.SortStableFunc(first, func(a, b Engine) int { return rank(a.ID()) - rank(b.ID()) })
+	}
 	n := min(4, len(first))
 	if p.Sources != nil {
-		return first[:n], first[n:min(12, len(first))]
+		return first[:n], first[n:min(15, len(first))]
 	}
 	return first[:n], first[n:min(9, len(first))]
 }
@@ -235,6 +261,14 @@ func fits(kw, file string) bool {
 	return true
 }
 func (p Plan) ForEngine(id string) []Variant {
+	// Spend a catalog's single request on a known translation.
+	if (id == "gutendex" || id == "librivox" || id == "arxiv") && p.Language != "en" && len(p.Phrases) == 0 {
+		for _, alt := range p.Variants {
+			if alt.Language == "en" {
+				return []Variant{alt}
+			}
+		}
+	}
 	var out []Variant
 	for i, v := range p.Variants {
 		if i == 0 || (v.Language == p.Language && numberedName.MatchString(p.Keywords) && id != "publishers" && id != "swarm") || id == "origin" || id == "archive" || id == "searxng" || (id == "japan" && v.Language == "ja") || (id == "releases" && v.Language == "en") || (!International(id) && v.Language == "zh") {

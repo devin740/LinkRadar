@@ -118,6 +118,9 @@ func newEngine(rules []Rule, parents map[string]string, site bool) *Engine {
 	parents = merged
 	h := sha256.New()
 	fmt.Fprintf(h, "engine|site=%t|library=%.2f|tags-v3|%s\n", site, LibraryWeight, FeaturesVersion)
+	if site {
+		fmt.Fprintln(h, "site-topics-v2")
+	}
 	keys := make([]string, 0, len(parents))
 	for k := range parents {
 		keys = append(keys, k)
@@ -351,7 +354,10 @@ func (e *Engine) Classify(in Input) Result {
 		ev = append(ev, Evidence{cat, "context", "学历与继续教育", 1.25})
 	}
 	ev = append(ev, languageScores(e.site, title, scores)...)
-	if !e.site {
+	if e.site {
+		ev = append(ev, siteScores(title, desc, scores)...)
+	} else {
+		ev = append(ev, workScores(in, scores)...)
 		structural := in
 		structural.Title = title
 		ev = append(ev, featureScores(structural, scores)...)

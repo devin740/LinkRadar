@@ -35,6 +35,7 @@ type Settings struct {
 	ReuseSearches   bool   `json:"reuse_searches"`
 	ShowHotSearches bool   `json:"show_hot_searches"`
 	// 采集
+	CrawlerCPU       int  `json:"crawler_cpu"`
 	CollectionPaused bool `json:"collection_paused"`
 	AutoPublish      bool `json:"auto_publish"`
 	HideAdult        bool `json:"hide_adult"`
@@ -69,8 +70,8 @@ type Settings struct {
 // Defaults derives settings from environment configuration.
 func Defaults(c *config.Config) Settings {
 	return Settings{
-		CollectionLanguage: "en",
-		SiteName:           "LinkRadar", Tagline: "全网资源雷达，一搜即达", Theme: "auto", PageSize: 24,
+		CrawlerCPU: 50, CollectionLanguage: "en",
+		SiteName: "LinkRadar", Tagline: "全网资源雷达，一搜即达", Theme: "auto", PageSize: 24,
 		PublicStatus: true, ShowHotSearches: true,
 		AutoPublish: c.AutoPublish, HideAdult: c.HideAdult,
 		OnlineSearchEnabled: true, OnlineSearchPerMinute: c.OnlineSearchPerMinute, LocalSearchPerMinute: c.LocalSearchPerMinute,
@@ -96,6 +97,9 @@ func clamp(v, lo, hi, def int) int {
 
 // Normalize enforces bounds so a bad value can never disable safety limits.
 func (s *Settings) Normalize(def Settings) {
+	if s.CrawlerCPU != 20 && s.CrawlerCPU != 80 {
+		s.CrawlerCPU = 50
+	}
 	if s.CollectionLanguage == "" {
 		s.CollectionLanguage = def.CollectionLanguage
 	}

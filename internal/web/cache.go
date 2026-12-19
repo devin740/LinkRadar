@@ -156,7 +156,14 @@ func (s *Server) invalidate(prefix string) {
 	defer s.cache.mu.Unlock()
 	for k := range s.cache.m {
 		if strings.HasPrefix(k, prefix) {
-			delete(s.cache.m, k) // next request loads fresh data synchronously
+			// Keep the last good aggregates visible during a refresh. Each
+			// adult-filter and pause state already has its own cache key.
+			entry := s.cache.m[k]
+			if entry.v != nil && (k == "menu" || k == "menu:filtered" || strings.HasPrefix(k, "overview:") || k == "cats:" || k == "codecounts") {
+				entry.at = time.Unix(1, 0)
+				continue
+			}
+			delete(s.cache.m, k)
 		}
 	}
 }
@@ -236,15 +243,14 @@ func (s *Server) detail(ctx context.Context) *metrics.Detail {
 func (s *Server) warm() {
 	ctx := context.Background()
 	st := s.st(ctx)
+	_ = s.menu(ctx)
 	o, _ := s.overview(ctx, st.CollectionPaused)
 	// Avoid caching an empty library during first-time setup and import.
 	if st.PublicStatus && o != nil && o.Resources > 0 {
 		s.distribution("en", false)
 		s.detail(ctx)
 	}
-	// Defer optional menu scans until the status panels have had their turn.
-	_, _ = s.categoryCounts(ctx)
-	_ = s.menu(ctx)
+
 }
 
 // seedCounts groups the current starting URLs by their best language hint.
@@ -256,15 +262,19 @@ func (s *Server) seedCounts() map[string]int {
 			_ = json.Unmarshal(raw, &cfg)
 		}
 		observed := map[string]string{}
-		rows, err := s.Pool.Query(ctx, `SELECT host,lang FROM sites WHERE discovered_from='seed' AND lang NOT IN ('','und')`)
+		rows, err := s.Pool.Query(ctx, `SELECT host,lang,CASE WHEN auto_seed_at IS NOT NULL AND status='ok' THEN url ELSE '' END
+ FROM sites WHERE (discovered_from='seed' AND lang NOT IN ('','und')) OR (auto_seed_at IS NOT NULL AND status='ok')`)
 		if err != nil {
 			return nil, err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var host, lang string
-			if err := rows.Scan(&host, &lang); err != nil {
+			var host, lang, auto string
+			if err := rows.Scan(&host, &lang, &auto); err != nil {
 				return nil, err
+			}
+			if auto != "" {
+				cfg.Seeds = append(cfg.Seeds, auto)
 			}
 			if code, _, _ := strings.Cut(strings.ToLower(strings.ReplaceAll(lang, "_", "-")), "-"); validLanguage(code) && code != "" {
 				observed[host] = code

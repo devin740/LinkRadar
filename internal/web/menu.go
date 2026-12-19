@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"time"
 )
@@ -16,6 +17,7 @@ type MenuItem struct {
 	Key, Name, Href string
 	NameEN          string // own English name (code taxonomy); otherwise Name is translated
 	Count           int
+	Pending         bool
 	Children        []MenuItem
 	Groups          []MenuGroup
 }
@@ -36,7 +38,12 @@ func (s *Server) menu(ctx context.Context) []MenuItem {
 	// The first page needs the category links immediately. Build the optional
 	// facet, website and project dropdowns once in the background.
 	full := loadCached(s, key, 5*time.Minute, false, func(ctx context.Context) ([]MenuItem, error) {
-		return s.buildMenu(ctx, hide, true)
+		at := time.Now()
+		items, err := s.buildMenu(ctx, hide, true)
+		if err == nil {
+			s.saveDashboard(ctx, key, at, items)
+		}
+		return items, err
 	})
 	if full != nil {
 		return full
@@ -44,11 +51,17 @@ func (s *Server) menu(ctx context.Context) []MenuItem {
 	// Never block a cold public page on the entire category tree. When
 	// counts are not ready, render the same destinations without submenus.
 	basic, _ := s.buildMenu(ctx, hide, false)
+	for i := range basic {
+		basic[i].Pending = true
+	}
 	return basic
 }
 
 func (s *Server) buildMenu(ctx context.Context, hide, details bool) ([]MenuItem, error) {
 	cats := publicTree(s.loadCategoryCounts("", details), hide)
+	if details && len(cats) == 0 {
+		return nil, errors.New("category counts unavailable")
+	}
 	byTop := map[string]CategoryCount{}
 	for _, c := range cats {
 		byTop[c.Slug] = c
@@ -86,20 +99,27 @@ func (s *Server) buildMenu(ctx context.Context, hide, details bool) ([]MenuItem,
 		}
 		out = append(out, it)
 		if sec.Slug == "software" {
-			out = append(out, MenuItem{Key: "apps", Name: "开源软件商店", Href: "/apps"})
 			if details {
+				if s.codeCounts(ctx) == nil {
+					return nil, errors.New("repository counts unavailable")
+				}
 				out = append(out, s.codeMenu(ctx))
 			} else {
 				out = append(out, MenuItem{Key: "code", Name: "代码", Href: "/code"})
 			}
 		}
 	}
-	sites := MenuItem{Key: "sites", Name: "网址", Href: "/sites"}
+	sites := MenuItem{Key: "sites", Name: "网站", Href: "/sites"}
 	if !details {
 		return append(out, sites), nil
 	}
-	for _, c := range s.siteCategories(ctx, true) {
-		if c.Count == 0 && c.Slug != "adult" {
+	siteCats := s.siteCategories(ctx, true)
+	if len(siteCats) == 0 {
+		return nil, errors.New("website counts unavailable")
+	}
+	for _, c := range siteCats {
+		sites.Count += c.Count
+		if c.Slug == "resource" || c.Count == 0 && c.Slug != "adult" {
 			continue
 		}
 		col := MenuItem{Key: c.Slug, Name: c.Name, Href: "/sites?cat=" + url.QueryEscape(c.Slug), Count: c.Count}
@@ -110,10 +130,9 @@ func (s *Server) buildMenu(ctx context.Context, hide, details bool) ([]MenuItem,
 			col.Children = append(col.Children, MenuItem{Key: ch.Slug, Name: ch.Name, Href: "/sites?cat=" + url.QueryEscape(ch.Slug), Count: ch.Count})
 		}
 		sites.Children = append(sites.Children, col)
-		sites.Count += c.Count
 	}
 	out = append(out, sites)
-	return out, nil
+	return out, ctx.Err()
 }
 
 // codeMenu is 代码: the 14 areas as columns with their groups beneath.

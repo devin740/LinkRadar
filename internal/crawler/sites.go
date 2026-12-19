@@ -182,6 +182,8 @@ func (c *Crawler) graphCategory(ctx context.Context, id int64) (string, float64)
 	return best, float64(top) / float64(total)
 }
 
+var genericSiteTags = map[string]bool{"of": true, "or": true, "to": true, "on": true, "in": true, "the": true, "and": true, "for": true, "by": true, "with": true, "from": true, "com": true, "www": true, "http": true, "https": true, "en": true}
+
 // siteTags turns a site's meta keywords into a few short tags.
 func siteTags(keywords, title string) []string {
 	out := []string{}
@@ -191,7 +193,7 @@ func siteTags(keywords, title string) []string {
 	}) {
 		k = strings.TrimSpace(k)
 		n := len([]rune(k))
-		if n < 2 || n > 12 || seen[strings.ToLower(k)] || strings.EqualFold(k, title) {
+		if n < 2 || n > 12 || genericSiteTags[strings.ToLower(k)] || seen[strings.ToLower(k)] || strings.EqualFold(k, title) {
 			continue
 		}
 		seen[strings.ToLower(k)] = true

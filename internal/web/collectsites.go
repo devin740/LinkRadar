@@ -20,7 +20,7 @@ func (s *Server) collectStats(ctx context.Context) CollectStats {
 		}
 		var sites int
 		if err := s.Pool.QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE resource_pages > 0),
-count(*) FILTER (WHERE discovered_from='seed') FROM sites WHERE resource_pages>0 OR discovered_from='seed' `).Scan(&sites, &st.ResourceSites, &st.SeedSites); err != nil {
+count(*) FILTER (WHERE (discovered_from='seed' OR (auto_seed_at IS NOT NULL AND status='ok'))) FROM sites WHERE resource_pages>0 OR (discovered_from='seed' OR (auto_seed_at IS NOT NULL AND status='ok')) `).Scan(&sites, &st.ResourceSites, &st.SeedSites); err != nil {
 			return st, err
 		}
 		st.Total = st.Sources + sites

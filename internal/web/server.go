@@ -461,7 +461,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, tit
 	case path == "/":
 		p.Nav = "home"
 	case path == "/apps" || strings.HasPrefix(path, "/apps/"):
-		p.Nav = "apps"
+		p.Nav = "software"
 	case path == "/code" || strings.HasPrefix(path, "/code/"):
 		p.Nav = "code"
 	case path == "/settings":

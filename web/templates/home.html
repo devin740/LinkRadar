@@ -19,16 +19,14 @@
     <input id="bq" type="search" name="q" placeholder="{{t "输入片名、软件名、课程名…"}}" maxlength="4096" required autocomplete="off">
     <select class="search-scope" name="scope" aria-label="{{t "搜索范围"}}">
  <option value="online">{{t "联网搜索"}}</option>
- <option value="hybrid" {{if .HybridDefault}}selected{{end}}>{{t "综合搜索"}}</option>
- <option value="round">{{t "仅本轮"}}</option>
- <option value="library" >{{t "本机收录库"}}</option>
- <option value="dht" >{{t "本机 DHT 索引"}}</option>
- </select>
+      <option value="library" {{if not .OnlineSearch}}selected{{end}}>{{t "本地搜索"}}</option>
+    </select>
  <button type="submit" class="primary">{{t "搜索"}}</button>
   </form>
 </section>
 
 
+<div id="home-overview">
 {{with .Overview}}
 <section class="stat-bar" aria-label="{{t "运行概况"}}">
   <div class="stat"><span class="stat-label">{{t "已收录资源"}}</span><span class="stat-value">{{compact .Resources}}</span>{{sparkline .Daily30 (t "近 30 天每日新增资源")}}</div>
@@ -40,17 +38,18 @@
 
 <div><span class="stat-label">{{t "链接有效率"}}</span><span class="faint small">{{t "已检查的网盘链接"}}</span></div></div>
 </section>
-{{end}}
+{{else}}<div class="stat-bar" data-pending role="status">{{t "运行概况"}} …</div>{{end}}
+</div>
 
 {{template "console-mini" $}}
 
 <section class="section" aria-labelledby="cat-h">
   <div class="section-head"><h2 id="cat-h">{{t "分类浏览"}}</h2></div>
   <ul class="cat-tiles">
-    {{range $.Menu}}{{if ne .Key "apps"}}<li class="cat-tile">
-      <a class="cat-tile-head" href="{{.Href}}"><span class="cat-tile-ico" aria-hidden="true">{{template "glyph" .Key}}</span><span class="cat-tile-name">{{t .Name}}</span><span class="cat-tile-count">{{compact .Count}}</span></a>
+    {{range $.Menu}}<li class="cat-tile">
+      <a class="cat-tile-head" href="{{.Href}}"><span class="cat-tile-ico" aria-hidden="true">{{template "glyph" .Key}}</span><span class="cat-tile-name">{{t .Name}}</span><span class="cat-tile-count">{{if .Pending}}<span data-pending>…</span>{{else}}{{compact .Count}}{{end}}</span></a>
       {{if .Children}}<div class="cat-tile-subs">{{range $i, $c := .Children}}{{if lt $i 6}}<a href="{{$c.Href}}">{{template "mname" (list $.L $c.Name $c.NameEN)}}</a>{{end}}{{end}}</div>{{end}}
-    </li>{{end}}{{end}}
+    </li>{{end}}
   </ul>
 </section>
 
@@ -65,6 +64,13 @@
       <div class="panel-head"><h2>{{t "最近更新"}}</h2><a class="more small" href="/search?sort=updated">{{t "更多"}} →</a></div>
       <ul class="mini-list">{{range .Updated}}<li><a href="/r/{{.ID}}">{{.Title}}</a><span class="faint small">{{ago .Updated}}</span></li>{{end}}</ul>
     </section>{{end}}
+    {{with .Activity.Sys}}
+    <section class="panel home-server">
+      <div class="panel-head"><h2>{{t "服务器"}}</h2><a class="more small" href="/status">{{t "查看运行详情"}} →</a></div>
+      <div class="panel-body">{{template "server-meters" .}}</div>
+    </section>
+    {{end}}
+    <div id="home-charts" class="stack">
     {{with .Overview}}
     <section class="panel">
       <div class="panel-head"><h2>{{t "采集动态"}}</h2><span class="sub">{{t "最近 48 小时"}}</span></div>
@@ -78,7 +84,8 @@
       <div class="panel-head"><h2>{{t "链接平台"}}</h2></div>
       <div class="panel-body">{{hbars .Providers 6 "/search?provider="}}</div>
     </section>
-    {{end}}
+    {{else}}<div class="panel panel-body" data-pending>{{t "采集动态"}} …</div>{{end}}
+    </div>
   </aside>
 </div>
 {{end}}
