@@ -117,7 +117,13 @@ func newEngine(rules []Rule, parents map[string]string, site bool) *Engine {
 	}
 	parents = merged
 	h := sha256.New()
-	fmt.Fprintf(h, "engine|site=%t|library=%.2f|tags-v3|%s\n", site, LibraryWeight, FeaturesVersion)
+	featureVersion := FeaturesVersion
+	if site {
+		// The site vocabulary is versioned separately below. Resource-only
+		// changes should not invalidate the complete website directory.
+		featureVersion = "features-v20"
+	}
+	fmt.Fprintf(h, "engine|site=%t|library=%.2f|tags-v3|%s\n", site, LibraryWeight, featureVersion)
 	if site {
 		fmt.Fprintln(h, "site-topics-v3")
 	}
@@ -426,6 +432,11 @@ func (e *Engine) Classify(in Input) Result {
 			sort.Slice(children, func(i, j int) bool {
 				return children[i].v > children[j].v || (children[i].v == children[j].v && children[i].k < children[j].k)
 			})
+			// Linux has no platform subcategory. A mention of Windows
+			// or macOS in the landing page cannot change a distro ISO.
+			if !e.site && best.k == "software" && distributionImage.MatchString(title) {
+				children = nil
+			}
 			if len(children) > 0 {
 				c2 := 0.0
 				if len(children) > 1 {

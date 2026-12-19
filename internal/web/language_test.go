@@ -6,6 +6,7 @@ import (
 
 	"github.com/devin740/LinkRadar/internal/config"
 	"github.com/devin740/LinkRadar/internal/testdb"
+	"github.com/devin740/LinkRadar/internal/textsearch"
 )
 
 func TestLanguageOrdering(t *testing.T) {
@@ -85,6 +86,52 @@ func TestWorkDiversityAndOrdering(t *testing.T) {
 				t.Fatal(card)
 			}
 			seen[card.ID] = true
+		}
+	}
+}
+
+func TestVersionedDownloadAndEditionLanguage(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.New(t)
+	s, err := New(db, &config.Config{AutoPublish: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []struct{ title, lang string }{
+		{"The Search Handbook", "en"}, {"Search Handbook Deluxe", "de"},
+		{"Ubuntu 24.04 LTS", ""}, {"The Ubuntu 24.04 Handbook", "en"},
+	} {
+		_, err := db.Exec(ctx, `WITH pub AS (INSERT INTO resources(title,name_key,status,search_tsv)
+   VALUES($1,$1,'published',array_to_tsvector($3::text[])) RETURNING id)
+   INSERT INTO resource_languages(resource_id,codes) SELECT id,ARRAY[$2::text] FROM pub WHERE $2<>''`, entry.title, entry.lang, textsearch.DocTokens(entry.title))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for q, want := range map[string]string{"Search Handbook": "The Search Handbook", "Ubuntu 24.04": "Ubuntu 24.04 LTS"} {
+		l, err := s.list(ctx, Filter{Query: q, Language: "en"})
+		if err != nil || len(l.Cards) != 2 || l.Cards[0].Title != want {
+			t.Fatalf("%s: %v %+v", q, err, l)
+		}
+	}
+	l, err := s.list(ctx, Filter{Query: "Search Handbook", Language: "en", ResourceLanguage: "de"})
+	if err != nil || len(l.Cards) != 1 || l.Cards[0].Title != "Search Handbook Deluxe" {
+		t.Fatalf("language filter: %v %+v", err, l)
+	}
+}
+
+func TestObservedIsNotVerified(t *testing.T) {
+	for _, tc := range []struct {
+		c    Card
+		want string
+	}{
+		{Card{Origin: "本轮复核", States: []string{"unchecked"}}, "未检查"},
+		{Card{Origin: "本轮发现", States: []string{"unsupported"}}, ""},
+		{Card{Origin: "本轮发现", Active: 2, Valid: 1, Invalid: 1}, "有效"},
+		{Card{Origin: "本轮复核", Active: 2, States: []string{"needs_code", "invalid"}}, "需要提取码"},
+	} {
+		if got := tc.c.Availability(); got != tc.want {
+			t.Errorf("got %s, want %s", got, tc.want)
 		}
 	}
 }

@@ -495,6 +495,7 @@ tr.pinned td { background: color-mix(in srgb, var(--accent-weak) 45%, transparen
 .rc-meta { display: flex; align-items: center; gap: 10px; min-height: 20px; margin-top: auto; }
 .rc-providers { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; min-width: 0; overflow-wrap: anywhere; }
 .rc-providers .dot { flex: none; }
+.rc-meta .rc-state { font-size: .76rem; min-width: 0; overflow-wrap: anywhere; }
 .rc-meta .rc-valid { flex: none; color: var(--good-ink); background: var(--good-bg); font-size: .76rem; }
 .rc-meta .rc-lang { margin-left: auto; background: var(--surface-2); color: var(--text-2); font-size: .78rem; flex: none; max-width: 52%; white-space: normal; overflow-wrap: anywhere; }
 .detail-checks { max-height: 10rem; overflow: auto; overflow-wrap: anywhere; }

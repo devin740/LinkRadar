@@ -44,11 +44,14 @@ var BuiltinParents = map[string]string{
 }
 
 // FeaturesVersion changes whenever features change, so stored classifications are redone.
-const FeaturesVersion = "features-v20"
+const FeaturesVersion = "features-v21"
 
 // A title can describe the packaged work directly. These signals should not
 // fire on a footer or a recommendation list copied into the description.
+var distributionImage = regexp.MustCompile(`(?i)^(?:gnu[ /-])?(?:linux[ ._-]?mint|ubuntu|kubuntu|xubuntu|debian|almalinux|rocky[ -]linux|arch[ -]?linux|fedora|opensuse|kali[ -]linux|manjaro)\b.{0,95}\b(?:iso|livecd|netinst|installation image|installer image|disk image)\b`)
 var titleFeatures = []feature{
+	f("techbook", 2.2, "技术书与版本指南", `\b(?:linux|ubuntu|debian|python|java|javascript|mysql|postgresql|blender|docker|kubernetes|windows|macos|android)\b.{0,54}\b(?:handbook|cookbook|pocket guide|for dummies)\b|\b(?:handbook|cookbook|beginner['’]s guide|practical guide) (?:to|for|of) (?:linux|ubuntu|debian|python|java|javascript|mysql|postgresql|blender|docker|kubernetes)\b`).unless(`\.(?:exe|apk|msi|dmg|iso|mkv|mp4)\b`),
+	f("document", 2.4, "技术手册", `\b(?:reference manual|user['’]s manual|user manual|api documentation|developer['’]s guide|installation manual|technical manual|manual de usuario|manuel de référence|benutzerhandbuch|manuale utente)\b|参考手册|参考手冊|使用手册|用户手册|使用手冊|リファレンスマニュアル|사용 설명서|руководство пользователя`).unless(`\.(?:exe|apk|msi|dmg|iso|mkv|mp4)\b`),
 	f("music", 2.1, "原声专辑", `\b(?:original (?:motion picture |game )?soundtrack|soundtrack album|the album(?:$|[ .·-])|soundtrack|banda sonora original)\b|原[声聲](?:带|帶|专辑|專輯)|サウンドトラック`).unless(`\b(?:repack|gameplay|walkthrough|installer|patch|dlc)\b|\.mkv|\.mp4|含原声|附赠原声`),
 	f("audiobook", 2.2, "分章朗读", `\b(?:librivox|read by [a-z]+ [a-z]+|unabridged audiobook)\b|(?:[·]|version [0-9]+).{1,85}\b[0-9]{1,3} [a-z]{3,26} (?:64|128)kb(?:$|[ .])`).unless(`\b(?:epub|pdf|mobi)\b`),
 	f("book", 1.2, "电子书出版信息", `\b(?:isbn(?:-1[03])?[: -]*[0-9-]{10,17}|project gutenberg|kindle edition|electronic edition)\b`).unless(`\b(?:audiobook|librivox|audiobooks)\b`),
@@ -220,6 +223,10 @@ func featureScores(in Input, scores map[string]float64) []Evidence {
 		desc = string([]rune(desc)[:1500])
 	}
 	var ev []Evidence
+	if distributionImage.MatchString(title) {
+		scores["software"] += 1.65
+		ev = append(ev, Evidence{"software", "feature", "Linux 发行版镜像", 1.65})
+	}
 	if filmCredits.MatchString(strings.Join(strings.Fields(desc), " ")) {
 		cat := "movie"
 		if episodeFile.MatchString(title) || strings.Contains(title, "季") || strings.Contains(title, "电视剧") {

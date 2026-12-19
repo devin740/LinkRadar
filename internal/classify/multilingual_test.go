@@ -101,3 +101,21 @@ func TestInternationalSiteEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestPayloadOverridesUnrelatedPlatformCopy(t *testing.T) {
+	e := NewEngine([]Rule{
+		{Kind: "keyword", Pattern: "macos", Category: "macos", Weight: .4},
+		{Kind: "keyword", Pattern: "windows", Category: "windows", Weight: .5},
+		{Kind: "keyword", Pattern: "steam", Category: "pcgame", Weight: .5},
+	})
+	for title, want := range map[string]string{
+		"The Ultimate Ubuntu Handbook - A complete guide to Ubuntu 24.04 [PDF]": "techbook",
+		"Blender 5.3 Reference Manual¶":                                         "document", "Blender 5.3 Python API Documentation": "document",
+		"Linux mint 22 Cinnamon 64bit ISO": "software", "Fedora Workstation 42 live ISO": "software", "图形设计工具使用手册.pdf": "document",
+	} {
+		got := e.Classify(Input{Title: title, Description: "Download for Windows, Steam and macOS"})
+		if got.Category != want {
+			t.Errorf("%s = %s %v", title, got.Category, got.Scores)
+		}
+	}
+}

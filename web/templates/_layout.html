@@ -204,12 +204,12 @@
   <li class="res-card">
     <a class="rc-link" href="/r/{{.ID}}{{if .Round}}?task={{.TaskID}}&amp;v={{.Version}}{{end}}" aria-label="{{.Title}}"></a>
     <h3 class="rc-title" title="{{.Title}}"><span class="rc-ico" aria-hidden="true">{{template "glyph" (resourceIcon .Category)}}</span>{{.Title}}</h3>
-    {{if .Origin}}<small class="faint">{{t .Origin}}{{if .Observed}} · {{ago .Observed}}{{end}}{{if .NativeVerified}} · {{t "DHT 元数据已验证"}}{{end}}</small>{{end}}
+    {{if .Origin}}<small class="faint">{{if eq .Origin "本轮复核"}}{{t "本轮再次搜到"}}{{else}}{{t .Origin}}{{end}}{{if .Observed}} · {{ago .Observed}}{{end}}{{if .NativeVerified}} · {{t "DHT 元数据已验证"}}{{end}}</small>{{end}}
     {{if and .Round (not .Origin)}}<small class="faint">{{if .CrossLanguage}}<span class="pill cat">{{t "跨语言别名"}}</span> {{end}}{{.SourceHost}}{{if .PageLanguage}} · {{t "页面语言"}} {{.PageLanguage}}{{end}}</small>{{end}}
     {{if .Summary}}<p class="rc-desc">{{.Summary}}</p>{{end}}
     <div class="rc-meta">
       <span class="rc-providers">{{range .Providers}}{{template "provbadge" .}}{{end}}</span>
-      {{if .Valid}}<span class="pill rc-valid" title="{{t "有效"}}{{with .CheckedAt}} · {{ago .}}{{end}}">✓ {{t "有效"}}</span>{{end}}
+      {{if .Valid}}<span class="pill rc-valid" title="{{t "有效"}}{{with .CheckedAt}} · {{ago .}}{{end}}">✓ {{t "有效"}}</span>{{else}}{{with .Availability}}<small class="rc-state faint">{{t .}}</small>{{end}}{{end}}
       <span class="pill rc-lang" title="{{t "资源语言"}}">{{with resourceLabel .Languages}}{{.}}{{else}}{{t "未知"}}{{end}}</span>
     </div>
     <div class="rc-foot">

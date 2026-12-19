@@ -52,6 +52,26 @@ var reSummaryAd = regexp.MustCompile(`(?i)(进群|加群|加\s*vx|加微信|vx[:
 
 var reSpacedLabel = regexp.MustCompile(`(?:^|\s)(译|片|年|产|类|语|字|国|地|导|编|主|简|集|片|上)\s+(名|代|地|别|言|幕|家|区|演|剧|介|数|长|映)(?:\s|$)`)
 
+// A result observed by an online source may not have been probed at all.
+// Show the best surviving mirror, without claiming that a magnet was tested.
+func (c Card) Availability() string {
+	if c.Valid > 0 {
+		return "有效"
+	}
+	if c.Active > 0 && c.Invalid == c.Active {
+		return "已失效"
+	}
+	for _, state := range []string{"needs_code", "needs_login", "restricted", "unknown", "unchecked"} {
+		if state == "unchecked" && !c.Round && c.Origin == "" {
+			continue
+		}
+		if slices.Contains(c.States, state) {
+			return checkLabel(state)
+		}
+	}
+	return ""
+}
+
 // cardSummary is a one-paragraph description for cards: noise removed, at most ~120 runes,
 // empty when it would only repeat the title.
 func cardSummary(desc, title string) string {
@@ -187,8 +207,15 @@ const withoutDeadResources = `r.id NOT IN (
  AND NOT EXISTS (SELECT FROM resource_links mirror WHERE mirror.resource_id=bad.resource_id
  AND mirror.status='active' AND mirror.check_state<>'invalid'))`
 
-func titlePriority(q string) string {
-	return "CASE WHEN lower(r.title)=lower(" + q + ") THEN 3 WHEN starts_with(lower(r.title),lower(" + q + ")) THEN 2 WHEN strpos(lower(r.title),lower(" + q + "))>0 THEN 1 ELSE 0 END DESC, "
+// For versioned downloads, the actual release usually starts with the
+// requested name and version. For other queries a prefix alone must not
+// displace a matching edition in the requested language.
+func titlePriority(q, title string) string {
+	exact := "CASE WHEN lower(r.title)=lower(" + q + ") THEN 3 "
+	if len(textsearch.Versions(title)) > 0 {
+		exact += "WHEN starts_with(lower(r.title),lower(" + q + ")) THEN 2 "
+	}
+	return exact + "WHEN strpos(lower(r.title),lower(" + q + "))>0 THEN 1 ELSE 0 END DESC, "
 }
 
 func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
@@ -395,7 +422,8 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		}
 		const verified = `EXISTS (SELECT FROM resource_links ck WHERE ck.resource_id=r.id
           AND ck.status='active' AND ck.check_state='valid') DESC, `
-		priority := titlePriority(q) + languageOrder(queryTitle, f.Language, arg) + verified + fresh + order
+		prefixMatch := "starts_with(lower(r.title),lower(" + q + ")) DESC, "
+		priority := titlePriority(q, queryTitle) + languageOrder(queryTitle, f.Language, arg) + verified + prefixMatch + fresh + order
 		// Avoid detoasting descriptions and wide metadata while selecting the
 		// newest 4000 matches. Include older exact titles via their own index.
 		const cols = "r.id,r.title,r.meta,r.search_tsv,r.content_updated_at"
@@ -454,7 +482,7 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
  (select max(case check_state when 'valid' then 2 when 'invalid' then 0 else 1 end) from resource_links where resource_id=r.id) DESC, `
 		}
 		// Keep exact and literal title matches ahead of body-only hits.
-		order = titlePriority(q) +
+		order = titlePriority(q, queryTitle) +
 			evidence + languageOrder(langQuery, f.Language, arg) + quality + "(strpos(lower(r.title),lower(" + q + "))=1) DESC, " + order
 	}
 
