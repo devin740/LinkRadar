@@ -424,6 +424,12 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
           AND ck.status='active' AND ck.check_state='valid') DESC, `
 		prefixMatch := "starts_with(lower(r.title),lower(" + q + ")) DESC, "
 		priority := titlePriority(q, queryTitle) + languageOrder(queryTitle, f.Language, arg) + verified + prefixMatch + fresh + order
+		// If the leading rows already contain enough first editions with a
+		// title match, later rows cannot enter this page. Check that the
+		// preview really is a prefix by position, independent of CTE scan
+		// order. Fall back to the complete window for duplicate-heavy terms.
+		need := min(capN, f.Page*f.PerPage)
+		limit := fmt.Sprintf(" LIMIT %d", need)
 		// Avoid detoasting descriptions and wide metadata while selecting the
 		// newest 4000 matches. Include older exact titles via their own index.
 		const cols = "r.id,r.title,r.meta,r.search_tsv,r.content_updated_at"
@@ -436,15 +442,24 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
  AND lower(left(r.title,256))=lower(left(` + q + `::text,256)) AND lower(r.title)=lower(` + q + `)
  AND ` + w + ` ORDER BY r.id DESC LIMIT 2000) exact WHERE exact.id NOT IN (SELECT id FROM recent)
 ), ranked AS (
- SELECT r.id, row_number() OVER (ORDER BY ` + priority + `) AS pos,
-   (` + inTitle + `) AS literal,
-   translate(lower(left(split_part(r.title,' · ',1),256)), '_/:–—-', '      ') AS work
+ SELECT r.id, r.title, row_number() OVER (ORDER BY ` + priority + `) AS pos
  FROM matches r
+), candidates AS MATERIALIZED (
+ SELECT r.id, r.pos, (` + inTitle + `) AS literal,
+   translate(lower(left(split_part(r.title,' · ',1),256)), '_/:–—-', '      ') AS work
+ FROM ranked r
+), head AS (
+ SELECT * FROM candidates LIMIT ` + fmt.Sprint(need*3) + `
+), representatives AS (
+ SELECT DISTINCT ON (work) id, pos, literal FROM head ORDER BY work, pos
 ), editions AS (
- SELECT id, pos, literal, row_number() OVER (PARTITION BY work ORDER BY pos) AS edition FROM ranked
+ SELECT id, pos, literal, row_number() OVER (PARTITION BY work ORDER BY pos) AS edition FROM candidates
 )
- SELECT (SELECT count(*) FROM recent), ARRAY(SELECT id FROM editions
- ORDER BY literal DESC, edition, pos` + fmt.Sprintf(" LIMIT %d)", min(capN, f.Page*f.PerPage))
+ SELECT (SELECT count(*) FROM recent), CASE
+ WHEN (SELECT max(pos)=count(*) FROM head)
+  AND (SELECT count(*) FROM representatives WHERE literal)>=` + fmt.Sprint(need) + `
+ THEN ARRAY(SELECT id FROM representatives WHERE literal ORDER BY pos` + limit + `)
+ ELSE ARRAY(SELECT id FROM editions ORDER BY literal DESC, edition, pos` + limit + `) END`
 		if err := tx.QueryRow(ctx, sql, append([]any{pgx.QueryExecModeExec}, args...)...).Scan(&res.Total, &ids); err != nil {
 			return nil, err
 		}

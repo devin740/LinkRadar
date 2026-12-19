@@ -90,6 +90,42 @@ func TestWorkDiversityAndOrdering(t *testing.T) {
 	}
 }
 
+func TestDiversePrefixMatchesFullWindow(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.New(t)
+	s, err := New(db, &config.Config{AutoPublish: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The first page can be filled from the preview. The next pages must
+	// reach beyond a run of chapters to surface the oldest distinct titles.
+	_, err = db.Exec(ctx, `INSERT INTO resources(title,name_key,status,search_tsv,content_updated_at)
+ SELECT 'Archive ' || CASE WHEN i BETWEEN 11 AND 90 THEN 'story · ' ELSE 'book ' END || i,
+  'fixture-' || i, 'published', to_tsvector('simple','archive'), now()+i*interval '1 hour'
+ FROM generate_series(1,100) i`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	full, err := s.list(ctx, Filter{Query: "archive", PerPage: 100})
+	if err != nil || len(full.Cards) != 100 {
+		t.Fatalf("full window: %v", err)
+	}
+	for p := 1; p <= 10; p++ {
+		page, err := s.list(ctx, Filter{Query: "archive", PerPage: 10, Page: p})
+		if err != nil || len(page.Cards) != 10 {
+			t.Fatalf("page %d: %v", p, err)
+		}
+		for i, card := range page.Cards {
+			if card.ID != full.Cards[(p-1)*10+i].ID {
+				t.Fatalf("page %d offset %d changed order", p, i)
+			}
+		}
+	}
+	if full.Cards[11].Title != "Archive book 10" {
+		t.Fatal(full.Cards[11].Title)
+	}
+}
+
 func TestVersionedDownloadAndEditionLanguage(t *testing.T) {
 	ctx := t.Context()
 	db := testdb.New(t)

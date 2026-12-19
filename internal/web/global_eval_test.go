@@ -85,6 +85,9 @@ func TestSearchPairs(t *testing.T) {
 		t.Logf("PAIR %q %q %t %s", c.ID, c.Language, ok, strings.Join(ranks, ","))
 	}
 	t.Logf("PAIRS %d/%d", passed, len(cases))
+	if os.Getenv("LR_CASES") == "" && passed != len(cases) {
+		t.Errorf("ranking regression on %d built-in cases", len(cases)-passed)
+	}
 }
 func TestGlobalScale(t *testing.T) {
 	n, _ := strconv.Atoi(os.Getenv("LR_SCALE_ROWS"))

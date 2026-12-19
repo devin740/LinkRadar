@@ -37,6 +37,37 @@ func TestDueHostsAndManualPriority(t *testing.T) {
 	}
 }
 
+func TestDueProvidersSurviveOlderBacklog(t *testing.T) {
+	db := testdb.New(t)
+	ctx := t.Context()
+	_, err := db.Exec(ctx, `INSERT INTO resources(title,name_key) VALUES ('test','test');
+ INSERT INTO resource_links(resource_id,provider,identity,canonical_url,raw_uri,check_due_at)
+ SELECT (SELECT id FROM resources LIMIT 1),'quark',i::text,'https://pan.quark.cn/s/'||i,'',now()-interval '2 days' FROM generate_series(1,500)i;
+ INSERT INTO resource_links(resource_id,provider,identity,canonical_url,raw_uri,check_due_at)
+ SELECT (SELECT id FROM resources LIMIT 1),'direct',i::text,'https://h'||i||'.example/a.zip','',now()-interval '1 day' FROM generate_series(1,50)i;
+ INSERT INTO resource_links(resource_id,provider,identity,canonical_url,raw_uri,check_due_at)
+ SELECT (SELECT id FROM resources LIMIT 1),'baidu','new','https://pan.baidu.com/s/new','',now()-interval '5 minutes'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.Query(ctx, dueChecksSQL, []string{"quark", "direct", "baidu"}, 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	counts := map[string]int{}
+	for rows.Next() {
+		var d dueLink
+		if err = rows.Scan(&d.id, &d.provider, &d.url, &d.raw, &d.code); err != nil {
+			t.Fatal(err)
+		}
+		counts[d.provider]++
+	}
+	if rows.Err() != nil || counts["baidu"] != 1 || counts["direct"] < 1 || counts["quark"] < 1 || counts["quark"]+counts["direct"]+counts["baidu"] != 6 {
+		t.Fatal(counts, rows.Err())
+	}
+}
+
 func TestBootstrapCooldown(t *testing.T) {
 	db := testdb.New(t)
 	ctx := context.Background()
