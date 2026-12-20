@@ -52,6 +52,8 @@
   <div class="panel-head"><h2>{{t "搜索"}}</h2></div>
   <form method="post" action="/admin/settings" class="panel-body form-grid">
     {{template "csrf" $}}<input type="hidden" name="section" value="search">
+    <input type="hidden" name="hybrid_default_present" value="1">
+    <label class="check wide"><input type="checkbox" name="hybrid_default" {{if $s.HybridDefault}}checked{{end}}> 联网搜索时额外显示本地收录（默认关闭，可切回仅看本轮）</label>
     <label class="check wide"><input type="checkbox" name="online_search_enabled" {{if $s.OnlineSearchEnabled}}checked{{end}}> 搜索时自动联网搜索外部网盘来源</label>
     <div class="wide"><a class="btn" href="/admin/saved">{{t "保存的搜索"}} →</a></div>
     <label>每 IP 每分钟在线搜索 <input name="online_search_per_minute" type="number" min="1" max="60" value="{{$s.OnlineSearchPerMinute}}"></label>
@@ -112,6 +114,15 @@
   <div class="panel-head"><h2>{{t "数据保留"}}</h2></div>
   <form method="post" action="/admin/settings" class="panel-body form-grid">
     {{template "csrf" $}}<input type="hidden" name="section" value="retention">
+    <label>数据库与备份预算（MiB）<input type="number" min="0" max="1073741824" name="budget_mib" value="{{$s.BudgetMiB}}"></label>
+    <label>每个卷保留可用空间（MiB）<input type="number" min="0" max="1073741824" name="reserve_mib" value="{{$s.ReserveMiB}}"></label>
+    <div class="wide stack">{{with .Storage}}
+      {{if .Paused}}<strong role="alert">{{.Reason}}，暂停新增采集。释放空间或调整预算后自动复查。</strong>{{end}}
+      <span>{{if .Known}}数据库 {{size .DB}}（含索引 {{if .IndexKnown}}{{size .Indexes}}{{else}}未知{{end}}） · 备份 {{size .Backups}}{{else}}容量暂不可测{{end}} · 缓存未单独计量</span>
+      <span>近 7 天 {{.Week}} · 近 30 天 {{.Month}}</span>
+      {{if not .DataVolume}}<span>无法确认数据库卷余量。请将数据库所在卷挂载到 web 和 worker，并配置 LR_STORAGE_PATH。</span>{{end}}
+      <span class="hint">0 表示不额外限制。磁盘达 95% 暂停，全部低于 94% 且预算与预留恢复余量后逐步补采。手动暂停优先。搜索、日志与数据库维护仍可能写盘。</span>
+    {{end}}</div>
     <label>采集运行记录（天） <input name="retain_runs_days" type="number" min="3" max="365" value="{{$s.RetainRunsDays}}"><span class="hint">每个来源至少保留最近 50 次</span></label>
     <label>事件日志（天） <input name="retain_events_days" type="number" min="3" max="365" value="{{$s.RetainEventsDays}}"></label>
     <label>已完成任务（天） <input name="retain_jobs_days" type="number" min="1" max="90" value="{{$s.RetainJobsDays}}"></label>

@@ -188,6 +188,9 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 	}
 	// A deliberate, local-only action, separate from submitting a live task.
 	// Keep the term out of URLs and share the existing owner-bound local view.
+	if s.Cfg.DemoMode {
+		b.Scope = "library"
+	}
 	if b.Scope == "library" || b.Scope == "dht" {
 		s.localRedirect(w, r, owner, q, b.Scope, "", "", v)
 		return
@@ -197,7 +200,7 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 		fail(400, "无效请求")
 		return
 	}
-	hybrid := b.Scope == "hybrid" || (r.URL.Path == "/search" && b.Scope == "" && st.HybridDefault)
+	hybrid := b.Scope == "hybrid" || (r.URL.Path == "/search" && (b.Scope == "" || b.Scope == "online") && v.Get("scope") == "" && st.HybridDefault)
 	if !st.OnlineSearchEnabled {
 		if hybrid {
 			s.localRedirect(w, r, owner, q, "local_disabled", "", "", v)
@@ -239,8 +242,8 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 		}
 		if r.URL.Path == "/search" {
 			v.Set("task", id)
-			if !hybrid && v.Get("scope") != "online" {
-				v.Set("mix", "1")
+			if !hybrid {
+				v.Set("scope", "online")
 			}
 			http.Redirect(w, r, "/search?"+v.Encode(), 303)
 			return
@@ -286,16 +289,12 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 		s.fail(w, r, err)
 		return
 	}
-	if hybrid && available == 0 {
+	if hybrid && available == 0 && r.URL.Path != "/search" {
 		reason := "local_empty"
 		if enabled > 0 {
 			reason = "local_limited"
 		}
 		s.localRedirect(w, r, owner, q, reason, "", "", v)
-		return
-	}
-	if r.URL.Path == "/search" && available == 0 {
-		s.localRedirect(w, r, owner, q, "library", "", "", v)
 		return
 	}
 	if enabled == 0 {
@@ -360,7 +359,7 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 	case nil:
 		reply()
 	case errRate, errBusy:
-		if hybrid {
+		if hybrid && r.URL.Path != "/search" {
 			s.localRedirect(w, r, owner, q, "local_limited", "", "", v)
 			return
 		}
@@ -517,10 +516,11 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	var l *Listing
 	var err error
-	// HTML form submissions combine library and live evidence. Preserve the same union when paging a frozen version.
+	// Only explicitly configured hybrid tasks and legacy mix links include historical evidence.
 	merged := v.Get("scope") != "online" && (o.Hybrid || (!api && o.Scope == "online" && v.Get("mix") == "1"))
 	if o.Scope != "prefill" {
 		view := f
+		view.group = !api && !merged && !f.NativeDHT && o.Scope != "exact" && (f.Query != "" || f.TaskID != "")
 		if merged {
 			if o.Hybrid {
 				o.Scope = "hybrid"
@@ -605,6 +605,9 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	o.describe()
+	if s.Cfg.DemoMode {
+		o.Note = "模拟搜索，仅使用本地样本。"
+	}
 	if o.Scope == "hybrid" && o.Status == "completed" && o.Latest == 0 {
 		o.Note = "在线来源未找到匹配结果"
 	}
@@ -614,7 +617,14 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	data := map[string]any{"HybridDefault": st.HybridDefault, "Listing": l, "Filter": f, "Online": o, "OnlineSearch": st.OnlineSearchEnabled}
 	{
-		if merged && l != nil {
+		data["CanMix"] = o.Hybrid || (o.Scope == "online" && v.Get("mix") == "1")
+		if merged && l != nil && f.TaskID != "" {
+			strict, e := s.list(ctx, f)
+			if e != nil {
+				deny(503)
+				return
+			}
+			data["Merged"], data["LiveCount"], data["HistoricCount"] = true, strict.Total, max(0, l.Total-strict.Total)
 			data["Categories"], data["Providers"] = l.categories, l.providers
 		} else if f.TaskID == "" {
 			data["Categories"], _ = s.publicCategories(ctx)

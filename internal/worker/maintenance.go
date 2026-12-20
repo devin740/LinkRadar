@@ -154,7 +154,7 @@ func (rt *Runtime) handleReclassify(ctx context.Context, j *jobs.Job) (Outcome, 
 	}
 	v := eng.Version()
 	full := len(p.IDs) == 0
-	if full && p.Target != "" && p.Target != v {
+	if p.Target != "" && p.Target != v {
 		return Outcome{}, nil
 	}
 	var processed, changed, locked int

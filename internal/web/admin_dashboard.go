@@ -17,6 +17,7 @@ import (
 	"github.com/devin740/LinkRadar/internal/jobs"
 	"github.com/devin740/LinkRadar/internal/metrics"
 	"github.com/devin740/LinkRadar/internal/settings"
+	"github.com/devin740/LinkRadar/internal/sysstat"
 )
 
 func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request) {
@@ -112,7 +113,7 @@ func (s *Server) adminSettings(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	s.render(w, r, "admin_settings", "设置", map[string]any{"Recent": recent, "S": st, "D": s.Settings.Defaults(), "EnvProxy": s.Cfg.FetchProxy != "",
+	s.render(w, r, "admin_settings", "设置", map[string]any{"Storage": sysstat.StorageSnapshot(r.Context(), s.Pool, st, false, true), "Recent": recent, "S": st, "D": s.Settings.Defaults(), "EnvProxy": s.Cfg.FetchProxy != "",
 		"Env": map[string]any{"llm": s.Cfg.LLMProvider, "internal_api": s.Cfg.InternalToken != "",
 			"workers": fmt.Sprintf("%d / %d / %d / %d", s.Cfg.WorkersBackground, s.Cfg.WorkersInteractive, s.Cfg.WorkersCheck, s.Cfg.WorkersMaintenance),
 			"proxy":   s.Cfg.FetchProxy != ""}})
@@ -140,7 +141,9 @@ func (s *Server) adminSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 		next.CrawlerCPU = n("crawler_cpu", cur.CrawlerCPU)
 		next.CollectionPaused, next.AutoPublish, next.HideAdult = on("collection_paused"), on("auto_publish"), !on("show_adult")
 	case "search":
-		next.HybridDefault = false
+		if r.Form.Has("hybrid_default_present") {
+			next.HybridDefault = on("hybrid_default")
+		}
 		next.OnlineSearchEnabled = on("online_search_enabled")
 		next.OnlineSearchPerMinute, next.LocalSearchPerMinute = n("online_search_per_minute", cur.OnlineSearchPerMinute), n("local_search_per_minute", cur.LocalSearchPerMinute)
 		next.SearchBudgetSeconds = n("search_budget_seconds", cur.SearchBudgetSeconds)
@@ -172,6 +175,8 @@ func (s *Server) adminSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case "retention":
+		next.BudgetMiB = n("budget_mib", cur.BudgetMiB)
+		next.ReserveMiB = n("reserve_mib", cur.ReserveMiB)
 		next.RetainRunsDays, next.RetainEventsDays, next.RetainJobsDays = n("retain_runs_days", cur.RetainRunsDays), n("retain_events_days", cur.RetainEventsDays), n("retain_jobs_days", cur.RetainJobsDays)
 	case "reset":
 		next = s.Settings.Defaults()

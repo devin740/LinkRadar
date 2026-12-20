@@ -18,6 +18,10 @@ import (
 
 func New(t testing.TB) *pgxpool.Pool {
 	t.Helper()
+	return create(t, true)
+}
+func Empty(t testing.TB) *pgxpool.Pool { return create(t, false) }
+func create(t testing.TB, migrate bool) *pgxpool.Pool {
 	base := os.Getenv("TEST_DATABASE_URL")
 	if base == "" {
 		t.Skip("TEST_DATABASE_URL not set; skipping database integration test")
@@ -39,8 +43,10 @@ func New(t testing.TB) *pgxpool.Pool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Migrate(ctx, pool); err != nil {
-		t.Fatalf("migrate: %v", err)
+	if migrate {
+		if _, err := db.Migrate(ctx, pool); err != nil {
+			t.Fatalf("migrate: %v", err)
+		}
 	}
 	t.Cleanup(func() {
 		pool.Close()

@@ -122,3 +122,33 @@ func TestIndependentDispatchOnUpgrade(t *testing.T) {
 	exec(`UPDATE sources SET enabled=false WHERE id='webcrawl'`)
 	check("search-arxiv,search-commons,search-gutendex,search-kiwix,search-librivox,search-modrinth,search-openverse,search-zenodo")
 }
+
+func TestDefaultInventory(t *testing.T) {
+	t.Setenv("LR_NATIVE_DHT", "false")
+	t.Setenv("LR_BITMAGNET_URL", "")
+	ctx := context.Background()
+	pool := testdb.New(t)
+	if _, err := Sources(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := pool.Query(ctx, "SELECT kind, enabled,count(*),string_agg(id,',' ORDER BY id) FROM sources GROUP BY 1,2 ORDER BY 1,2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var kind, ids string
+		var enabled bool
+		var n int
+		if err := rows.Scan(&kind, &enabled, &n, &ids); err != nil {
+			t.Fatal(err)
+		}
+		if enabled && (kind == "native_dht" || kind == "bitmagnet") {
+			t.Fatal(kind)
+		}
+		t.Log(kind, enabled, n, ids)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+}

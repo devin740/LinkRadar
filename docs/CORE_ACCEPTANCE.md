@@ -144,3 +144,7 @@ LR_SOAK=24h go test -count=1 -timeout 25h -v -run '^TestIsolatedSoak$' ./interna
 |可控 Node 与真实 Chrome|10/10 模拟通过。一次全量运行在 X 已渲染但 Y 仍等待限速时读到 1 次请求，原测试要求 2 次。改为最多等 5 秒直至 Y 到达模拟服务再释放，保留请求数量断言。随后全量及两次独立浏览器回归通过|
 
 **发布判断为阻止发布。** 阶段 2 的 P0 证据仍不齐，阶段 3 和 4 属于继续进行的隔离开发和验证，不能视为前置验收全部满足。主要缺口包括多 Worker 健康出口选择与假时钟全时序，执行中撤权和取消、租约及崩溃交错，历史词池与高负载双向公平性，在线/离线切换期间跨入口的完整权限矩阵。还有逐来源跳过原因、部分诊断空值、全部 UI 语言和私有提醒边界未完全验收。未进行公网 DHT、真实资源采集、付费模型、真实服务器、远程 CI、正式镜像及 24 小时测试。未提交或推送，不对线上效果作判断。
+
+## 2026-12-20 访客与采集回归
+
+[分项证据、测量及未验收项](ACCEPTANCE-20261220.md)与[桌面接入](DESKTOP_INTEGRATION.md)。沿用上述独立临时数据库和 Chrome 环境。可将 LR_QA_DIR 指向一个预先创建的空目录，运行 `go test -v -count=1 -run 'TestVisitorForms|TestDesktopContractReplay|TestDemoIsolation' ./internal/acceptance`。新浏览器用例直接提交实际表单，原 round 兼容用例继续保留。桌面夹具位于 testdata/desktop-contract.json。

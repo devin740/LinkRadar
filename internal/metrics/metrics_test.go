@@ -43,3 +43,23 @@ func TestDashboardDayBoundary(t *testing.T) {
 		t.Fatalf("UTC+8 midnight split %v", o.Daily30)
 	}
 }
+
+func TestLinkEvidenceDenominators(t *testing.T) {
+	ctx := t.Context()
+	pool := testdb.New(t)
+	initial, err := New(pool).compute(ctx, false)
+	if err != nil || initial.LinkValidPct != -1 || initial.Assessed != 0 {
+		t.Fatal(initial, err)
+	}
+	_, err = pool.Exec(ctx, `WITH r AS (INSERT INTO resources(title,status) VALUES('Sample','published') RETURNING id)
+ INSERT INTO resource_links(resource_id,provider,identity,canonical_url,raw_uri,check_state,checked_at)
+ SELECT r.id,CASE WHEN i=7 THEN 'magnet' ELSE 'direct' END,i::text,'https://demo.invalid/'||i,'https://demo.invalid/'||i,s,CASE WHEN i<6 THEN now() END
+ FROM r, unnest(ARRAY['valid','valid','invalid','needs_code','restricted','unchecked','valid']) WITH ORDINALITY t(s,i)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, err := New(pool).compute(ctx, false)
+	if err != nil || o.Eligible != 6 || o.Assessed != 4 || o.ValidCount != 2 || o.LinkValidPct != 50 || o.Coverage != 66 || o.LastCheck == nil {
+		t.Fatal(o, err)
+	}
+}

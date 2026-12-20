@@ -1,7 +1,7 @@
 {{define "os-icon"}}{{if eq . "Windows"}}<svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true" fill="currentColor"><path d="M1 3l7-1v7H1zm8-1.1L19 .5V9H9zM1 10h7v8l-7-1zm8 0h10v9.5L9 18z"/></svg>{{else}}<img class="os-icon" width="18" height="18" alt="" src="/static/apps/{{if eq . "macOS"}}apple{{else if eq . "Linux"}}linux{{else}}android{{end}}.svg">{{end}}{{end}}
 {{define "app-icon"}}<span class="app-mark" data-kind="{{.Cat}}" aria-hidden="true">{{if .Icon}}<img width="32" height="32" src="/static/apps/{{.Icon}}.svg" alt="" loading="lazy">{{else}}{{.Initial}}{{end}}</span>{{end}}
 {{define "apps.html"}}{{template "top" .}}
-{{template "software-tabs" true}}
+{{if .Data.Detail}}{{template "software-tabs" true}}{{end}}
 {{with .Data}}
 {{if .Detail}}{{with .Detail}}
 <a class="store-back" href="/apps">‹ {{t "开源软件"}}</a>
@@ -9,16 +9,16 @@
  <header class="app-name">{{template "app-icon" .}}<div><h1>{{.Name}}</h1>
  <a href="https://github.com/{{.Repo}}" rel="noreferrer">{{.Repo}} ↗</a></div><span class="stars">★ {{compact .Stars}}</span></header>
  <p>{{.Description}}</p>
- <div class="app-tags"><a class="chip" href="/apps?cat={{.Cat}}">{{t .Category}}</a><span>{{.License}}</span>{{if .Alt}}<span>{{t "可替代"}} {{.Alt}}</span>{{end}}</div>
+ <div class="app-tags"><a class="chip" href="/apps?cat={{.Cat}}">{{t .Category}}</a><a href="/code/{{.Repo}}">{{t "开源项目"}}</a><span>{{if .License}}{{.License}}{{else}}{{t "未知"}}{{end}}</span>{{if .Alt}}<span>{{t "可替代"}} {{.Alt}}</span>{{end}}</div>
  <p class="app-tags">{{range .Topics}}<a href="/apps?q={{.}}">#{{.}}</a>{{end}}</p>
- <h2>{{t "安装包"}}</h2>
+ <h2>{{t "安装包"}}</h2><p class="small faint">{{t "下载地址可响应不代表已验证签名。"}}</p>
  <div class="app-tags"><a href="https://github.com/{{.Repo}}/releases/tag/{{.Version}}" rel="noreferrer">GitHub Releases · {{.Version}} ↗</a><time>{{.Published}}</time></div>
  <nav class="app-tags">{{range .Choices}}<a class="chip" href="#{{.OS}}">{{template "os-icon" .OS}} {{.OS}}</a>{{end}}</nav>
  {{$app:=.}}{{range .Choices}}{{$os:=.OS}}
  <section class="app-files panel" id="{{.OS}}"><h3 class="panel-head">{{template "os-icon" .OS}} {{.OS}}</h3>
  {{range $app.Packages}}{{if eq .OS $os}}
  <div class="app-file"><div><strong>{{.File}}</strong><small>{{.Arch}} · {{.MB}}</small>
- {{if .Digest}}<details><summary>SHA-256</summary><code>{{.Digest}}</code></details>{{end}}</div>
+ {{if .Digest}}<details><summary>SHA-256</summary><code>{{.Digest}}</code></details>{{else}}<small>SHA-256 · {{t "未知"}}</small>{{end}}</div>
  <a class="btn primary" href="{{.URL}}" rel="noreferrer nofollow" download="{{.File}}">{{t "下载"}}</a></div>
  {{end}}{{end}}</section>{{end}}
 </article>
@@ -39,6 +39,7 @@
  {{range .Filters}}<a class="chip{{if eq $.Data.Category .Key}} active{{end}}" href="{{qs $.Query "cat" .Key "page" ""}}">{{t .Label}} <small>{{.Count}}</small></a>{{end}}
  {{if or .Category .OS .Search}}<a href="/apps">{{t "清除筛选"}}</a>{{end}}
 </nav>
+{{template "software-tabs" true}}
 <div class="app-grid" data-os="{{.OS}}">
  {{range .Apps}}{{$app:=.}}
  <article class="app-cell">

@@ -77,6 +77,9 @@ func resourceLabeler(locale string) func([]string) string {
 	return func(codes []string) string {
 		var labels []string
 		for _, code := range codes {
+			if code == "mul" {
+				return i18n.T(locale, "多语言（目录标注）")
+			}
 			if code == "" || code == "und" {
 				continue
 			}

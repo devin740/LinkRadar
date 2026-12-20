@@ -302,3 +302,31 @@ func TestOriginReusedLinksFollowCanonicalOwner(t *testing.T) {
 		t.Fatalf("got %v err %v", got, err)
 	}
 }
+
+func TestRecentReleasePriority(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.New(t)
+	rt := New(db, &config.Config{})
+	if _, err := db.Exec(ctx, `insert into resources(title,category,manual_locks) select 'JVID 直播录屏 '||i,'video',case when i=510 then '{category}' else '{}' end::text[] from generate_series(1,510) i`); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.Pipeline.ReloadRules(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rt.reclassifyOnRuleChange(ctx)
+	rt.reclassifyOnRuleChange(ctx)
+	var count int
+	if err := db.QueryRow(ctx, `select count(*) from jobs where kind='reclassify' and payload ? 'ids'`).Scan(&count); err != nil || count != 10 {
+		t.Fatal(count, err)
+	}
+	var j jobs.Job
+	if err := db.QueryRow(ctx, `select payload from jobs where kind='reclassify' order by priority desc,id limit 1`).Scan(&j.Payload); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rt.handleReclassify(ctx, &j); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, `select count(*) from resources where category='adult' and id between 460 and 509 and (select cursor_id from classifier_progress)=0`).Scan(&count); err != nil || count != 50 {
+		t.Fatal(count, err)
+	}
+}

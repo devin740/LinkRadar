@@ -1,10 +1,9 @@
 {{define "list.html"}}{{template "top" .}}
-{{if eq .Nav "software"}}{{template "software-tabs" false}}{{end}}
 {{with .Data}}
 <header class="page-title">
   <div class="title-row">
     <h1><span class="title-ico" aria-hidden="true">{{template "glyph" $.Nav}}</span>{{t .Heading}}</h1>
-    <a class="btn ghost sm" href="/feed.xml?cat={{.Slug}}">RSS</a>
+    {{if not $.Demo}}<a class="btn ghost sm" href="/feed.xml?cat={{.Slug}}">RSS</a>{{end}}
   </div>
 </header>
 
@@ -28,6 +27,7 @@
     {{template "commonfacets" (dict_filters "" $ false false)}}
   </details>
 </section>
+{{if and (not $.Demo) (eq $.Nav "software")}}{{template "software-tabs" false}}{{end}}
 
 <div class="result-head">
   <span class="count">{{tf "共 %s 个资源" (number .Listing.Total)}}</span>

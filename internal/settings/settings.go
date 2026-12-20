@@ -19,6 +19,8 @@ import (
 var PageSizes = []int{24, 32, 48, 60, 80, 100, 120, 144, 180, 200}
 
 type Settings struct {
+	BudgetMiB          int    `json:"budget_mib"`
+	ReserveMiB         int    `json:"reserve_mib"`
 	UILanguage         string `json:"ui_language,omitempty"`
 	CollectionLanguage string `json:"collection_language,omitempty"`
 	ResourceLanguage   string `json:"resource_language"`
@@ -71,7 +73,7 @@ type Settings struct {
 func Defaults(c *config.Config) Settings {
 	return Settings{
 		CrawlerCPU: 50, CollectionLanguage: "en",
-		SiteName: "LinkRadar", Tagline: "全网资源雷达，一搜即达", Theme: "auto", PageSize: 24,
+		SiteName: "LinkRadar", Tagline: "资源雷达，一搜即达", Theme: "auto", PageSize: 24,
 		PublicStatus: true, ShowHotSearches: true,
 		AutoPublish: c.AutoPublish, HideAdult: c.HideAdult,
 		OnlineSearchEnabled: true, OnlineSearchPerMinute: c.OnlineSearchPerMinute, LocalSearchPerMinute: c.LocalSearchPerMinute,
@@ -97,6 +99,12 @@ func clamp(v, lo, hi, def int) int {
 
 // Normalize enforces bounds so a bad value can never disable safety limits.
 func (s *Settings) Normalize(def Settings) {
+	// Only update the old built-in tagline, never a custom one.
+	if s.Tagline == "全网资源雷达，一搜即达" {
+		s.Tagline = "资源雷达，一搜即达"
+	}
+	s.BudgetMiB = min(1<<30, max(0, s.BudgetMiB))
+	s.ReserveMiB = min(1<<30, max(0, s.ReserveMiB))
 	if s.CrawlerCPU != 20 && s.CrawlerCPU != 80 {
 		s.CrawlerCPU = 50
 	}

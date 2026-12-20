@@ -217,3 +217,33 @@ func TestBatchSiteVotesAndManualLocks(t *testing.T) {
 		t.Fatal(categories, err)
 	}
 }
+
+func TestDirectoryPlaceholders(t *testing.T) {
+	ctx := t.Context()
+	c := &Crawler{Pool: testdb.New(t), Classify: &SiteClassifier{}}
+	if err := c.Classify.Load(ctx, c.Pool); err != nil {
+		t.Fatal(err)
+	}
+	for title, want := range map[string]string{"哪里有刚已注销备案域名买卖": "unreachable", "大量出售备案域名": "unreachable", "已备案企业个人域名购买店铺": "unreachable", "This Domain is For Sale": "unreachable", "域名购买教程": "", "How to buy this domain safely": "", "404 Not Found": "unreachable", "IIS Windows Server 教学课程": ""} {
+		if got := placeholderKind(title); got != want {
+			t.Errorf("%q => %q", title, got)
+		}
+	}
+	_, err := c.Pool.Exec(ctx, `insert into sites(id,host,url,title,status,manual_locks,resource_links)
+ select i,i||'.example','https://example.org','IIS Windows Server','ok',case i when 2 then '{status}' when 3 then '{category}' else '{}' end::text[],case when i=4 then 1 else 0 end from generate_series(1,4) i`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.reclassifySites(ctx, []int64{1, 2, 3, 4}); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := c.Pool.QueryRow(ctx, `select count(*) from sites where (id=1 and status='unreachable') or (id between 2 and 4 and status='ok')`).Scan(&n); err != nil || n != 4 {
+		t.Fatal(n, err)
+	}
+	for title, want := range map[string]string{"ArcGIS Hub": "research", "Bibliothèque numérique": "reading", "電子図書館": "read-ebook", "Cheap flights": "travel", "OpenData": "research"} {
+		if got, _, _ := c.Classify.Classify(title, "", "", "a.example", nil); got != want {
+			t.Errorf("%s => %s want %s", title, got, want)
+		}
+	}
+}

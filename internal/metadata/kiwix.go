@@ -20,9 +20,9 @@ func ParseKiwix(body []byte) ([]KiwixRecord, error) {
 	var feed struct {
 		XMLName xml.Name `xml:"feed"`
 		Entries []struct {
-			Title    string `xml:"title"`
-			Language string `xml:"language"`
-			Links    []struct {
+			Title     string   `xml:"title"`
+			Languages []string `xml:"language"`
+			Links     []struct {
 				Href string `xml:"href,attr"`
 				Rel  string `xml:"rel,attr"`
 				Type string `xml:"type,attr"`
@@ -53,14 +53,29 @@ func ParseKiwix(body []byte) ([]KiwixRecord, error) {
 		if descriptor != "" && !strings.HasSuffix(descriptor, "/"+strings.TrimPrefix(page, "https://browse.library.kiwix.org/content/")+".zim.meta4") {
 			descriptor = ""
 		}
-		k := KiwixRecord{Document: Document{page, title, "Kiwix", page, strings.ToLower(clean(x.Language, 24))}, Metalink: descriptor}
+		k := KiwixRecord{Document: Document{page, title, "Kiwix", page, ""}, Metalink: descriptor}
 		used := map[string]bool{}
-		for _, raw := range strings.Split(k.Language, ",") {
+		// OPDS may repeat dc:language or use comma-separated ISO 639 codes.
+		// Never parse a truncated token or infer audio tracks from a catalogue.
+		multi := strings.Contains(page, "_mul_")
+		for _, raw := range strings.FieldsFunc(strings.ToLower(strings.Join(x.Languages, ",")), func(r rune) bool { return r == ',' || r == ';' || r == ' ' || r == '\n' || r == '\t' }) {
+			if raw == "mul" {
+				multi = true
+			}
+			if len(raw) > 3 {
+				continue
+			}
 			b, err := language.ParseBase(strings.TrimSpace(raw))
-			if code := b.String(); err == nil && len(code) == 2 && !used[code] {
+			if code := language.Make(b.String()).String(); err == nil && len(code) == 2 && !used[code] {
 				k.Codes = append(k.Codes, code)
 				used[code] = true
 			}
+		}
+		switch {
+		case multi || len(k.Codes) > 1:
+			k.Language = "mul"
+		case len(k.Codes) == 1:
+			k.Language = k.Codes[0]
 		}
 		out = append(out, k)
 	}

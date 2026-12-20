@@ -2,125 +2,116 @@ package web
 
 import (
 	"fmt"
+	"os"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
 	"github.com/devin740/LinkRadar/internal/config"
 	"github.com/devin740/LinkRadar/internal/testdb"
 	"github.com/devin740/LinkRadar/internal/textsearch"
-	"math"
-	"sort"
-	"testing"
 )
 
-// Fixed secondary corpus. Grade 3 primary work, 2 relevant alternative,
-// 1 related item, 0 irrelevant. A work gets credit at its first rank only.
-func TestGradedRetrieval(t *testing.T) {
-	type doc struct {
-		title, key  string
-		grade       int
-		extra, dead bool
-	}
-	type query struct {
-		lang, kind, q string
-		docs          []doc
-	}
-	cases := []query{
-		{"en", "software", "Orion 3.4", []doc{{"Orion 3.40", "bad", 0, false, false}, {"Orion 3.4 Linux", "linux", 3, false, false}, {"Orion 3.4 Linux mirror", "linux", 3, true, false}, {"Orion 3.4 docs", "doc", 1, false, false}, {"Orion 3.4 macOS", "mac", 2, true, false}}},
-		{"zh", "dataset", "机器学习", []doc{{"Machine learning handbook", "guide", 2, false, false}, {"机器学习 概论", "intro", 3, true, false}, {"机器学习 广告", "ad", 0, false, false}}},
-		{"fr", "book", "ecologie", []doc{{"Écologie marine", "ocean", 3, false, false}, {"Écologie forestière", "forest", 2, true, false}, {"Biologie", "bio", 0, false, false}}},
-		{"ja", "book", "夏目漱石", []doc{{"Natsume Soseki stories", "stories", 3, false, false}, {"漱石論", "critical", 0, false, false}, {"なつめそうせき 入門", "intro", 1, true, false}}},
-		{"ru", "code", "Линукс kernel", []doc{{"Linux kernel reference", "ref", 3, false, false}, {"Линукс kernel SDK", "sdk", 2, true, false}, {"Linux shell", "wrong", 0, true, false}}},
-		{"en", "software", "Nebula arm64", []doc{{"Nebula amd64", "x86", 0, false, false}, {"Nebula aarch64", "arm", 3, true, false}, {"Nebula arm64 nightly", "test", 0, false, true}}},
-		{"en", "book", "Modern C#", []doc{{"Modern C", "bad", 0, false, false}, {"Modern C# guide", "guide", 3, false, false}, {"Modern C# guide reprint", "guide", 3, true, false}}},
-		{"es", "dataset", "archivos regionales", []doc{{"Archivos regionales año 2023", "data23", 3, false, true}, {"Archivos regionales 2024", "data24", 3, true, false}}},
-		{"en", "none", "emptyatlas", []doc{{"unrelated dataset", "x", 0, false, false}}},
-	}
-	pool := testdb.New(t)
+// Fixed labelled synthetic collection. Do not use these labels for tuning.
+// Topic, exact and unanswerable intents have different denominators.
+func TestWorkHoldout(t *testing.T) {
 	ctx := t.Context()
-	s, e := New(pool, &config.Config{AutoPublish: true})
+	pool := testdb.New(t)
+	s, e := New(pool, &config.Config{})
 	if e != nil {
 		t.Fatal(e)
 	}
-	for _, expanded := range []bool{false, true} {
-		var recall, ndcg, mrr float64
-		var empty, duplicates, top, n int
-		for _, c := range cases {
-			if _, e = pool.Exec(ctx, `TRUNCATE resources CASCADE`); e != nil {
-				t.Fatal(e)
+	labels := map[int64]string{}
+	add := func(label, title string) {
+		var id int64
+		err := pool.QueryRow(ctx, `INSERT INTO resources(title,origin_source,meta,search_tsv) VALUES ($1,'fixture','{"title_language":"en","version":"1","author":"K. North"}',array_to_tsvector($2::text[])) RETURNING id`, title, textsearch.DocTokens(title)).Scan(&id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		labels[id] = label
+	}
+	for _, topic := range [][2]string{{"sky", "Astronomy 天文学"}, {"plant", "Botany 植物学"}, {"map", "Cartography 地图学 地図学"}, {"photo", "Photography 摄影 写真"}, {"jazz", "Jazz 爵士乐 ジャズ"}, {"robot", "Robotics 机器人 ロボット"}} {
+		for i, name := range []string{"Mercury 水星", "Lotus 莲花 蓮", "Oasis", "Voyager", "Rivers", "Moon", "Cloud", "Mars", "Aurora", "Orion"} {
+			title := topic[1] + " Field Guide 手册 ガイド · " + name
+			for _, ch := range []int{2, 1} {
+				add(fmt.Sprintf("%s%d", topic[0], i+1), fmt.Sprintf("%s Chapter %d", title, ch))
 			}
-			grades := map[string]int{}
-			docs := map[int64]doc{}
-			for i, d := range c.docs {
-				if !expanded && d.extra {
-					continue
-				}
-				var id int64
-				if e = pool.QueryRow(ctx, `INSERT INTO resources(title,status,search_tsv,first_seen_at,content_updated_at) VALUES($1,'published',array_to_tsvector($2::text[]),'2025-01-01','2025-01-01') returning id`, d.title, textsearch.DocTokens(d.title)).Scan(&id); e != nil {
-					t.Fatal(e)
-				}
-				state := "valid"
-				if d.dead {
-					state = "invalid"
-				} else if d.grade > 0 {
-					grades[d.key] = d.grade
-				}
-				if _, e = pool.Exec(ctx, `insert into resource_links(resource_id,provider,identity,canonical_url,raw_uri,check_state)values($1,'direct',$2,$2,$2,$3)`, id, fmt.Sprintf("https://docs.example/%d.pdf", i), state); e != nil {
-					t.Fatal(e)
-				}
-				docs[id] = d
+		}
+	}
+	add("atlas21", "Atlas 星图 星図 2.1 Linux")
+	add("atlas18", "Atlas 星图 星図 1.8 Linux")
+	add("island", "Treasure Island Stevenson 金银岛 史蒂文森 宝島 スティーヴンソン")
+	add("journey", "Journey to the West 西游记 西遊記")
+	add("rail", "Night on the Galactic Railroad 银河铁道之夜 銀河鉄道の夜")
+	data, err := os.ReadFile("../../testdata/work-holdout.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, lang := range []string{"zh", "en", "ja"} {
+		var ms []int64
+		var correct, hit, none, empty, short, dupes, returned, wrong, merged int
+		for _, line := range strings.Split(string(data), "\n") {
+			v := strings.Split(line, "|")
+			if v[0] != lang {
+				continue
 			}
-			l, e := s.list(ctx, Filter{Public: true, Query: c.q, Language: c.lang, PerPage: 20})
-			if e != nil {
-				t.Fatal(e)
+			before := time.Now()
+			l, err := s.list(ctx, Filter{group: true, Public: true, Query: v[2], Language: lang, PerPage: 10})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ms = append(ms, time.Since(before).Microseconds())
+			seen := map[string]bool{}
+			n := 0
+			for _, c := range l.Cards {
+				id := labels[c.ID]
+				returned++
+				if seen[id] {
+					dupes++
+				} else if strings.HasPrefix(id, v[3]) {
+					n++
+				}
+				seen[id] = true
+				if len(c.Members) > 0 {
+					merged++
+					for _, m := range c.Members {
+						if labels[m.ID] != id {
+							wrong++
+							break
+						}
+					}
+				}
 			}
 			if len(l.Cards) == 0 {
 				empty++
+			} else if len(l.Cards) < 10 {
+				short++
 			}
-			seen := map[string]bool{}
-			hits, first, dcg := 0, 0, 0.0
-			gain := func(v, r int) float64 { return (math.Exp2(float64(v)) - 1) / math.Log2(float64(r+2)) }
-			for i, item := range l.Cards {
-				d := docs[item.ID]
-				if d.dead {
-					t.Fatal("expired-only result")
+			switch v[1] {
+			case "topic":
+				correct += n
+				if n != 10 {
+					t.Log(v[2], "distinct", n)
 				}
-				if i < 10 {
-					top++
-					if seen[d.key] {
-						duplicates++
-					}
+			case "single":
+				if len(l.Cards) > 0 && labels[l.Cards[0].ID] == v[3] {
+					hit++
+				} else {
+					t.Log("miss", v[2])
 				}
-				if seen[d.key] {
-					continue
-				}
-				seen[d.key] = true
-				if d.grade > 0 {
-					hits++
-					if i < 10 {
-						if first == 0 {
-							first = i + 1
-						}
-						dcg += gain(d.grade, i)
-					}
-				}
-			}
-			var ideal []int
-			for _, g := range grades {
-				ideal = append(ideal, g)
-			}
-			sort.Sort(sort.Reverse(sort.IntSlice(ideal)))
-			idcg := 0.0
-			for i, g := range ideal {
-				idcg += gain(g, i)
-			}
-			t.Logf("GROUP %t %s %s hits=%d relevant=%d rank=%d", expanded, c.lang, c.kind, hits, len(grades), first)
-			if len(ideal) > 0 {
-				n++
-				recall += float64(hits) / float64(len(ideal))
-				ndcg += dcg / idcg
-				if first > 0 {
-					mrr += 1 / float64(first)
+			case "none":
+				if len(l.Cards) == 0 {
+					none++
+				} else {
+					t.Log("unexpected", v[2])
 				}
 			}
 		}
-		t.Logf("GRADED expanded=%t answerable=%d recall20=%.4f ndcg10=%.4f mrr10=%.4f zero=%d/%d duplicate=%d/%d", expanded, n, recall/float64(n), ndcg/float64(n), mrr/float64(n), empty, len(cases), duplicates, top)
+		sort.Slice(ms, func(i, j int) bool { return ms[i] < ms[j] })
+		if len(ms) != 20 || wrong > 0 || correct < 85 || hit != 8 || none != 2 || merged == 0 || dupes*10 > returned {
+			t.Fatal(lang, len(ms), wrong, correct)
+		}
+		t.Logf("%s topic=%d/100 single=%d/8 none=%d/2 empty=%d short=%d repeats=%d/%d falseMerge=%d/%d p50/p95_us=%d/%d", lang, correct, hit, none, empty, short, dupes, returned, wrong, merged, ms[9], ms[18])
 	}
 }

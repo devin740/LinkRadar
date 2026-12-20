@@ -32,7 +32,6 @@ type RepoCard struct {
 	FirstSeen             time.Time
 	Category              string
 	Path                  []codecat.Category
-	Rank                  int
 	Owner, Name, Homepage string
 	OpenIssues            int
 	Created               *time.Time
@@ -332,54 +331,37 @@ func (c *RepoCard) summarize() {
 	c.Line = line.String()
 }
 
-// Only a fraction of the catalogue has observations on multiple days.
-// Compute the eligible projects once per minute across all filter combinations.
-// Never treat a total star count or a stale weekly delta as new growth.
-type growthSet struct {
-	IDs   []int64
-	Gains []int32
+// Cache narrow ordered IDs, never full cards. The common unfiltered view
+// hydrates just one page. Filtered views retain exactly the same ordering.
+func (s *Server) rankedProjects(sortBy string) ([]int64, error) {
+	ids := s.loadRanking(sortBy, true)
+	if ids == nil {
+		return nil, errors.New("project ranking unavailable")
+	}
+	return ids, nil
 }
 
-func (s *Server) growthLeaders(ctx context.Context) (*growthSet, error) {
-	set := cached(s, "code-growth", time.Minute, func(ctx context.Context) (*growthSet, error) {
-		rows, err := s.Pool.Query(ctx, `WITH spans AS (
-            SELECT repo_id, min(day) first_day, max(day) last_day
-            FROM repo_star_history WHERE day BETWEEN current_date-7 AND current_date
-            GROUP BY repo_id HAVING count(*)>1
-        )
-        SELECT b.repo_id, hi.stars-lo.stars
-        FROM spans b
-        JOIN repo_star_history lo ON lo.repo_id=b.repo_id AND lo.day=b.first_day
-        JOIN repo_star_history hi ON hi.repo_id=b.repo_id AND hi.day=b.last_day
-        WHERE hi.stars>lo.stars`)
+func (s *Server) loadRanking(sortBy string, wait bool) []int64 {
+	return loadCached(s, "code-board:"+sortBy, time.Minute, wait, func(ctx context.Context) ([]int64, error) {
+		q := `SELECT r.id FROM repos r WHERE NOT r.is_fork AND NOT r.archived
+           AND r.gh_created_at>=current_date-90 ORDER BY r.stars DESC,r.id`
+		if sortBy == "growth" {
+			q = `SELECT r.id FROM (
+                SELECT repo_id,sum(delta) gain FROM repo_star_steps
+                WHERE prior_day>=current_date-7 AND day<=current_date
+                GROUP BY repo_id HAVING sum(delta)>0
+            ) g JOIN repos r ON r.id=g.repo_id WHERE NOT r.is_fork
+            ORDER BY g.gain DESC,r.stars DESC,r.id`
+		}
+		rows, err := s.Pool.Query(ctx, q)
 		if err != nil {
 			return nil, err
 		}
-		defer rows.Close()
-		g := &growthSet{}
-		for rows.Next() {
-			var id int64
-			var gain int32
-			if err := rows.Scan(&id, &gain); err != nil {
-				return nil, err
-			}
-			g.IDs = append(g.IDs, id)
-			g.Gains = append(g.Gains, gain)
-		}
-		if err := rows.Err(); err != nil {
-			return nil, err
-		}
-		return g, nil
+		return pgx.AppendRows([]int64{}, rows, pgx.RowTo[int64])
 	})
-	if set == nil {
-		return nil, errors.New("project growth data unavailable")
-	}
-	return set, nil
 }
 
 func (s *Server) handleCode(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	defer cancel()
 	lang, _ := s.uiLanguage(r)
 	v := r.URL.Query()
 	cat, language, q, sortBy := v.Get("cat"), v.Get("lang"), strings.TrimSpace(v.Get("q")), v.Get("sort")
@@ -389,7 +371,14 @@ func (s *Server) handleCode(w http.ResponseWriter, r *http.Request) {
 	if utf8.RuneCountInString(q) > 80 {
 		q = string([]rune(q)[:80])
 	}
-	rank := r.URL.Path == "/code/rank"
+	if r.URL.Path == "/code/rank" {
+		if sortBy == "new" {
+			v.Set("sort", "rising")
+		}
+		target := url.URL{Path: "/code", RawQuery: v.Encode()}
+		http.Redirect(w, r, target.String(), http.StatusMovedPermanently)
+		return
+	}
 	per := pageSize(r, 24)
 	page := max(1, atoiDefault(v.Get("page"), 1))
 	var args []any
@@ -431,42 +420,42 @@ func (s *Server) handleCode(w http.ResponseWriter, r *http.Request) {
 	}
 	order := "r.stars DESC,r.id"
 	from := "repos r"
+	var board []int64
 	switch sortBy {
-	case "growth":
-		g, err := s.growthLeaders(ctx)
+	case "growth", "rising":
+		ranked, err := s.rankedProjects(sortBy)
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		from = "repos r JOIN unnest(" + arg(g.IDs) + "::bigint[]," + arg(g.Gains) + "::int[]) AS base(repo_id,delta) ON base.repo_id=r.id"
-		order = "base.delta DESC,r.stars DESC,r.id"
+		if len(filters) == 1 {
+			board = ranked
+		} else {
+			from = "repos r JOIN unnest(" + arg(ranked) + "::bigint[]) WITH ORDINALITY base(repo_id,pos) ON base.repo_id=r.id"
+			order = "base.pos"
+		}
 	case "forks":
 		order = "r.forks DESC,r.stars DESC,r.id"
-	case "rising":
-		filters = append(filters, "r.gh_created_at>=current_date-90", "NOT r.archived")
 	case "new":
-		if rank {
-			sortBy = "rising"
-			filters = append(filters, "r.gh_created_at>=current_date-90", "NOT r.archived")
-		} else {
-			order = "r.gh_created_at DESC NULLS LAST,r.id"
-		}
-	case "discovered", "pushed":
-		if rank {
-			sortBy = ""
-		} else if sortBy == "discovered" {
-			order = "r.first_seen_at DESC,r.id"
-		} else {
-			order = "r.pushed_at DESC NULLS LAST,r.id"
-		}
+		order = "r.gh_created_at DESC NULLS LAST,r.id"
+	case "discovered":
+		order = "r.first_seen_at DESC,r.id"
+	case "pushed":
+		order = "r.pushed_at DESC NULLS LAST,r.id"
 	default:
 		sortBy = ""
 	}
 	where := strings.Join(filters, " AND ")
 	source := " FROM " + from + " WHERE " + where
 	stats := s.repoStats()
+	// Cold aggregates use their own shared refresh. The bounded page read
+	// needs its own budget even when the first visitor warmed those caches.
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
 	total := 0
-	if language == "" && q == "" && platform == "" && topic == "" && sortBy != "rising" && sortBy != "growth" {
+	if board != nil {
+		total = len(board)
+	} else if language == "" && q == "" && platform == "" && topic == "" && sortBy != "rising" && sortBy != "growth" {
 		total = stats.Counts[cat]
 	} else if err := s.Pool.QueryRow(ctx, "SELECT count(*)"+source, args...).Scan(&total); err != nil {
 		s.fail(w, r, err)
@@ -474,10 +463,15 @@ func (s *Server) handleCode(w http.ResponseWriter, r *http.Request) {
 	}
 	pages := (total + per - 1) / per
 	page = min(page, max(1, pages))
-	if q != "" && !rank && sortBy == "" {
+	if q != "" && sortBy == "" {
 		order = "(lower(split_part(r.full_name,'/',2))=lower(" + arg(q) + ")) DESC," + order
 	}
 	query := "SELECT " + repoCols + source + " ORDER BY " + order + fmt.Sprintf(" LIMIT %d OFFSET %d", per, (page-1)*per)
+	if board != nil {
+		start := (page - 1) * per
+		ids := board[start:min(start+per, total)]
+		query = "SELECT " + repoCols + " FROM unnest(" + arg(ids) + "::bigint[]) WITH ORDINALITY base(repo_id,pos) JOIN repos r ON r.id=base.repo_id WHERE " + where + " ORDER BY base.pos"
+	}
 	cards, err := s.repoRows(ctx, query, args...)
 	if err != nil {
 		s.fail(w, r, err)
@@ -486,9 +480,6 @@ func (s *Server) handleCode(w http.ResponseWriter, r *http.Request) {
 	if err = s.history(ctx, cards, 7); err != nil {
 		s.fail(w, r, err)
 		return
-	}
-	for i := range cards {
-		cards[i].Rank = (page-1)*per + i + 1
 	}
 	var path []CodeCat
 	for _, c := range codecat.Path(cat) {
@@ -501,15 +492,16 @@ func (s *Server) handleCode(w http.ResponseWriter, r *http.Request) {
 	if len(path) > 1 {
 		leaves = s.codeLevel(ctx, lang, path[1].Slug)
 	}
-	title := "开源项目"
-	if rank {
-		title = "开源排行榜"
-	}
-	s.render(w, r, "code", title, map[string]any{
+	s.render(w, r, "code", "开源项目", map[string]any{
 		"Cards": cards, "Total": total, "Page": page, "Pages": pages, "PerPage": per, "Cat": cat, "Path": path, "Lang": language, "Q": q, "Sort": sortBy,
-		"Platform": platform, "Platforms": platforms, "Rank": rank, "Topic": topic, "All": stats.Counts[""], "Languages": s.codeLanguages(ctx, cat),
+		"Platform": platform, "Platforms": platforms, "Topic": topic, "All": stats.Counts[""], "Languages": s.codeLanguages(ctx, cat),
 		"Activity": stats, "Areas": s.codeLevel(ctx, lang, ""), "Levels": [][]CodeCat{groups, leaves},
 	})
+	// Large catalogs need a scan for weekly gains. Start it while the visitor
+	// browses the first page. A concurrent tab click shares this request.
+	if stats.Counts[""] > 5000 && page == 1 && sortBy == "" && len(filters) == 1 {
+		s.loadRanking("growth", false)
+	}
 }
 
 func (s *Server) handleRepo(w http.ResponseWriter, r *http.Request) {
@@ -543,5 +535,14 @@ func (s *Server) handleRepo(w http.ResponseWriter, r *http.Request) {
 	if match.Slug != repo.Category {
 		match.Signals = nil
 	}
-	s.render(w, r, "repo", repo.FullName, map[string]any{"Repo": cards[0], "Related": related, "Signals": match.Signals})
+	var hasPackage bool
+	if apps, e := s.storeCatalog(ctx); e == nil {
+		for _, app := range apps {
+			if strings.EqualFold(app.Repo, repo.FullName) && len(app.Packages) > 0 {
+				hasPackage = true
+				break
+			}
+		}
+	}
+	s.render(w, r, "repo", repo.FullName, map[string]any{"HasPackage": hasPackage, "Repo": cards[0], "Related": related, "Signals": match.Signals})
 }

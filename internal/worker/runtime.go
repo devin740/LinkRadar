@@ -35,24 +35,26 @@ import (
 const Version = version.Version
 
 type Runtime struct {
-	Native     *sources.NativeDHT
-	diskPaused atomic.Bool
-	Probe      func(context.Context) string
-	Pool       *pgxpool.Pool
-	Cfg        *config.Config
-	Queue      *jobs.Queue
-	Fetch      *fetch.Fetcher
-	Pipeline   *ingest.Pipeline
-	Search     *netsearch.Client
-	Engines    []netsearch.Engine // nil: the built-in engines (tests substitute their own)
-	Checker    *linkcheck.Checker
-	SiteRules  *crawler.SiteClassifier
-	Render     *render.Renderer
-	LLM        *llm.Classifier
-	Settings   *settings.Store
-	Owner      string
-	handlers   map[string]Handler
-	startedAt  time.Time
+	Native        *sources.NativeDHT
+	diskPaused    atomic.Bool
+	recoveryUntil atomic.Int64
+	nextSample    time.Time
+	Probe         func(context.Context) string
+	Pool          *pgxpool.Pool
+	Cfg           *config.Config
+	Queue         *jobs.Queue
+	Fetch         *fetch.Fetcher
+	Pipeline      *ingest.Pipeline
+	Search        *netsearch.Client
+	Engines       []netsearch.Engine // nil: the built-in engines (tests substitute their own)
+	Checker       *linkcheck.Checker
+	SiteRules     *crawler.SiteClassifier
+	Render        *render.Renderer
+	LLM           *llm.Classifier
+	Settings      *settings.Store
+	Owner         string
+	handlers      map[string]Handler
+	startedAt     time.Time
 }
 
 // Outcome is returned by handlers.
@@ -130,10 +132,33 @@ func (rt *Runtime) Event(ctx context.Context, level, kind, source, msg string, d
 func (rt *Runtime) reclassifyOnRuleChange(ctx context.Context) {
 	v := rt.Pipeline.Engine().Version()
 	err := pgx.BeginFunc(ctx, rt.Pool, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO classifier_progress(target,ceiling) SELECT $1,coalesce(max(id),0) FROM resources
+		change, err := tx.Exec(ctx, `INSERT INTO classifier_progress(target,ceiling) SELECT $1,coalesce(max(id),0) FROM resources
  ON CONFLICT(singleton) DO UPDATE SET target=excluded.target,ceiling=excluded.ceiling,cursor_id=0,processed=0,changed=0,locked=0,failures=0,completed_at=null WHERE classifier_progress.target<>excluded.target`, v)
 		if err != nil {
 			return err
+		}
+		// Prioritize the newest releases once per rule change. Keep the
+		// full-pass cursor untouched so recovery can never skip old rows.
+		if change.RowsAffected() > 0 {
+			rows, err := tx.Query(ctx, `SELECT id FROM (
+                SELECT id,category,manual_locks,status FROM resources ORDER BY id DESC LIMIT 500
+            ) latest WHERE status='published' AND category<>'adult'
+            AND NOT ('category'=ANY(manual_locks)) ORDER BY id DESC`)
+			if err != nil {
+				return err
+			}
+			ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+			if err != nil {
+				return err
+			}
+			for len(ids) > 0 {
+				n := min(len(ids), reclassifyBatch)
+				_, _, err = jobs.Enqueue(ctx, tx, jobs.Spec{Kind: "reclassify", Lane: jobs.LaneMaintenance, Priority: 1, Payload: map[string]any{"ids": ids[:n], "target": v}, DedupeKey: fmt.Sprintf("reclassify:recent:%s:%d", v, ids[0])})
+				if err != nil {
+					return err
+				}
+				ids = ids[n:]
+			}
 		}
 		return queueClassification(ctx, tx, v)
 	})
@@ -170,6 +195,10 @@ func (rt *Runtime) lanes() map[string]int {
 
 // Run starts the scheduler and lane workers until ctx is cancelled.
 func (rt *Runtime) Run(ctx context.Context) error {
+	if rt.Cfg.DemoMode {
+		<-ctx.Done()
+		return nil
+	}
 	if err := rt.Pipeline.ReloadRules(ctx); err != nil {
 		return fmt.Errorf("load rules: %w", err)
 	}
@@ -218,7 +247,7 @@ func (rt *Runtime) Run(ctx context.Context) error {
 
 func (rt *Runtime) laneLoop(ctx context.Context, lane string) {
 	for ctx.Err() == nil {
-		if rt.blocked(lane) {
+		if rt.blocked(lane) || (laneCollects(lane) && rt.Settings.Get(ctx).CollectionPaused) {
 			sleep(ctx, 3*time.Second)
 			continue
 		}
@@ -252,7 +281,22 @@ func sleep(ctx context.Context, d time.Duration) {
 	}
 }
 
+// Keep lightweight maintenance available while suspending write-heavy
+// classification and backups, even when already queued before the stop.
+func (rt *Runtime) releaseLease(ctx context.Context, j *jobs.Job, delaySeconds int) {
+	if _, err := rt.Pool.Exec(ctx, `UPDATE jobs SET state='queued', attempts=greatest(attempts-1,0), lease_owner='', lease_until=NULL,
+ run_after=now()+make_interval(secs=>$4) WHERE id=$1 AND lease_owner=$2 AND generation=$3 AND state='running' AND lease_until>clock_timestamp()`,
+		j.ID, rt.Owner, j.Generation, delaySeconds); err != nil {
+		slog.Warn("could not return job lease", "job", j.ID, "err", err)
+	}
+}
+
 func (rt *Runtime) runJob(parent context.Context, j *jobs.Job) {
+	guarded := laneCollects(j.Lane) || j.Kind == "backup" || j.Kind == "reclassify" || j.Kind == "classify_model"
+	if guarded && rt.diskPaused.Load() {
+		rt.releaseLease(parent, j, 30)
+		return
+	}
 	h, ok := rt.handlers[j.Kind]
 	if !ok {
 		_ = rt.Queue.Fail(parent, j, fmt.Errorf("unknown job kind %q", j.Kind), false, 0)
@@ -260,14 +304,22 @@ func (rt *Runtime) runJob(parent context.Context, j *jobs.Job) {
 	}
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
+	// A scheduled discovery claimed during a manual pause is already due
+	// in sources. Finish it once instead of racing its handler with a requeue.
+	if j.Kind == "discover" && j.Priority < 50 && rt.Settings.Get(ctx).CollectionPaused {
+		if err := rt.Queue.Complete(ctx, j, "succeeded", map[string]string{"skipped": "collection paused in settings"}); err != nil {
+			slog.Warn("complete paused discovery", "job", j.ID, "err", err)
+		}
+		return
+	}
 	// Return in-flight collection work without consuming a retry on a storage stop.
 	var paused atomic.Bool
-	if laneCollects(j.Lane) || j.Kind == "backup" {
+	if guarded {
 		go func() {
 			t := time.NewTicker(time.Second)
 			defer t.Stop()
 			for {
-				if rt.diskPaused.Load() {
+				if rt.diskPaused.Load() || (laneCollects(j.Lane) && rt.Settings.Get(ctx).CollectionPaused) {
 					paused.Store(true)
 					cancel()
 					return
@@ -315,9 +367,11 @@ func (rt *Runtime) runJob(parent context.Context, j *jobs.Job) {
 			retry, after = he.Retryable, he.RetryAfter
 		}
 		if parent.Err() != nil || paused.Load() {
-			// Shutting down: give the job back immediately.
-			_, _ = rt.Pool.Exec(bg, `UPDATE jobs SET state='queued', attempts=greatest(attempts-1,0), lease_owner='', lease_until=NULL, run_after=now()
-				WHERE id=$1 AND lease_owner=$2 AND generation=$3 AND state='running' AND lease_until>clock_timestamp()`, j.ID, rt.Owner, j.Generation)
+			delay := 0
+			if paused.Load() {
+				delay = 30
+			}
+			rt.releaseLease(bg, j, delay)
 			return
 		}
 		slog.Warn("job failed", "job", j.ID, "kind", j.Kind, "attempt", j.Attempts, "err", err)
@@ -413,10 +467,15 @@ func (rt *Runtime) scheduleTick(ctx context.Context) error {
 			return err
 		}
 		// Due sources -> discover jobs (dedupe prevents double dispatch). Paused globally -> none.
+		var batch *int
+		if time.Now().Unix() < rt.recoveryUntil.Load() {
+			n := 4
+			batch = &n
+		}
 		rows, err := tx.Query(ctx, `SELECT id, kind, interval_seconds, backfill_enabled AND NOT backfill_done AND next_backfill_at <= now(),
 				next_run_at <= now(), backfill_interval_seconds
 			FROM sources WHERE enabled AND kind <> 'search' AND NOT $1 AND (cooldown_until IS NULL OR cooldown_until <= now())
-			AND (next_run_at <= now() OR (backfill_enabled AND NOT backfill_done AND next_backfill_at <= now()))`, st.CollectionPaused || rt.diskPaused.Load())
+			AND (next_run_at <= now() OR (backfill_enabled AND NOT backfill_done AND next_backfill_at <= now())) ORDER BY next_run_at,id LIMIT $2`, st.CollectionPaused || rt.diskPaused.Load(), batch)
 		if err != nil {
 			return err
 		}
@@ -471,7 +530,7 @@ func (rt *Runtime) scheduleTick(ctx context.Context) error {
 		}
 		// Durable periodic maintenance.
 		for _, p := range rt.periodics() {
-			if !p.enabled() || rt.blocked(p.spec.Lane) || (rt.diskPaused.Load() && p.name == "backup") || (p.name == "check_links" && !st.LinkCheckEnabled) {
+			if !p.enabled() || (st.CollectionPaused && laneCollects(p.spec.Lane)) || rt.blocked(p.spec.Lane) || (rt.diskPaused.Load() && p.name == "backup") || (p.name == "check_links" && !st.LinkCheckEnabled) {
 				continue
 			}
 			key := "schedule:" + p.name

@@ -167,31 +167,6 @@ func (s Stats) DiskUsedPct() int { return pct(s.DiskTotal-min(s.DiskFree, s.Disk
 func (s Stats) MemUsed() uint64  { return s.MemTotal - min(s.MemAvail, s.MemTotal) }
 func (s Stats) DiskUsed() uint64 { return s.DiskTotal - min(s.DiskFree, s.DiskTotal) }
 
-// StoragePressure checks both Docker's writable layer and persistent storage.
-// Keep the previous stop when a previously readable mount becomes unavailable.
-func StoragePressure(was bool) bool {
-	paths := []string{"/"}
-	if _, err := os.Stat("/app/backups"); err == nil {
-		paths = append(paths, "/app/backups")
-	}
-	if p := os.Getenv("LR_STORAGE_PATH"); p != "" {
-		paths = append(paths, p)
-	}
-	for _, p := range paths {
-		total, free := disk(p)
-		if total == 0 {
-			if was || p == os.Getenv("LR_STORAGE_PATH") {
-				return true
-			}
-			continue
-		}
-		if storageFull(total, free, was) {
-			return true
-		}
-	}
-	return false
-}
-
 func storageFull(total, free uint64, was bool) bool {
 	if total == 0 {
 		return was

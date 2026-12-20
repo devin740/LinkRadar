@@ -1419,11 +1419,18 @@ func ExcludedHosts(input []string) []string {
 	return out
 }
 
+// A domain auction landing page can return 200 with thousands of
+// unrelated outbound links. Only match short, unambiguous sales titles.
+var parkedDomain = regexp.MustCompile(`(?i)^(?:(?:哪里有|大量|低价|批量|出售|求购|购买|交易|热卖|高价|转让|收购|老|已|刚|注销|企业|个人|备案|注册|的|高权重|优质){0,12}域名(?:出售|买卖|购买|转让|交易|店铺|收购){1,4}|(?:大量|批量|低价)?(?:出售|收购|转让|求购)(?:老|已|备案|企业|个人|优质){0,5}域名|(?:this )?domain (?:is )?for sale|buy this domain|domain parked)$`)
+
 func placeholderKind(title string) string {
+	if parkedDomain.MatchString(strings.Trim(strings.TrimSpace(title), "!.！… ")) {
+		return "unreachable"
+	}
 	switch strings.ToLower(strings.Trim(strings.TrimSpace(title), "!.！… ")) {
 	case "making sure you're not a bot", "正在确认你是不是机器人", "bot detection", "checking your browser", "just a moment", "verify you are human", "attention required! | cloudflare", "verifying you are human":
 		return "blocked"
-	case "iis windows server", "welcome to nginx", "apache2 ubuntu default page: it works", "apache2 debian default page: it works":
+	case "404 not found", "404 - page not found", "web server's default page", "iis windows server", "welcome to nginx", "apache2 ubuntu default page: it works", "apache2 debian default page: it works":
 		return "unreachable"
 	}
 	return ""

@@ -8,7 +8,7 @@ import (
 	"github.com/devin740/LinkRadar/internal/textsearch"
 )
 
-// Aspect is page, title, resource, audio or subtitle. Language of the
+// Aspect is page, title, catalog, resource, audio or subtitle. Language of the
 // container/description must never become a claim about its contents.
 type LanguageEvidence struct {
 	Aspect     string `json:"aspect"`

@@ -4,10 +4,9 @@
 <section class="panel repo-overview">
   <header>{{template "avatar" .}}<div><h1>{{.FullName}}</h1>{{if .Archived}}<span class="pill warn">{{t "已归档"}}</span>{{end}}{{if .Description}}<p>{{.Description}}</p>{{end}}</div></header>
   <div class="project-tags">{{range .Platforms}}<a href="/code?platform={{.}}">{{.}}</a>{{end}}{{range .Topics}}<a href="/code?topic={{.}}">#{{.}}</a>{{end}}</div>
-  <div class="repo-actions"><a class="btn primary" href="https://github.com/{{.FullName}}" target="_blank" rel="noopener noreferrer">{{template "icon-github"}} GitHub {{template "glyph" "external"}}</a>
+  <div class="repo-actions">{{if $.Data.HasPackage}}<a class="btn" href="/apps/{{.FullName}}">{{t "安装包"}}</a>{{end}}<a class="btn primary" href="https://github.com/{{.FullName}}" target="_blank" rel="noopener noreferrer">{{template "icon-github"}} GitHub {{template "glyph" "external"}}</a>
     <a class="btn" href="https://github.com/{{.FullName}}/releases" target="_blank" rel="noopener noreferrer">{{template "glyph" "box"}} GitHub Releases {{template "glyph" "external"}}</a>
     {{if .Homepage}}<a class="btn" href="{{.Homepage}}" target="_blank" rel="nofollow noopener noreferrer">{{t "访问网站"}} {{template "glyph" "external"}}</a>{{end}}
-    {{if .Category}}<a class="btn" href="/code/rank?cat={{.Category}}">{{t "排行榜"}} {{template "glyph" "trend"}}</a>{{end}}
   </div>
 </section>
 <div class="repo-detail">
@@ -24,7 +23,7 @@
   <dl class="panel repo-facts">
     {{if $.Data.Signals}}<div><dt>{{t "分类依据"}}</dt><dd>{{range $i,$v := $.Data.Signals}}{{if $i}} · {{end}}{{$v}}{{end}}</dd></div>{{end}}
     {{if .Language}}<div><dt>{{t "编程语言"}}</dt><dd><a href="/code?lang={{.Language}}">{{template "repo-lang" .Language}}</a></dd></div>{{end}}
-    {{if .License}}<div><dt>{{t "许可证"}}</dt><dd>{{.License}}</dd></div>{{end}}
+    <div><dt>{{t "许可证"}}</dt><dd>{{if .License}}{{.License}}{{else}}{{t "未知"}}{{end}}</dd></div>
     {{if .Created}}<div><dt>{{t "创建时间"}}</dt><dd>{{date .Created}}</dd></div>{{end}}
     {{if .Pushed}}<div><dt>{{t "最近更新"}}</dt><dd>{{datetime .Pushed}}</dd></div>{{end}}
     <div><dt>{{t "首次收录"}}</dt><dd>{{datetime .FirstSeen}}</dd></div>

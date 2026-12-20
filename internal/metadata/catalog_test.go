@@ -63,3 +63,17 @@ func TestPublishers(t *testing.T) {
 		}
 	}
 }
+
+func TestKiwixMultipleLanguages(t *testing.T) {
+	body := []byte(`<feed><entry><title>TED string theory</title><language>eng,ara,deu,spa,fas,fra,heb</language><language>zho,eng</language><link href="https://browse.library.kiwix.org/content/ted_mul_string-theory"/></entry>
+ <entry><title>Docs</title><language>fra</language><link href="https://browse.library.kiwix.org/content/docs_fr"/></entry>
+ <entry><title>Talks</title><language>eng</language><link href="https://browse.library.kiwix.org/content/talks_mul_all"/></entry></feed>`)
+	rows, err := ParseKiwix(body)
+	if err != nil || len(rows) != 3 || !slices.Equal(rows[0].Codes, []string{"en", "ar", "de", "es", "fa", "fr", "he", "zh"}) {
+		t.Fatal(rows, err)
+	}
+	d, err := (Feed{ID: "kiwix"}).Distributions(body)
+	if err != nil || len(d) != 3 || d[0].Aspect != "catalog" || d[0].Language != "mul" || d[2].Aspect != "catalog" || d[1].Aspect != "resource" || d[1].Language != "fr" {
+		t.Fatal(d, err)
+	}
+}

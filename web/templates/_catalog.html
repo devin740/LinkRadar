@@ -52,7 +52,8 @@
   <div class="project-tags">{{with .Path}}{{$c := index . (sub (len .) 1)}}<a href="/code?cat={{$c.Slug}}">{{if hasPrefix $.Locale "zh"}}{{$c.ZH}}{{else}}{{$c.EN}}{{end}}</a>{{end}}
     {{range $i,$tag := .Topics}}{{if lt $i 2}}<a href="/code?topic={{$tag}}">#{{$tag}}</a>{{end}}{{end}}</div>
   <footer>{{template "repo-lang" .Language}}<span class="stars" title="{{.Stars}}">{{template "glyph" "star"}}{{compact .Stars}}</span><span title="{{.Forks}}">{{template "glyph" "fork"}}{{compact .Forks}}</span>
-    {{if eq $.Sort "discovered"}}<small title="{{t "首次收录"}} · {{datetime .FirstSeen}}">{{ago .FirstSeen}}</small>
+    {{if eq $.Sort "growth"}}{{template "growth" .}}
+    {{else if eq $.Sort "discovered"}}<small title="{{t "首次收录"}} · {{datetime .FirstSeen}}">{{ago .FirstSeen}}</small>
     {{else if eq $.Sort "new"}}{{if .Created}}<small title="{{t "创建时间"}} · {{datetime .Created}}">{{date .Created}}</small>{{end}}
     {{else if eq $.Sort "pushed"}}{{if .Pushed}}<small title="{{t "最近更新"}} · {{datetime .Pushed}}">{{ago .Pushed}}</small>{{end}}
     {{else if .Archived}}<small>{{t "已归档"}}</small>{{else if gt .Delta 0}}<small class="rise">+{{.Delta}} · {{tf "%d 天" .Days}}</small>{{else if .Pushed}}<small title="{{date .Pushed}}">{{ago .Pushed}}</small>{{end}}

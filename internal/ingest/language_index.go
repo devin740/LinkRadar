@@ -93,7 +93,11 @@ func languageCodes(title string, m Meta) []string {
 		}
 	}
 	project, export := classify.WikiExport(title)
+	catalogOnly := false
 	for _, e := range m.Languages {
+		if e.Aspect == "catalog" && e.Source == "opds_language" {
+			catalogOnly = true
+		}
 		if export && e.Source == "publisher_filename" {
 			continue
 		}
@@ -105,6 +109,10 @@ func languageCodes(title string, m Meta) []string {
 		if strings.EqualFold(tag[1], "language") || strings.EqualFold(tag[1], "audio") {
 			add(tag[2])
 		}
+	}
+	if catalogOnly {
+		slices.Sort(out)
+		return out
 	}
 	if export {
 		add(project)

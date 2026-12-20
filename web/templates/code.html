@@ -3,14 +3,11 @@
 <header class="catalog-head">
   <div>
     <div class="code-title">
-      <h1>{{template "icon-github"}}{{if .Rank}}{{t "开源排行榜"}}{{else}}{{t "开源项目"}}{{end}}</h1>
-      {{if .Rank}}<a class="code-switch" href="/code{{qs $.Query "sort" "" "page" ""}}">{{template "glyph" "grid"}}{{t "开源项目"}}</a>
-      {{else}}<a class="code-switch" href="/code/rank{{qs $.Query "sort" "" "page" ""}}">{{template "glyph" "chart"}}{{t "排行榜"}} →</a>{{end}}
+      <h1>{{template "icon-github"}}{{t "开源项目"}}</h1>
     </div>
-    {{if .Rank}}<p>{{t "按星标、增长和 Fork 数发现热门 GitHub 项目。"}}</p>
-    {{else}}<p class="code-activity">{{tf "共 %s 个项目" (number .All)}}
+    <p class="code-activity">{{tf "共 %s 个项目" (number .All)}}
       {{with .Activity}}<a href="/code?sort=discovered" title="{{t "最新收录"}}">{{t "24 小时新增"}} <strong>{{number .Total}}</strong>{{sparkline .Hourly (t "24 小时新增")}}</a>{{end}}
-    </p>{{end}}
+    </p>
   </div>
   <form class="search-box catalog-search" method="get" role="search">
     <label class="sr" for="cq">{{t "搜索项目"}}</label>{{template "icon-search"}}
@@ -57,41 +54,24 @@
     <a class="reset" href="{{qs $.Query "cat" "" "q" "" "lang" "" "platform" "" "topic" "" "page" ""}}">{{t "清除筛选"}}</a>
   </div>
 {{end}}
-<section class="board {{if .Rank}}panel{{else}}discovery{{end}}">
+<section class="board discovery">
   <div class="board-bar">
     <nav class="board-tabs" aria-label="{{t "排序"}}">
-      <a href="{{qs $.Query "sort" "" "page" ""}}" {{if not .Sort}}aria-current="true"{{end}}>{{template "glyph" "star"}}{{if .Rank}}{{t "星标总榜"}}{{else}}{{t "星标最多"}}{{end}}</a>
-      {{if .Rank}}
-      <a href="{{qs $.Query "sort" "growth" "page" ""}}" {{if eq .Sort "growth"}}aria-current="true"{{end}}>{{template "glyph" "trend"}}{{t "近 7 天涨星"}}</a>
-      <a href="{{qs $.Query "sort" "forks" "page" ""}}" {{if eq .Sort "forks"}}aria-current="true"{{end}}>{{template "glyph" "fork"}}{{t "Fork 榜"}}</a>
-      <a href="{{qs $.Query "sort" "rising" "page" ""}}" {{if eq .Sort "rising"}}aria-current="true"{{end}}>{{template "glyph" "sprout"}}{{t "新秀榜"}}</a>
-      {{else}}
+      <a href="{{qs $.Query "sort" "" "page" ""}}" {{if not .Sort}}aria-current="true"{{end}}>{{template "glyph" "star"}}{{t "星标最多"}}</a>
       <a href="{{qs $.Query "sort" "discovered" "page" ""}}" {{if eq .Sort "discovered"}}aria-current="true"{{end}}>{{template "glyph" "radar"}}{{t "最新收录"}}</a>
       <a href="{{qs $.Query "sort" "pushed" "page" ""}}" {{if eq .Sort "pushed"}}aria-current="true"{{end}}>{{template "glyph" "clock"}}{{t "最近更新"}}</a>
       <a href="{{qs $.Query "sort" "new" "page" ""}}" {{if eq .Sort "new"}}aria-current="true"{{end}}>{{template "glyph" "sprout"}}{{t "创建时间"}}</a>
-      {{end}}
+      <a href="{{qs $.Query "sort" "growth" "page" ""}}" {{if eq .Sort "growth"}}aria-current="true"{{end}}>{{template "glyph" "trend"}}{{t "近 7 天涨星"}}</a>
+      <a href="{{qs $.Query "sort" "forks" "page" ""}}" {{if eq .Sort "forks"}}aria-current="true"{{end}}>{{template "glyph" "fork"}}{{t "Fork 榜"}}</a>
+      <a href="{{qs $.Query "sort" "rising" "page" ""}}" {{if eq .Sort "rising"}}aria-current="true"{{end}}>{{template "glyph" "sprout"}}{{t "新秀榜"}}</a>
     </nav>
-    {{if not .Rank}}{{template "viewtoggle" (list "list" $.ViewList)}}{{end}}
+    {{template "viewtoggle" (list "list" $.ViewList)}}
 
   </div>
   {{if eq .Sort "growth"}}<p class="board-info">{{t "按近 7 天内首次与末次记录的星标差值排序，仅包含有增长的项目。"}} </p>
   {{else if eq .Sort "rising"}}<p class="board-info">{{t "近 90 天创建且未归档的项目，按星标数排序。"}}</p>{{end}}
   {{if .Cards}}
-    {{if .Rank}}
-    <div class="board-row board-label" aria-hidden="true"><span>#</span><span>{{t "项目"}}</span><span>{{t "编程语言"}}</span><span>Stars</span><span>Forks</span><span>{{t "星标增长"}} · {{t "7 天内"}}</span></div>
-    <ol class="rank-list" start="{{(index .Cards 0).Rank}}">
-    {{range .Cards}}
-      <li class="board-row">
-        <span class="place place-{{.Rank}}">{{.Rank}}</span>
-        <div class="board-project">{{template "avatar" .}}<div>{{template "repo-name" .}}<p>{{if .Archived}}<small>{{t "已归档"}}</small> {{end}}{{.Description}}</p></div></div>
-        {{template "repo-lang" .Language}}
-        <span class="stars" title="{{number .Stars}} Stars">{{template "glyph" "star"}}{{shortNum .Stars}}</span>
-        <span class="forks" title="{{number .Forks}} Forks">{{template "glyph" "fork"}}{{shortNum .Forks}}</span>
-        {{template "growth" .}}
-      </li>
-    {{end}}
-    </ol>
-    {{else}}{{template "repo-grid" (dict "Cards" .Cards "View" $.ViewList "Locale" $.L "Sort" .Sort)}}{{end}}
+    {{template "repo-grid" (dict "Cards" .Cards "View" $.ViewList "Locale" $.L "Sort" .Sort)}}
   {{else}}<div class="empty">{{if .All}}{{t "没有符合条件的项目"}}{{else}}{{t "还没有收录项目。采集进程会自动从 GitHub 采集，稍后再来看看。"}}{{end}}</div>{{end}}
   {{template "pagenav" (dict "Q" $.Query "Page" .Page "Pages" .Pages "Size" .PerPage)}}
 </section>

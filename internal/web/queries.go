@@ -18,6 +18,8 @@ import (
 )
 
 type Card struct {
+	Members                                 []Card     `json:"-"`
+	Chapters                                int        `json:"-"`
 	Origin                                  string     `json:"-"`
 	Observed                                *time.Time `json:"-"`
 	NativeVerified                          bool       `json:"-"`
@@ -94,6 +96,9 @@ func cardSummary(desc, title string) string {
 }
 
 type Filter struct {
+	homePreview      bool // bounded home sections only, no total or pagination
+	group            bool
+	browseTotal      int // public navigation count, never used to select or cache rows
 	HybridTask       string
 	withFacets       bool
 	Before           time.Time
@@ -124,20 +129,22 @@ type Filter struct {
 }
 
 type Listing struct {
-	categories []CategoryCount
-	providers  []string
-	Cards      []Card
-	Total      int
-	Capped     bool
-	Page       int
-	Pages      int
-	Filter     Filter
-	Empty      bool // query had no searchable terms
+	Groups, LinkCount int `json:"-"`
+	categories        []CategoryCount
+	providers         []string
+	Cards             []Card
+	Total             int
+	Capped            bool
+	Page              int
+	Pages             int
+	Filter            Filter
+	Empty             bool // query had no searchable terms
 }
 
 const cardCols = `r.id, r.title, r.category, c.name, r.tags, coalesce((r.meta->>'size')::bigint,0), r.first_seen_at, r.content_updated_at,
 	r.source_published_at, r.is_test_data, r.status,
-	lc.providers, lc.valid, lc.invalid, lc.states, lc.active, lc.checked_at, left(r.description, 400),coalesce(r.meta->>'page_language',''),coalesce(r.meta->>'title_language',''),false AS alias_match,'' AS source_host, (SELECT codes FROM resource_languages WHERE resource_id=r.id)`
+	lc.providers, lc.valid, lc.invalid, lc.states, lc.active, lc.checked_at, left(r.description, 400),coalesce(r.meta->>'page_language',''),coalesce(r.meta->>'title_language',''),false AS alias_match,'' AS source_host, coalesce(nullif((SELECT codes FROM resource_languages WHERE resource_id=r.id),'{}'),
+ CASE WHEN r.meta->'languages' @> '[{"source":"opds_language","aspect":"catalog","language":"mul"}]' THEN ARRAY['mul'] END)`
 
 const linkSummary = ` CROSS JOIN LATERAL (
  SELECT coalesce(array_agg(DISTINCT provider ORDER BY provider),'{}') providers,
@@ -199,6 +206,12 @@ func localOnly(q string) bool {
 	return strings.Contains(l, "://") || strings.Contains(l, "magnet:") || textsearch.ParseFilters(q).Advanced()
 }
 
+// Home reads only the newest rows. Probe each selected resource's links by
+// resource_id instead of collecting all dead links for each preview. As in
+// withoutDeadResources, a resource with no active links remains visible.
+const homeVisibleLinks = `coalesce((SELECT bool_or(link.check_state <> 'invalid')
+ FROM resource_links link WHERE link.resource_id=r.id AND link.status='active'),true)`
+
 // Keep untested resources and resources with any surviving mirror. The
 // small invalid set is hashed once instead of probing the entire catalog.
 const withoutDeadResources = `r.id NOT IN (
@@ -235,7 +248,11 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		where = append(where, "r.status='published'")
 		// A mixed search already requires a surviving active mirror below.
 		if f.Check == "" && f.TaskID == "" && f.HybridTask == "" {
-			where = append(where, withoutDeadResources)
+			if f.homePreview {
+				where = append(where, homeVisibleLinks)
+			} else {
+				where = append(where, withoutDeadResources)
+			}
 		}
 	} else {
 		where = append(where, "r.status = ANY("+arg(f.Statuses)+")")
@@ -323,8 +340,7 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	prefix := ""
 	if f.TaskID != "" {
 		// Shadow the link relation for every predicate and card subquery in this statement.
-		prefix = `WITH resource_links AS MATERIALIZED (SELECT l.*,e.seen,e.variant,e.host,e.trust FROM public.resource_links l JOIN
- (SELECT link_id,min(observed_at) seen,min(variant) variant,(array_agg(CASE WHEN confidence>0 THEN origin_host ELSE '' END ORDER BY variant,confidence DESC,origin_host))[1] host,max(confidence) trust FROM search_evidence WHERE task_id=` + arg(f.TaskID) + ` AND version<=` + arg(f.Version) + ` GROUP BY link_id) e ON e.link_id=l.id WHERE l.status='active') `
+		prefix = taskLinks(arg(f.TaskID), arg(f.Version))
 	}
 	if f.HybridTask != "" || f.NativeDHT || f.TaskID != "" || f.Provider != "" || f.Check != "" {
 		link := "EXISTS (SELECT 1 FROM resource_links l WHERE l.resource_id=r.id AND l.status='active'"
@@ -359,6 +375,19 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	if categorySet != "" {
 		w += " AND r.category IN (" + categorySet + ")"
 	}
+	// Only the title, URL and timestamp appear in the home sidebar.
+	if f.homePreview && f.Sort == "updated" {
+		rows, err := s.Pool.Query(ctx, "SELECT r.id,r.title,r.content_updated_at FROM resources r WHERE "+w+" ORDER BY r.content_updated_at DESC, r.id DESC LIMIT "+strconv.Itoa(f.PerPage), args...)
+		if err != nil {
+			return nil, err
+		}
+		res.Cards, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (Card, error) {
+			var c Card
+			err := row.Scan(&c.ID, &c.Title, &c.Updated)
+			return c, err
+		})
+		return res, err
+	}
 	order := "r.created_at DESC, r.id DESC"
 	switch f.Sort {
 	case "updated":
@@ -371,7 +400,8 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	// Cap broad searches, but keep every page reachable when browsing a category.
 	const capN = 2000
 	countSQL := `SELECT count(*) FROM resources r WHERE ` + w
-	if f.BrowseCategory && categorySet != "" && f.TaskID == "" && len(args) == 1 {
+	plainBrowse := f.BrowseCategory && categorySet != "" && f.TaskID == "" && len(args) == 1
+	if plainBrowse {
 		// Unfiltered browsing has just the category array. Count the disjoint
 		// ranges through the same narrow per-category index as the card query,
 		// instead of walking every published row for a small section.
@@ -429,6 +459,9 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		// preview really is a prefix by position, independent of CTE scan
 		// order. Fall back to the complete window for duplicate-heavy terms.
 		need := min(capN, f.Page*f.PerPage)
+		if f.group {
+			need = capN
+		}
 		limit := fmt.Sprintf(" LIMIT %d", need)
 		// Avoid detoasting descriptions and wide metadata while selecting the
 		// newest 4000 matches. Include older exact titles via their own index.
@@ -463,8 +496,15 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		if err := tx.QueryRow(ctx, sql, append([]any{pgx.QueryExecModeExec}, args...)...).Scan(&res.Total, &ids); err != nil {
 			return nil, err
 		}
-	} else if err := tx.QueryRow(ctx, prefix+countSQL, args...).Scan(&res.Total); err != nil {
-		return nil, err
+	} else if plainBrowse && f.Public && f.Page == 1 && f.browseTotal > capN && f.Check == "" && !f.NativeDHT {
+		// The first forward window is independent of the exact tail. Reuse
+		// the same short-lived count shown on the category chips. Recount
+		// filtered, grouped and paged requests inside this snapshot.
+		res.Total = f.browseTotal
+	} else if !f.homePreview {
+		if err := tx.QueryRow(ctx, prefix+countSQL, args...).Scan(&res.Total); err != nil {
+			return nil, err
+		}
 	}
 	if res.Total == 0 && f.TaskID == "" && f.Query != "" && !textsearch.ParseFilters(f.Query).Advanced() {
 		if alt := textsearch.ToolCorrection(f.Query); alt != "" {
@@ -526,7 +566,48 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		}
 		return recentIDs(offset+size, direction) + " ORDER BY " + direction + fmt.Sprintf(" LIMIT %d OFFSET %d", size, offset)
 	}
-	if ranked {
+	var groups []workGroup
+	// Keep unbounded category and update streams individually pageable.
+	project := f.group && res.Total > 0 && res.Total <= capN && (f.Sort != "language" || f.BrowseCategory) && f.Sort != "updated" && !exactPart(f.Query)
+	home := f.group && f.Sort == "language" && !f.BrowseCategory && f.TaskID == "" && f.Query == "" && f.Page == 1
+	if home || project {
+		if home {
+			// Rank the same bounded recent window as language browsing. Page by
+			// work before fetching card summaries so a chapter burst cannot
+			// consume all 30 places. Expand only when the first batch falls short.
+			localized := languageOrder("", f.Language, arg) + order
+			q := "SELECT ARRAY(SELECT r.id FROM (" + dateWindow(0, 600) +
+				") ids JOIN resources r ON r.id=ids.id ORDER BY " + localized + ")"
+			if err := tx.QueryRow(ctx, q, args...).Scan(&ids); err != nil {
+				return nil, err
+			}
+		} else if !ranked {
+			if f.Sort == "language" && f.Language != "" && f.ResourceLanguage == "" {
+				order = languageOrder("", f.Language, arg) + order
+			}
+			if err := tx.QueryRow(ctx, prefix+"SELECT ARRAY(SELECT r.id FROM resources r WHERE "+w+" ORDER BY "+order+")", args...).Scan(&ids); err != nil {
+				return nil, err
+			}
+		}
+		batch := ids
+		if home && len(ids) > 96 {
+			batch = ids[:96]
+		}
+		groups, err = res.project(ctx, tx, batch)
+		if err == nil && len(batch) < len(ids) && len(groups) < f.PerPage {
+			res.LinkCount = 0
+			groups, err = res.project(ctx, tx, ids)
+		}
+		if err != nil {
+			return nil, err
+		}
+		args = nil
+		prefix = ""
+		if f.TaskID != "" {
+			prefix = taskLinks(arg(f.TaskID), arg(f.Version))
+		}
+		cardsSQL += "JOIN unnest(" + arg(memberIDs(groups)) + `::bigint[]) WITH ORDINALITY p(id,pos) ON p.id=r.id ORDER BY p.pos`
+	} else if ranked {
 		offset := (res.Page - 1) * f.PerPage
 		if offset >= len(ids) {
 			return res, nil
@@ -544,7 +625,7 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 		size := pages * f.PerPage
 		candidates := dateWindow(offset, size)
 		cardsSQL += "JOIN (SELECT r.id,row_number() over (ORDER BY " + localized + ") pos FROM (" + candidates +
-			") ids JOIN resources r ON r.id=ids.id ORDER BY " + localized + fmt.Sprintf(" LIMIT %d OFFSET %d", f.PerPage, within) +
+			") ids CROSS JOIN LATERAL (SELECT id,title,meta,created_at FROM resources WHERE id=ids.id OFFSET 0) r ORDER BY " + localized + fmt.Sprintf(" LIMIT %d OFFSET %d", f.PerPage, within) +
 			") p ON p.id=r.id ORDER BY p.pos"
 	} else if res.Capped && rank != "0" && (f.Sort == "" || f.Sort == "relevance") {
 		// Bound expensive reranking and mirror aggregation on high-frequency
@@ -569,7 +650,7 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	}
 	res.Cards, err = scanCards(rows)
 	// Keep a strict boundary even when a join expands a selected row.
-	if len(res.Cards) > f.PerPage {
+	if !home && !project && len(res.Cards) > f.PerPage {
 		res.Cards = res.Cards[:f.PerPage]
 	}
 	for i := range res.Cards {
@@ -581,6 +662,16 @@ func (s *Server) list(ctx context.Context, f Filter) (*Listing, error) {
 	}
 	if err == nil && (f.HybridTask != "" || f.NativeDHT) && len(res.Cards) > 0 {
 		err = annotateCards(ctx, tx, res.Cards, f)
+	}
+	if err == nil && !home && f.group && !f.BrowseCategory && f.Sort == "language" && len(res.Cards) > 0 {
+		ids = nil
+		for _, c := range res.Cards {
+			ids = append(ids, c.ID)
+		}
+		groups, err = res.project(ctx, tx, ids)
+	}
+	if err == nil && len(groups) > 0 {
+		res.fold(groups)
 	}
 	return res, err
 }
@@ -816,4 +907,9 @@ func (s *Server) providersDB(ctx context.Context) []string {
 		out = append(out, p)
 	}
 	return out
+}
+
+func taskLinks(task, version string) string {
+	return `WITH resource_links AS MATERIALIZED (SELECT l.*,e.seen,e.variant,e.host,e.trust FROM public.resource_links l JOIN
+ (SELECT link_id,min(observed_at) seen,min(variant) variant,(array_agg(CASE WHEN confidence>0 THEN origin_host ELSE '' END ORDER BY variant,confidence DESC,origin_host))[1] host,max(confidence) trust FROM search_evidence WHERE task_id=` + task + ` AND version<=` + version + ` GROUP BY link_id) e ON e.link_id=l.id WHERE l.status='active') `
 }

@@ -110,7 +110,11 @@ func (f Feed) Distributions(body []byte) ([]Distribution, error) {
 		}
 		out := make([]Distribution, 0, len(records))
 		for _, r := range records {
-			out = append(out, Distribution{Document: r.Document, Download: r.Metalink, Category: "数据集", Evidence: "opds_open_access", Label: "Metalink", Suffix: " [Kiwix Metalink]", Aspect: "resource", LanguageSource: "opds_language", Codes: r.Codes})
+			aspect, codes := "resource", r.Codes
+			if r.Language == "mul" {
+				aspect, codes = "catalog", []string{"mul"}
+			}
+			out = append(out, Distribution{Document: r.Document, Download: r.Metalink, Category: "数据集", Evidence: "opds_open_access", Label: "Metalink", Suffix: " [Kiwix Metalink]", Aspect: aspect, LanguageSource: "opds_language", Codes: codes})
 		}
 		return out, nil
 	case "librivox":

@@ -86,10 +86,10 @@ func cachedValue[T any](s *Server, key string, ttl time.Duration, wait, waitRefr
 		c.m[key] = e
 		c.mu.Unlock()
 		if !wait {
-			go func() { _, _ = refreshEntry(c, e, f) }()
+			go func() { _, _ = refreshEntry(c, e, key, f) }()
 			return zero
 		}
-		v, _ := refreshEntry(c, e, f)
+		v, _ := refreshEntry(c, e, key, f)
 		return v
 	}
 	stale := time.Since(e.at) > ttl
@@ -102,7 +102,7 @@ func cachedValue[T any](s *Server, key string, ttl time.Duration, wait, waitRefr
 			current := c.m[key] == e
 			c.mu.Unlock()
 			if current {
-				_, _ = refreshEntry(c, e, f)
+				_, _ = refreshEntry(c, e, key, f)
 			}
 		}()
 	}
@@ -122,15 +122,21 @@ func cachedValue[T any](s *Server, key string, ttl time.Duration, wait, waitRefr
 	return v
 }
 
-func refreshEntry[T any](c *swrCache, e *swrEntry, f func(ctx context.Context) (T, error)) (T, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+func refreshEntry[T any](c *swrCache, e *swrEntry, key string, f func(ctx context.Context) (T, error)) (T, error) {
+	// A cold overview includes several complete aggregates. Do not keep
+	// restarting it halfway through on small hosts. Page reads remain nonblocking.
+	budget := 30 * time.Second
+	if strings.HasPrefix(key, "overview:") || key == "detail" {
+		budget = 90 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
 	v, err := f(ctx)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	e.refreshing = false
 	if err != nil {
-		slog.Warn("cached query failed", "err", err)
+		slog.Warn("cached query failed", "cache", strings.SplitN(key, ":", 2)[0], "err", err)
 		if e.at.IsZero() {
 			select {
 			case <-e.ready:

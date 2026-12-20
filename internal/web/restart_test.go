@@ -97,3 +97,39 @@ func TestRestartCanShowYesterdayCountsWithoutReusingLiveStatus(t *testing.T) {
 		t.Fatalf("missing sampled category count: %+v", first)
 	}
 }
+
+func TestObservedStarChanges(t *testing.T) {
+	ctx := t.Context()
+	pool := testdb.New(t)
+	_, err := pool.Exec(ctx, `INSERT INTO repos(id,full_name,stars) VALUES (1,'test/a',80),(2,'test/b',4);
+ INSERT INTO repo_star_history(repo_id,day,stars) VALUES
+ (1,current_date-9,10),(1,current_date-7,40),(1,current_date,80),
+ (1,current_date-3,100),(2,current_date-10,1),(2,current_date,4)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(want int) {
+		t.Helper()
+		var got int
+		if err := pool.QueryRow(ctx, `SELECT coalesce(sum(delta),0) FROM repo_star_steps WHERE prior_day>=current_date-7 AND day<=current_date`).Scan(&got); err != nil || got != want {
+			t.Fatalf("delta %v, want %v, %v", got, want, err)
+		}
+	}
+	check(40)
+	if _, err := pool.Exec(ctx, `UPDATE repo_star_history SET stars=20 WHERE repo_id=1 AND day=current_date`); err != nil {
+		t.Fatal(err)
+	}
+	check(-20)
+	ids, err := (&Server{Pool: pool}).rankedProjects("growth")
+	if err != nil || len(ids) != 0 {
+		t.Fatalf("no positive growth: %v %v", ids, err)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM repo_star_history WHERE day=current_date-7`); err != nil {
+		t.Fatal(err)
+	}
+	check(-80)
+	if _, err := pool.Exec(ctx, `DELETE FROM repos WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	check(0)
+}

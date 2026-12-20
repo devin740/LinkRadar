@@ -22,3 +22,18 @@ func TestSeparateLanguages(t *testing.T) {
 		}
 	}
 }
+
+func TestOPDSRefresh(t *testing.T) {
+	old := Meta{Languages: []LanguageEvidence{{"resource", "en", "opds_language", 95}, {"resource", "fr", "opds_language", 95}}}
+	incoming := Meta{Languages: []LanguageEvidence{{"catalog", "mul", "opds_language", 95}}}
+	for _, auth := range []bool{true, false} {
+		m := mergeMeta(old, incoming, auth)
+		if got := languageCodes("The Art of Design [Kiwix Metalink]", m); len(got) > 0 {
+			t.Fatal(got)
+		}
+		m.Languages = append(m.Languages, LanguageEvidence{"audio", "de", "track", 98})
+		if got := languageCodes("The Art of Design [Kiwix Metalink]", m); len(got) != 1 || got[0] != "de" {
+			t.Fatal(got)
+		}
+	}
+}

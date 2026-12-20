@@ -56,6 +56,10 @@ const migrateLockID = 7731001
 // Migrate applies embedded migrations in order under an advisory lock. It refuses to run if
 // an already-applied migration file has changed (checksum mismatch).
 func Migrate(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {
+	return MigrateMode(ctx, pool, false)
+}
+
+func MigrateMode(ctx context.Context, pool *pgxpool.Pool, demo bool) ([]string, error) {
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
 		return nil, err
@@ -66,6 +70,9 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {
 	}
 	defer conn.Exec(context.Background(), `SELECT pg_advisory_unlock($1)`, migrateLockID)
 
+	if err := checkMode(ctx, conn, demo, true); err != nil {
+		return nil, err
+	}
 	if _, err := conn.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
 		return nil, err

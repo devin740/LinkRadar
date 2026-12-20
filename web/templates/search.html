@@ -8,7 +8,7 @@
     <input id="sq" type="search" name="q" value="{{.Filter.Query}}" placeholder="{{t "输入片名、软件名、课程名…"}}" maxlength="4096" autocomplete="off">
     {{range $k := (list "cat" "provider" "check" "days" "sort" "genre" "region" "year" "tag" "fmt" "resource_lang" "per_page")}}{{if $.Query.Get $k}}<input type="hidden" name="{{$k}}" value="{{$.Query.Get $k}}">{{end}}{{end}}
     <select class="search-scope" name="scope" aria-label="{{t "搜索范围"}}">
- <option value="online">{{t "联网搜索"}}</option>
+ {{if .OnlineSearch}}<option value="online">{{t "联网搜索"}}</option>{{end}}
       <option value="library" {{if or (eq .Online.Scope "library") (eq .Online.Scope "dht") (not .OnlineSearch)}}selected{{end}}>{{t "本地搜索"}}</option>
     </select>
  <button type="submit" class="primary">{{t "搜索"}}</button>
@@ -27,6 +27,7 @@
 
 {{define "round"}}{{with .Data}}
 <div id="round" data-scope="{{.Online.Scope}}" data-recovered="{{.Online.Recovered}}" data-version="{{.Online.Version}}" data-status="{{.Online.Status}}" {{if .Online.TaskID}}data-task="{{.Online.TaskID}}"{{end}}>
+{{if .CanMix}}<p class="banner info">{{if .Merged}}{{t "含本地收录"}} · {{t "仅本轮"}} {{.LiveCount}} · {{t "本机收录库"}} +{{.HistoricCount}} <a href="{{qs $.Query "scope" "online" "page" ""}}">{{t "仅看本轮"}}</a>{{else}}<a href="{{qs $.Query "scope" "" "page" ""}}">{{t "含本地收录"}}</a>{{end}}</p>{{end}}
 <section class="facets" aria-label="{{t "筛选"}}">
   <div class="facet-row"><span class="facet-label">{{t "分类"}}</span><div class="facet-chips">
     <a href="{{qs $.Query "cat" "" "page" ""}}" class="chip{{if not ($.Query.Get "cat")}} active{{end}}">{{t "全部"}}</a>

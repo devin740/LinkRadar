@@ -42,44 +42,40 @@ type ActivityItem struct {
 
 // SysSummary is the host health in one line (worker's view; web's when no worker reports).
 type SysSummary struct {
-	Known      bool    `json:"known"`
-	CPUPct     int     `json:"cpu_pct"`
-	MemPct     int     `json:"mem_pct"`
-	MemUsed    uint64  `json:"mem_used"`
-	MemTotal   uint64  `json:"mem_total"`
-	DiskPct    int     `json:"disk_pct"`
-	DiskFree   uint64  `json:"disk_free"`
-	DiskTotal  uint64  `json:"disk_total"`
-	NetRx      float64 `json:"net_rx"`
-	NetTx      float64 `json:"net_tx"`
-	Uptime     float64 `json:"uptime"`
-	DBSize     int64   `json:"db_size"`
-	DiskLevel  string  `json:"disk_level"` // good | warning | critical
-	Load1      float64 `json:"load1"`
-	CPUs       int     `json:"cpus"`
-	WorkerSeen bool    `json:"worker_seen"`
+	Known         bool    `json:"known"`
+	CPUPct        int     `json:"cpu_pct"`
+	MemPct        int     `json:"mem_pct"`
+	MemUsed       uint64  `json:"mem_used"`
+	MemTotal      uint64  `json:"mem_total"`
+	DiskPct       int     `json:"disk_pct"`
+	DiskFree      uint64  `json:"disk_free"`
+	DiskTotal     uint64  `json:"disk_total"`
+	NetRx         float64 `json:"net_rx"`
+	NetTx         float64 `json:"net_tx"`
+	Uptime        float64 `json:"uptime"`
+	DBSize        int64   `json:"db_size"`
+	DiskLevel     string  `json:"disk_level"` // good | warning | critical
+	Load1         float64 `json:"load1"`
+	CPUs          int     `json:"cpus"`
+	StoragePaused bool    `json:"storage_paused"`
+	WorkerSeen    bool    `json:"worker_seen"`
 }
 
 func (s *Server) activity(ctx context.Context) Activity {
-	return cached(s, "activity", 3*time.Second, func(ctx context.Context) (Activity, error) { return s.activityDB(ctx) })
+	key := "activity"
+	if s.st(ctx).HideAdult {
+		key += ":filtered"
+	}
+	return cached(s, key, 3*time.Second, func(ctx context.Context) (Activity, error) { return s.activityDB(ctx) })
 }
 
 func shortURL(raw string) string {
 	u, err := url.Parse(raw)
-	if err != nil {
-		return raw
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		return "—"
 	}
-	p := u.EscapedPath()
-	if d, err := url.PathUnescape(p); err == nil {
-		p = d
-	}
-	if u.RawQuery != "" {
-		p += "?" + u.RawQuery
-	}
-	if r := []rune(p); len(r) > 48 {
-		p = string(r[:47]) + "…"
-	}
-	return strings.TrimPrefix(u.Host, "www.") + p
+	// Paths can contain share codes, bearer tokens and user identifiers.
+	return strings.TrimPrefix(u.Hostname(), "www.")
 }
 
 var jobLabels = map[string]string{"discover": "采集", "online_search": "联网搜索", "check_links": "链接检查", "ingest_staged": "入库整理",
@@ -116,7 +112,7 @@ func (s *Server) activityDB(ctx context.Context) (Activity, error) {
 	}
 	_ = s.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE fetched_at > now() - interval '1 minute'), count(*)
 		FROM crawl_frontier WHERE fetched_at > now() - interval '5 minutes'`).Scan(&a.PagesMin, &a.Pages5Min)
-	rows, err = s.Pool.Query(ctx, `SELECT j.kind, CASE WHEN src.kind IN ('search','netsearch','sitemap','rss','site') OR j.payload->>'source_id' LIKE 'search-%' THEN '' ELSE coalesce(src.name,'') END, j.started_at
+	rows, err = s.Pool.Query(ctx, `SELECT j.kind, CASE WHEN src.kind IN ('search','netsearch','sitemap','rss','site') OR j.payload->>'source_id' LIKE 'search-%' THEN '' ELSE coalesce(src.kind,'') END, j.started_at
 		FROM jobs j LEFT JOIN sources src ON src.id = j.payload->>'source_id'
 		WHERE j.state='running' ORDER BY j.started_at DESC NULLS LAST LIMIT 8`)
 	if err == nil {
@@ -136,7 +132,7 @@ func (s *Server) activityDB(ctx context.Context) (Activity, error) {
 		}
 		rows.Close()
 	}
-	rows, err = s.Pool.Query(ctx, `SELECT CASE WHEN src.kind IN ('search','netsearch','sitemap','rss','site') OR r.source_id LIKE 'search-%' THEN CASE WHEN src.kind IN ('sitemap','rss','site') THEN '站点采集' ELSE '联网搜索' END ELSE coalesce(src.name,r.source_id) END, r.status, coalesce((r.stats->>'created')::int,0), coalesce((r.stats->>'new_links')::int,0), r.finished_at
+	rows, err = s.Pool.Query(ctx, `SELECT CASE WHEN src.kind IN ('search','netsearch','sitemap','rss','site') OR r.source_id LIKE 'search-%' THEN CASE WHEN src.kind IN ('sitemap','rss','site') THEN '站点采集' ELSE '联网搜索' END ELSE coalesce(src.kind,'站点采集') END, r.status, coalesce((r.stats->>'created')::int,0), coalesce((r.stats->>'new_links')::int,0), r.finished_at
 		FROM crawl_runs r LEFT JOIN sources src ON src.id = r.source_id
 		WHERE r.finished_at IS NOT NULL ORDER BY r.finished_at DESC LIMIT 8`)
 	if err == nil {
@@ -152,7 +148,7 @@ func (s *Server) activityDB(ctx context.Context) (Activity, error) {
 		rows.Close()
 	}
 	rows, err = s.Pool.Query(ctx, `SELECT r.id, r.title, c.name, r.created_at FROM resources r JOIN categories c ON c.slug=r.category
-		WHERE r.status='published' ORDER BY r.created_at DESC LIMIT 8`)
+		WHERE r.status='published' AND NOT ($1 AND r.category='adult') ORDER BY r.created_at DESC LIMIT 8`, s.st(ctx).HideAdult)
 	if err == nil {
 		for rows.Next() {
 			var id int64
@@ -173,8 +169,8 @@ func (s *Server) sysSummary(ctx context.Context) SysSummary {
 	var st sysstat.Stats
 	var raw []byte
 	sum := SysSummary{}
-	if s.Pool.QueryRow(ctx, `SELECT info->'sys' FROM worker_heartbeats WHERE seen_at > now() - interval '2 minutes' AND info ? 'sys'
-		ORDER BY seen_at DESC LIMIT 1`).Scan(&raw) == nil && json.Unmarshal(raw, &st) == nil {
+	if s.Pool.QueryRow(ctx, `SELECT info->'sys',coalesce(info->>'disk_paused','false')='true' FROM worker_heartbeats WHERE seen_at > now() - interval '2 minutes' AND info ? 'sys'
+		ORDER BY seen_at DESC LIMIT 1`).Scan(&raw, &sum.StoragePaused) == nil && json.Unmarshal(raw, &st) == nil {
 		sum.WorkerSeen = true
 	} else {
 		st = sysstat.Read()

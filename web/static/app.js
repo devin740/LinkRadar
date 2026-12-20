@@ -16,6 +16,17 @@
     document.cookie = "lr-per-page=" + input.value + "; path=/; max-age=31536000; samesite=lax";
     input.form.requestSubmit();
   });
+  // Preview only. The original single form submission saves both preferences.
+  $$(".welcome-body .language-grid").forEach(function (grid) {
+    grid.addEventListener("change", function (e) {
+      if (!e.target.matches("input[name=ui]:checked")) return;
+      var body = grid.closest(".welcome-body");
+      body.lang = e.target.value;
+      $$("[data-preview]", body).forEach(function (el) {
+        el.textContent = JSON.parse(el.dataset.preview)[body.lang];
+      });
+    });
+  });
   var welcome = $("#lr-welcome");
   if (welcome && welcome.showModal) {
     var prefForm = $("form", welcome);
@@ -249,7 +260,14 @@
       btn.addEventListener("click", function () {
         var v = btn.getAttribute("data-view");
         document.cookie = "lr-view-" + key + "=" + v + "; path=/; max-age=31536000; samesite=lax";
-        $$('[data-view-target="' + key + '"]').forEach(function (w) { w.classList.toggle("is-list", v === "list"); });
+        $$('[data-view-target="' + key + '"]').forEach(function (w) {
+          if (w.classList.contains("is-list") === (v === "list")) return;
+          w.classList.toggle("is-list", v === "list");
+          if (w.animate && window.matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+            w.animate([{opacity:.78, transform:"translateY(3px)"}, {opacity:1, transform:"none"}],
+              {duration:160, easing:"cubic-bezier(.23,1,.32,1)"});
+          }
+        });
         $$("[data-view]", box).forEach(function (b) { b.classList.toggle("on", b === btn); });
       });
     });
@@ -266,8 +284,17 @@
     toastTimer = setTimeout(function () { t.classList.remove("show"); }, 1600);
   }
 
+  // Keep an active sort in view without moving the document or stealing focus.
+  $$(".board-tabs [aria-current]").forEach(function (tab) {
+    var strip = tab.parentElement;
+    if (strip.scrollWidth > strip.clientWidth) {
+      strip.scrollLeft += tab.getBoundingClientRect().left - strip.getBoundingClientRect().left -
+        (strip.clientWidth - tab.offsetWidth) / 2;
+    }
+  });
+
   // ---------- mobile nav ----------
-  $$("[data-nav-toggle]").forEach(function (b) {
+  $$("[data-nav-toggle], [data-search-toggle]").forEach(function (b) {
     var nav = document.getElementById(b.getAttribute("aria-controls"));
     if (!nav) return;
     function setOpen(open) {
@@ -275,7 +302,12 @@
       b.setAttribute("aria-expanded", String(open));
     }
     b.addEventListener("click", function () {
-      setOpen(!nav.classList.contains("open"));
+      var open = !nav.classList.contains("open");
+      setOpen(open);
+      if (open) {
+        var first = $("input[type=search], [aria-current=page], a", nav);
+        if (first) first.focus({preventScroll:true});
+      }
     });
     document.addEventListener("click", function (e) {
       if (!nav.contains(e.target) && !b.contains(e.target)) setOpen(false);
@@ -286,7 +318,12 @@
         b.focus({preventScroll:true});
       }
     });
-    window.matchMedia("(max-width: 1220px)").addEventListener("change", function () { setOpen(false); });
+    var width = b.hasAttribute("data-search-toggle") ? 640 : 1220;
+    window.matchMedia("(max-width: " + width + "px)").addEventListener("change", function () { setOpen(false); });
+    window.addEventListener("pagehide", function () { setOpen(false); });
+    document.addEventListener("focusin", function (e) {
+      if (!nav.contains(e.target) && !b.contains(e.target)) setOpen(false);
+    });
   });
 
   // ---------- copy ----------
@@ -714,7 +751,7 @@
 // A cold instance renders the search box immediately. Fill only missing
 // aggregates so an in-progress query, focus and card layout are preserved.
 (function () {
-  if (typeof document === "undefined" || !document.querySelector("#home-overview")) return;
+  if (typeof document === "undefined" || !document.querySelector("#home-categories")) return;
   var waits = [1500, 3500, 8000, 15000, 30000, 60000, 90000, 120000];
   var markers = "[data-pending], [data-menu-snapshot]";
   function pending() {
@@ -739,4 +776,32 @@
     if (waits.length && pending().length) setTimeout(retry, waits.shift());
   }
   if (pending().length) setTimeout(retry, waits.shift());
+})();
+
+// Keep both search forms in sync. Keep the form submission native, including IME input.
+(function () {
+  if (typeof document === "undefined") return;
+  const hero = document.querySelector("#bq"), quick = document.querySelector(".quick-search");
+  const primary = hero || document.querySelector("#sq");
+  if (!quick) return;
+  const compact = quick.querySelector("#hq");
+  if (primary) {
+    const mode = primary.form.elements.scope;
+    const sync = () => {
+      compact.value = primary.value;
+      quick.elements.scope.value = mode.value;
+    };
+    sync();
+    primary.addEventListener("input", sync);
+    mode.addEventListener("change", sync);
+    compact.addEventListener("input", () => { primary.value = compact.value; });
+    window.addEventListener("pageshow", sync);
+  }
+  document.addEventListener("keydown", e => {
+    if (e.key !== "/" || e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey ||
+        e.target.isContentEditable || e.target.closest("input, select, textarea, [role=textbox], dialog") ||
+        document.querySelector("dialog[open]")) return;
+    const field = primary || compact;
+    if (field.getClientRects().length) { e.preventDefault(); field.focus(); }
+  });
 })();

@@ -35,7 +35,7 @@ func (ft feature) unless(pattern string) feature {
 var BuiltinParents = map[string]string{
 	"movie": "video", "tv": "video", "anime": "video", "variety": "video", "documentary": "video", "shortdrama": "video",
 	"windows": "software", "macos": "software", "android": "software", "ios": "software", "sourcecode": "software",
-	"exam": "course", "programming": "course", "language": "course", "k12": "course", "skill": "course",
+	"exam": "course", "programming": "course", "language": "course", "k12": "course", "skill": "course", "hobby": "course",
 	"novel": "book", "audiobook": "book", "lossless": "music",
 	"pcgame": "game", "consolegame": "game", "mobilegame": "game",
 	"wallpaper": "material", "template": "material", "font": "material",
@@ -44,12 +44,37 @@ var BuiltinParents = map[string]string{
 }
 
 // FeaturesVersion changes whenever features change, so stored classifications are redone.
-const FeaturesVersion = "features-v21"
+const FeaturesVersion = "features-v28"
 
 // A title can describe the packaged work directly. These signals should not
 // fire on a footer or a recommendation list copied into the description.
 var distributionImage = regexp.MustCompile(`(?i)^(?:gnu[ /-])?(?:linux[ ._-]?mint|ubuntu|kubuntu|xubuntu|debian|almalinux|rocky[ -]linux|arch[ -]?linux|fedora|opensuse|kali[ -]linux|manjaro)\b.{0,95}\b(?:iso|livecd|netinst|installation image|installer image|disk image)\b`)
+
+// Course subjects need evidence of teaching. A song, photo or finished
+// craft alone is not a lesson, and vocational qualifications take priority.
+const hobbyTopic = `(?:插花|花[艺藝]|[园園][艺藝]|陶[艺藝]|陶瓷手作|烘焙|[编編][织織]|钩针|手工皂|折[纸紙]|手[绘繪]|素描|水彩|油[画畫]|[书書]法|[钢鋼]琴|吉他|尤克里里|古筝|围棋|[钓釣][鱼魚]|生け花|華道|꽃꽂이|뜨개질|จัดดอกไม้|\b(?:ikebana|floral design|flower arranging|knitting|crochet|watercolou?r|pottery|poterie|ceramica|cerámica|arranjos florais|jardinage|gardening|guitar|piano|blumenbinden)\b|вязания|рисования)`
+const lesson = `(?:[课課]程|[课課]堂|教学|教學|入[门門]|教[程學]|零基[础礎]|[兴興]趣班|自[学學]|初[级級]班|[训訓][练練][营營]|[讲講]座|教室|강좌|강의|คอร์ส|\b(?:tutorials?|workshop|lessons?|classes|course|masterclass|curso|cours|corso|kurs)\b|курс)`
+
 var titleFeatures = []feature{
+	f("hobby", 2.4, "烹饪教学", `(?:[0-9]+多?道菜|家常菜|烹[饪飪]|[厨廚][艺藝]).{0,24}`+lesson+`|`+lesson+`.{0,24}(?:家常菜|烹[饪飪]|[厨廚][艺藝])`).unless(`职业|資格|考证|厨师证|电子书`),
+	f("course", 1.5, "系列讲授", `(?:方法[论論]|[课課]程|教学|教程).{0,14}\d+[讲講]|(?:[实實]操|[实實][战戰]|核心力量|剪辑).{0,18}(?:[课課]程|训练课)`).unless(`课件模板|电子书|\.epub`),
+	f("programming", 1.9, "开发课程", `(?:ios|android|java|python|前端|后端).{0,12}(?:开发|開發|编程|編程).{0,12}(?:[课課]程|训练营|实战班)`),
+	f("language", 1.7, "外语单元练习", `\bunit +\d+.{0,48}(?:speak out|listening practice|complete the conversation)\b`),
+	f("music", 2.1, "歌曲榜单", `(?:歌曲|金曲|歌[单單]|[单單]曲).{0,16}(?:top\s*\d+|[0-9]+首|mp3|flac)`).unless(`转换|播放器|软件|app\b|教程|教学|游戏|下载器`),
+	f("hobby", 2.6, "兴趣爱好课程", hobbyTopic+`.{0,26}`+lesson+`|`+lesson+`.{0,26}`+hobbyTopic+`|\b(?:malkurs|töpferkurs|strickkurs)\b|(?:插花|花艺|书法|吉他|钢琴|水彩)(?:速成|基础|启蒙|体验|小)?课`).unless(`职业|職業|资格证|考证|商[业業]|[级級]考[试試]|[年学]级|[课課]本|\.epub|\.pdf`),
+	f("skill", 1.65, "职业实训与商业教学", `职业培训|職業訓練|职业技能|职业教育|(?:跨境|游戏|直播|抖音)?电商(?:[实實]操|入门|培训|实战|运营课)|(?:[实實]操案例|[变變][现現]玩法).{0,32}(?:引流|盈利模式)|(?:投放|爆款|流量|运营|[变變][现現]|带货|电商|投资|商[业業]插[画畫]).{0,40}(?:技巧详解|[一二三四五六七八九十0-9]+步法|提升课|底层逻辑|逻辑彻底搞懂|必学|实操|训练营|教学)|(?:玩法|教程).{0,32}(?:变现方法|变现方式|变现技巧)|\b(?:vocational training|apprenticeship course)\b`).unless(`\.pdf|\.epub|电子书|纪录片`),
+	f("course", 1.45, "课程与系列教学", `(?:创意|系列|基础|在线|视频|精品|自学|进阶|入门|付费|公开|實戰|系统|线上)[课課]程|[0-9]+(?:节课|课时|堂课)|(?:视频|实战|系列|进阶|提升|训练|公开)课(?:$|[ ）】》])`).unless(`课程表|课程设计报告|课件模板|电子书|\.epub`),
+	f("music", 2.0, "音乐发行与曲目", `(?:新[专專][辑輯]|[专專][辑輯].{0,26}(?:mp3|flac|无损)|(?:流行|经典|金曲|华语|粤语|怀旧|车载|热门|老歌).{0,16}(?:金曲|歌[单單]|[0-9]+首)|acg音[乐樂]|シングルコレクション|ベストアルバム|정규 앨범|(?:멜론|melon|top ?[0-9]+).{0,55}(?:320|192|256) ?kbps|\b(?:vinyl album|studio album|album deluxe|greatest hits|discography|lost album|best of jazz|album collection|singles collection|álbum musical|музыкальный альбом|cd rip)\b)`).unless(`软件|播放器|app\b|下载器|教程|课程|纪录片|\.mkv|audiobook|photo album|game rip`),
+	f("book", 1.65, "多格式电子书", `(?:pdf|epub|mobi)\s*[+/、]\s*(?:全格式|epub|mobi|azw3)|[电電]子[书書].{0,22}(?:全格式|多格式)`).unless(`阅读器|转换器|转码|模板`),
+	f("font", 2.2, "设计字体包", `(?:ps|photoshop|商用|[设設][计計]|[专專]用|中英[文語]|免[费費])字体|字体(?:合集|大全|包|素材)`).unless(`教程|课程|管理器|字体设计课`),
+	f("template", 2.1, "创作预设", `(?:blender|几何节点|lightroom|达芬奇|photoshop).{0,35}(?:[预預][设設]|presets?)`).unless(`教程|课程|教学`),
+	f("software", 3.0, "应用发布与版本", `(?:v?\d+(?:\.\d+){1,4}.{0,60}(?:软件区|[听聽]歌app|[阅閱][读讀]神器|纯净版|去广告版)|(?:chrome|firefox).{0,64}(?:cookie|浏览器扩展|插件).{0,24}\d+\.\d+)`).unless(`教程|课程|教学|源码`),
+	f("consolegame", 1.4, "主机发行格式", `(?:\[(?:nsz|xci|nsp)\]|\.(?:nsz|xci|nsp))(?:\.torrent)?$`),
+	f("comic", 1.5, "漫画卷集", `全[0-9]{1,3}巻(?:\.rar|\.zip|\.cb[rz])$|\bdoujin\b.{0,64}\[cgm\]`).unless(`小説|文学|ライトノベル`),
+	f("movie", .75, "高清蓝光发行", `\b(?:720|1080|2160)p[ .-]+(?:uhd[ .-]+)?blu[ -]?ray\b`).unless(`\b(?:s\d{1,3}(?:e\d+)?|e\d+|season|episode|anime|documentary|concert|live|ova|series|complete series|ost)\b|电视剧|影集|[剧劇]集|綜藝|综艺|第.{1,5}[季集話话]|[动動][画畫漫]|[纪紀記]錄片|纪录片|演唱会|原声|教程|课程|字幕|\.(?:srt|ass|flac|mp3)$`),
+	f("pcgame", 1.1, "电脑游戏", `[电電][脑腦][游遊][戏戲]`).unless(`教程|开发|開發|源码|課程|课程|引擎|攻略|配乐|原声|电影|直播|手柄|键盘|滑鼠|鼠标`),
+	f("software", 1.5, "影视播放应用", `(?:影视|影視|追剧|追劇|美剧|电视剧)(?:app|软件|軟體|播放器)`).unless(`开发|開發|教程|源码|課程|课程`),
+	f("programming", 1.2, "软件开发教程", `(?:软件|軟體|游戏|遊戲)(?:开发|開發)(?:课|課|教程|教學|教学)`),
 	f("techbook", 2.2, "技术书与版本指南", `\b(?:linux|ubuntu|debian|python|java|javascript|mysql|postgresql|blender|docker|kubernetes|windows|macos|android)\b.{0,54}\b(?:handbook|cookbook|pocket guide|for dummies)\b|\b(?:handbook|cookbook|beginner['’]s guide|practical guide) (?:to|for|of) (?:linux|ubuntu|debian|python|java|javascript|mysql|postgresql|blender|docker|kubernetes)\b`).unless(`\.(?:exe|apk|msi|dmg|iso|mkv|mp4)\b`),
 	f("document", 2.4, "技术手册", `\b(?:reference manual|user['’]s manual|user manual|api documentation|developer['’]s guide|installation manual|technical manual|manual de usuario|manuel de référence|benutzerhandbuch|manuale utente)\b|参考手册|参考手冊|使用手册|用户手册|使用手冊|リファレンスマニュアル|사용 설명서|руководство пользователя`).unless(`\.(?:exe|apk|msi|dmg|iso|mkv|mp4)\b`),
 	f("music", 2.1, "原声专辑", `\b(?:original (?:motion picture |game )?soundtrack|soundtrack album|the album(?:$|[ .·-])|soundtrack|banda sonora original)\b|原[声聲](?:带|帶|专辑|專輯)|サウンドトラック`).unless(`\b(?:repack|gameplay|walkthrough|installer|patch|dlc)\b|\.mkv|\.mp4|含原声|附赠原声`),
@@ -70,7 +95,7 @@ var titleFeatures = []feature{
 
 	f("k12", 1.45, "基础教育课程", `(?:小学|初中|高中|初[一二三]|高[一二三]|[一二三四五六七八九]年级).{0,12}(?:语文|数学|英语|物理|化学|生物|地理|历史|教辅|同步|课程)|(?:elementary|primary|middle|high) school (?:math|science|english|course)`).unless(`电影|电视剧|小说|漫画|青春剧`),
 	f("course", 1.45, "高等教育课程", `(?:大学|本科|研究生|硕士|博士|考研).{0,16}(?:公开课|专业课|课程|教程|高等数学|线性代数|微积分|讲座|视频课)|(?:undergraduate|graduate|doctoral|university) (?:course|lecture|seminar)|大学講義|대학 강의`),
-	f("skill", 1.2, "职业与兴趣课程", `(?:烘焙|烹饪|急救|园艺|摄影|绘画|编曲|会计|电工|焊工|木工|瑜伽|健身|室内设计|电商运营).{0,8}(?:教程|实操课|培训|训练营|课程|入门课)|(?:cooking|woodworking|photography|accounting|gardening) (?:course|lessons|masterclass)`),
+	f("skill", 1.2, "职业与技能课程", `(?:烘焙|烹饪|急救|园艺|摄影|绘画|编曲|会计|电工|焊工|木工|瑜伽|健身|室内设计|电商运营).{0,8}(?:教程|实操课|培训|训练营|课程|入门课)|(?:cooking|woodworking|photography|accounting|gardening) (?:course|lessons|masterclass)`),
 	f("book", 1.1, "文学选集", `(?:古典名著|四大名著|名家文集|文学散文|诗词选集|散文集|诗歌集)`).unless(`有声|听书|讲解|课程|电视剧|电影`),
 	f("dataset", 1.4, "维基多流索引", `^[a-z -]{2,24}(?:wiki[a-z]*|wiktionary)-(?:latest|[0-9]{8})-pages-articles-multistream-index[0-9]*\.txt(?:-p[0-9]+p[0-9]+)?\.bz2$`),
 	f("dataset", 1.3, "离线百科与语料库", `(?:wikipedia|wiktionary|wikibooks|wikisource|wikiquote|wikiversity|wikivoyage)_[a-z]{2}_.+\.zim\b|[a-z]{2}(?:wiki(?:books|source|quote|voyage|versity)?|wiktionary)-latest-(?:pages-|all-titles)|^(?:Tatoeba|CC-100|Multilingual LibriSpeech) ·`),
@@ -154,7 +179,7 @@ var features = []feature{
 	f("android", 0.7, "安卓", `\.apk\b|安卓|android|手机版|\btv版|盒子版|xposed|magisk`),
 	f("windows", 0.6, "Windows", `windows|\bwin(7|8|10|11|xp)\b|\bwinpe\b|\.exe\b|\.msi\b|\bx64\b`).unless(`\b(xfce|kde|gnome|lxqt|cinnamon|mate|ubuntu|debian|linux|freenas|freebsd)\b`),
 	f("windows", 0.6, "电脑软件", `绿色(免费|精简)?版|免安装|单机版|电脑(端|版)|\bpc\s*端|\bvst3?\b|效果器插件|音频插件|全家桶|\boffice\b|adobe|autodesk|\bcad\b`).unless(`安卓|android|手机|\bapp\b|mac|苹果|教程|课程|技巧|入门`),
-	f("android", 0.45, "手机应用", `\bapp\b|手机|免root|会员版|解锁版|去广告版`).unless(`电脑|windows|\bwin\d|\bpc\b|mac|iphone|ios`),
+	f("android", 0.45, "手机应用", `手机|免root`).unless(`电脑|windows|\bwin\d|\bpc\b|mac|iphone|ios`),
 	f("software", 0.7, "操作系统", `ubuntu|debian|fedora|centos|rocky\s*linux|almalinux|arch\s*linux|manjaro|linux\s*mint|opensuse|kali|deepin|统信|麒麟系统|kylin|alpine\s*linux|gentoo|slackware|freebsd|openbsd|netbsd|\bkaos\b|endeavouros|pop!?[ _]?os|zorin|tails\s*os|qubes|proxmox|truenas|openwrt|ikuai|爱快|黑群晖|chromeos|fydeos|\blinux\b|发行版|netinst|[a-z]+os\s+(pup|\d)|系统镜像|纯净版系统|\bpe\s*系统|winpe`).unless(`课程|教程|视频|书|\.pdf|epub|入门|实战`),
 	f("macos", 0.7, "Mac", `\bmac(os)?\b|\.dmg\b|苹果电脑|apple\s*silicon|m[1-4]\s*芯片`),
 	f("ios", 0.7, "iOS", `\bios\b|iphone|ipad|\.ipa\b|巨魔(安装|签名|商店|版)|trollstore`),
@@ -207,8 +232,9 @@ var features = []feature{
 }
 
 var (
-	filmCredits = regexp.MustCompile(`(?i)(?:导演|導演|director|directed by)\s*[:：].{0,250}(?:主演|編劇|编剧|starring|cast)\s*[:：]`)
-	stockMusic  = regexp.MustCompile(`(?i)\broyalty[ -]free\b.{0,90}\b(?:chill(?:out)?|jazz|beats?|lounge|lo-?fi|melody|groove|ambient|piano|edm|soundtrack|pop|hip[ -]?hop|instrumental|guitar|vibes?|synthwave|acoustic|orchestral|funk|rock)\b`)
+	gameReleaseName = regexp.MustCompile(`(?i)^《[^》]+》\s*v\d+(?:\.\d+)*`)
+	filmCredits     = regexp.MustCompile(`(?i)(?:导演|導演|director|directed by)\s*[:：].{0,250}(?:主演|編劇|编剧|starring|cast)\s*[:：]`)
+	stockMusic      = regexp.MustCompile(`(?i)\broyalty[ -]free\b.{0,90}\b(?:chill(?:out)?|jazz|beats?|lounge|lo-?fi|melody|groove|ambient|piano|edm|soundtrack|pop|hip[ -]?hop|instrumental|guitar|vibes?|synthwave|acoustic|orchestral|funk|rock)\b`)
 )
 
 // featureScores adds the structural features of in to scores (raw title, full weight;
@@ -223,6 +249,15 @@ func featureScores(in Input, scores map[string]float64) []Evidence {
 		desc = string([]rune(desc)[:1500])
 	}
 	var ev []Evidence
+	gameRelease := gameReleaseName.MatchString(title) && strings.HasPrefix(strings.TrimSpace(desc), "游戏介绍")
+	if gameRelease {
+		scores["game"] += 2.1
+		ev = append(ev, Evidence{"game", "feature", "游戏介绍与发行版本", 2.1})
+		if strings.Contains(desc, "支持键盘") && strings.Contains(desc, "鼠标") && !strings.Contains(title, "修改器") {
+			scores["pcgame"] += 1.2
+			ev = append(ev, Evidence{"pcgame", "feature", "键鼠支持", 1.2})
+		}
+	}
 	if distributionImage.MatchString(title) {
 		scores["software"] += 1.65
 		ev = append(ev, Evidence{"software", "feature", "Linux 发行版镜像", 1.65})
@@ -234,6 +269,10 @@ func featureScores(in Input, scores map[string]float64) []Evidence {
 		}
 		scores[cat] += 1.1
 		ev = append(ev, Evidence{cat, "feature", "导演与演职员", 1.1})
+	}
+	if strings.Contains(desc, "软件包名") && strings.Contains(desc, "软件版本") && strings.Contains(desc, "软件大小") {
+		scores["software"] += 3
+		ev = append(ev, Evidence{"software", "feature", "应用包名与版本信息", 3})
 	}
 	if stockMusic.MatchString(desc) {
 		scores["music"] += 1.45
@@ -252,6 +291,10 @@ func featureScores(in Input, scores map[string]float64) []Evidence {
 		}
 		if ft.re.MatchString(title) {
 			w = ft.weight
+		} else if gameRelease && ft.cat == "game-tools" {
+			// Bundled tools are often listed after the game description.
+			// A standalone tool should be identified by its own title.
+			continue
 		} else if desc != "" && ft.re.MatchString(desc) {
 			w = ft.weight / 2
 		}

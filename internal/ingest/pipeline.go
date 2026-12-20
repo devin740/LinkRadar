@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -583,6 +584,11 @@ func mergeMeta(cur, in Meta, authoritative bool) Meta {
 		useFiles(&cur, in)
 	} else if authoritative && verified(cur) {
 		useFiles(&in, cur)
+	}
+	// A refreshed OPDS record supersedes its earlier language list only.
+	opds := func(e LanguageEvidence) bool { return e.Source == "opds_language" }
+	if slices.ContainsFunc(in.Languages, opds) {
+		cur.Languages = slices.DeleteFunc(slices.Clone(cur.Languages), opds)
 	}
 	for _, e := range in.Languages {
 		cur.Languages = addLanguage(cur.Languages, e)

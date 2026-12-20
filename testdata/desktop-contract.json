@@ -1,0 +1,28 @@
+{
+  "query": "LR-Fixture",
+  "libraryBefore": ["A","B"],
+  "evidence": {"X":["B","C"],"Y":[]},
+  "sources": [
+    {"id":"X","state":"ok","lastSuccess":"2026-12-20T01:00:00Z"},
+    {"id":"Y","state":"timeout","retryAt":"2026-12-20T01:05:00Z"},
+    {"id":"Z","state":"rate_limited","retryAt":"2026-12-20T01:15:00Z"},
+    {"id":"W","state":"disabled","lastSuccess":null}
+  ],
+  "round": ["B","C"],
+  "mixed": ["A","B","C"],
+  "excludedLink": "1oldfixture",
+  "group": {"title":"Treasure Island (Robert Louis Stevenson, 1883)", "chapters":[1,2], "order":"asc"},
+  "events": [
+    {"type":"search.submit","scope":"online","task":"t1"},
+    {"type":"search.update","task":"t1","version":1,"status":"partial","ids":["B","C"]},
+    {"type":"search.update","task":"t1","version":0,"discard":true},
+    {"type":"search.submit","scope":"library","createJob":false},
+    {"type":"collector.offline","scope":"offline","network":false},
+    {"type":"collector.pause","manual":true,"disk":true},
+    {"type":"collector.restart","manual":true,"disk":false,"canCollect":false},
+    {"type":"collector.resume","manual":false,"disk":false,"canCollect":true},
+    {"type":"window.close","resident":true},{"type":"app.quit","resident":false}
+  ],
+  "cpuSamples": [],
+  "trend": [{"at":"2026-12-20T01:00:00Z","count":3}]
+}

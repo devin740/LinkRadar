@@ -1,0 +1,61 @@
+# language | intent (10 distinct items per topic, 2 versions per app) | query | relevant work or topic
+en|topic|astronomy|sky
+en|topic|botany|plant
+en|topic|cartography|map
+en|topic|photography|photo
+en|topic|jazz|jazz
+en|topic|robotics|robot
+en|topic|astronomy field guide|sky
+en|topic|photography field guide|photo
+en|topic|botany field guide|plant
+en|topic|jazz field guide|jazz
+en|single|Atlas 2.1 Linux|atlas21
+en|single|Atlas 1.8 Linux|atlas18
+en|single|Mercury astronomy|sky1
+en|single|Mercury jazz|jazz1
+en|single|Lotus botany|plant2
+en|single|Treasure Island Stevenson|island
+en|single|Journey to the West|journey
+en|single|Night on the Galactic Railroad|rail
+en|none|Atlas 9.8.7|-
+en|none|Ganymede lattice museum|-
+zh|topic|天文学|sky
+zh|topic|植物学|plant
+zh|topic|地图学|map
+zh|topic|摄影|photo
+zh|topic|爵士乐|jazz
+zh|topic|机器人|robot
+zh|topic|天文学 手册|sky
+zh|topic|摄影 手册|photo
+zh|topic|植物学 手册|plant
+zh|topic|爵士乐 手册|jazz
+zh|single|星图 2.1 Linux|atlas21
+zh|single|星图 1.8 Linux|atlas18
+zh|single|水星 天文学|sky1
+zh|single|水星 爵士乐|jazz1
+zh|single|莲花 植物学|plant2
+zh|single|金银岛 史蒂文森|island
+zh|single|西游记|journey
+zh|single|银河铁道之夜|rail
+zh|none|星图 9.8.7|-
+zh|none|木卫三复调博物馆|-
+ja|topic|天文学|sky
+ja|topic|植物学|plant
+ja|topic|地図学|map
+ja|topic|写真|photo
+ja|topic|ジャズ|jazz
+ja|topic|ロボット|robot
+ja|topic|天文学 ガイド|sky
+ja|topic|写真 ガイド|photo
+ja|topic|植物学 ガイド|plant
+ja|topic|ジャズ ガイド|jazz
+ja|single|星図 2.1 Linux|atlas21
+ja|single|星図 1.8 Linux|atlas18
+ja|single|水星 天文学|sky1
+ja|single|水星 ジャズ|jazz1
+ja|single|蓮 植物学|plant2
+ja|single|宝島 スティーヴンソン|island
+ja|single|西遊記|journey
+ja|single|銀河鉄道の夜|rail
+ja|none|星図 9.8.7|-
+ja|none|ガニメデ螺旋博物館|-

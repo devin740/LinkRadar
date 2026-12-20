@@ -61,7 +61,7 @@ func TestOPDSOnlyPublisherDeclaredDistributions(t *testing.T) {
 		t.Fatal("truncated XML accepted")
 	}
 	r := read(entry + entry)
-	if len(r.Candidates) != 1 || len(a.docs) != 1 || len(r.Candidates[0].Meta.Languages) != 2 {
+	if len(r.Candidates) != 1 || len(a.docs) != 1 || len(r.Candidates[0].Meta.Languages) != 1 || r.Candidates[0].Meta.Languages[0].Aspect != "catalog" {
 		t.Fatal(r)
 	}
 	ctx := t.Context()
@@ -76,7 +76,7 @@ func TestOPDSOnlyPublisherDeclaredDistributions(t *testing.T) {
 	var n int
 	err := db.QueryRow(ctx, `SELECT count(*) FROM resources r JOIN resource_languages l ON r.id=l.resource_id
 	JOIN resource_links m ON m.resource_id=r.id WHERE r.status='published' AND r.search_tsv @@ 'orbital'::tsquery
-	AND l.codes=ARRAY['en','ja'] AND m.provider='direct' AND m.status='active'`).Scan(&n)
+	AND cardinality(l.codes)=0 AND r.meta->'languages' @> '[{"aspect":"catalog","language":"mul","source":"opds_language"}]' AND m.provider='direct' AND m.status='active'`).Scan(&n)
 	if err != nil || n != 1 {
 		t.Fatal(n, err)
 	}

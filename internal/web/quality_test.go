@@ -45,9 +45,22 @@ func TestSyntheticQuality(t *testing.T) {
 	}
 	correct, unknown, hits, duplicates, falseMerge, missed := 0, 0, 0, 0, 0, 0
 	confusion := map[string]int{}
+	var high, exact, compatible int
 	for i, row := range read("labels") {
 		add(row[1], i, fmt.Sprint(i))
-		cat := pipe.Engine().Classify(classify.Input{Title: row[1]}).Category
+		result := pipe.Engine().Classify(classify.Input{Title: row[1]})
+		cat := result.Category
+		// Keep the original exact-label metric. Report separately where
+		// a coarse expectation was refined to an allowed subcategory.
+		if result.Confidence >= 0.9 && cat != "uncategorized" {
+			high++
+			if cat == row[0] {
+				exact++
+			}
+			if cat == row[0] || pipe.Engine().Parent(cat) == row[0] {
+				compatible++
+			}
+		}
 		if cat == row[0] {
 			correct++
 		} else {
@@ -94,6 +107,7 @@ func TestSyntheticQuality(t *testing.T) {
 			missed++
 		}
 	}
+	t.Logf("score >=0.90 exact=%d/%d same or more specific=%d/%d", exact, high, compatible, high)
 	t.Logf("correct %d/60 unknown %d confusion %v hit %d/30 ranks %v duplicate IDs %d false merge %d missed %d", correct, unknown, confusion, hits, ranks, duplicates, falseMerge, missed)
 	if falseMerge+missed+duplicates != 0 || hits == 0 {
 		t.Fail()
@@ -146,6 +160,65 @@ func TestScale(t *testing.T) {
 			cold := ms[0]
 			sort.Slice(ms, func(i, j int) bool { return ms[i] < ms[j] })
 			t.Log(n, f.Query, f.Sort, f.Page, f.Provider, "first/p50/p95 us", cold, ms[4], ms[9])
+		}
+	}
+}
+
+// A separate, leaf-labelled audit. Keep the legacy coarse labels and their
+// exact score intact. Guard coverage so abstention cannot inflate precision.
+func TestLeafAudit(t *testing.T) {
+	pipe := ingest.New(testdb.New(t), ingest.Options{})
+	if err := pipe.ReloadRules(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile("testdata/leaf-audit.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := strings.Split(strings.TrimSpace(string(data)), "\n")
+	high, match, correct, unknown := 0, 0, 0, 0
+	for _, row := range rows {
+		want, title, ok := strings.Cut(row, "\t")
+		if !ok || title == "" {
+			t.Fatal("malformed label")
+		}
+		r := pipe.Engine().Classify(classify.Input{Title: title})
+		if r.Category == "uncategorized" {
+			unknown++
+		}
+		if r.Category == want {
+			correct++
+		} else {
+			t.Logf("%q expected %s got %s (%.2f)", title, want, r.Category, r.Confidence)
+		}
+		if r.Confidence >= .9 && r.Category != "uncategorized" {
+			high++
+			if r.Category == want {
+				match++
+			}
+		}
+	}
+	t.Logf("leaf exact=%d/%d high-confidence exact=%d/%d unknown=%d", correct, len(rows), match, high, unknown)
+	if len(rows) != 60 || high < 45 || 10*match < 9*high || correct < 54 {
+		t.Fail()
+	}
+}
+
+func TestCatalogHints(t *testing.T) {
+	pipe := ingest.New(testdb.New(t), ingest.Options{})
+	if err := pipe.ReloadRules(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for hint, want := range map[string]string{
+		"Paper": "paper", "Repository > 论文": "paper",
+		"Live Action - Raw": "video", "Live Action - English-translated": "video",
+		"Anime - Raw": "anime", "Anime - English-translated": "anime",
+		"Literature - Raw": "book", "Literature - English-translated": "book",
+		"Audio - Lossless": "lossless", "Audio - Lossy": "music",
+		"Paper Craft": "uncategorized",
+	} {
+		if r := pipe.Engine().Classify(classify.Input{Title: "Amber Tide", SourceHints: []string{hint}}); r.Category != want {
+			t.Errorf("hint %q: want %s got %s (%v)", hint, want, r.Category, r.Scores)
 		}
 	}
 }

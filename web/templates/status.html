@@ -103,7 +103,7 @@
 <div class="grid-3 section lr-class-grid">
   <section class="panel"><div class="panel-head"><h2>{{t "内容分类"}}</h2></div><div class="panel-body">{{hbars .Categories 100 "/c/"}}</div></section>
   <section class="panel"><div class="panel-head"><h2>{{t "链接平台"}}</h2></div><div class="panel-body">{{hbars .Providers 100 "/search?provider="}}</div></section>
-  <section class="panel"><div class="panel-head"><h2>{{t "网盘链接检查"}}</h2><span class="sub">{{t "不含磁力"}}</span></div><div class="panel-body">{{hbars .CheckStates 8 ""}}
+  <section class="panel"><div class="panel-head"><h2>{{t "链接检查"}}</h2><span class="sub">{{t "不含磁力"}}</span></div><div class="panel-body">{{hbars .CheckStates 8 ""}}
     <p class="small faint" style="margin-top:10px">{{tf "近 7 天检查 %d 次，判定有效 %d 次。" .Checks7d .ChecksValid7d}} {{t "403、限流和验证码不会被判为失效。"}}</p></div></section>
 </div>
 {{template "sysdetail" .Detail}}

@@ -116,6 +116,6 @@ func Sources(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 		WHERE id='github' AND last_run_at IS NULL AND NOT (config ? 'admin_set')`); err != nil {
 		return n, err
 	}
-	_, err := pool.Exec(ctx, `INSERT INTO settings (key, value) VALUES ('site', '{"name":"LinkRadar","tagline":"全网资源雷达，一搜即达","logo":""}') ON CONFLICT DO NOTHING`)
+	_, err := pool.Exec(ctx, `INSERT INTO settings (key, value) VALUES ('site', '{"name":"LinkRadar","tagline":"资源雷达，一搜即达","logo":""}') ON CONFLICT DO NOTHING`)
 	return n, err
 }

@@ -119,3 +119,36 @@ func TestPayloadOverridesUnrelatedPlatformCopy(t *testing.T) {
 		}
 	}
 }
+
+func TestCatalogAndLanguageBoundaries(t *testing.T) {
+	e := NewEngine(nil)
+	yes := []string{"ＳＳＩＳ－１２３", "[SSNI_0123].1080p.mkv", "IPZZ123", "FC2-PPV-1234567", "fc2ppv123456.mp4", "MIＤV-123-C.torrent", "sone–123", "ABP-123", "STARS-456", "IPX-345.4k.mkv", "film per adulti", "films pour adultes", "película para adultos", "filmes para adultos", "фильмы для взрослых", "성인 영화", "หนังผู้ใหญ่"}
+	no := []string{"1234567", "ISO-9001", "IPX-67", "ISO-123", "ABC-123", "SSIS 2022", "SSIS-123.pdf", "SSIS-123 setup.exe", "SQL Server SSIS 123 tutorial", "Adult education", "成人教育", "educación para adultos", "https://example.org/ipx-123", "SSIS-123.md", "IPX-1234", "FC2-123456", "RFC-123", "S01E03", "星空 1080p", "影片 2024", "SSD-256", "sensor MIDV-123"}
+	for want, names := range map[bool][]string{true: yes, false: no} {
+		for _, name := range names {
+			r := e.Classify(Input{Title: name})
+			if r.Adult != want || e.ReferenceAdult(name, "") != want {
+				t.Errorf("age %q: %#v", name, r)
+			}
+		}
+	}
+	if !e.Classify(Input{Title: "Folder", Files: []File{{Path: "folder/IPZZ-123.mp4", Size: 10000000}}}).Adult || NewSiteEngine(nil, nil).Classify(Input{Title: "IPZZ-123"}).Adult {
+		t.Fatal("resource filename and site boundaries")
+	}
+	t.Logf("explicit=%d controls=%d", len(yes), len(no))
+}
+
+func TestAdditionalLanguages(t *testing.T) {
+	e := NewEngine(nil)
+	cases := map[string]string{
+		"取扱説明書": "document", "คู่มือการใช้งาน": "document", "使用手冊": "document", "사용자 설명서": "document", "Benutzerhandbuch": "document", "MANUAL DO USUÁRIO": "document", "Руководство пользователя": "document", "manuel utilisateur": "document", "manuale utente": "document", "manual de usuario": "document", "دليل المستخدم": "document", "panduan pengguna": "document",
+		"บทความวิจัย": "paper", "學術論文": "paper", "学术论文": "paper", "学術論文": "paper", "학술 논문": "paper", "Artículo científico": "paper", "научная статья": "paper", "bài báo khoa học": "paper", "Article scientifique": "paper", "Artigo científico": "paper",
+		"線上課程": "course", "原始碼": "sourcecode", "ซอร์สโค้ด": "sourcecode", "資料集下載": "dataset", "เกมพีซี": "pcgame", "專輯下載": "music", "kostenlose Software": "software", "audiolibro italiano": "audiobook",
+	}
+	for title, want := range cases {
+		if r := e.Classify(Input{Title: title}); r.Category != want {
+			t.Errorf("%s => %s want %s %v", title, r.Category, want, r.Scores)
+		}
+	}
+	t.Logf("labelled=%d", len(cases))
+}

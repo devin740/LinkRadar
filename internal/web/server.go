@@ -64,6 +64,11 @@ type siteSettings struct {
 var _ embed.FS
 
 func New(pool *pgxpool.Pool, cfg *config.Config) (*Server, error) {
+	if cfg.DemoMode {
+		if err := db.CheckMode(context.Background(), pool, true); err != nil {
+			return nil, err
+		}
+	}
 	s := &Server{icons: newIconStore(pool), Pool: pool, Cfg: cfg, Pipeline: ingest.New(pool, ingest.Options{AutoPublish: cfg.AutoPublish, HideAdult: cfg.HideAdult}),
 		Settings: settings.NewStore(pool, cfg), Metrics: metrics.New(pool)}
 	if err := s.Pipeline.ReloadRules(context.Background()); err != nil {
@@ -76,6 +81,14 @@ func New(pool *pgxpool.Pool, cfg *config.Config) (*Server, error) {
 }
 
 var funcs = template.FuncMap{
+	"previewText": func(key string) string {
+		variants := make(map[string]string, len(i18n.Langs))
+		for _, l := range i18n.Langs {
+			variants[l.Code] = i18n.T(l.Code, key)
+		}
+		b, _ := json.Marshal(variants)
+		return string(b)
+	},
 	"intent": func() string { return randomHex(16) },
 	"number": number, "shortNum": shortNum,
 	"perOptions":    perOptions,
@@ -312,6 +325,10 @@ func agoIn(lang string, t any) string {
 // st returns runtime settings and keeps the import pipeline's publication options in sync.
 func (s *Server) st(ctx context.Context) settings.Settings {
 	v := s.Settings.Get(ctx)
+	if s.Cfg.DemoMode {
+		v.PublicStatus = false
+		v.OnlineSearchEnabled = false
+	}
 	s.Pipeline.SetOptions(ingest.Options{AutoPublish: v.AutoPublish, HideAdult: v.HideAdult})
 	return v
 }
@@ -426,6 +443,15 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, tit
 	}
 	if !strings.HasPrefix(r.URL.Path, "/admin") {
 		p.Menu = s.menu(r.Context())
+		if p.Demo {
+			var menus []MenuItem
+			for _, item := range p.Menu {
+				if strings.HasPrefix(item.Href, "/c/") {
+					menus = append(menus, item)
+				}
+			}
+			p.Menu = menus
+		}
 	}
 	p.Repo = RepoURL
 	p.Version = version.Version
@@ -477,7 +503,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, tit
 	case path == "/status":
 		p.Nav = "status"
 	}
-	if p.Admin == nil || !strings.HasPrefix(r.URL.Path, "/admin") {
+	if p.Site.PublicStatus && (p.Admin == nil || !strings.HasPrefix(r.URL.Path, "/admin")) {
 		p.Status = s.statusStrip(r.Context())
 	}
 	p.Flash = r.URL.Query().Get("flash")
@@ -549,7 +575,9 @@ func (s *Server) Handler() http.Handler {
 		s.render(w, r, "error", "页面不存在", map[string]string{"Message": "页面不存在"})
 	})
 	s.restoreDashboard(context.Background())
-	go s.warm()
+	if !s.Cfg.DemoMode {
+		go s.warm()
+	}
 	return s.middleware(gzipText(mux))
 }
 
@@ -583,9 +611,31 @@ var assetVersions = func() map[string]string {
 // asset is the cache-busting URL of a static file.
 func asset(name string) string { return "/static/" + name + "?v=" + assetVersions[name] }
 
+func demoRoute(r *http.Request) bool {
+	p := r.URL.Path
+	if r.Method == "POST" {
+		return p == "/search" || p == "/preferences"
+	}
+	if r.Method != "GET" && r.Method != "HEAD" {
+		return false
+	}
+	switch p {
+	case "/", "/search", "/lang", "/healthz", "/readyz":
+		return true
+	}
+	return strings.HasPrefix(p, "/static/") || strings.HasPrefix(p, "/c/") || strings.HasPrefix(p, "/r/")
+}
+
 func (s *Server) middleware(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hd := w.Header()
+		if !strings.HasPrefix(r.URL.Path, "/static/") || s.Cfg.DemoMode {
+			hd.Set("Cache-Control", "private, no-store")
+		}
+		if s.Cfg.DemoMode && !demoRoute(r) {
+			http.NotFound(w, r)
+			return
+		}
 		if r.Method == http.MethodGet && (r.URL.Path == "/" || r.URL.Path == "/admin" || r.URL.Path == "/admin/login") && s.needsSetup(r) {
 			hd.Set("Cache-Control", "no-store")
 			http.Redirect(w, r, "/setup", http.StatusSeeOther)
@@ -613,7 +663,7 @@ func (s *Server) middleware(h http.Handler) http.Handler {
 				}
 			}
 		}
-		if r.URL.Path == "/search" || strings.HasPrefix(r.URL.Path, "/api/search/") {
+		if r.URL.Path == "/mcp" || strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/search" {
 			hd.Set("Cache-Control", "private, no-store")
 		}
 		if (!strings.HasPrefix(r.URL.Path, "/static/") && strings.Contains(r.Header.Get("Accept"), "text/html")) || r.URL.Path == "/search" || r.URL.Path == "/api/search/online" {

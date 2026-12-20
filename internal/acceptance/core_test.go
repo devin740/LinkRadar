@@ -839,9 +839,11 @@ func TestMergedFormAndIdlePoll(t *testing.T) {
 	}
 	w := f.send("POST", "/search", "q="+term+"&scope=online&request_id=merged-fixture", "a", false)
 	target := w.Header().Get("Location")
-	if w.Code != 303 || !strings.Contains(target, "mix=1") {
+	if w.Code != 303 || !strings.Contains(target, "scope=online") || strings.Contains(target, "mix=") {
 		t.Fatal(w.Code, target)
 	}
+	// Old mix bookmarks still display the union, including while queued.
+	target = strings.Replace(target, "scope=online", "mix=1", 1)
 	body := f.send("GET", target, "", "a", false).Body.String()
 	if strings.Contains(body, "index-hits") || strings.Count(body, `class="rc-title"`) != 2 || strings.Index(body, `class="facets"`) > strings.Index(body, `class="rc-title"`) {
 		t.Fatal("expected two local cards below facets")

@@ -125,7 +125,7 @@ func newEngine(rules []Rule, parents map[string]string, site bool) *Engine {
 	}
 	fmt.Fprintf(h, "engine|site=%t|library=%.2f|tags-v3|%s\n", site, LibraryWeight, featureVersion)
 	if site {
-		fmt.Fprintln(h, "site-topics-v3")
+		fmt.Fprintln(h, "site-topics-v6")
 	}
 	keys := make([]string, 0, len(parents))
 	for k := range parents {
@@ -256,7 +256,7 @@ func (r *Rule) matches(text string) bool {
 func (e *Engine) ReferenceAdult(title, byline string) bool {
 	in := Input{Title: title, Description: byline}
 	name := textsearch.Normalize(title)
-	if adultMedia.MatchString(strings.ReplaceAll(name, "_", " ")) {
+	if explicitMedia(name) || (!e.site && catalogCode(name)) {
 		return true
 	}
 	if e.ageParent || ext(strings.TrimSuffix(strings.TrimSpace(name), ".torrent")) != "" {
@@ -301,9 +301,12 @@ func (e *Engine) Classify(in Input) Result {
 		}
 	}
 	education := educationContext.MatchString(title) || educationExam.MatchString(title)
-	ageLabel := adultMedia.MatchString(strings.ReplaceAll(title, "_", " "))
+	ageLabel := explicitMedia(title)
+	catalog := !e.site && catalogCode(title)
 	if !e.site && files.Representative != "" {
-		ageLabel = ageLabel || adultMedia.MatchString(strings.ReplaceAll(files.Representative, "_", " "))
+		file := textsearch.Normalize(files.Representative)
+		ageLabel = ageLabel || explicitMedia(file)
+		catalog = catalog || catalogCode(file)
 	}
 	extShare := files.Shares
 	hints := map[string]bool{}
@@ -456,6 +459,8 @@ func (e *Engine) Classify(in Input) Result {
 	switch {
 	case !e.site && (strings.EqualFold(in.UpstreamType, "xxx") || strings.EqualFold(in.UpstreamType, "adult")):
 		ageReason = "上游成人分类"
+	case catalog:
+		ageReason = "成人影视发行编号"
 	case ageLabel:
 		ageReason = "成人内容标识"
 	case !e.site && (hints["成人"] || hints["成人内容"] || hints["Adult"] || hints["adult"] || hints["XXX"]) && !education:

@@ -57,10 +57,13 @@ func (s *Server) restoreDashboard(ctx context.Context) {
 			if len(*x) != len(sections)+2 {
 				continue
 			}
-			if time.Since(at) > menuTTL {
-				for i := range *x {
-					(*x)[i].SnapshotAt = &at
-				}
+			// Even a recent snapshot may predate a first import. Show its
+			// timestamp and request a fresh generation on the next read.
+			for i := range *x {
+				(*x)[i].SnapshotAt = &at
+			}
+			if time.Since(at) <= menuTTL {
+				at = time.Now().Add(-menuTTL - time.Second)
 			}
 			v = *x
 		case *CollectStats:

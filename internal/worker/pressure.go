@@ -29,9 +29,23 @@ func (rt *Runtime) lastDiskPause(ctx context.Context) bool {
 }
 
 func (rt *Runtime) updatePressure(ctx context.Context) {
-	full := sysstat.StoragePressure(rt.diskPaused.Load())
+	now := time.Now()
+	sample := !now.Before(rt.nextSample)
+	state := sysstat.StorageSnapshot(ctx, rt.Pool, rt.Settings.Get(ctx), rt.diskPaused.Load(), sample)
+	if sample && state.Known && !state.Paused {
+		if err := state.Record(ctx, rt.Pool); err == nil {
+			rt.nextSample = now.Add(time.Hour)
+		} else {
+			slog.Warn("storage sample unavailable", "err", err)
+			rt.nextSample = now.Add(time.Minute)
+		}
+	}
+	full := state.Paused
+	if !full && rt.diskPaused.Load() {
+		rt.recoveryUntil.Store(now.Add(time.Minute).Unix())
+	}
 	if rt.diskPaused.Swap(full) != full {
-		slog.WarnContext(ctx, "collection storage guard changed", "paused", full)
+		slog.WarnContext(ctx, "collection storage guard changed", "paused", full, "reason", state.Reason)
 	}
 }
 

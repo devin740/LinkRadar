@@ -15,6 +15,9 @@
         </div>
       </div>
     </header>
+    {{with .Editions}}<details class="stack"><summary>{{t "版本"}} · {{len .}}</summary>
+      {{range .}}<a href="/r/{{.ID}}">{{.Title}}</a>{{end}}
+    </details>{{end}}
 
     <section class="panel" aria-labelledby="links-h">
       <div class="panel-head"><h2 id="links-h">{{t "资源链接"}}</h2><span class="sub">{{len .Links}}</span></div>

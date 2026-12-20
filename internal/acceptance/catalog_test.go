@@ -53,8 +53,9 @@ INSERT INTO repo_star_history (repo_id,day,stars) VALUES
 	}
 	for path, first := range map[string]string{
 		"/code?sort=discovered": "tools", "/code?sort=new": "desk",
-		"/code/rank": "tools", "/code/rank?sort=forks": "old", "/code/rank?sort=rising": "desk",
-		"/code/rank?sort=growth": "desk", "/code/rank?platform=Linux": "tools", "/code?topic=macos&lang=Rust": "desk",
+		"/code": "tools", "/code?sort=forks": "old", "/code?sort=rising": "desk",
+		"/code?sort=growth&lang=Go": "tools", "/code?sort=rising&lang=Rust": "desk",
+		"/code?sort=growth": "desk", "/code?platform=Linux": "tools", "/code?topic=macos&lang=Rust": "desk",
 		"/code?q=https%3A%2F%2Fgithub.com%2Facme%2Fdesk%2Ftree%2Fmain": "desk",
 		"/code?q=docker&cat=development-operations":                    "tools",
 	} {
@@ -71,22 +72,26 @@ INSERT INTO repo_star_history (repo_id,day,stars) VALUES
 		t.Fatal("the resource homepage must keep its category navigation and original layout")
 	}
 	discovery := get("/code?sort=discovered&lang=Go&page=1", 200)
-	if strings.Contains(discovery, "catdir") || !strings.Contains(discovery, `href="/code/rank?lang=Go"`) || !strings.Contains(discovery, "catalog.css") ||
+	if strings.Contains(discovery, "catdir") || strings.Contains(discovery, "/code/rank") || !strings.Contains(discovery, `href="?lang=Go&amp;sort=growth"`) || !strings.Contains(discovery, "catalog.css") ||
 		!strings.Contains(discovery, "<strong>2</strong>") || !strings.Contains(discovery, `class="code-activity">共 34 个项目`) {
-		t.Fatal("missing filtered rankings link, code styles or rolling count excluding forks")
+		t.Fatal("missing inline ranking sorts, code styles or rolling count excluding forks")
 	}
-	g := get("/code/rank?sort=growth", 200)
-	if strings.Count(g, `class="place place-`) != 2 || !strings.Contains(g, "+40") || !strings.Contains(g, "+2<") {
+	legacy := get("/code/rank?sort=new&lang=Go", 301)
+	if !strings.Contains(legacy, "/code?lang=Go&amp;sort=rising") {
+		t.Fatal(legacy)
+	}
+	g := get("/code?sort=growth", 200)
+	if strings.Count(g, `class="project"`) != 2 || !strings.Contains(g, "+40") || !strings.Contains(g, "+2<") {
 		t.Fatal("growth must use actual snapshots within the date window")
 	}
-	if strings.Count(get("/code/rank?sort=rising", 200), `class="place place-`) != 1 {
+	if strings.Count(get("/code?sort=rising", 200), `class="project"`) != 1 {
 		t.Fatal("old or archived project on rising board")
 	}
-	page := get("/code/rank?page=2", 200)
-	if !strings.Contains(page, "place-25") || strings.Contains(page,"place-24") || strings.Count(page, `class="place place-`) != 10 {
+	page := get("/code?page=2", 200)
+	if strings.Contains(page, "acme/tools") || strings.Count(page, `class="project"`) != 10 {
 		t.Fatal("cookie page size or tie ordering")
 	}
-	if strings.Count(get("/code/rank?per_page=32", 200), `class="place place-`) != 32 {
+	if strings.Count(get("/code?per_page=32", 200), `class="project"`) != 32 {
 		t.Fatal("explicit page size should override cookie")
 	}
 	details := get("/code/ACME/tools", 200)

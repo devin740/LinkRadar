@@ -201,6 +201,15 @@ func (c *Crawler) reclassifySites(ctx context.Context, ids []int64) error {
 	}
 	batch := &pgx.Batch{}
 	for _, v := range items {
+		// Older crawls accepted default server pages and domain parking
+		// adverts as normal sites. Let a future successful crawl restore
+		// them. Keep evidence-bearing sites and manual decisions intact.
+		if kind := placeholderKind(v.title); kind != "" && v.pages == 0 {
+			batch.Queue(`UPDATE sites SET status=$2,error=$3,updated_at=now()
+               WHERE id=$1 AND updated_at=$4 AND status='ok' AND resource_links=0
+               AND NOT (manual_locks && ARRAY['category','status'])`, v.id, kind, "placeholder: "+kind, v.updated)
+			continue
+		}
 		batch.Queue(`UPDATE sites SET category=$2,category_confidence=$3,category_evidence=$4,tags=$5,updated_at=now()
        WHERE id=$1 AND updated_at=$6 AND NOT ('category'=ANY(manual_locks))`, v.id, v.category, v.confidence, v.evidence, siteTags(v.keywords, v.title), v.updated)
 	}

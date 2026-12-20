@@ -29,7 +29,7 @@ func (s *Server) baseURL(r *http.Request) string {
 func (s *Server) handleStatusPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	st := s.st(ctx)
-	if !st.PublicStatus && s.currentAdmin(r) == nil {
+	if a := s.currentAdmin(r); !st.PublicStatus && (a == nil || a.MustChange) {
 		s.notFound(w, r)
 		return
 	}
@@ -87,7 +87,7 @@ func applyDistribution(oc *metrics.Overview, breakdown *resourceDistribution) {
 func (s *Server) handleStatusAPI(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	st := s.st(ctx)
-	if !st.PublicStatus && s.currentAdmin(r) == nil {
+	if a := s.currentAdmin(r); !st.PublicStatus && (a == nil || a.MustChange) {
 		writeJSON(w, 404, map[string]string{"error": "status page disabled"})
 		return
 	}
@@ -113,7 +113,7 @@ func (s *Server) handleStatusAPI(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	last := s.latestRun(o.LastRun)
 	body := map[string]any{
-		"generated_at": o.GeneratedAt, "level": o.Level, "level_text": i18n.T(lang, o.LevelText), "paused": o.Paused,
+		"generated_at": o.GeneratedAt, "level": o.Level, "level_text": i18n.T(lang, o.LevelText), "paused": o.Paused || o.DiskPaused, "disk_paused": o.DiskPaused,
 		"resources": o.Resources, "links": o.Links, "new_24h": o.New24h, "updated_24h": o.Updated24h,
 		"last_run": last, "last_run_ago": func() string {
 			if last == nil {
@@ -204,7 +204,10 @@ func (s *Server) handleSitemap(w http.ResponseWriter, r *http.Request) {
 		Loc     string `xml:"loc"`
 		LastMod string `xml:"lastmod,omitempty"`
 	}
-	urls := []u{{Loc: base + "/"}, {Loc: base + "/status"}}
+	urls := []u{{Loc: base + "/"}}
+	if s.st(ctx).PublicStatus {
+		urls = append(urls, u{Loc: base + "/status"})
+	}
 	cats, _ := s.publicCategories(ctx)
 	for _, c := range cats {
 		if c.Count > 0 {

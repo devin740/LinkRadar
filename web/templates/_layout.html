@@ -123,9 +123,17 @@
           </div>
         </div>{{end}}
       </div>{{end}}
+      <div class="mobile-links">
+        {{if .Site.PublicStatus}}<a href="/status">{{template "icon-pulse"}}{{t "运行状态"}}</a>{{end}}
+        <a href="{{.Repo}}" target="_blank" rel="noopener">{{template "icon-github"}}GitHub</a>
+        {{if not .Demo}}<a href="/admin/settings">{{template "icon-gear"}}{{t "设置"}}</a>{{end}}
+      </div>
     </nav>
     <div class="topbar-tools">
-      <form class="quick-search" action="/search" method="post" role="search"><input type="hidden" name="request_id" value="{{intent}}">
+      <button type="button" class="icon-btn search-toggle" aria-controls="quick-search" aria-label="{{t "搜索资源"}}" aria-expanded="false" data-search-toggle>{{template "icon-search"}}</button>
+      <form class="quick-search" id="quick-search" action="/search" method="post" role="search"><input type="hidden" name="request_id" value="{{intent}}">
+        <input type="hidden" name="scope" value="{{if .Site.OnlineSearch}}online{{else}}library{{end}}">
+        {{range $k := (list "cat" "provider" "check" "days" "sort" "genre" "region" "year" "tag" "fmt" "resource_lang" "per_page")}}{{if $.Query.Get $k}}<input type="hidden" name="{{$k}}" value="{{$.Query.Get $k}}">{{end}}{{end}}
         <label class="sr" for="hq">{{t "搜索资源"}}</label>
         {{template "icon-search"}}
         <input id="hq" type="search" name="q" value="{{.Query.Get "q"}}" placeholder="{{t "搜索资源…"}}" maxlength="4096" autocomplete="off">
@@ -133,7 +141,7 @@
       {{template "theme-choice"}}
       {{if .Site.PublicStatus}}<a class="icon-btn status-icon" href="/status" title="{{t "运行状态"}}" aria-label="{{t "运行状态"}}"{{if eq .Nav "status"}} aria-current="page"{{end}}>{{template "icon-pulse"}}{{with .Status}}<span class="dot {{.Level}}" aria-hidden="true"></span>{{end}}</a>{{end}}
       <a class="icon-btn" href="{{.Repo}}" target="_blank" rel="noopener" title="{{t "开源项目 · GitHub"}}" aria-label="GitHub">{{template "icon-github"}}</a>
-      <a class="icon-btn" href="/admin/settings" title="{{t "设置"}}" aria-label="{{t "设置"}}">{{template "icon-gear"}}</a>
+      {{if not .Demo}}<a class="icon-btn" href="/admin/settings" title="{{t "设置"}}" aria-label="{{t "设置"}}">{{template "icon-gear"}}</a>{{end}}
       <button class="icon-btn nav-toggle" type="button" aria-controls="main-nav" aria-expanded="false" data-nav-toggle aria-label="{{t "菜单"}}">{{template "icon-menu"}}</button>
     </div>
   </div>
@@ -150,7 +158,7 @@
 </div>
 {{end}}
 <div class="wrap">
-{{if .Demo}}<div class="banner warn" role="status">{{t "离线演示模式：带「测试数据」标记的条目来自本地样本，不是真实采集结果。"}}</div>{{end}}
+{{if .Demo}}<div class="banner warn" role="status">{{t "模拟搜索，仅使用本地样本。"}} {{t "离线演示模式：带「测试数据」标记的条目来自本地样本，不是真实采集结果。"}}</div>{{end}}
 {{if .Site.Notice}}<div class="banner info">{{.Site.Notice}}</div>{{end}}
 {{if .Flash}}<div class="flash" role="status">{{t .Flash}}</div>{{end}}
 </div>
@@ -169,7 +177,7 @@
     <div class="footer-top">
       <div class="footer-brand">
         <a class="brand" href="/">{{template "brandmark"}}<span>{{.Site.Name}}</span></a>
-        <p class="footer-tagline">{{if .Site.Tagline}}{{t .Site.Tagline}}{{else}}{{t "全网资源雷达，一搜即达"}}{{end}}</p>
+        <p class="footer-tagline">{{if .Site.Tagline}}{{t .Site.Tagline}}{{else}}{{t "资源雷达，一搜即达"}}{{end}}</p>
         <div class="footer-badges">
           {{with .Status}}<a class="fb-chip" href="/status"><span class="pulse {{.Level}}" data-live="pulse" aria-hidden="true"></span><span data-live="level_text">{{t .Text}}</span></a>{{end}}
           <a class="fb-chip" href="{{.Repo}}" target="_blank" rel="noopener">{{template "icon-github"}}{{t "开源项目 · GitHub"}}</a>
@@ -177,11 +185,11 @@
       </div>
       <nav class="footer-col footer-col-2" aria-label="{{t "资源"}}"><h4>{{t "资源"}}</h4><div class="fc-grid">{{range .Menu}}<a href="{{.Href}}">{{t .Name}}</a>{{end}}</div></nav>
       <nav class="footer-col" aria-label="{{t "发现"}}"><h4>{{t "发现"}}</h4>
-        <a href="/search?sort=new">{{t "最近新增"}}</a><a href="/sites">{{t "网站"}}</a><a href="/code">{{t "代码"}}</a><a href="/feed.xml">{{t "RSS 订阅"}}</a></nav>
+        <a href="/search?sort=new">{{t "最近新增"}}</a>{{if not .Demo}}<a href="/sites">{{t "网站"}}</a><a href="/code">{{t "代码"}}</a><a href="/feed.xml">{{t "RSS 订阅"}}</a>{{end}}</nav>
       <nav class="footer-col" aria-label="{{t "开发者"}}"><h4>{{t "开发者"}}</h4>
-        <a href="/ai">{{t "AI 接入"}}</a><a href="/ai#api">JSON API</a><a href="/admin/federation">{{t "数据共享"}}</a><a href="{{.Repo}}" target="_blank" rel="noopener">GitHub</a></nav>
+        {{if not .Demo}}<a href="/ai">{{t "AI 接入"}}</a><a href="/ai#api">JSON API</a><a href="/admin/federation">{{t "数据共享"}}</a>{{end}}<a href="{{.Repo}}" target="_blank" rel="noopener">GitHub</a></nav>
       <nav class="footer-col" aria-label="{{t "帮助"}}"><h4>{{t "帮助"}}</h4>
-        {{if .Site.PublicStatus}}<a href="/status">{{t "运行状态"}}</a>{{end}}<a href="/admin/settings">{{t "设置"}}</a><a href="/admin">{{t "管理后台"}}</a></nav>
+        {{if .Site.PublicStatus}}<a href="/status">{{t "运行状态"}}</a>{{end}}{{if not .Demo}}<a href="/admin/settings">{{t "设置"}}</a><a href="/admin">{{t "管理后台"}}</a>{{end}}</nav>
     </div>
     <div class="footer-bottom">
       <span>© {{.Year}} {{.Site.Name}} · v{{.Version}}</span>
@@ -206,6 +214,9 @@
     <h3 class="rc-title" title="{{.Title}}"><span class="rc-ico" aria-hidden="true">{{template "glyph" (resourceIcon .Category)}}</span>{{.Title}}</h3>
     {{if .Origin}}<small class="faint">{{if eq .Origin "本轮复核"}}{{t "本轮再次搜到"}}{{else}}{{t .Origin}}{{end}}{{if .Observed}} · {{ago .Observed}}{{end}}{{if .NativeVerified}} · {{t "DHT 元数据已验证"}}{{end}}</small>{{end}}
     {{if and .Round (not .Origin)}}<small class="faint">{{if .CrossLanguage}}<span class="pill cat">{{t "跨语言别名"}}</span> {{end}}{{.SourceHost}}{{if .PageLanguage}} · {{t "页面语言"}} {{.PageLanguage}}{{end}}</small>{{end}}
+    {{if .Members}}<details class="work-members"><summary>{{if .Chapters}}{{tf "已收录 %d 章" .Chapters}}{{else}}{{t "资源"}} · {{len .Members}}{{end}}</summary>
+      {{range .Members}}<a href="/r/{{.ID}}{{if .Round}}?task={{.TaskID}}&amp;v={{.Version}}{{end}}">{{.Title}} <small>{{range .Providers}}{{provider .}} {{end}}{{with .Availability}}{{t .}}{{else}}{{t "待检查"}}{{end}} · {{ago .FirstSeen}}</small></a>{{end}}
+    </details>{{end}}
     {{if .Summary}}<p class="rc-desc">{{.Summary}}</p>{{end}}
     <div class="rc-meta">
       <span class="rc-providers">{{range .Providers}}{{template "provbadge" .}}{{end}}</span>
@@ -411,7 +422,7 @@
     <a class="cm-more" href="/status">{{t "查看运行详情"}} →</a>
   </div>
   <ul class="feed mono cm-feed" data-feed="fetches" data-limit="3">{{range $i, $f := $a.Fetches}}{{if lt $i 3}}<li class="{{if $f.OK}}ok{{else}}bad{{end}}"><span class="feed-text">{{$f.Text}}</span><span class="feed-sub">{{$f.Sub}}</span><time data-ts="{{$f.At.Unix}}">{{ago $f.At}}</time></li>{{end}}{{end}}</ul>
-  {{with $a.Sys}}{{if ne .DiskLevel "good"}}<div class="disk-alert {{.DiskLevel}}" role="alert">{{t "存储空间不足：请清理磁盘、扩容或在后台调低数据保留天数，并及时备份数据库。"}}</div>{{end}}{{end}}
+  {{with $a.Sys}}{{if .StoragePaused}}<div class="disk-alert critical" role="alert">{{t "采集已暂停，请检查存储空间。"}} <a href="/status">{{t "查看运行详情"}} →</a></div>{{else if ne .DiskLevel "good"}}<div class="disk-alert {{.DiskLevel}}" role="alert">{{t "存储空间不足：请清理磁盘、扩容或在后台调低数据保留天数，并及时备份数据库。"}} <a href="/status">{{t "查看运行详情"}} →</a></div>{{end}}{{end}}
 </section>
 {{end}}
 

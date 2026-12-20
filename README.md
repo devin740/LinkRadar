@@ -67,7 +67,7 @@ See the [collection report](docs/DISCOVERY.md) for tested listings, feeds and so
 - **Not tied to any site.** The crawler rotates through [international directories](docs/DISCOVERY.md) hourly, follows public links and recognizes multilingual downloads, cloud shares, magnets, ed2k and direct files. Reach depends on connectivity, site policies and crawl budgets.
 - **Crawls like a professional.** It follows robots.txt, adapts its speed to each site (AutoThrottle), skips unchanged pages (ETag and Last-Modified), avoids trap URLs, and reads sitemaps and RSS/Atom feeds to find every detail page and new post.
 - **Gets smarter as it runs.** Sites that yield resources are crawled deeper and more often, and their feeds are subscribed automatically. Headless Chrome renders JavaScript-only pages.
-- **Local and online search** share a single results view. Online queries use enabled sources and show fresh evidence alongside indexed matches. Manage saved queries in Settings.
+- **Local and online search** share a single results view. By default online results show only links returned by authorized sources in this round. Explicit hybrid mode and legacy mixed links label historical additions separately. Manage saved queries in Settings.
 - **Crawler performance** in Settings controls concurrent pages and admission rate. Low, medium (default) and high target 20%, 50% and 80% of CPU available to the worker. These are soft targets. Container quotas, host delays, robots rules and disk protection still apply. Discovered download sites and healthy sites with at least ten resource links join the recurring seed queue.
 - **Software → Open source** at `/apps` lets you find alternatives, filter by system and download client builds from GitHub Releases. Each app has a page with available architectures, file sizes and publisher-provided checksums.
 - **Collects every kind of link**: 35+ cloud drives (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox and more), magnet (BTIH v1, BTMH v2 and hybrid), ed2k, and direct downloads (archives, installers, ISOs, APKs, e-books, audio, video, `thunder://`).
@@ -78,10 +78,10 @@ See the [collection report](docs/DISCOVERY.md) for tested listings, feeds and so
 
 - **Live search.** Each submission starts a fresh search. Only links observed in this round are shown. Paging and refresh are read-only. Positive keywords in `"Open Data" -preview` go to enabled providers. Title filters apply within the round. Exact links and hashes stay local. Only confirmed loss of connectivity enables fallback.
 - **Private alerts.** Admins can save filters at `/admin/saved`. New public matches generate in-app alerts. Running the saved query again sends its keywords to enabled providers.
-- **Clean results.** Links are keyed by platform and share ID, magnets are normalised (hex and Base32), the same work from different sites is merged, and copy suffixes, adverts and navigation junk are filtered out.
+- **Clean results.** Links are keyed by platform and share ID, magnets are normalised (hex and Base32), chapters with matching edition evidence can be expanded together, and copy suffixes, adverts and navigation junk are filtered out.
 - **Organised for browsing.** LinkRadar weighs titles, file extensions, file sizes and source labels to distinguish series, courses, music, software and datasets. Browse by genre, region and year. Uncertain matches stay unclassified. Enable adult categories in Settings to show them in Video and Sites.
 - **Project discovery** combines three levels of categories with language, platform, and topic filters. Search by GitHub URL or keyword. Project details show classification signals, licenses, observed star history and related projects.
-- **Rankings** cover stars, seven-day gains, forks and rising projects. Choose the page size on each list. LinkRadar caches site icons and GitHub owner avatars locally.
+- **Open source projects** support sorting by stars, date added, last push, creation date, seven-day star gains, forks and rising projects. Switching the order keeps your query and filters. Choose the page size on each list. LinkRadar caches site icons and GitHub owner avatars locally.
 - **A website directory**: every site the crawler reaches is profiled and filed into 20+ categories.
 - **Links you can trust**: validity checks for the major drives and single-byte range checks for direct downloads; links are never deleted just because a check failed.
 
@@ -104,8 +104,6 @@ See the [collection report](docs/DISCOVERY.md) for tested listings, feeds and so
     <td align="center"><b>Live status</b>: what the crawler is doing right now</td>
   </tr>
 </table>
-
-[View the project rankings screenshot](docs/images/rank-en.png)
 
 ## 🚀 Quick start
 
@@ -138,7 +136,7 @@ git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
 docker compose up -d     # add --build to build from source
 ```
 
-Open `http://<server>:7373` on a trusted network. Enter `LR_SETUP_TOKEN` from the server’s `.env`, choose your language and create the first administrator. There is no default login. Sign in at `/admin`. Existing accounts are preserved.
+Open `http://<server>:7373` on a trusted network. Enter `LR_SETUP_TOKEN` from the server’s `.env`, choose your language and create the first administrator. There is no default login. Sign in at `/admin`. Existing accounts are preserved. Anyone who can reach the service can browse and search by default. Enable private mode to restrict access.
 
 For a browser-free install use `docker compose -f compose.yaml -f compose.light.yaml up -d`. Set `LR_PRIVATE_MODE=true` for session-only access (default off). Stop old workers and web processes and verify a backup before migration. See [operations](docs/OPERATIONS.md) and [validation](docs/CORE_ACCEPTANCE.md).
 

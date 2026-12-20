@@ -2,6 +2,7 @@ package worker
 
 import (
 	"testing"
+	"time"
 
 	"github.com/devin740/LinkRadar/internal/config"
 	"github.com/devin740/LinkRadar/internal/jobs"
@@ -74,5 +75,26 @@ func TestLastDiskPauseFromWorkerHeartbeat(t *testing.T) {
 	rt.heartbeat(ctx)
 	if rt.lastDiskPause(ctx) {
 		t.Fatal("stale pause after recovery")
+	}
+}
+
+func TestStorageQueuedMaintenance(t *testing.T) {
+	ctx := t.Context()
+	pool := testdb.New(t)
+	rt := New(pool, &config.Config{LeaseDuration: time.Minute})
+	rt.diskPaused.Store(true)
+	for _, kind := range []string{"backup", "reclassify", "classify_model"} {
+		if _, _, err := jobs.Enqueue(ctx, pool, jobs.Spec{Kind: kind, Lane: jobs.LaneMaintenance, DedupeKey: kind}); err != nil {
+			t.Fatal(err)
+		}
+		j, err := rt.Queue.Claim(ctx, jobs.LaneMaintenance)
+		if err != nil || j == nil || j.Kind != kind {
+			t.Fatal(j, err)
+		}
+		rt.runJob(ctx, j)
+		var kept bool
+		if err := pool.QueryRow(ctx, `select state='queued' and attempts=0 and run_after>now() and lease_owner='' from jobs where id=$1`, j.ID).Scan(&kept); err != nil || !kept {
+			t.Fatal(kind, err)
+		}
 	}
 }

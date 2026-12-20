@@ -1,6 +1,6 @@
 {{define "prefFields"}}
 <fieldset class="language-grid">
-  <legend>{{t "界面语言"}}</legend>
+  <legend><span data-preview="{{previewText "界面语言"}}">{{t "界面语言"}}</span></legend>
   {{range .Langs}}<label lang="{{.Code}}"><input type="radio" name="ui" value="{{.Code}}" {{if eq $.L .Code}}checked{{end}} required><span>{{.Name}}</span></label>{{end}}
 </fieldset>
 {{end}}
@@ -17,14 +17,14 @@
     <input type="hidden" name="next" value="{{.Path}}">
     {{template "welcomeBanner" .}}
     <div class="welcome-body">
-      <h2 id="welcome-title">{{t "欢迎使用 LinkRadar"}}</h2>
-      <p id="welcome-text">{{t "这项选择同时设置界面语言和资源语言偏好，之后可在设置中分别修改。"}}</p>
-      <p class="small muted">{{if .PrefCSRF}}{{t "优先采集、搜索和展示所选语言的资源。英语始终采集，其他语言仍可查看。"}}{{else}}{{t "优先搜索和展示所选语言的资源。登录管理员后可调整采集偏好，英语始终采集。"}}{{end}}</p>
+      <h2 id="welcome-title"><span data-preview="{{previewText "欢迎使用 LinkRadar"}}">{{t "欢迎使用 LinkRadar"}}</span></h2>
+      <p id="welcome-text"><span data-preview="{{previewText "这项选择同时设置界面语言和资源语言偏好，之后可在设置中分别修改。"}}">{{t "这项选择同时设置界面语言和资源语言偏好，之后可在设置中分别修改。"}}</span></p>
+      <p class="small muted">{{if .PrefCSRF}}<span data-preview="{{previewText "优先采集、搜索和展示所选语言的资源。英语始终采集，其他语言仍可查看。"}}">{{t "优先采集、搜索和展示所选语言的资源。英语始终采集，其他语言仍可查看。"}}</span>{{else}}<span data-preview="{{previewText "优先搜索和展示所选语言的资源。登录管理员后可调整采集偏好，英语始终采集。"}}">{{t "优先搜索和展示所选语言的资源。登录管理员后可调整采集偏好，英语始终采集。"}}</span>{{end}}</p>
       {{template "prefFields" .}}
       <p class="pref-note" role="status"></p>
       <div class="welcome-actions">
-        <button type="submit" name="skip" value="1" class="btn ghost">{{t "跳过"}}</button>
-        <button class="btn primary" type="submit">{{t "开始使用"}}</button>
+        <button type="submit" name="skip" value="1" class="btn ghost"><span data-preview="{{previewText "跳过"}}">{{t "跳过"}}</span></button>
+        <button class="btn primary" type="submit"><span data-preview="{{previewText "开始使用"}}">{{t "开始使用"}}</span></button>
       </div>
     </div>
   </form>
@@ -33,12 +33,12 @@
 
 {{define "languageSettings"}}
 <div class="language-settings">
-  <label>{{t "界面语言"}}
+  <label><span data-preview="{{previewText "界面语言"}}">{{t "界面语言"}}</span>
     <select name="ui" required>{{range .Langs}}<option lang="{{.Code}}" value="{{.Code}}" {{if eq $.L .Code}}selected{{end}}>{{.Name}}</option>{{end}}</select>
   </label>
-  <label>{{t "资源语言"}}
+  <label><span data-preview="{{previewText "资源语言"}}">{{t "资源语言"}}</span>
     <select name="display" required>{{range .ResourceLangs}}<option value="{{.Code}}" {{if eq $.DisplayLanguage .Code}}selected{{end}}>{{.Name}}</option>{{end}}</select>
   </label>
 </div>
-<p class="small muted">{{if .PrefCSRF}}{{t "优先采集、搜索和展示所选语言的资源。英语始终采集，其他语言仍可查看。"}}{{else}}{{t "优先搜索和展示所选语言的资源。登录管理员后可调整采集偏好，英语始终采集。"}}{{end}}</p>
+<p class="small muted">{{if .PrefCSRF}}<span data-preview="{{previewText "优先采集、搜索和展示所选语言的资源。英语始终采集，其他语言仍可查看。"}}">{{t "优先采集、搜索和展示所选语言的资源。英语始终采集，其他语言仍可查看。"}}</span>{{else}}<span data-preview="{{previewText "优先搜索和展示所选语言的资源。登录管理员后可调整采集偏好，英语始终采集。"}}">{{t "优先搜索和展示所选语言的资源。登录管理员后可调整采集偏好，英语始终采集。"}}</span>{{end}}</p>
 {{end}}

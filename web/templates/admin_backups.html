@@ -40,7 +40,7 @@
   <div class="table-wrap"><table><thead><tr><th>文件</th><th>类型</th><th class="num">大小</th><th>时间</th><th></th></tr></thead><tbody>
     {{range .List}}<tr><td class="small"><code>{{.Name}}</code></td><td>{{if hasSuffix .Name "-auto.dump"}}自动{{else}}手动{{end}}</td><td class="num">{{size .Size}}</td><td>{{datetime .At}}</td>
       <td class="row"><a class="btn sm" href="/admin/backups/{{.Name}}">下载</a>
-        <form method="post" action="/admin/backups" onsubmit="return confirm('删除这个备份文件？此操作不可撤销。')">{{template "csrf" $}}<input type="hidden" name="action" value="delete"><input type="hidden" name="name" value="{{.Name}}"><button class="sm" type="submit">删除</button></form></td></tr>
+        <form method="post" action="/admin/backups" >{{template "csrf" $}}<input type="hidden" name="action" value="delete"><input type="hidden" name="name" value="{{.Name}}"><label><input name="confirm_delete" type="checkbox" required value="yes"> 确认删除，预计释放 {{size .Size}}，不可撤销</label><button class="sm" type="submit">删除</button></form></td></tr>
     {{else}}<tr><td colspan="5" class="faint">还没有备份。</td></tr>{{end}}
   </tbody></table></div>
 </section>

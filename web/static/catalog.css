@@ -196,3 +196,10 @@
 .catalog-filters details { border:0; margin:0; padding:0 }
 .site .project .repo-name a:first-child { white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
 .project .repo-name a:first-child span { display:block; text-overflow:ellipsis; overflow:hidden; font-size:.8rem; font-weight:450; letter-spacing:0; color:var(--text-3) }
+
+.discovery .board-tabs a { flex-shrink:0; white-space:nowrap; min-height:44px }
+.discovery .project .growth { margin-left:auto }
+@media (min-width:761px) {
+  .discovery .board-bar { flex-wrap:nowrap }
+  .discovery .board-tabs { min-width:0; flex:1 }
+}

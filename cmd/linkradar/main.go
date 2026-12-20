@@ -54,6 +54,13 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	cmd, args := os.Args[1], os.Args[2:]
+	if cfg.DemoMode {
+		switch cmd {
+		case "web", "worker", "migrate", "demo-load", "version":
+		default:
+			fatal(errors.New("command unavailable in offline demo"))
+		}
+	}
 	switch cmd {
 	case "web":
 		err = runWeb(ctx, cfg)
@@ -142,7 +149,15 @@ func fatal(err error) {
 }
 
 func connect(ctx context.Context, cfg *config.Config) (*pgxpool.Pool, error) {
-	return db.Connect(ctx, cfg.DatabaseURL)
+	pool, err := db.Connect(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return nil, err
+	}
+	if err = db.CheckMode(ctx, pool, cfg.DemoMode); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return pool, nil
 }
 
 // waitMigrated blocks until migrations have been applied by `linkradar migrate`; web and worker
@@ -173,6 +188,9 @@ func runWeb(ctx context.Context, cfg *config.Config) error {
 	if err := waitMigrated(ctx, pool); err != nil {
 		return err
 	}
+	if err := db.CheckMode(ctx, pool, cfg.DemoMode); err != nil {
+		return err
+	}
 	s, err := web.New(pool, cfg)
 	if err != nil {
 		return err
@@ -201,20 +219,26 @@ func runWorker(ctx context.Context, cfg *config.Config) error {
 	if err := waitMigrated(ctx, pool); err != nil {
 		return err
 	}
+	if err := db.CheckMode(ctx, pool, cfg.DemoMode); err != nil {
+		return err
+	}
 	return worker.New(pool, cfg).Run(ctx)
 }
 
 func runMigrate(ctx context.Context, cfg *config.Config) error {
-	pool, err := connect(ctx, cfg)
+	pool, err := db.Connect(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
-	done, err := db.Migrate(ctx, pool)
+	done, err := db.MigrateMode(ctx, pool, cfg.DemoMode)
 	if err != nil {
 		return err
 	}
 	slog.Info("migrations applied", "new", done)
+	if cfg.DemoMode {
+		return db.SeedDemo(ctx, pool)
+	}
 	n, err := seed.Sources(ctx, pool)
 	if err != nil {
 		return err
@@ -338,21 +362,15 @@ func runDemo(ctx context.Context, cfg *config.Config, args []string) error {
 	if !cfg.DemoMode {
 		return errors.New("demo-load requires LR_DEMO_MODE=true (test data must be explicitly enabled)")
 	}
-	dir := "testdata/fixtures"
 	if len(args) > 0 {
-		dir = args[0]
+		return errors.New("demo accepts bundled samples only")
 	}
 	pool, err := connect(ctx, cfg)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
-	n, err := observe.LoadDemo(ctx, pool, cfg, dir)
-	if err != nil {
-		return err
-	}
-	fmt.Printf("loaded %d demo candidates marked as test data\n", n)
-	return nil
+	return db.SeedDemo(ctx, pool)
 }
 
 // runSearch runs the netdisk aggregate search for a keyword without touching the database

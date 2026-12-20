@@ -80,6 +80,7 @@ type Overview struct {
 	LastRun       *time.Time     `json:"last_run,omitempty"`
 	SourcesTotal  int            `json:"sources_enabled"`
 	SourcesOK     int            `json:"sources_ok"`
+	DiskPaused    bool           `json:"disk_paused"`
 	WorkersAlive  int            `json:"workers_alive"`
 	Paused        bool           `json:"paused"`
 	Uncategorized int            `json:"uncategorized"`
@@ -98,7 +99,12 @@ type Overview struct {
 	PagesHour       int          `json:"pages_hour"` // pages the crawler read in the last hour
 	PagesDay        int          `json:"pages_day"`
 	CrawlQueue      int          `json:"crawl_queue"`
-	LinkValidPct    int          `json:"link_valid_pct"` // valid share of checked netdisk links (-1: none checked)
+	Assessed        int          `json:"assessed"`
+	ValidCount      int          `json:"valid_count"`
+	Eligible        int          `json:"eligible"`
+	Coverage        int          `json:"coverage"`
+	LastCheck       *time.Time   `json:"last_check"`
+	LinkValidPct    int          `json:"link_valid_pct"` // valid share of assessed active non-magnet links (-1: none checked)
 	Detail          *Detail      `json:"-"`              // set by pages that show the extended status
 	ResourceSites   int          `json:"resource_sites"`
 	SiteSources     []NamedCount `json:"site_sources"`
@@ -204,11 +210,18 @@ func (c *Collector) compute(ctx context.Context, paused bool) (*Overview, error)
 		}
 		rows.Close()
 	}
-	rows, err = p.Query(ctx, `SELECT check_state, count(*) FROM resource_links WHERE status='active' AND provider <> 'magnet' GROUP BY 1 ORDER BY 2 DESC`)
+	rows, err = p.Query(ctx, `SELECT check_state, count(*),max(checked_at) FROM resource_links WHERE status='active' AND provider <> 'magnet' GROUP BY 1 ORDER BY 2 DESC`)
 	if err == nil {
 		for rows.Next() {
 			var n NamedCount
-			_ = rows.Scan(&n.Key, &n.Count)
+			var at *time.Time
+			if err := rows.Scan(&n.Key, &n.Count, &at); err != nil {
+				return nil, err
+			}
+			if at != nil && (o.LastCheck == nil || at.After(*o.LastCheck)) {
+				o.LastCheck = at
+			}
+			o.Eligible += n.Count
 			n.Name = checkNames[n.Key]
 			o.CheckStates = append(o.CheckStates, n)
 		}
@@ -226,11 +239,15 @@ func (c *Collector) compute(ctx context.Context, paused bool) (*Overview, error)
 	}
 	_ = p.QueryRow(ctx, `SELECT coalesce(extract(epoch FROM now() - min(run_after)),0) FROM jobs WHERE state='queued' AND run_after <= now()`).Scan(&o.OldestQueued)
 
-	rows, err = p.Query(ctx, `SELECT worker_id, seen_at > now() - interval '1 minute', started_at, seen_at FROM worker_heartbeats ORDER BY seen_at DESC LIMIT 10`)
+	rows, err = p.Query(ctx, `SELECT worker_id, seen_at > now() - interval '1 minute', started_at, seen_at,coalesce(info->>'disk_paused','false')='true' FROM worker_heartbeats ORDER BY seen_at DESC LIMIT 10`)
 	if err == nil {
 		for rows.Next() {
 			var w Worker
-			_ = rows.Scan(&w.ID, &w.Alive, &w.Started, &w.Seen)
+			var pausedByDisk bool
+			_ = rows.Scan(&w.ID, &w.Alive, &w.Started, &w.Seen, &pausedByDisk)
+			if w.Alive && pausedByDisk {
+				o.DiskPaused = true
+			}
 			if w.Alive {
 				o.WorkersAlive++
 			}
@@ -257,6 +274,8 @@ func (c *Collector) compute(ctx context.Context, paused bool) (*Overview, error)
 		}
 		if checked > 0 {
 			o.LinkValidPct = valid * 100 / checked
+			o.Assessed, o.ValidCount = checked, valid
+			o.Coverage = checked * 100 / o.Eligible
 		}
 	}
 	if rows, err := p.Query(ctx, `SELECT substr(origin_source, 5), count(*) FROM resources
@@ -295,7 +314,10 @@ func (c *Collector) compute(ctx context.Context, paused bool) (*Overview, error)
 		o.Level = Good
 	}
 	o.LevelText = map[string]string{Good: "采集运行正常", Warning: "部分来源降级", Serious: "采集异常", Critical: "采集已停止"}[o.Level]
-	if paused && o.WorkersAlive > 0 {
+	if o.DiskPaused {
+		o.Level = Critical
+		o.LevelText = "采集已暂停，请检查存储空间。"
+	} else if paused && o.WorkersAlive > 0 {
 		o.LevelText = "采集已暂停"
 	}
 	return o, nil

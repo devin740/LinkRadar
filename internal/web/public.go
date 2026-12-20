@@ -8,7 +8,6 @@ import (
 
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,46 +39,44 @@ func filterFromQuery(q url.Values) Filter {
 	}
 }
 
-var reCardKeyNoise = regexp.MustCompile(`^\s*\d{1,4}\s*[.、．]\s*|[\s《》【】\[\]（）()·:：,，.。!！?？_-]+`)
-
-// distinctCards keeps the first card of each title (the same work shared by several sites
-// arrives as several resources), up to n.
-func distinctCards(cards []Card, n int) []Card {
-	seen := map[string]bool{}
-	out := make([]Card, 0, n)
-	for _, c := range cards {
-		k := strings.ToLower(reCardKeyNoise.ReplaceAllString(c.Title, ""))
-		if k != "" && seen[k] {
-			continue
-		}
-		seen[k] = true
-		if out = append(out, c); len(out) == n {
-			break
-		}
-	}
-	return out
-}
-
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	lang := s.displayLanguage(r)
-	recent, err := s.list(ctx, Filter{Sort: "language", Language: lang, PerPage: 40, Public: true})
+	recent, err := s.list(ctx, Filter{homePreview: true, group: true, Sort: "language", Language: lang, PerPage: 30, Public: true})
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	updated, err := s.list(ctx, Filter{Sort: "updated", PerPage: 8, Public: true})
+	updated, err := s.list(ctx, Filter{homePreview: true, Sort: "updated", PerPage: 8, Public: true})
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	st := s.st(ctx)
-	o := s.loadOverview(st.CollectionPaused, false)
-	s.render(w, r, "home", "", map[string]any{
-		"Recent": distinctCards(recent.Cards, 18), "Updated": distinctCards(updated.Cards, 8),
-		"Overview": o, "PublicStatus": st.PublicStatus,
-		"Activity": s.activity(ctx).Localized(lang), "HybridDefault": st.HybridDefault, "OnlineSearch": st.OnlineSearchEnabled, "Collect": s.collectStats(ctx),
-	})
+	// Grouping already has source, language, edition and lock evidence. Do not
+	// discard unrelated items just because they have the same normalized title.
+	cards := recent.Cards
+	seen := map[int64]bool{}
+	for _, c := range cards {
+		seen[c.ID] = true
+		for _, m := range c.Members {
+			seen[m.ID] = true
+		}
+	}
+	var more []Card
+	for _, c := range updated.Cards {
+		if !seen[c.ID] {
+			more = append(more, c)
+		}
+	}
+	data := map[string]any{"Recent": cards, "Updated": more, "PublicStatus": st.PublicStatus,
+		"HybridDefault": st.HybridDefault, "OnlineSearch": st.OnlineSearchEnabled}
+	if st.PublicStatus {
+		data["Overview"] = s.loadOverview(st.CollectionPaused, false)
+		data["Activity"] = s.activity(ctx).Localized(lang)
+		data["Collect"] = s.collectStats(ctx)
+	}
+	s.render(w, r, "home", "", data)
 }
 
 // section is a top-navigation entry: one link type made of one or more top-level categories.
@@ -162,6 +159,14 @@ func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 	f.PerPage = pageSize(r, s.st(ctx).PageSize)
 	f.Category = strings.Join(members, ",")
 	f.BrowseCategory = true
+	// Reuse the public category tree this request has already fetched. The
+	// virtual Files page uses the sum of its public members, not a single leaf.
+	if cur != nil {
+		f.browseTotal = cur.Count
+	} else if top != nil && top.Slug == slug {
+		f.browseTotal = top.Count
+	}
+	f.group = true
 	f.Public = true
 	f.Query = ""
 	f.Language = s.displayLanguage(r)
@@ -274,6 +279,8 @@ type OccurrenceView struct {
 }
 
 type ResourceView struct {
+	hasRelease      bool
+	Editions        []Card `json:"-"`
 	ID              int64
 	Title           string
 	Description     string
@@ -307,6 +314,10 @@ func (s *Server) loadResource(ctx context.Context, id int64) (*ResourceView, err
 		return nil, err
 	}
 	_ = json.Unmarshal(meta, &v.Meta)
+	if v.Category == "software" {
+		var m struct{ Project, Platform, Arch, Version string }
+		v.hasRelease = json.Unmarshal(meta, &m) == nil && m.Project != "" && m.Platform != "" && m.Arch != "" && m.Version != ""
+	}
 	rows, err := s.Pool.Query(ctx, `SELECT id, provider, identity, canonical_url, raw_uri, share_code, code_source, check_state, check_reason, checked_at,
 		first_seen_at, last_seen_at, coalesce(magnet,'{}'), coalesce(torrent_state,'{}'), status FROM resource_links WHERE resource_id=$1 ORDER BY provider, id`, id)
 	if err != nil {
@@ -394,6 +405,25 @@ func (s *Server) handleResource(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	v.Links = active
+	// Other versions are local navigation, never evidence for an online task.
+	if v.hasRelease && !r.URL.Query().Has("task") && len(v.Locks) == 0 {
+		rows, err := s.Pool.Query(r.Context(), `SELECT other.id,other.title FROM resources current_item
+ JOIN resources other ON other.origin_source=current_item.origin_source AND other.category=current_item.category
+ AND other.meta->>'project'=current_item.meta->>'project' AND other.meta->>'platform'=current_item.meta->>'platform'
+ AND other.meta->>'arch'=current_item.meta->>'arch' AND other.meta->>'version'<>current_item.meta->>'version'
+ WHERE current_item.id=$1 AND current_item.origin_source<>'' AND current_item.meta->>'project'<>''
+ AND current_item.meta->>'platform'<>'' AND current_item.meta->>'arch'<>'' AND current_item.meta->>'version'<>''
+ AND other.meta->>'version'<>'' AND other.status='published' AND cardinality(other.manual_locks)=0
+ AND EXISTS (SELECT FROM resource_links WHERE resource_id=other.id AND status='active')
+ ORDER BY other.id DESC LIMIT 12`, v.ID)
+		if err == nil {
+			v.Editions, _ = pgx.CollectRows(rows, func(row pgx.CollectableRow) (Card, error) {
+				var c Card
+				err := row.Scan(&c.ID, &c.Title)
+				return c, err
+			})
+		}
+	}
 	v.publicOccurrences()
 	s.render(w, r, "resource", v.Title, v)
 }

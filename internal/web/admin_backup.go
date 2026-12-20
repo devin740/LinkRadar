@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/devin740/LinkRadar/internal/backup"
+	"github.com/devin740/LinkRadar/internal/sysstat"
 )
 
 // backupState is the in-process status of a backup started from the admin page.
@@ -37,6 +38,10 @@ func (s *Server) adminBackupsUpdate(w http.ResponseWriter, r *http.Request) {
 	msg := ""
 	switch r.FormValue("action") {
 	case "run":
+		if state := sysstat.StorageSnapshot(ctx, s.Pool, s.Settings.Get(ctx), false, false); state.Paused {
+			msg = state.Reason + "，暂不能创建备份"
+			break
+		}
 		s.bk.mu.Lock()
 		if s.bk.running {
 			s.bk.mu.Unlock()
@@ -59,6 +64,10 @@ func (s *Server) adminBackupsUpdate(w http.ResponseWriter, r *http.Request) {
 		}()
 		msg = "备份已开始，完成后刷新本页即可下载"
 	case "delete":
+		if r.FormValue("confirm_delete") != "yes" {
+			msg = "请先核对文件和预计释放空间，勾选后再删除"
+			break
+		}
 		if err := backup.Delete(r.FormValue("name")); err != nil {
 			msg = "删除失败：" + err.Error()
 		} else {
