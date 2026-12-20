@@ -53,10 +53,13 @@ if [[ "$(uname)" = Darwin ]]; then
   channel=signed
  fi
  while IFS= read -r -d '' path; do
-   if file "$path" | grep -q Mach-O; then
+   if file -b "$path" | grep -q Mach-O; then
     lipo "$path" -verify_arch arm64
     if otool -L "$path" | tail -n +2 | grep -E '(/opt/homebrew/|/usr/local/|/stage-)'; then exit 1; fi
-    codesign --force --sign "$identity" "${signing[@]}" "$path"
+    # Signing the host implicitly signs the enclosing app. Finish staging first.
+    if [[ "$path" != "$app/LinkRadar" ]]; then
+      codesign --force --sign "$identity" "${signing[@]}" "$path"
+    fi
    fi
  done < <(find "$app" -type f -print0)
  # Only the host and helper executables belong in the signed code directory.
