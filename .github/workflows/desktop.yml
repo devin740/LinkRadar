@@ -36,6 +36,14 @@ jobs:
           Add-Content $env:GITHUB_PATH "${env:ProgramFiles(x86)}\NSIS"
       - run: go test -count=1 ./internal/sysstat
         working-directory: .
+      - name: Verify macOS window lifecycle
+        if: runner.os == 'macOS'
+        run: |
+          (cd frontend && npm ci && npm run build)
+          go build -tags radartest,production -o "$RUNNER_TEMP/linkradar-window" .
+          LR_TEST_CLOSE="$RUNNER_TEMP/window" "$RUNNER_TEMP/linkradar-window"
+          test -f "$RUNNER_TEMP/window.verified"
+        timeout-minutes: 6
       - run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
       - run: go test ./...
       - run: go vet ./...

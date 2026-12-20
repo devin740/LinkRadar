@@ -3,7 +3,9 @@
 package main
 
 import (
+	"github.com/wailsapp/wails/v3/pkg/events"
 	"os"
+	"runtime"
 
 	"time"
 
@@ -18,6 +20,31 @@ func init() {
 	testWindow = true
 	if request := os.Getenv("LR_TEST_CLOSE"); request != "" {
 		testCloseHook = func(w *application.WebviewWindow, quit func()) {
+			if runtime.GOOS == "darwin" {
+				w.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
+					go func() {
+						w.Show()
+						time.Sleep(800 * time.Millisecond)
+						if !w.IsVisible() {
+							quit()
+							return
+						}
+						w.Close()
+						time.Sleep(time.Second)
+						if w.IsVisible() {
+							quit()
+							return
+						}
+						w.Show()
+						time.Sleep(800 * time.Millisecond)
+						if w.IsVisible() {
+							_ = os.WriteFile(request+".verified", nil, 0600)
+						}
+						quit()
+					}()
+				})
+				return
+			}
 			go func() {
 				closed := false
 				for {

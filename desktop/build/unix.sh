@@ -27,6 +27,8 @@ tar -xjf "$stage/source.tar.bz2" -C "$stage"
 )
 if [[ "$(uname)" = Linux ]]; then
  bash build/relocate.sh "$app/pgsql"
+else
+ python3 build/relocate-macos.py "$app/pgsql"
 fi
 wails3 generate bindings -ts -i
 (cd frontend && npm ci && npm run build)
@@ -50,7 +52,7 @@ if [[ "$(uname)" = Darwin ]]; then
  while IFS= read -r -d '' path; do
    if file "$path" | grep -q Mach-O; then
     lipo -verify_arch arm64 "$path"
-    if otool -L "$path" | grep -E '(/opt/homebrew/|/usr/local/|/stage-)'; then exit 1; fi
+    if otool -L "$path" | tail -n +2 | grep -E '(/opt/homebrew/|/usr/local/|/stage-)'; then exit 1; fi
     codesign --force --sign "$identity" "${signing[@]}" "$path"
    fi
  done < <(find "$app" -type f -print0)
