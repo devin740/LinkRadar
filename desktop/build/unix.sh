@@ -11,6 +11,8 @@ case "$(uname -sm)" in
   "Linux x86_64") app="$stage/pkg/opt/linkradar" ;;
   "Darwin arm64")
     export MACOSX_DEPLOYMENT_TARGET=14.0
+    export CGO_CFLAGS="-O2 -g -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
+    export CGO_LDFLAGS="-O2 -g -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
     app="$stage/LinkRadar.app/Contents/MacOS" ;;
   *) echo "Expected Ubuntu x86_64 or macOS arm64" >&2; exit 1 ;;
 esac
@@ -41,7 +43,8 @@ if [[ "$(uname)" = Darwin ]]; then
  cp build/LinkRadar.icns "$app/../Resources/"
  cp build/Info.plist "$app/../Info.plist"
  identity="-"
- signing=()
+ # macOS ships Bash 3.2, where expanding an empty array trips nounset.
+ signing=(--timestamp=none)
  channel=internal
  if [[ "${RELEASE:-0}" = 1 ]]; then
   identity="${MAC_SIGN_IDENTITY:?missing signing identity}"
