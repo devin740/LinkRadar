@@ -59,9 +59,12 @@ if [[ "$(uname)" = Darwin ]]; then
     codesign --force --sign "$identity" "${signing[@]}" "$path"
    fi
  done < <(find "$app" -type f -print0)
+ # Only the host and helper executables belong in the signed code directory.
+ mv "$app/pgsql" "$app/LICENSE" "$app/NOTICE.md" "$app/../Resources/"
  node build/manifest.mjs "$app"
  codesign --force --sign "$identity" "${signing[@]}" "$stage/LinkRadar.app"
  codesign --verify --strict --deep "$stage/LinkRadar.app"
+ LR_TEST_PG_BIN="$app/../Resources/pgsql/bin" LR_TEST_BUNDLE="$app" go test -count=1 ./internal/pgmanager ./internal/client
  dmg="$out/LinkRadar-$version-arm64-$channel.dmg"
  mkdir "$stage/image"
  mv "$stage/LinkRadar.app" "$stage/image/"

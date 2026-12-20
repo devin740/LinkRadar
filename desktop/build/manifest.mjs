@@ -6,9 +6,10 @@ const [dir, mode] = process.argv.slice(2);
 const versions = JSON.parse(
   readFileSync(new URL("./versions.json", import.meta.url)),
 );
+const resources = process.platform === "darwin" ? join(dir, "../Resources") : dir;
 const ext = process.platform === "win32" ? ".exe" : "";
 function verifyBinary(name) {
-  const file = join(dir, name + ext);
+  const file = join(name.startsWith("pgsql/") ? resources : dir, name + ext);
   const b = readFileSync(file);
   const valid = ext
     ? b.toString("ascii", 0, 2) === "MZ" &&
@@ -45,16 +46,17 @@ for (const f of [
   "pgsql/share",
   ext ? "pgsql/server_license.txt" : "pgsql/COPYRIGHT",
 ])
-  statSync(join(dir, f));
+  statSync(join(resources, f));
 function files(d) {
   return readdirSync(d, { withFileTypes: true }).flatMap((e) => {
     const p = join(d, e.name);
     return e.isDirectory() ? files(p) : [p];
   });
 }
-const manifest = join(dir, "manifest.json");
+const manifest = join(resources, "manifest.json");
+const allFiles = resources === dir ? files(dir) : [...files(dir), ...files(resources)];
 const hashes = Object.fromEntries(
-  files(dir)
+  allFiles
     .filter((p) => p !== manifest && !(mode === "installed" && [".isolated","Uninstall.exe"].includes(relative(dir,p))))
     .sort()
     .map((p) => [

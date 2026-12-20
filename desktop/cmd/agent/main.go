@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 )
 
 func main() {
@@ -30,7 +31,16 @@ func main() {
 	if e != nil {
 		return
 	}
-	if e = agent.Run(ctx, root, filepath.Join(filepath.Dir(exe), "pgsql", "bin"), launch); e != nil {
+	bin := filepath.Join(filepath.Dir(exe), "pgsql", "bin")
+	if runtime.GOOS == "darwin" && filepath.Base(filepath.Dir(exe)) == "MacOS" {
+		// A signed app keeps data and PostgreSQL together under Resources.
+		// Development and legacy cross-built bundles still use the adjacent runtime.
+		resources := filepath.Join(filepath.Dir(exe), "..", "Resources", "pgsql", "bin")
+		if _, err := os.Stat(filepath.Join(resources, "postgres")); err == nil {
+			bin = resources
+		}
+	}
+	if e = agent.Run(ctx, root, bin, launch); e != nil {
 		fmt.Fprintln(os.Stderr, e)
 		os.Exit(1)
 	}
