@@ -15,6 +15,12 @@ func laneCollects(lane string) bool {
 
 func (rt *Runtime) blocked(lane string) bool {
 	// Docker enforces CPU quotas. A busy host must not suspend collection.
+	if rt.Desktop {
+		switch lane {
+		case "other", "github", "rss", "webcrawl", "netsearch", "ingest":
+			lane = jobs.LaneBackground
+		}
+	}
 	return laneCollects(lane) && rt.diskPaused.Load()
 }
 

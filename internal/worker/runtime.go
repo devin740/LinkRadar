@@ -35,6 +35,9 @@ import (
 const Version = version.Version
 
 type Runtime struct {
+	network       networkScope
+	wake          chan struct{}
+	Desktop       bool // local agent reserves capacity for separate collection workloads
 	Native        *sources.NativeDHT
 	diskPaused    atomic.Bool
 	recoveryUntil atomic.Int64
@@ -79,6 +82,7 @@ func New(pool *pgxpool.Pool, cfg *config.Config) *Runtime {
 	host, _ := os.Hostname()
 	owner := fmt.Sprintf("%s-%d-%04d", host, os.Getpid(), rand.Intn(10000))
 	rt := &Runtime{
+		wake:      make(chan struct{}, 1),
 		Pool:      pool,
 		Cfg:       cfg,
 		Queue:     &jobs.Queue{Pool: pool, Owner: owner, Lease: cfg.LeaseDuration},
@@ -186,6 +190,15 @@ func (rt *Runtime) lanes() map[string]int {
 		jobs.LaneCheck:       rt.Cfg.WorkersCheck,
 		jobs.LaneMaintenance: rt.Cfg.WorkersMaintenance,
 	}
+	// A slow site, a multi-minute GitHub scan or an old backfill queue must
+	// never hold up feeds, processing of staged data, or the other directories.
+	if rt.Desktop && rt.Cfg.WorkersBackground > 0 {
+		delete(lanes, jobs.LaneBackground)
+		lanes["other"] = rt.Cfg.WorkersBackground
+		for _, group := range []string{"rss", "ingest", "github", "webcrawl", "netsearch"} {
+			lanes[group] = 1
+		}
+	}
 	// Web crawl jobs can occupy every background worker for minutes.
 	if sources.NativeDHTEnabled() && rt.Cfg.WorkersBackground > 0 {
 		lanes[jobs.LaneDHT] = 1
@@ -202,11 +215,12 @@ func (rt *Runtime) Run(ctx context.Context) error {
 	if err := rt.Pipeline.ReloadRules(ctx); err != nil {
 		return fmt.Errorf("load rules: %w", err)
 	}
+	var wg sync.WaitGroup
 	rt.diskPaused.Store(rt.lastDiskPause(ctx))
 	rt.updatePressure(ctx)
-	go rt.monitorPressure(ctx)
+	wg.Go(func() { rt.monitorPressure(ctx) })
 	if rt.diskPaused.Load() {
-		go func() {
+		wg.Go(func() {
 			for rt.diskPaused.Load() && ctx.Err() == nil {
 				sleep(ctx, 5*time.Second)
 			}
@@ -214,14 +228,19 @@ func (rt *Runtime) Run(ctx context.Context) error {
 				rt.reclassifyOnRuleChange(ctx)
 				rt.seedHarvestTopics(ctx)
 			}
-		}()
+		})
 	} else {
 		rt.reclassifyOnRuleChange(ctx)
 		rt.seedHarvestTopics(ctx)
 	}
-	go rt.MonitorExit(ctx)
+
+	if rt.Desktop {
+		rt.applySettings(ctx)
+	}
+	rt.syncNetwork(ctx)
+
 	rt.Event(ctx, "info", "worker_start", "", "worker started "+rt.Owner, map[string]any{"version": Version})
-	var wg sync.WaitGroup
+	wg.Go(func() { rt.MonitorExit(ctx) })
 	lanes := rt.lanes()
 	for lane, n := range lanes {
 		for i := 0; i < n; i++ {
@@ -251,8 +270,22 @@ func (rt *Runtime) laneLoop(ctx context.Context, lane string) {
 			sleep(ctx, 3*time.Second)
 			continue
 		}
-		j, err := rt.Queue.Claim(ctx, lane)
+		work := rt.jobContext(ctx, lane)
+		if work.Err() != nil {
+			continue
+		}
+		var j *jobs.Job
+		var err error
+		switch lane {
+		case "other", "rss", "ingest", "github", "webcrawl", "netsearch":
+			j, err = rt.Queue.ClaimBackground(work, lane)
+		default:
+			j, err = rt.Queue.Claim(work, lane)
+		}
 		if err != nil {
+			if work.Err() != nil {
+				continue
+			}
 			if ctx.Err() == nil {
 				slog.Warn("claim failed", "lane", lane, "err", err)
 			}
@@ -265,10 +298,10 @@ func (rt *Runtime) laneLoop(ctx context.Context, lane string) {
 				// a visitor is waiting on interactive jobs (online search): pick them up fast
 				idle = time.Duration(250+rand.Intn(250)) * time.Millisecond
 			}
-			sleep(ctx, idle)
+			sleep(work, idle)
 			continue
 		}
-		rt.runJob(ctx, j)
+		rt.runJob(work, j)
 	}
 }
 
@@ -388,6 +421,16 @@ func (rt *Runtime) runJob(parent context.Context, j *jobs.Job) {
 
 const schedulerLockID = 7731002
 
+// WakeScheduler applies a desktop policy change without waiting for the
+// periodic tick. Concurrent requests are coalesced.
+func (rt *Runtime) WakeScheduler() {
+	rt.syncNetwork(nil)
+	select {
+	case rt.wake <- struct{}{}:
+	default:
+	}
+}
+
 func (rt *Runtime) schedulerLoop(ctx context.Context) {
 	t := time.NewTicker(10 * time.Second)
 	defer t.Stop()
@@ -405,6 +448,7 @@ func (rt *Runtime) schedulerLoop(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-rt.wake:
 		case <-t.C:
 		}
 	}
@@ -475,7 +519,7 @@ func (rt *Runtime) scheduleTick(ctx context.Context) error {
 		rows, err := tx.Query(ctx, `SELECT id, kind, interval_seconds, backfill_enabled AND NOT backfill_done AND next_backfill_at <= now(),
 				next_run_at <= now(), backfill_interval_seconds
 			FROM sources WHERE enabled AND kind <> 'search' AND NOT $1 AND (cooldown_until IS NULL OR cooldown_until <= now())
-			AND (next_run_at <= now() OR (backfill_enabled AND NOT backfill_done AND next_backfill_at <= now())) ORDER BY next_run_at,id LIMIT $2`, st.CollectionPaused || rt.diskPaused.Load(), batch)
+			AND (next_run_at <= now() OR (backfill_enabled AND NOT backfill_done AND next_backfill_at <= now())) ORDER BY next_run_at,id LIMIT $2`, st.CollectionPaused || rt.diskPaused.Load() || (rt.Desktop && st.DesktopNetworkPaused), batch)
 		if err != nil {
 			return err
 		}
@@ -530,7 +574,7 @@ func (rt *Runtime) scheduleTick(ctx context.Context) error {
 		}
 		// Durable periodic maintenance.
 		for _, p := range rt.periodics() {
-			if !p.enabled() || (st.CollectionPaused && laneCollects(p.spec.Lane)) || rt.blocked(p.spec.Lane) || (rt.diskPaused.Load() && p.name == "backup") || (p.name == "check_links" && !st.LinkCheckEnabled) {
+			if !p.enabled() || (st.CollectionPaused && laneCollects(p.spec.Lane)) || rt.blocked(p.spec.Lane) || (rt.diskPaused.Load() && p.name == "backup") || (p.name == "check_links" && (!st.LinkCheckEnabled || (rt.Desktop && st.DesktopNetworkPaused))) {
 				continue
 			}
 			key := "schedule:" + p.name

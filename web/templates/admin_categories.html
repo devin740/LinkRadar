@@ -13,7 +13,8 @@
   <label>排序 <input name="sort" type="number" value="100"></label><button>新增/修改分类</button></form>
 <p class="muted small">子分类的规则得分同时计入其大类；只有当某个子分类明显领先时资源才归入子分类，否则保留在大类。删除子分类后其资源回到大类。</p>
 
-<h2>规则</h2>
+<section id="rules"><h2>规则</h2>
+{{template "workspace-filter" .}}
 <p class="muted small">keyword：标题命中计全权重、简介命中计一半，"re:" 前缀表示正则；extension：按该扩展名在文件中的大小占比计分；source_hint：来源页面给出的分类标签；upstream_type：DHT 元数据给出的内容类型。修改规则后可「按新规则全部重分类」，人工锁定的分类不受影响。</p>
 <form method="post" action="/admin/categories" class="inline-row">{{template "csrf" $}}<input type="hidden" name="action" value="add_rule">
   <label>分类 <select name="category">{{range .Categories}}<option value="{{.Slug}}">{{.Name}}</option>{{range .Children}}<option value="{{.Slug}}">　· {{.Name}}</option>{{end}}{{end}}</select></label>
@@ -26,6 +27,8 @@
 <td><form method="post" action="/admin/categories" class="inline">{{template "csrf" $}}<input type="hidden" name="action" value="toggle_rule"><input type="hidden" name="id" value="{{.ID}}"><button>{{if .Enabled}}停用{{else}}启用{{end}}</button></form>
 <form method="post" action="/admin/categories" class="inline">{{template "csrf" $}}<input type="hidden" name="action" value="delete_rule"><input type="hidden" name="id" value="{{.ID}}"><button class="danger">删除</button></form></td></tr>{{end}}
 </tbody></table>
+{{if .Paging}}{{template "pagenav" (dict "Q" $.Query "Page" .Paging.Page "Pages" .Paging.Pages "Size" .Paging.Size)}}{{end}}
+</section>
 {{end}}
 {{template "bottom" .}}{{end}}
 

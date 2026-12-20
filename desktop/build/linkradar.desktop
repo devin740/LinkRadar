@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=LinkRadar
+Comment=Search and organize links
+Exec=/opt/linkradar/LinkRadar
+Icon=linkradar
+Categories=Utility;
+Terminal=false

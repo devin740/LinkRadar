@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/devin740/LinkRadar/internal/crawler"
 	"github.com/devin740/LinkRadar/internal/dht"
 	"github.com/devin740/LinkRadar/internal/ingest"
 	"github.com/devin740/LinkRadar/internal/jobs"
@@ -69,11 +70,15 @@ func (s *Server) adminRoutes(mux *http.ServeMux) {
 }
 
 func redirectFlash(w http.ResponseWriter, r *http.Request, path, msg string) {
-	sep := "?"
-	if strings.Contains(path, "?") {
-		sep = "&"
+	u, err := url.Parse(path)
+	if err != nil || u.IsAbs() || u.Host != "" || !strings.HasPrefix(u.Path, "/") || strings.HasPrefix(u.Path, "//") {
+		http.Error(w, "invalid redirect", http.StatusBadRequest)
+		return
 	}
-	http.Redirect(w, r, path+sep+"flash="+url.QueryEscape(msg), http.StatusSeeOther)
+	q := u.Query()
+	q.Set("flash", msg)
+	u.RawQuery = q.Encode()
+	http.Redirect(w, r, u.String(), http.StatusSeeOther)
 }
 
 func (s *Server) event(ctx context.Context, kind, source, msg string, data any) {
@@ -183,7 +188,7 @@ type SourceRow struct {
 	Yield7d                             struct{ Runs, Candidates, Created int }
 }
 
-func (s *Server) loadSources(ctx context.Context, id string) ([]SourceRow, error) {
+func (s *Server) loadSources(ctx context.Context, id string, p *workspacePaging) ([]SourceRow, error) {
 	q := `SELECT id, kind, name, base_url, capabilities, config, enabled, interval_seconds, backfill_enabled, backfill_interval_seconds, request_interval_ms,
 		max_concurrency, page_budget, item_budget, timeout_seconds, max_retries, cooldown_seconds, status, last_error, last_error_kind, backfill_done,
 		consecutive_failures, cooldown_until, last_run_at, last_success_at, next_run_at, next_backfill_at, last_yield FROM sources`
@@ -192,7 +197,19 @@ func (s *Server) loadSources(ctx context.Context, id string) ([]SourceRow, error
 		q += ` WHERE id=$1`
 		args = append(args, id)
 	}
-	rows, err := s.Pool.Query(ctx, q+` ORDER BY id`, args...)
+	if p != nil {
+		const where = ` WHERE ($1='' OR strpos(lower(id||' '||name||' '||kind),lower($1))>0) AND ($2='' OR enabled=($2='enabled'))`
+		var total int
+		if err := s.Pool.QueryRow(ctx, "SELECT count(*) FROM sources"+where, p.Query, p.State).Scan(&total); err != nil {
+			return nil, err
+		}
+		off, _ := p.bounds(total)
+		q += where + " ORDER BY id LIMIT $3 OFFSET $4"
+		args = []any{p.Query, p.State, p.Size, off}
+	} else {
+		q += " ORDER BY id"
+	}
+	rows, err := s.Pool.Query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -212,18 +229,48 @@ func (s *Server) loadSources(ctx context.Context, id string) ([]SourceRow, error
 		_ = json.Unmarshal(sr.Config, &pretty)
 		b, _ := json.MarshalIndent(pretty, "", "  ")
 		sr.ConfigText = string(b)
+		if isNative(ctx) && sr.ID == "webcrawl" {
+			var limits crawler.DesktopLimits
+			_ = json.Unmarshal(sr.Config, &limits)
+			limits = limits.Effective(sr.PageBudget, sr.MaxConcurrency)
+			sr.PageBudget, sr.MaxConcurrency = limits.Pages, limits.Workers
+		}
 		out = append(out, sr)
 	}
 	rows.Close()
-	for i := range out {
-		_ = s.Pool.QueryRow(ctx, `SELECT count(*), coalesce(sum((stats->>'candidates')::int),0), coalesce(sum((stats->>'created')::int),0)
-			FROM crawl_runs WHERE source_id=$1 AND started_at > now() - interval '7 days'`, out[i].ID).Scan(&out[i].Yield7d.Runs, &out[i].Yield7d.Candidates, &out[i].Yield7d.Created)
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
-	return out, nil
+	if len(out) == 0 {
+		return out, nil
+	}
+	indexes := make(map[string]int, len(out))
+	ids := make([]string, len(out))
+	for i := range out {
+		ids[i] = out[i].ID
+		indexes[out[i].ID] = i
+	}
+	totals, err := s.Pool.Query(ctx, `SELECT source_id,count(*),coalesce(sum((stats->>'candidates')::int),0),coalesce(sum((stats->>'created')::int),0)
+ FROM crawl_runs WHERE source_id=ANY($1) AND started_at > now()-interval '7 days' GROUP BY source_id`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer totals.Close()
+	for totals.Next() {
+		var key string
+		var runs, candidates, created int
+		if err := totals.Scan(&key, &runs, &candidates, &created); err != nil {
+			return nil, err
+		}
+		y := &out[indexes[key]].Yield7d
+		y.Runs, y.Candidates, y.Created = runs, candidates, created
+	}
+	return out, totals.Err()
 }
 
 func (s *Server) adminSources(w http.ResponseWriter, r *http.Request) {
-	list, err := s.loadSources(r.Context(), "")
+	paging := workbenchPaging(r)
+	list, err := s.loadSources(r.Context(), "", paging)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -234,7 +281,7 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request) {
 			health[h.ID] = h
 		}
 	}
-	s.render(w, r, "admin_sources", "来源", map[string]any{"Diagnostics": s.diagnostics(r.Context()), "List": list, "Health": health})
+	s.render(w, r, "admin_sources", "来源", map[string]any{"Paging": paging, "Diagnostics": s.diagnostics(r.Context()), "List": list, "Health": health})
 }
 
 type RunRow struct {
@@ -270,7 +317,7 @@ func (s *Server) runs(ctx context.Context, sourceID string, limit int) []RunRow 
 
 func (s *Server) adminSource(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	list, err := s.loadSources(ctx, r.PathValue("id"))
+	list, err := s.loadSources(ctx, r.PathValue("id"), nil)
 	if err != nil || len(list) == 0 {
 		s.notFound(w, r)
 		return
@@ -319,7 +366,7 @@ func (s *Server) adminSourceUpdate(w http.ResponseWriter, r *http.Request) {
 	cfg := strings.TrimSpace(r.FormValue("config"))
 	var js any
 	if err := json.Unmarshal([]byte(cfg), &js); err != nil {
-		redirectFlash(w, r, "/admin/sources/"+id, "配置不是合法 JSON："+err.Error())
+		rejectFlash(w, r, "/admin/sources/"+id, "配置不是合法 JSON："+err.Error())
 		return
 	}
 	num := func(k string, def, lo, hi int) int {
@@ -335,19 +382,32 @@ func (s *Server) adminSourceUpdate(w http.ResponseWriter, r *http.Request) {
 	minInterval := 60
 	spacing := num("request_interval_ms", 2000, 200, 600000)
 	pages, items, timeout := num("page_budget", 3, 1, 20000), num("item_budget", 30, 0, 2000), num("timeout_seconds", 20, 3, 300)
+	workers := num("max_concurrency", 1, 1, 64)
+	if id == "webcrawl" && isNative(ctx) {
+		workers = num("max_concurrency", 4, 1, 32)
+		pages = num("page_budget", 120, 1, 3000)
+		var opts map[string]any
+		if e := json.Unmarshal([]byte(cfg), &opts); e != nil || opts == nil {
+			http.Error(w, "invalid config", 400)
+			return
+		}
+		opts["desktop_pages"], opts["desktop_workers"] = pages, workers
+		raw, _ := json.Marshal(opts)
+		cfg = string(raw)
+	}
 	if id == "native-dht" {
 		minInterval = 10
 		spacing = num("request_interval_ms", 125, dht.MinSpacingMS, 600000)
 		pages, items, timeout = num("page_budget", 24, 1, dht.MaxSamplers), num("item_budget", 32, 1, dht.MaxLookups), num("timeout_seconds", 50, 5, 120)
 	}
 	_, err := s.Pool.Exec(ctx, `UPDATE sources SET name=$2, enabled=$3, interval_seconds=$4, backfill_enabled=$5, backfill_interval_seconds=$6,
-		request_interval_ms=$7, page_budget=$8, item_budget=$9, timeout_seconds=$10, max_retries=$11, cooldown_seconds=$12, max_concurrency=$13, config=$14, updated_at=now()
+		request_interval_ms=$7, page_budget=$8, item_budget=$9, timeout_seconds=$10, max_retries=$11, cooldown_seconds=$12, max_concurrency=$13, config=CASE WHEN $15 THEN config||$14::jsonb ELSE $14::jsonb END, updated_at=now()
 		WHERE id=$1`, id, strings.TrimSpace(r.FormValue("name")), r.FormValue("enabled") == "on", num("interval_seconds", 1800, minInterval, 7*86400),
 		r.FormValue("backfill_enabled") == "on", num("backfill_interval_seconds", 3600, 60, 7*86400), spacing,
 		pages, items, timeout, num("max_retries", 3, 0, 10),
-		num("cooldown_seconds", 900, 60, 86400), num("max_concurrency", 1, 1, 64), cfg)
+		num("cooldown_seconds", 900, 60, 86400), workers, cfg, ctx.Value(workbenchDevice{}) != nil)
 	if err != nil {
-		redirectFlash(w, r, "/admin/sources/"+id, "保存失败："+err.Error())
+		rejectFlash(w, r, "/admin/sources/"+id, "保存失败："+err.Error())
 		return
 	}
 	s.event(ctx, "source_updated", id, "管理员修改了来源配置", map[string]string{"by": adminName(r)})
@@ -355,6 +415,9 @@ func (s *Server) adminSourceUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func adminName(r *http.Request) string {
+	if device, ok := r.Context().Value(workbenchDevice{}).(string); ok {
+		return "device:" + device
+	}
 	if a, ok := r.Context().Value(adminKey{}).(*adminCtx); ok {
 		return a.Username
 	}
@@ -408,10 +471,12 @@ func (s *Server) adminSourceAction(w http.ResponseWriter, r *http.Request) {
 		}
 		msg = "历史回补将从头开始"
 	default:
-		msg = "未知操作"
+		rejectFlash(w, r, back, "未知操作")
+		return
 	}
 	if err != nil {
-		msg = "操作失败：" + err.Error()
+		rejectFlash(w, r, back, "操作失败："+err.Error())
+		return
 	} else {
 		s.event(ctx, "source_action", id, fmt.Sprintf("管理员操作 %s：%s", r.FormValue("action"), msg), map[string]string{"by": adminName(r)})
 	}
@@ -490,7 +555,8 @@ func (s *Server) adminJobAction(w http.ResponseWriter, r *http.Request) {
 	}
 	msg := "已处理"
 	if err != nil {
-		msg = err.Error()
+		rejectFlash(w, r, "/admin/jobs", err.Error())
+		return
 	}
 	redirectFlash(w, r, "/admin/jobs", msg)
 }
@@ -520,7 +586,8 @@ func (s *Server) adminStagedRetry(w http.ResponseWriter, r *http.Request) {
 	})
 	msg := fmt.Sprintf("已重新排队 %d 条", n)
 	if err != nil {
-		msg = err.Error()
+		rejectFlash(w, r, "/admin/jobs", err.Error())
+		return
 	}
 	redirectFlash(w, r, "/admin/jobs", msg)
 }
@@ -779,7 +846,7 @@ func (s *Server) adminResourceUpdate(w http.ResponseWriter, r *http.Request) {
 		return errors.New("未知操作")
 	})
 	if err != nil {
-		redirectFlash(w, r, back, "失败："+err.Error())
+		rejectFlash(w, r, back, "失败："+err.Error())
 		return
 	}
 	s.event(ctx, "resource_"+action, "", fmt.Sprintf("管理员 %s 对资源 #%d 执行 %s", adminName(r), id, action), nil)
@@ -864,7 +931,7 @@ func (s *Server) adminResourceSplit(w http.ResponseWriter, r *http.Request) {
 		return err
 	})
 	if err != nil {
-		redirectFlash(w, r, fmt.Sprintf("/admin/resources/%d", id), "拆分失败："+err.Error())
+		rejectFlash(w, r, fmt.Sprintf("/admin/resources/%d", id), "拆分失败："+err.Error())
 		return
 	}
 	redirectFlash(w, r, fmt.Sprintf("/admin/resources/%d", newID), "已拆分为新资源")
@@ -884,7 +951,7 @@ func (s *Server) adminResourcesBulk(w http.ResponseWriter, r *http.Request) {
 		back = ref
 	}
 	if len(ids) == 0 {
-		redirectFlash(w, r, back, "未选择资源")
+		rejectFlash(w, r, back, "未选择资源")
 		return
 	}
 	action := r.FormValue("action")
@@ -923,7 +990,8 @@ func (s *Server) adminResourcesBulk(w http.ResponseWriter, r *http.Request) {
 	})
 	msg := fmt.Sprintf("已对 %d 个资源执行操作", len(ids))
 	if err != nil {
-		msg = "失败：" + err.Error()
+		rejectFlash(w, r, back, "失败："+err.Error())
+		return
 	} else {
 		s.event(ctx, "bulk_"+action, "", fmt.Sprintf("管理员 %s 批量 %s %d 个资源", adminName(r), action, len(ids)), map[string]any{"ids": ids})
 	}
@@ -944,7 +1012,7 @@ func (s *Server) adminLinkUpdate(w http.ResponseWriter, r *http.Request) {
 	case "code":
 		code := strings.TrimSpace(r.FormValue("code"))
 		if code != "" && !regexp.MustCompile(`^[A-Za-z0-9]{3,12}$`).MatchString(code) {
-			redirectFlash(w, r, back, "提取码格式无效")
+			rejectFlash(w, r, back, "提取码格式无效")
 			return
 		}
 		src := "manual"
@@ -963,7 +1031,8 @@ func (s *Server) adminLinkUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	msg := "已保存"
 	if err != nil {
-		msg = "失败：" + err.Error()
+		rejectFlash(w, r, back, "失败："+err.Error())
+		return
 	}
 	redirectFlash(w, r, back, msg)
 }
@@ -983,7 +1052,24 @@ type RuleRow struct {
 func (s *Server) adminCategories(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	cats, _ := s.categoryCounts(ctx)
-	rows, err := s.Pool.Query(ctx, `SELECT id, category, kind, pattern, weight, enabled, note FROM classification_rules ORDER BY category, kind, weight DESC, pattern`)
+	paging := workbenchPaging(r)
+	q := `SELECT id, category, kind, pattern, weight, enabled, note FROM classification_rules`
+	var args []any
+	const order = ` ORDER BY category,kind,weight DESC,pattern,id`
+	if paging != nil {
+		const where = ` WHERE ($1='' OR strpos(lower(category||' '||kind||' '||pattern||' '||coalesce(note,'')),lower($1))>0) AND ($2='' OR enabled=($2='enabled'))`
+		var count int
+		if err := s.Pool.QueryRow(ctx, "SELECT count(*) FROM classification_rules"+where, paging.Query, paging.State).Scan(&count); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		off, _ := paging.bounds(count)
+		args = []any{paging.Query, paging.State, paging.Size, off}
+		q += where + order + " LIMIT $3 OFFSET $4"
+	} else {
+		q += order
+	}
+	rows, err := s.Pool.Query(ctx, q, args...)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -995,7 +1081,7 @@ func (s *Server) adminCategories(w http.ResponseWriter, r *http.Request) {
 		rules = append(rules, rr)
 	}
 	rows.Close()
-	s.render(w, r, "admin_categories", "分类与规则", map[string]any{"Categories": cats, "Rules": rules, "Version": s.Pipeline.Engine().Version()})
+	s.render(w, r, "admin_categories", "分类与规则", map[string]any{"Paging": paging, "Categories": cats, "Rules": rules, "Version": s.Pipeline.Engine().Version()})
 }
 
 var reSlug = regexp.MustCompile(`^[a-z][a-z0-9_-]{1,30}$`)
@@ -1074,8 +1160,15 @@ func (s *Server) adminCategoriesUpdate(w http.ResponseWriter, r *http.Request) {
 		msg = "已排队：按新规则重新分类（人工锁定的分类保持不变）"
 	}
 	if err != nil {
-		msg = "失败：" + err.Error()
+		rejectFlash(w, r, "/admin/categories", "失败："+err.Error())
+		return
 	} else {
+		switch r.FormValue("action") {
+		case "add_category", "delete_category":
+			// Category edits change form options. A stale tree would show a
+			// successful save but refuse to let the admin use the new category.
+			s.invalidateCategoryTree()
+		}
 		_ = s.Pipeline.ReloadRules(ctx)
 		s.event(ctx, "rules_changed", "", "管理员修改分类/规则："+r.FormValue("action"), map[string]string{"by": adminName(r)})
 	}

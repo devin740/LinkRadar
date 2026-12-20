@@ -1,2 +1,12 @@
 {{define "adminnav"}}{{end}}
-{{define "csrf"}}<input type="hidden" name="csrf" value="{{.Admin.CSRF}}">{{end}}
+{{define "workspace-filter"}}
+{{with .Paging}}
+<form method="get" class="inline-row">
+<label>筛选 <input type="search" name="q" value="{{.Query}}" placeholder="关键词"></label>
+<select name="state" aria-label="{{t "启用状态"}}"><option value="">全部</option><option value="enabled" {{if eq .State "enabled"}}selected{{end}}>已启用</option><option value="disabled" {{if eq .State "disabled"}}selected{{end}}>已停用</option></select>
+<label>每页 <select name="per_page">{{range perOptions .Size}}<option value="{{.}}" {{if eq $.Paging.Size .}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+<button type="submit">筛选</button><span class="muted">{{.Total}} {{t "条结果"}}</span>
+</form>
+{{end}}
+{{end}}
+{{define "csrf"}}{{if .Admin}}<input type="hidden" name="csrf" value="{{.Admin.CSRF}}">{{end}}{{end}}

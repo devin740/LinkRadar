@@ -1,0 +1,62 @@
+name: Desktop builds and verification
+on:
+  push:
+    branches: ['codex/desktop-*']
+  workflow_dispatch:
+  pull_request:
+    paths: ['desktop/**','internal/**','web/**','migrations/**','api/client/**','.github/workflows/desktop.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'push' && '["macos-15"]' || '["windows-2025","macos-15","ubuntu-24.04"]') }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+          cache-dependency-path: desktop/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+          cache: npm
+          cache-dependency-path: desktop/frontend/package-lock.json
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev libayatana-appindicator3-dev libsecret-1-dev zlib1g-dev patchelf
+      - if: runner.os == 'Windows'
+        run: |
+          choco install nsis -y
+          Add-Content $env:GITHUB_PATH "${env:ProgramFiles(x86)}\NSIS"
+      - run: go test -count=1 ./internal/sysstat
+        working-directory: .
+      - run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+      - run: go test ./...
+      - run: go vet ./...
+      - run: node build/protocol.mjs --check
+      - run: node build/parity.mjs
+      - if: runner.os == 'Windows'
+        run: ./build/windows.ps1
+      - if: runner.os != 'Windows'
+        run: bash build/unix.sh
+      - run: npm test
+        working-directory: desktop/frontend
+      - if: runner.os == 'Windows'
+        run: |
+          $version = (Get-Content -Raw build/versions.json | ConvertFrom-Json).desktop
+          ./build/smoke.ps1 -Setup "./build/out/LinkRadar-$version-internal-Setup.exe"
+      - run: git diff --ignore-blank-lines --exit-code -- frontend/bindings
+      - uses: actions/upload-artifact@v4
+        with:
+          name: internal-${{ matrix.os }}
+          path: |
+            desktop/build/out/*-Setup.exe
+            desktop/build/out/*.deb
+            desktop/build/out/*.dmg
+          if-no-files-found: error

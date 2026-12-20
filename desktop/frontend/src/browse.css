@@ -1,0 +1,796 @@
+main.browsing:not(.welcome) {
+  gap: 11px;
+  padding: clamp(16px, 2vw, 29px);
+  padding-bottom: 14px;
+}
+.browsing .body {
+  min-height: 165px;
+}
+.browsing .bar {
+  gap: 7px;
+  font-size: 13px;
+}
+.browsing .bar button,
+.browsing .bar select,
+.browsing .bar input:not([type="checkbox"]),
+.inventory button,
+.quickFilters :is(select, button) {
+  font-size: 13px;
+  padding: 5px 9px;
+  gap: 5px;
+}
+.browsing .bar button svg,
+.inventory button svg,
+.quickFilters svg {
+  width: 15px;
+  height: 15px;
+}
+.browsing .bar.filters {
+  padding: 9px 10px;
+}
+.browsing .bar.filters input[type="search"] {
+  width: clamp(110px, 13vw, 240px);
+}
+.sectionStrip,
+.sourceTabs,
+.facetLine > div,
+.selection,
+.quickFilters,
+.viewTools,
+.meta,
+.tagGroup,
+.driveLine,
+.inventory,
+.inventory > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.sectionStrip,
+.sourceTabs,
+.facetLine > div,
+.selection,
+.quickFilters,
+.inventory {
+  flex-wrap: wrap;
+}
+.sectionStrip,
+.sourceTabs {
+  gap: 3px;
+}
+.viewTools,
+.inventory > div {
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+.browsing .bar button[aria-pressed="true"],
+.sourceTabs [aria-pressed="true"],
+.sectionStrip [aria-pressed="true"],
+.facetLine [aria-pressed="true"],
+.selection .activeFilter {
+  background: var(--wash);
+  color: var(--signal);
+  border-color: transparent;
+}
+.catalogNav {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.sectionStrip,
+.sourceTabs {
+  padding: 0 0 7px;
+  border-bottom: 1px solid var(--line);
+}
+.sectionStrip button,
+.sourceTabs button,
+.facetLine button,
+.selection button,
+.tagGroup button,
+.meta button,
+.driveLine button,
+.itemTags button {
+  font-weight: 500;
+  gap: 5px;
+  font-size: 13px;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 6px;
+}
+.sectionStrip button {
+  font-size: 14px;
+}
+.sectionStrip button svg,
+.inventory > svg,
+.meta svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.sourceTabs small,
+.sectionStrip small,
+.facetLine small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+:is(.sourceTabs, .sectionStrip, .facetLine) button[aria-pressed="true"] small {
+  color: inherit;
+}
+.facetPanel {
+  max-height: clamp(142px, 30vh, 338px);
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 5px 12px 8px;
+  background: var(--rail);
+  border-radius: 10px;
+}
+.facetLine,
+.quickFilters {
+  padding: 5px 0;
+}
+.facetLine {
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  gap: 4px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+}
+.facetLine b {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 27px;
+}
+.facetLine button {
+  padding: 3px 8px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.facetLine .showAll {
+  color: var(--muted);
+}
+.facetLine svg,
+.selection svg {
+  width: 13px;
+  height: 13px;
+}
+.facetLine input[type="search"] {
+  order: -1;
+  padding: 3px 6px;
+  font-size: 13px;
+}
+.selection {
+  gap: 4px;
+}
+.selection button {
+  font-size: 12px;
+  padding: 3px 8px;
+  max-width: 240px;
+  overflow-wrap: anywhere;
+}
+.quickFilters {
+  padding: 9px 0 1px;
+}
+.quickFilters button:last-child {
+  border: 0;
+  color: var(--muted);
+  margin-left: auto;
+}
+.bar.report {
+  max-height: 105px;
+  overflow: auto;
+}
+.bar.report button {
+  font-size: 12px;
+}
+.rows.results {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 1px 3px 12px 1px;
+}
+.results.grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(279px, 100%), 1fr));
+}
+.results .result {
+  display: flex;
+  flex-flow: column nowrap;
+  align-items: stretch;
+  min-width: 0;
+  gap: 9px;
+  padding: 14px;
+  background: var(--rail);
+  border: 1px solid color-mix(in srgb, var(--line) 83%, transparent);
+  border-radius: 11px;
+}
+.results .result:hover,
+.result.selected {
+  border-color: color-mix(in srgb, var(--signal) 64%, var(--line));
+}
+.meta,
+.driveLine,
+.tagGroup {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.meta button,
+.driveLine button {
+  padding: 0;
+  border-radius: 3px;
+  min-width: 0;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.meta button:hover,
+.driveLine button:hover {
+  color: var(--signal);
+}
+.meta svg {
+  color: var(--signal);
+}
+.meta time,
+.meta small,
+.driveLine small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.meta time {
+  margin-left: auto;
+}
+.result button.rowMain {
+  justify-content: flex-start;
+  display: flex;
+  padding: 0;
+  gap: 6px;
+  border-radius: 2px;
+  min-height: 24px;
+  flex: 1 0 auto;
+}
+.result .rowMain:hover:not(:disabled) {
+  background: none;
+}
+.result .rowMain:hover strong {
+  color: var(--signal);
+}
+.result .rowMain strong,
+.result .rowMain span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  text-overflow: ellipsis;
+  word-break: break-word;
+  overflow: hidden;
+  text-align: left;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.result .rowMain span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.tagGroup button,
+.itemTags button {
+  font-size: 12px;
+  border-radius: 5px;
+  padding: 3px 7px;
+  background: var(--panel);
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.tagGroup button:hover,
+.itemTags button:hover {
+  color: var(--signal);
+}
+.driveLine {
+  margin-top: auto;
+  gap: 8px;
+  min-height: 20px;
+}
+.driveLine button {
+  font-size: 12px;
+}
+.driveLine button:before {
+  content: "";
+  display: block;
+  width: 7px;
+  height: 7px;
+  background: var(--signal);
+  border-radius: 50%;
+}
+.driveLine [data-drive="quark"]:before {
+  background: #788bff;
+}
+.driveLine [data-drive="baidu"]:before {
+  background: #5099ff;
+}
+.driveLine [data-drive="magnet"]:before {
+  background: #f7ba46;
+}
+.driveLine .valid {
+  color: #34ab82;
+}
+.driveLine .invalid {
+  color: #fe7968;
+}
+.driveLine small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.driveLine small:last-child:not(:first-child) {
+  margin-left: auto;
+}
+.results.compact {
+  gap: 0;
+  grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
+}
+.compact .result {
+  display: grid;
+  grid-template-columns: 115px minmax(0, 1fr) minmax(100px, 23%);
+  gap: 2px 14px;
+  padding: 9px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  align-items: center;
+}
+.compact .rowMain {
+  grid-area: 1/2/2/3;
+}
+.compact .rowMain strong {
+  font-size: 14px;
+  -webkit-line-clamp: 1;
+}
+.compact .meta {
+  grid-area: 1/1/3/2;
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  justify-items: start;
+  gap: 3px;
+}
+.compact .meta time {
+  grid-column: 1/-1;
+  margin-left: 0;
+}
+.compact .meta small,
+.compact .rowMain span {
+  display: none;
+}
+.compact .tagGroup {
+  grid-area: 2/2/3/3;
+}
+.compact .driveLine {
+  grid-area: 1/3/3/4;
+  margin: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.compact .driveLine small:last-child {
+  margin-left: 0;
+}
+.compact .tagGroup button {
+  padding: 1px 5px;
+}
+@container (max-width:610px) {
+  .compact .result {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .compact .meta,
+  .compact .rowMain,
+  .compact .tagGroup,
+  .compact .driveLine {
+    grid-area: auto;
+    display: flex;
+    justify-content: flex-start;
+  }
+  .compact .meta time {
+    margin-left: auto;
+  }
+}
+.rows .bar.pager {
+  grid-column: 1/-1;
+  justify-content: center;
+  padding: 14px;
+}
+.pager input[type="number"] {
+  width: 76px;
+}
+.origins {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.inventory {
+  font-size: 13px;
+  color: var(--muted);
+}
+.inventory strong {
+  font-size: 18px;
+  font-weight: 630;
+  color: var(--ink);
+  margin-right: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.inventory > svg {
+  color: var(--signal);
+}
+.explain {
+  color: var(--muted);
+  font-size: 12px;
+}
+.opsFilters small {
+  margin-right: auto;
+}
+.siteResult,
+.browsing article:not(.result) {
+  padding: 6px 5px;
+}
+.siteResult button.rowMain,
+.browsing article:not(.result) .rowMain {
+  font-size: 14px;
+  gap: 2px;
+  padding: 4px 8px;
+}
+.browsing article:not(.result) small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.siteResult .rowGlyph {
+  width: 30px;
+  height: 30px;
+}
+.siteResult .rowGlyph svg {
+  width: 16px;
+  height: 16px;
+}
+@media (max-width: 1150px) {
+  .sectionStrip button,
+  .sourceTabs button {
+    padding: 4px 7px;
+  }
+  .sectionStrip button svg {
+    display: none;
+  }
+  .inventory > div {
+    margin-left: 0;
+  }
+}
+@media (max-width: 760px) {
+  .sectionStrip,
+  .sourceTabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .sectionStrip button,
+  .sourceTabs button {
+    flex-shrink: 0;
+  }
+  .viewTools {
+    margin-left: 0;
+  }
+  .facetLine {
+    grid-template-columns: 62px 1fr;
+  }
+  .explain {
+    font-size: 11px;
+  }
+}
+@media (max-height: 660px) {
+  .browsing main,
+  .browsing .bar {
+    gap: 5px;
+  }
+  .facetPanel {
+    max-height: 135px;
+  }
+}
+
+/* Keep the results viewport at the same Y coordinate as filters change. */
+main.libraryView:not(.welcome) {
+  gap: 9px;
+  padding: 16px 18px 12px;
+}
+.libraryView header {
+  min-height: 38px;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.libraryView header h1 {
+  font-size: 21px;
+  margin-right: 6px;
+}
+.libraryView .libraryActions {
+  margin-right: auto;
+  gap: 4px;
+}
+.libraryView .headerTools {
+  margin-left: auto;
+}
+.libraryView .bar.libraryActions button {
+  padding: 4px 9px;
+}
+.libraryView .libraryActions .addItem {
+  margin-left: 6px;
+}
+.libraryView .sectionStrip {
+  display: flex;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 3px;
+  overflow: auto;
+  scrollbar-width: thin;
+  min-height: 39px;
+  border-bottom: 1px solid var(--line);
+  padding: 1px 0 6px;
+}
+.libraryView .sectionStrip button {
+  flex-shrink: 0;
+  gap: 5px;
+  white-space: nowrap;
+  padding: 5px clamp(5px, 0.56vw, 11px);
+  font-size: 14px;
+}
+.libraryView .sectionStrip button small {
+  font-variant-numeric: tabular-nums;
+  min-width: 2ch;
+}
+.libraryView .sectionStrip button:focus-visible {
+  outline-offset: -2px;
+}
+.libraryView .browseTools {
+  flex-wrap: nowrap;
+  min-height: 34px;
+  min-width: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  flex-shrink: 0;
+  gap: 9px;
+}
+.browseTools > span,
+.browseTools > button,
+.browseTools > .viewTools,
+.browseTools > strong {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.libraryView .viewTools {
+  flex-wrap: nowrap;
+  gap: 5px;
+}
+.browseTools .selection {
+  display: flex;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  min-width: 48px;
+}
+.browseTools .selection button {
+  flex-shrink: 0;
+  font-size: 12px;
+  padding: 3px 6px;
+  max-width: none;
+}
+.libraryView .body {
+  gap: 10px;
+  min-height: min(170px, 36vh);
+}
+.rows.results {
+  scrollbar-gutter: stable;
+  gap: 8px;
+  padding-right: 3px;
+}
+.results.grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(234px, 100%), 1fr));
+}
+.grid .result {
+  gap: 6px;
+  padding: 11px 12px;
+  border-radius: 9px;
+}
+.grid .result .rowMain strong {
+  font-size: 14px;
+  line-height: 1.45;
+}
+.grid .result .rowMain span {
+  font-size: 12px;
+  line-height: 1.45;
+}
+.grid .result .rowMain {
+  gap: 4px;
+}
+.grid .tagGroup button {
+  padding: 2px 5px;
+}
+.rows.results.compact {
+  gap: 0;
+}
+.compact .result {
+  padding: 6px 9px;
+}
+.filterRail {
+  flex: 0 0 clamp(220px, 20vw, 305px);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--rail);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.railHeader {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 9px 10px 8px 13px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.railHeader button {
+  padding: 4px 6px;
+  font-size: 12px;
+  border: none;
+  color: var(--muted);
+}
+.railHeader button:first-of-type {
+  margin-left: auto;
+}
+.railHeader svg {
+  width: 15px;
+  height: 15px;
+}
+.filterRail .facetPanel {
+  max-height: none;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding: 0 10px 9px 13px;
+  flex: 1;
+  min-height: 0;
+  border-radius: 0;
+}
+.filterRail .facetLine {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  padding-block: 8px;
+}
+.filterRail .facetLine b {
+  line-height: 20px;
+  font-size: 12px;
+}
+.filterRail .facetLine > div {
+  gap: 4px;
+}
+.filterRail .facetLine button {
+  font-size: 12px;
+  padding: 4px 6px;
+  gap: 4px;
+  background: var(--panel);
+  border-radius: 6px;
+}
+.filterRail .facetLine button:hover {
+  color: var(--signal);
+}
+.filterRail .facetLine button[aria-pressed="true"] {
+  background: var(--wash);
+  color: var(--signal);
+}
+.filterRail .facetLine input[type="search"] {
+  width: 100%;
+  order: -1;
+}
+.filterRail .quickFilters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+.filterRail .quickFilters select,
+.filterRail .quickFilters button {
+  font-size: 12px;
+  padding: 5px 4px;
+  max-width: 100%;
+  width: 100%;
+}
+.filterRail .quickFilters select:first-child {
+  grid-column: 1/-1;
+}
+.railBusy {
+  height: 2px;
+  flex-shrink: 0;
+}
+.railBusy[data-busy="true"] {
+  background: var(--signal);
+}
+.results[aria-busy="true"] {
+  cursor: progress;
+}
+.libraryView .body:has(.results[aria-busy="true"])::before {
+  position: absolute;
+  top: -4px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  content: "";
+  background: var(--signal);
+  animation: delayProgress 0.15s steps(1, end);
+}
+@keyframes delayProgress {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+.countRetry {
+  position: absolute;
+  right: 0;
+  top: 0;
+  z-index: 1;
+  background: var(--panel);
+}
+@media (min-width: 801px) and (max-width: 1360px) {
+  .app {
+    grid-template-columns: 196px minmax(0, 1fr);
+  }
+}
+@media (max-width: 1110px) {
+  .libraryView .sectionStrip button {
+    font-size: 13px;
+  }
+  .libraryView .sectionStrip button svg {
+    display: none;
+  }
+}
+@media (max-width: 980px) {
+  .libraryView .filterRail {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: min(86%, 320px);
+    z-index: 3;
+    box-shadow: 10px 0 34px #0006;
+  }
+  .libraryView .body aside {
+    z-index: 4;
+  }
+  .libraryView header {
+    gap: 4px;
+  }
+  .libraryView .libraryActions .addItem {
+    margin: 0;
+  }
+}
+@media (max-width: 760px) {
+  main.libraryView:not(.welcome) {
+    padding: 10px 11px;
+    gap: 6px;
+  }
+  .libraryView .libraryActions {
+    order: 2;
+  }
+  .libraryView .headerTools {
+    gap: 3px;
+  }
+  .libraryView .browseTools {
+    gap: 5px;
+  }
+  .libraryView .selection {
+    max-width: 130px;
+  }
+  .libraryView .bar button,
+  .libraryView .viewTools select {
+    padding: 4px 6px;
+  }
+  .libraryView .bar.libraryActions button {
+    font-size: 12px;
+  }
+}

@@ -1,0 +1,250 @@
+/* The native titlebar overlays the content. Keep the drag target and traffic
+   light clearance in the sidebar, including when the navigation scrolls. */
+.macOS .app > nav {
+  border-top: 29px solid var(--rail);
+  padding-top: 6px;
+}
+.macOS .app::before {
+  content: "";
+  grid-area: 1 / 1;
+  height: 29px;
+  z-index: 1;
+  --wails-draggable: drag;
+}
+.macOS
+  :is(.app > nav .brand, main > header, main > header h1, .welcome > .brand) {
+  --wails-draggable: drag;
+  user-select: none;
+}
+.macOS
+  main
+  > header
+  :is(button, input, select, label, a, .quickSearch, .actions) {
+  --wails-draggable: no-drag;
+}
+.macOS :is(main.languageSetup, main.welcome) {
+  border-top: 30px solid transparent;
+}
+.macOS :is(main.languageSetup, main.welcome)::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: 30px;
+  --wails-draggable: drag;
+}
+@media (max-width: 800px) {
+  .macOS .app {
+    grid-template-columns: 80px minmax(0, 1fr);
+  }
+}
+.softwareTabs {
+  display: flex;
+  flex: none;
+  gap: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.app main .softwareTabs button {
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  padding: 6px 5px 9px;
+  background: none;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 650;
+  gap: 6px;
+}
+.app main .softwareTabs button:is([aria-pressed="true"], :hover) {
+  color: var(--signal);
+  border-bottom-color: currentColor;
+}
+.softwareTabs small {
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.picksToggle {
+  align-self: flex-start;
+  flex: none;
+}
+.desktopAbout {
+  display:block;
+  max-width:100%;
+  width:100%;
+}
+.desktopAbout,
+.updatePrompt {
+  border: 1px solid var(--line);
+  background: var(--rail);
+  border-radius: 14px;
+  padding: 16px 18px;
+  font-size: 13px;
+  min-width: 0;
+}
+.desktopAbout .versionRow,
+.aboutLinks,
+.updateInfo,
+.updatePrompt :is(footer, strong) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.versionRow strong {
+  margin-right: auto;
+  font-size: 16px;
+}
+.desktopAbout :is(svg, button),
+.updatePrompt button {
+  font-size: 13px;
+}
+.updateInfo {
+  color: var(--muted);
+  margin: 7px 0 13px;
+}
+.updateInfo svg,
+.updatePrompt strong svg {
+  color: var(--signal);
+}
+.desktopAbout progress {
+  width: 100%;
+  accent-color: var(--signal);
+}
+.aboutLinks {
+  margin-bottom: 12px;
+}
+.aboutLinks button {
+  padding: 4px 8px;
+}
+.aboutLinks svg {
+  width: 13px;
+}
+.desktopAbout details {
+  border-top: 1px solid var(--line);
+  padding: 8px 0;
+}
+.desktopAbout details:last-child {
+  padding-bottom: 0;
+}
+.desktopAbout :is(pre, p) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  line-height: 1.7;
+}
+.desktopAbout pre {
+  overflow: auto;
+  max-height: 250px;
+  font-size: 12px;
+  user-select: text;
+}
+.desktopAbout summary {
+  cursor: pointer;
+}
+.updatePrompt {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  width: min(380px, 85vw);
+  z-index: 90;
+  box-shadow: 0 15px 56px #0005;
+}
+.updatePrompt p {
+  color: var(--muted);
+  margin: 10px 0 14px;
+}
+.updatePrompt footer {
+  justify-content: flex-end;
+}
+@keyframes revealPanel {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes markSection {
+  from {
+    transform: scaleX(0.25);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .app > nav button,
+  .app button,
+  .resourceCard,
+  .release {
+    transition:
+      background-color 0.14s ease,
+      border-color 0.14s ease,
+      color 0.14s ease,
+      box-shadow 0.16s ease;
+  }
+  .app > nav button:active,
+  .app button.primary:active {
+    transform: scale(0.98);
+  }
+  .softwareTabs button {
+    position: relative;
+  }
+  .app main .softwareTabs button[aria-pressed="true"] {
+    border-bottom-color: transparent;
+  }
+  .softwareTabs button[aria-pressed="true"]::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 -3px;
+    height: 3px;
+    background: currentColor;
+    border-radius: 3px;
+    animation: markSection 0.18s ease-out;
+  }
+  .app :is(.resourceCard, .release):hover {
+    border-color: color-mix(in srgb, var(--signal) 48%, var(--line));
+    box-shadow: 0 3px 16px #0002;
+  }
+  .app :is(.updatePrompt, .resourceView, .packageHeader, .toast),
+  .desktopAbout details[open] > :is(pre, p) {
+    animation: revealPanel 0.18s ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.editionCount {
+  font-weight: 600;
+  line-height: 1.4;
+  font-style: normal;
+  font-size: 11px;
+  white-space: nowrap;
+  border-radius: 4px;
+  padding: 2px 5px;
+  background: var(--wash);
+  color: var(--signal);
+}
+.editionPicker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 13px;
+}
+.editionPicker select {
+  min-width: 0;
+  flex: 1;
+  text-overflow: ellipsis;
+  max-width: 650px;
+}

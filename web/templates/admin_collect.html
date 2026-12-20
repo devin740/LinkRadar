@@ -14,7 +14,7 @@
   <form method="post" action="/admin/collect" class="settings-form">{{template "csrf" $}}<input type="hidden" name="section" value="crawler">
     <div class="switch-row"><div class="sw-text"><div class="sw-title">启用全网爬虫</div><div class="hint">关闭后不再抓取新页面；已收录的网址与资源保留。</div></div>
       <label class="switch"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}} aria-label="启用全网爬虫"><span></span></label></div>
-    <div class="switch-row"><div class="sw-text"><div class="sw-title">动态页面渲染</div><div class="hint">静态 HTML 是空壳（内容靠 JavaScript 生成）时，用无头浏览器打开后再读取。较耗内存。</div></div>
+    <div class="switch-row"><div class="sw-text"><div class="sw-title">动态页面渲染</div><div class="hint">{{if $.Data.MissingRenderer}}本机未连接独立浏览器，当前仅抓取静态内容。可在「设置 → 本机接入」中配置。{{else}}静态 HTML 是空壳（内容靠 JavaScript 生成）时，用无头浏览器打开后再读取。较耗内存。{{end}}</div></div>
       <label class="switch"><input type="checkbox" name="render" {{if not $cc.NoRender}}checked{{end}} aria-label="动态页面渲染"><span></span></label></div>
     <div class="switch-row"><div class="sw-text"><div class="sw-title">使用内置种子（{{$.Data.Builtin}} 个）</div><div class="hint">自动发现可访问的资源网站，也可在下方补充网址。</div></div>
       <label class="switch"><input type="checkbox" name="builtin_seeds" {{if not $cc.NoBuiltinSeeds}}checked{{end}} aria-label="使用内置种子"><span></span></label></div>
@@ -94,6 +94,7 @@
 <section class="panel section" id="sites">
   <div class="panel-head"><h2>站点来源</h2><span class="sub">按网站定制的采集器（列表页、分页回补、详情页解析）；新增 RSS / sitemap 来源在 <a href="/admin/sources">来源</a> 页</span></div>
   <div class="panel-body">
+  {{template "workspace-filter" .}}
   <form method="post" action="/admin/collect">{{template "csrf" $}}<input type="hidden" name="section" value="sites">
     <div class="table-wrap"><table><thead><tr><th>启用</th><th>来源</th><th>类型</th><th>间隔（分钟）</th><th>历史回补</th><th>状态</th></tr></thead><tbody>
       {{range .Sites}}<tr>
@@ -103,8 +104,9 @@
         <td><label class="switch"><input type="checkbox" name="backfill_{{.ID}}" {{if .Backfill}}checked{{end}} aria-label="{{.Name}} 历史回补"><span></span></label></td>
         <td>{{if eq .Status "cooldown"}}<span class="warn">冷却中</span>{{else if eq .Status "ok"}}<span class="ok">正常</span>{{else}}<span class="faint">{{.Status}}</span>{{end}}</td></tr>{{end}}
     </tbody></table></div>
-    <button type="submit" class="primary" style="margin-top:12px">保存站点来源设置</button>
+    <button type="submit" class="primary" style="margin-top:12px">{{if .Paging}}{{t "保存本页站点来源设置"}}{{else}}保存站点来源设置{{end}}</button>
   </form>
+  {{if .Paging}}{{template "pagenav" (dict "Q" $.Query "Page" .Paging.Page "Pages" .Paging.Pages "Size" .Paging.Size)}}{{end}}
   </div>
 </section>
 {{with .GitHub}}

@@ -1,0 +1,713 @@
+.workbench {
+  padding: 0;
+  max-width: none;
+  max-height: none;
+  width: min(1600px, calc(100vw - 44px));
+  height: calc(100vh - 44px);
+  background: var(--bg);
+  color: var(--ink);
+  overflow: hidden;
+  box-shadow: 0 28px 130px #0009;
+}
+.workbench::backdrop {
+  background: #000b;
+}
+.wb-shell {
+  height: 100%;
+  display: grid;
+  grid-template-columns: 169px minmax(0, 1fr);
+  grid-template-rows: 54px minmax(0, 1fr);
+  font-size: 14px;
+}
+.wb-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  grid-column: 1/-1;
+  padding: 0 16px 0 22px;
+  border-bottom: 1px solid var(--line);
+}
+.wb-head > svg:first-child,
+.wb-head button:hover,
+.wb-link:hover,
+.wb-message svg {
+  color: var(--signal);
+}
+.wb-head > strong {
+  font-size: 17px;
+}
+.wb-head small {
+  margin-left: auto;
+}
+.wb-auto {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 13px;
+}
+.wb-auto input {
+  width: 15px;
+  height: 15px;
+}
+.wb-message[role="alert"] {
+  border: 1px solid var(--signal);
+}
+.access-probes {
+  padding: 0;
+  margin: 8px 0;
+  list-style: none;
+}
+.access-probes li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.access-probes [data-healthy="true"] {
+  color: #33b77d;
+}
+.access-probes [data-healthy="false"] {
+  color: var(--signal);
+}
+.wb-head button {
+  padding: 6px;
+}
+.wb-menu {
+  background: var(--rail);
+  padding: 10px;
+  overflow: auto;
+  border-right: 1px solid var(--line);
+}
+.wb-menu button {
+  border: 0;
+  width: 100%;
+  gap: 10px;
+  justify-content: flex-start;
+  padding: 9px 10px;
+  white-space: normal;
+  text-align: left;
+  font-size: 14px;
+}
+.wb-menu button[aria-current] {
+  background: var(--wash);
+  color: var(--signal);
+  box-shadow: inset 3px 0 var(--accent);
+  font-weight: 650;
+}
+.wb-menu [data-page="/code/rank"],
+.wb-menu [data-page="/admin/collect"],
+.wb-menu [data-page="/admin/backups"] {
+  margin-top: 12px;
+}
+.wb-stage {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.wb-wait {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  position: absolute;
+  inset: 0;
+}
+.wb-content {
+  flex: 1;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  scroll-padding-top: 18px;
+}
+.wb-fields {
+  padding: 20px clamp(16px, 2vw, 36px) 60px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.wb-fields:empty {
+  padding: 0;
+}
+.wb-fields :is(div, form, label) {
+  min-width: 0;
+}
+.wb-title {
+  font-size: 16px;
+  font-weight: 670;
+  line-height: 1.5;
+  color: var(--ink);
+  margin: 12px 0;
+}
+.wb-title.h1 {
+  font-size: 22px;
+  letter-spacing: -0.4px;
+  margin: 0 0 9px;
+}
+.wb-title.h2 {
+  font-size: 17px;
+  margin-top: 18px;
+}
+.wb-fields
+  :is(
+    .wb-small,
+    .wb-faint,
+    .wb-muted,
+    .wb-hint,
+    .wb-sub,
+    .wb-k-foot,
+    .wb-kpi-sub
+  ) {
+  font-size: 13px;
+  color: var(--muted);
+}
+.wb-fields :is(.wb-kpis, .wb-grid-3, .wb-grid-2, .wb-repo-metrics) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+.wb-fields :is(.wb-panel, .wb-kpi) {
+  display: block;
+  border: 1px solid var(--line);
+  background: var(--rail);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.wb-fields .wb-panel {
+  margin: 14px 0;
+}
+.wb-kpi {
+  padding: 12px;
+}
+.wb-k-label,
+.wb-kpi-label {
+  color: var(--muted);
+  font-size: 13px;
+}
+.wb-k-value,
+.wb-kpi-value {
+  font-size: 22px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.wb-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.wb-fields .wb-panel-head .wb-title {
+  margin: 0 auto 0 0;
+}
+.wb-panel-body {
+  padding: 14px;
+}
+.wb-fields
+  :is(
+    .wb-inline-row,
+    .wb-filters,
+    .wb-bulk-bar,
+    .wb-actions,
+    .wb-tabs,
+    .wb-page-head,
+    .wb-section-head,
+    .wb-pager,
+    .wb-row,
+    .wb-page-size,
+    .wb-board-tabs,
+    .wb-sort-tabs,
+    .wb-facet-row,
+    .wb-code-switch,
+    .wb-catalog-head,
+    .wb-link-head
+  ) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 9px 0;
+}
+.wb-fields :is(.wb-filters, .wb-bulk-bar) {
+  background: var(--rail);
+  padding: 10px;
+  border-radius: 9px;
+}
+.wb-fields .wb-form-grid,
+.wb-fields .wb-grid-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(236px, 100%), 1fr));
+  align-items: end;
+  gap: 10px;
+}
+.wb-fields
+  :is(.wb-form-grid, .wb-grid-form)
+  > :is(.wb-wide, button, .wb-hint, .wb-switch-row) {
+  grid-column: 1/-1;
+  justify-self: start;
+}
+.wb-fields .wb-wide {
+  width: 100%;
+}
+.wb-fields .wb-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 3px;
+}
+.wb-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0;
+  font-size: 13px;
+  align-self: stretch;
+  justify-content: center;
+}
+.wb-fields label:has(input[type="checkbox"]),
+.wb-fields label:has(input[type="radio"]),
+.wb-switch-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: start;
+  gap: 8px;
+  cursor: pointer;
+}
+.wb-fields
+  :is(
+    input:not([type="checkbox"], [type="radio"], [type="hidden"]),
+    select,
+    textarea
+  ) {
+  max-width: 100%;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  border-radius: 7px;
+  padding: 7px 9px;
+}
+.wb-fields :is(input[type="checkbox"], input[type="radio"]) {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+.wb-fields :is(input[type="number"]) {
+  width: 118px;
+}
+.wb-fields :is(textarea, input[type="password"]) {
+  width: 100%;
+}
+.wb-fields textarea {
+  resize: vertical;
+}
+.wb-fields :is(button, .wb-link) {
+  max-width: 100%;
+  font-size: 13px;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.45;
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+}
+.wb-fields .wb-link {
+  display: inline-flex;
+  vertical-align: middle;
+  border: none;
+  background: transparent;
+  padding: 3px;
+  color: var(--ink);
+  text-align: left;
+  gap: 4px;
+}
+.wb-fields .wb-link:hover,
+.wb-fields .wb-link.wb-active {
+  color: var(--signal);
+  background: var(--wash);
+}
+.wb-link svg {
+  width: 13px;
+  flex-shrink: 0;
+}
+.wb-fields
+  :is(.wb-primary, .wb-btn-primary, form.wb-grid-form > button[type="submit"]) {
+  background: var(--accent);
+  color: #160800;
+  border-color: var(--accent);
+  font-weight: 650;
+}
+.wb-fields .wb-badge,
+.wb-fields .wb-tag,
+.wb-fields .wb-chip {
+  display: inline-block;
+  background: var(--panel);
+  padding: 2px 7px;
+  border-radius: 5px;
+  margin: 2px;
+  font-size: 13px;
+}
+.wb-fields :is(.wb-danger, .wb-bad) {
+  color: #ef775d;
+}
+.wb-fields :is(.wb-ok, .wb-ok-badge) {
+  color: #44b88b;
+}
+.wb-fields :is(.wb-note, .wb-banner, .wb-warn),
+.wb-message {
+  border-radius: 7px;
+  background: var(--wash);
+  font-size: 13px;
+  padding: 10px 14px;
+  margin: 9px 0;
+}
+.wb-message {
+  margin: 8px 18px 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.wb-message button {
+  border: none;
+  margin-left: auto;
+  padding: 3px;
+}
+.wb-fields pre {
+  line-height: 1.55;
+  font-size: 13px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  max-height: 340px;
+  overflow: auto;
+  padding: 12px;
+}
+.wb-fields .wb-scroll {
+  overflow: auto;
+  max-width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  margin: 10px 0;
+}
+.wb-fields .wb-panel > .wb-scroll {
+  border: 0;
+  margin: 0;
+}
+.wb-fields table {
+  font-size: 13px;
+  text-align: left;
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.wb-fields :is(th, td) {
+  padding: 8px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line), transparent 25%);
+  vertical-align: middle;
+  line-height: 1.55;
+  min-width: 52px;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+.wb-fields th {
+  background: var(--panel);
+  color: var(--muted);
+  font-weight: 520;
+  white-space: nowrap;
+}
+.wb-fields td:has(.wb-link) {
+  min-width: 140px;
+}
+.wb-fields td:has(form) {
+  min-width: 148px;
+}
+.wb-fields td:has(select) {
+  min-width: 185px;
+}
+.wb-fields td .wb-link {
+  padding-left: 0;
+  font-weight: 570;
+}
+.wb-fields tr:hover td {
+  background: color-mix(in srgb, var(--panel), transparent 32%);
+}
+.wb-fields td.wb-num {
+  text-align: right;
+}
+.wb-fields details {
+  padding: 8px 0;
+}
+.wb-fields summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.wb-fields .wb-facet-row > span:first-child {
+  min-width: 70px;
+  color: var(--muted);
+}
+.wb-fields .wb-rank-list > div,
+.wb-fields .wb-board-row {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+@media (max-width: 1050px), (max-height: 720px) {
+  .workbench {
+    width: calc(100vw - 12px);
+    height: calc(100vh - 12px);
+  }
+  .wb-shell {
+    grid-template-columns: 146px minmax(0, 1fr);
+    grid-template-rows: 46px minmax(0, 1fr);
+  }
+  .wb-menu button {
+    font-size: 13px;
+    padding: 7px;
+  }
+  .wb-fields {
+    padding: 13px 15px 40px;
+  }
+  .wb-head {
+    gap: 8px;
+  }
+}
+
+.wb-fields .wb-switch-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.wb-fields label {
+  align-items: stretch;
+}
+.wb-fields .wb-switch {
+  flex: none;
+  align-items: center;
+}
+.wb-switch input[type="checkbox"] {
+  appearance: none;
+  border: 0;
+  background: var(--line);
+  border-radius: 12px;
+  width: 34px;
+  height: 20px;
+  position: relative;
+}
+.wb-switch input[type="checkbox"]:checked {
+  background: var(--accent);
+}
+.wb-switch input[type="checkbox"]:before {
+  display: block;
+  content: "";
+  height: 14px;
+  width: 14px;
+  border-radius: 7px;
+  background: white;
+  position: absolute;
+  top: 3px;
+  left: 3px;
+}
+.wb-switch input[type="checkbox"]:checked:before {
+  left: 17px;
+}
+.wb-fields .wb-switch-row > div {
+  flex: 1;
+}
+.wb-fields .wb-hc-kpis {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.wb-fields .wb-hc-kpi {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.wb-fields .wb-hc-kpi strong {
+  font-size: 16px;
+  color: var(--ink);
+}
+.wb-fields .wb-chart {
+  display: flex;
+  gap: 3px;
+  align-items: end;
+  height: 128px;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--line) 0,
+    transparent 1px,
+    transparent 25%
+  );
+  border-bottom: 1px solid var(--line);
+}
+.wb-fields .wb-chart > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  height: 100%;
+  flex: 1;
+}
+.wb-chart > div:hover {
+  background: var(--wash);
+}
+.wb-chart span,
+.wb-chart b {
+  display: block;
+  border-radius: 3px 3px 0 0;
+  background: var(--muted);
+}
+.wb-chart b {
+  background: var(--accent);
+}
+.wb-hc-x {
+  display: flex;
+  justify-content: space-around;
+  font-size: 12px;
+  color: var(--muted);
+}
+.wb-fields svg.wb-trend {
+  width: 96px;
+  height: 30px;
+  color: var(--signal);
+}
+.wb-fields .wb-hbars > div {
+  display: grid;
+  grid-template-columns: minmax(120px, 23%) 1fr minmax(45px, 10%);
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+.wb-fields .wb-meter,
+.wb-fields .wb-meter i {
+  display: block;
+  background: var(--line);
+  height: 6px;
+  border-radius: 4px;
+}
+.wb-fields .wb-meter i {
+  background: var(--accent);
+}
+.wb-fields .wb-grid-form > label,
+.wb-fields .wb-form-grid > label {
+  justify-content: start;
+}
+.wb-fields .wb-grid-form label input[type="number"],
+.wb-fields .wb-form-grid label input[type="number"] {
+  width: 100%;
+}
+.wb-fields
+  form[data-target="/admin/sources"]:has(option[value="rss"]:checked)
+  label:has(
+    :is(
+      input[name="url_pattern"],
+      input[name="title_selector"],
+      input[name="content_selector"]
+    )
+  ) {
+  display: none;
+}
+.wb-fields .wb-title.h1 {
+  font-size: 21px;
+}
+.wb-fields .wb-k-value svg {
+  vertical-align: middle;
+}
+.wb-fields .wb-panel-head button {
+  color: var(--signal);
+}
+
+.local-access {
+  width: min(100%, 800px);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+}
+.local-access summary {
+  cursor: pointer;
+  padding: 13px 16px;
+  font-weight: 600;
+}
+.local-access summary::marker {
+  color: var(--accent);
+}
+.local-access > div {
+  padding: 0 16px 14px;
+}
+.local-access p,
+.local-access code {
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  margin: 6px 0;
+}
+.local-access hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 14px 0;
+}
+.local-access label,
+.access-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.local-access form label span {
+  width: 126px;
+}
+.local-access form input {
+  flex: 1;
+  min-width: 195px;
+}
+.local-access [role="status"] {
+  color: var(--accent);
+}
+.registry-actions {
+  padding: 12px 16px;
+  margin: 0 0 12px;
+  background: var(--rail);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.registry-actions summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+}
+.registry-actions > div {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.registry-actions textarea {
+  width: 100%;
+  font: 13px/1.5 monospace;
+  resize: vertical;
+}
+.registry-actions input {
+  width: 136px;
+}
+.registry-actions [role="alert"] {
+  color: var(--accent);
+}

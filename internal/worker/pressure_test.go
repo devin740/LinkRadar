@@ -9,6 +9,19 @@ import (
 	"github.com/devin740/LinkRadar/internal/testdb"
 )
 
+func TestDesktopStorageGuard(t *testing.T) {
+	rt := &Runtime{Desktop: true}
+	rt.diskPaused.Store(true)
+	for _, lane := range []string{"github", "other", "rss", "webcrawl", "netsearch", "ingest"} {
+		if !rt.blocked(lane) {
+			t.Errorf("%s still collecting", lane)
+		}
+	}
+	if rt.blocked(jobs.LaneInteractive) || rt.blocked(jobs.LaneMaintenance) {
+		t.Fatal("search and maintenance must remain available")
+	}
+}
+
 func TestStorageGuardOnlyStopsCollectionLanes(t *testing.T) {
 	rt := &Runtime{}
 	for _, paused := range []bool{false, true, false} {

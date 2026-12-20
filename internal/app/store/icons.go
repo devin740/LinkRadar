@@ -1,6 +1,6 @@
-package web
+package store
 
-var storeIcons = map[string]string{
+var Icons = map[string]string{
 	"FreeCAD/FreeCAD": "freecad",
 	"Heroic-Games-Launcher/HeroicGamesLauncher": "heroicgameslauncher",
 	"Kong/insomnia":                   "insomnia",

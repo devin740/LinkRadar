@@ -99,13 +99,33 @@ type Queue struct {
 
 // Claim leases the next ready job of a lane.
 func (q *Queue) Claim(ctx context.Context, lane string) (*Job, error) {
+	return q.claim(ctx, lane, "")
+}
+
+// ClaimBackground shares the same durable jobs, dedupe keys, priorities and
+// leases with Claim. Deriving the group at claim time also handles old queues
+// and manual jobs without rewriting their lane or touching active leases.
+func (q *Queue) ClaimBackground(ctx context.Context, group string) (*Job, error) {
+	return q.claim(ctx, LaneBackground, group)
+}
+
+func (q *Queue) claim(ctx context.Context, lane, group string) (*Job, error) {
 	var j Job
+	args := []any{lane, q.Owner, int(q.Lease.Seconds())}
+	predicate := ""
+	if group != "" {
+		args = append(args, group)
+		predicate = ` AND CASE
+     WHEN kind='ingest_staged' THEN 'ingest'
+     WHEN kind='discover' THEN coalesce((SELECT s.kind FROM sources s WHERE s.id=jobs.payload->>'source_id' AND s.kind IN ('rss','webcrawl','github','netsearch')),'other')
+     ELSE 'other' END = $4`
+	}
 	err := q.Pool.QueryRow(ctx, `UPDATE jobs SET generation=generation+1,state='running', lease_owner=$2, lease_until=now() + $3 * interval '1 second',
 			attempts=attempts+1, started_at=now(), updated_at=now()
-		WHERE id = (SELECT id FROM jobs WHERE state='queued' AND lane=$1 AND run_after <= now()
+		WHERE id = (SELECT id FROM jobs WHERE state='queued' AND lane=$1 AND run_after <= now() `+predicate+`
 			ORDER BY priority DESC, run_after, id FOR UPDATE SKIP LOCKED LIMIT 1)
 		RETURNING generation,id, kind, lane, priority, payload, dedupe_key, attempts, max_attempts, created_at`,
-		lane, q.Owner, int(q.Lease.Seconds())).Scan(&j.Generation, &j.ID, &j.Kind, &j.Lane, &j.Priority, &j.Payload, &j.DedupeKey, &j.Attempts, &j.MaxAttempts, &j.CreatedAt)
+		args...).Scan(&j.Generation, &j.ID, &j.Kind, &j.Lane, &j.Priority, &j.Payload, &j.DedupeKey, &j.Attempts, &j.MaxAttempts, &j.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

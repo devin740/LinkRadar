@@ -52,12 +52,12 @@ func TestWorkHoldout(t *testing.T) {
 		var ms []int64
 		var correct, hit, none, empty, short, dupes, returned, wrong, merged int
 		for _, line := range strings.Split(string(data), "\n") {
-			v := strings.Split(line, "|")
+			v := strings.Split(strings.TrimSuffix(line, "\r"), "|")
 			if v[0] != lang {
 				continue
 			}
 			before := time.Now()
-			l, err := s.list(ctx, Filter{group: true, Public: true, Query: v[2], Language: lang, PerPage: 10})
+			l, err := s.list(ctx, Filter{Group: true, Public: true, Query: v[2], Language: lang, PerPage: 10})
 			if err != nil {
 				t.Fatal(err)
 			}

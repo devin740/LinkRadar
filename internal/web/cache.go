@@ -174,6 +174,16 @@ func (s *Server) invalidate(prefix string) {
 	}
 }
 
+func (s *Server) invalidateCategoryTree() {
+	s.cache.mu.Lock()
+	defer s.cache.mu.Unlock()
+	for key := range s.cache.m {
+		if strings.HasPrefix(key, "cats:") || key == "menu" || key == "menu:filtered" {
+			delete(s.cache.m, key)
+		}
+	}
+}
+
 // ---- cached page data ----
 
 func (s *Server) categoryCounts(ctx context.Context) ([]CategoryCount, error) {

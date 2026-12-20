@@ -1,0 +1,357 @@
+.browseHeading,
+.browseHeading button,
+.shopToolbar,
+.shopFilters > div,
+.releaseHeading,
+.releaseHeading > span:last-child,
+.releaseActions,
+.releaseOptions,
+.releaseTopics,
+.packageBack,
+.packageHeader,
+.packageSystems,
+.releaseFacts,
+.shopNotice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.browseHeading,
+.packageBack {
+  justify-content: space-between;
+}
+.browseHeading button {
+  font-size: 13px;
+  border: 0;
+  padding: 5px 8px;
+}
+.browseHeading button svg:first-child,
+.releaseHeading > span:last-child svg {
+  color: var(--signal);
+}
+.browseHeading strong,
+.shopToolbar > small,
+.shopFilters b,
+.releaseHeading small,
+.releaseHeading > span:last-child,
+.packageAsset small,
+.packageHeader small,
+.releaseFacts,
+.shopFilters small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.shopToolbar {
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.picksToggle,
+.shopFilters button,
+.releaseOptions button,
+.packageSystems button {
+  border: 0;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.storeView
+  :is(.picksToggle, .shopFilters, .releaseOptions, .packageSystems)
+  button[aria-pressed="true"] {
+  color: var(--signal);
+  background: var(--wash);
+  font-weight: 600;
+}
+.shopToolbar .storeFilters {
+  flex: 1;
+  min-width: min(250px, 100%);
+}
+.shopFilters {
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  gap: 6px;
+}
+.shopFilters > div {
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-left: 56px;
+  position: relative;
+}
+.shopFilters b {
+  position: absolute;
+  left: 0;
+  top: 5px;
+  max-width: 54px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.shopFilters button {
+  padding: 4px 9px;
+  min-height: 28px;
+  color: var(--ink);
+  gap: 4px;
+}
+.shopFilters button.shopReset {
+  margin-left: auto;
+  color: var(--muted);
+}
+.shopViewport,
+.packageDetail {
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding: 1px 6px 16px 1px;
+  flex: 1;
+}
+.shopNotice {
+  padding: 35px 0;
+  justify-content: center;
+  color: var(--muted);
+}
+.releases {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.release {
+  align-items: stretch;
+  min-width: 0;
+  background: var(--rail);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.release:focus-within,
+.release:hover {
+  border-color: var(--signal);
+}
+.releaseMark {
+  background: #fff;
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: white;
+  padding: 6px;
+  font-weight: 750;
+  font-size: 21px;
+}
+.releaseHeading {
+  gap: 11px;
+}
+.releaseHeading div,
+.packageHeader div,
+.packageAsset div {
+  min-width: 0;
+}
+.releaseHeading small,
+.releaseHeading .releaseName,
+.releaseTopics button,
+.releaseActions .assetView {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.releaseHeading .releaseName {
+  font-size: 16px;
+  font-weight: 700;
+  min-height: unset;
+  line-height: 1.5;
+  text-align: left;
+}
+.releaseHeading .releaseName,
+.releaseActions .assetView,
+.packageAsset .checksum {
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.releaseHeading .releaseName:hover,
+.assetView:hover,
+.packageAsset .checksum:hover {
+  color: var(--signal);
+  background: none;
+}
+.releaseHeading > span:last-child {
+  gap: 3px;
+  margin-left: auto;
+  align-self: flex-start;
+}
+.releaseHeading > span:last-child svg,
+.releaseActions .assetView svg,
+.packageAsset .checksum svg {
+  height: 14px;
+  width: 14px;
+  vertical-align: middle;
+}
+.release p {
+  font-size: 13px;
+  line-height: 1.6;
+  height: 3.2em;
+  overflow: hidden;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+.release strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+.releaseTopics {
+  overflow: hidden;
+  gap: 5px;
+  min-height: 22px;
+}
+.releaseTopics button {
+  background: var(--panel);
+  font-size: 12px;
+  border-radius: 5px;
+  border: none;
+  padding: 2px 6px;
+  min-height: 22px;
+  color: var(--muted);
+}
+.releaseOptions {
+  gap: 2px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  margin-top: auto;
+}
+.releaseOptions button {
+  font-size: 12px;
+  min-height: 24px;
+  padding: 3px 6px;
+  border-radius: 6px;
+}
+.releaseActions {
+  justify-content: space-between;
+}
+.releaseActions .assetView {
+  color: var(--muted);
+  font-size: 12px;
+  text-align: left;
+}
+.storeView button.releaseDownload {
+  padding: 6px 14px;
+  background: var(--wash);
+  color: var(--signal);
+  border: 0;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.storeView button.releaseDownload:hover {
+  color: #130c08;
+  background: var(--accent);
+}
+.packageHeader {
+  gap: 16px;
+}
+.packageHeader .releaseMark {
+  width: 68px;
+  height: 68px;
+  font-size: 32px;
+  border-radius: 16px;
+  padding: 10px;
+}
+.packageHeader button {
+  margin-left: auto;
+}
+.packageDetail {
+  padding-top: 16px;
+  overflow-wrap: anywhere;
+}
+.packageDetail p {
+  max-width: 86ch;
+}
+.packageDetail .releaseTopics,
+.releaseFacts,
+.packageSystems {
+  flex-wrap: wrap;
+  margin: 14px 0;
+  gap: 9px;
+}
+.releaseFacts b {
+  color: var(--signal);
+  background: var(--wash);
+  border-radius: 5px;
+  padding: 3px 6px;
+}
+.packageSystems h3 {
+  margin-right: 12px;
+}
+.packageSystems {
+  margin-top: 24px;
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+.packageAsset {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 75px minmax(0, 1fr) auto auto;
+  gap: 15px;
+  padding: 16px;
+  margin: 9px 0;
+  background: var(--rail);
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.packageAsset > b {
+  font-size: 12px;
+  text-align: center;
+  color: var(--signal);
+}
+.packageAsset .checksum {
+  font-size: 12px;
+  color: var(--muted);
+  max-width: 100%;
+  min-height: 26px;
+}
+.packageAsset code {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 1410px) {
+  .releases {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 1090px) {
+  .releases {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .shopFilters > div {
+    gap: 1px;
+  }
+}
+@media (max-width: 740px) {
+  .releases {
+    grid-template-columns: 1fr;
+  }
+  .packageAsset {
+    grid-template-columns: 1fr auto;
+  }
+  .packageAsset > b,
+  .packageAsset > small {
+    display: none;
+  }
+}
+@media (max-height: 700px) {
+  .shopFilters {
+    max-height: 120px;
+    overflow: auto;
+  }
+  .storeView {
+    gap: 9px;
+  }
+}

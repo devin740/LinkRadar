@@ -14,6 +14,10 @@ import (
 //go:embed inventory.tsv
 var inventory string
 
+// Inventory returns the embedded five-column source directory. It contains
+// identifiers and discovery modes, not authorizations to crawl sites.
+func Inventory() string { return inventory }
+
 var repositories = map[string][]string{}
 
 // WebSeeds are landing pages for the ordinary crawler (including robots,
@@ -33,7 +37,7 @@ func init() {
 		"europe": "/en/collections", "pmc": "/", "openair": "/",
 	}
 	for _, line := range strings.Split(strings.TrimSpace(inventory), "\n") {
-		v := strings.Split(line, "\t")
+		v := strings.Split(strings.TrimSuffix(line, "\r"), "\t")
 		if len(v) != 5 {
 			panic("invalid metadata inventory")
 		}

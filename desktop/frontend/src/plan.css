@@ -1,0 +1,101 @@
+.search .scopeSelect,
+.search .planTrigger {
+  background: var(--rail);
+  height: 42px;
+  border: 1px solid var(--line);
+  padding: 0 11px;
+}
+.search .scopeSelect {
+  font-weight: 600;
+  color: var(--ink);
+  max-width: 160px;
+}
+.search .planTrigger[data-set="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--wash);
+}
+.planDialog {
+  width: min(410px, 90vw);
+  max-height: 85vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  padding: 22px;
+  background: var(--rail);
+  color: var(--ink);
+  border-radius: 14px;
+}
+.planDialog::backdrop {
+  background: #0009;
+}
+.planDialog :is(h3, label, footer) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+}
+.planDialog label {
+  justify-content: space-between;
+  margin: 12px 0;
+}
+.planDialog p {
+  margin: 12px 0 20px;
+  color: var(--muted);
+  line-height: 1.65;
+}
+.planDialog label select {
+  width: 62%;
+  padding: 8px;
+}
+.planDialog footer {
+  justify-content: space-between;
+}
+.planDialog.references > button {
+  width: 100%;
+  text-align: left;
+  padding: 8px;
+  justify-content: start;
+  white-space: normal;
+}
+.planDialog.indexPanel {
+  width: min(580px, 90vw);
+  overflow-wrap: anywhere;
+}
+.planDialog.indexPanel footer {
+  position: sticky;
+  bottom: -22px;
+  padding: 12px 0;
+  background: var(--rail);
+}
+.planDialog.indexPanel h4 {
+  color: var(--accent);
+  margin: 14px 0 6px;
+}
+.planDialog.references small {
+  display: block;
+}
+.planDialog.references svg {
+  flex-shrink: 0;
+}
+.result .meta small {
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 1100px), (max-height: 800px) {
+  .search .scopeSelect,
+  .search .planTrigger {
+    height: 36px;
+    padding: 0 8px;
+  }
+  .search {
+    gap: 7px;
+  }
+}
+@media (max-width: 1060px) {
+  .search .planTrigger span,
+  .search kbd {
+    display: none;
+  }
+}

@@ -4,3 +4,5 @@
 /backups/
 /observe/
 .DS_Store
+
+/.local/

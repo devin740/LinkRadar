@@ -15,6 +15,7 @@ var releasePages = []struct{ terms, page string }{
 	{"windows winrar rarlab", "https://www.rarlab.com/download.htm"},
 	{"windows golang", "https://go.dev/dl/"},
 	{"windows wireshark", "https://www.wireshark.org/download.html"},
+	{"ubuntu", "https://releases.ubuntu.com/24.04/"},
 	{"ubuntu", "https://mirrors.tuna.tsinghua.edu.cn/ubuntu-releases/24.04/"},
 	{"ubuntu", "https://mirrors.ustc.edu.cn/ubuntu-releases/24.04/"},
 	{"ubuntu", "https://mirrors.aliyun.com/ubuntu-releases/24.04/"},

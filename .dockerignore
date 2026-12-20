@@ -1,0 +1,12 @@
+.git
+.local
+.env
+.env.*
+desktop/build/out
+desktop/build/runtime
+desktop/frontend/node_modules
+desktop/frontend/dist
+desktop/*.syso
+desktop/bin
+**/*.test
+**/*.exe

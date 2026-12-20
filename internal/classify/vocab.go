@@ -222,6 +222,9 @@ func DimensionOf(section, tag string) string {
 			continue
 		}
 		if d.Key == "region" && section == "video" {
+			if regionAlias[tag] != "" {
+				return "region"
+			}
 			for _, r := range Regions {
 				if r == tag {
 					return "region"

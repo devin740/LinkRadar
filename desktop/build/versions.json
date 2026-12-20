@@ -1,0 +1,19 @@
+{
+  "desktop": "0.15.0",
+  "go": "1.26.12",
+  "wails": "3.1.0",
+  "node": "24.24.0",
+  "postgresql": "16.16",
+  "windows": {
+    "source": "https://get.enterprisedb.com/postgresql/postgresql-16.16-1-windows-x64-binaries.zip",
+    "sha256": "5c0d06f3d26a929ecb36dd931409f1e51a4181355794a259b90aae8bffc57a9f"
+  },
+  "unix": {
+    "source": "https://ftp.postgresql.org/pub/source/v16.16/postgresql-16.16.tar.bz2",
+    "sha256": "9d5cd8633043b75740d5d59749c6b7365e6aeb53c47098b1a5e80bb18f87881a"
+  },
+  "macosInternal": {
+    "source": "https://get.enterprisedb.com/postgresql/postgresql-16.16-1-osx-binaries.zip",
+    "sha256": "48d4f9870a929d2ac3488620f18271ab5c6e8221574a3d48f58fa66ca569c137"
+  }
+}

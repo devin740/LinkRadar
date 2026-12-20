@@ -14,7 +14,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/devin740/LinkRadar/internal/codecat"
-	"github.com/devin740/LinkRadar/internal/textsearch"
 )
 
 // RepoCard is one repository in the 代码 listing.
@@ -156,21 +155,8 @@ type starSample struct {
 	Day   time.Time
 	Stars int
 }
-type platformTags struct {
-	Key   string
-	Terms []string
-}
 
-var platforms = []platformTags{
-	{"Windows", []string{"windows", "win32", "winui", "windows-10", "windows-11", "windows-desktop"}},
-	{"macOS", []string{"macos", "osx", "mac", "macos-app", "macosx"}},
-	{"Linux", []string{"linux", "linux-desktop", "ubuntu", "debian", "linux-app"}},
-	{"Android", []string{"android", "android-app", "android-library", "android-studio"}},
-	{"iOS", []string{"ios", "iphone", "ios-app", "ipados", "ios-swift"}},
-	{"HarmonyOS", []string{"harmonyos", "openharmony", "harmonyos-next"}},
-	{"Web", []string{"web", "web-app", "webapp", "pwa", "web-application", "web-based"}},
-	{"Extensions", []string{"browser-extension", "chrome-extension", "firefox-extension", "webextension", "edge-extension", "safari-extension"}},
-}
+var platforms = codecat.Platforms
 
 func number(n int) string {
 	s := fmt.Sprint(n)
@@ -383,41 +369,8 @@ func (s *Server) handleCode(w http.ResponseWriter, r *http.Request) {
 	page := max(1, atoiDefault(v.Get("page"), 1))
 	var args []any
 	arg := func(x any) string { args = append(args, x); return fmt.Sprintf("$%d", len(args)) }
-	filters := []string{"NOT r.is_fork"}
-	if cat != "" {
-		filters = append(filters, "r.cat_path @> ARRAY["+arg(cat)+"]::text[]")
-	}
-	if language != "" {
-		filters = append(filters, "r.language="+arg(language))
-	}
-	var platform string
-	for _, p := range platforms {
-		if p.Key == v.Get("platform") {
-			platform = p.Key
-			filters = append(filters, "r.topics && "+arg(p.Terms)+"::text[]")
-		}
-	}
 	topic := strings.TrimSpace(v.Get("topic"))
-	if topic != "" {
-		filters = append(filters, "r.topics @> ARRAY["+arg(topic)+"]::text[]")
-	}
-	if q != "" {
-		name := q
-		if u, e := url.Parse(q); e == nil && strings.EqualFold(u.Hostname(), "github.com") {
-			parts := strings.Split(strings.Trim(u.Path, "/"), "/")
-			if len(parts) >= 2 {
-				name = strings.Join(parts[:2], "/")
-			}
-		}
-		name = strings.TrimSuffix(strings.TrimSuffix(name, "/"), ".git")
-		if strings.Contains(name, "/") {
-			filters = append(filters, "lower(r.full_name)=lower("+arg(name)+")")
-		} else if tq := textsearch.ParseQuery(q); !tq.Empty() {
-			filters = append(filters, "r.search_tsv @@ "+arg(tq.TSQuery())+"::tsquery")
-		} else {
-			filters = append(filters, "false")
-		}
-	}
+	filters, platform := codecat.DirectoryFilters(cat, language, v.Get("platform"), topic, q, arg)
 	order := "r.stars DESC,r.id"
 	from := "repos r"
 	var board []int64

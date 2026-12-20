@@ -72,6 +72,10 @@ func (rt *Runtime) MonitorExit(ctx context.Context) {
 			return
 		case <-tick.C:
 		}
+		network := rt.networkContext(ctx)
+		if network.Err() != nil {
+			continue
+		}
 		var requested bool
 		if rt.Pool.QueryRow(ctx, `SELECT recheck FROM search_exits WHERE worker=$1 AND state='offline'`, rt.Owner).Scan(&requested) != nil {
 			continue
@@ -84,7 +88,7 @@ func (rt *Runtime) MonitorExit(ctx context.Context) {
 			continue
 		}
 		route := rt.route()
-		pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		pctx, cancel := context.WithTimeout(network, 2*time.Second)
 		state := ""
 		if rt.Probe != nil {
 			state = rt.Probe(pctx)
@@ -116,6 +120,9 @@ func (rt *Runtime) MonitorExit(ctx context.Context) {
 			}
 		}
 		cancel()
+		if network.Err() != nil {
+			continue
+		}
 		if state == "" {
 			state = "unknown"
 		}

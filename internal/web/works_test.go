@@ -9,35 +9,6 @@ import (
 	"github.com/devin740/LinkRadar/internal/testdb"
 )
 
-func TestEditionBoundaries(t *testing.T) {
-	a := workItem{title: "Treasure Island (version 5) · treasureisland 31 stevenson 64kb", source: "audio", lang: "en"}
-	k, n, ch := a.identity()
-	if k == "" || !ch || n != 31 {
-		t.Fatal(k, n)
-	}
-	b := a
-	b.title = strings.Replace(a.title, "31", "02", 1)
-	if other, seq, _ := b.identity(); other != k || seq != 2 {
-		t.Fatal(other)
-	}
-	for _, change := range []func(*workItem){
-		func(w *workItem) { w.lang = "ja" }, func(w *workItem) { w.locked = true }, func(w *workItem) { w.source = "other" },
-		func(w *workItem) { w.title = strings.Replace(w.title, "version 5", "version 2", 1) },
-		func(w *workItem) { w.title = strings.Replace(w.title, "stevenson", "jones", 1) },
-	} {
-		c := b
-		change(&c)
-		if other, _, _ := c.identity(); other == k {
-			t.Fatal(c)
-		}
-	}
-	for _, title := range []string{"Island Chapter 3", "Island Chapter 4", "島 第5章"} {
-		if k, _, _ := (workItem{title: title, source: "audio", lang: "en"}).identity(); k != "" {
-			t.Fatal(k)
-		}
-	}
-}
-
 func TestWorkWindow(t *testing.T) {
 	ctx := t.Context()
 	pool := testdb.New(t)
@@ -53,7 +24,7 @@ func TestWorkWindow(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	f := Filter{Query: "Island", group: true, PerPage: 1, Public: true}
+	f := Filter{Query: "Island", Group: true, PerPage: 1, Public: true}
 	var cards []Card
 	for page := 1; page <= 2; page++ {
 		f.Page = page
@@ -155,7 +126,7 @@ func TestHomePreviewVisibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, sort := range []string{"updated", "language"} {
-		f := Filter{homePreview: true, Public: true, Sort: sort, group: sort == "language", PerPage: 8}
+		f := Filter{HomePreview: true, Public: true, Sort: sort, Group: sort == "language", PerPage: 8}
 		got, err := s.list(ctx, f)
 		if err != nil {
 			t.Fatal(err)

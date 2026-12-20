@@ -53,6 +53,12 @@ type aiSource struct {
 }
 
 func (s *Server) publicURL(r *http.Request, path string) string {
+	if r.Context().Value(desktopReader{}) == true {
+		if id, ok := strings.CutPrefix(path, "/r/"); ok {
+			path = "/api/v1/resources/" + id
+		}
+		return "http://" + r.Host + path
+	}
 	if s.Cfg.PublicURL != "" {
 		return strings.TrimRight(s.Cfg.PublicURL, "/") + path
 	}
@@ -65,11 +71,12 @@ func (s *Server) publicURL(r *http.Request, path string) string {
 
 func (s *Server) aiAllowed(w http.ResponseWriter, r *http.Request) bool {
 	st := s.st(r.Context())
-	if !st.AIEnabled {
+	local := r.Context().Value(desktopReader{}) == true
+	if !local && !st.AIEnabled {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "AI access is disabled on this instance"})
 		return false
 	}
-	if st.AIToken != "" {
+	if !local && st.AIToken != "" {
 		tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if tok == "" {
 			tok = r.URL.Query().Get("token")

@@ -2,12 +2,13 @@
 package db
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -53,6 +54,14 @@ func Connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
 
 const migrateLockID = 7731001
 
+// Permit Git's Windows checkout convention without rewriting any applied receipt.
+// New databases store the LF hash so a backup can move between operating systems.
+func migrationHashes(body []byte) (string, string) {
+	lf := bytes.ReplaceAll(body, []byte("\r\n"), []byte("\n"))
+	crlf := bytes.ReplaceAll(lf, []byte("\n"), []byte("\r\n"))
+	return fmt.Sprintf("%x", sha256.Sum256(lf)), fmt.Sprintf("%x", sha256.Sum256(crlf))
+}
+
 // Migrate applies embedded migrations in order under an advisory lock. It refuses to run if
 // an already-applied migration file has changed (checksum mismatch).
 func Migrate(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {
@@ -95,17 +104,24 @@ func MigrateMode(ctx context.Context, pool *pgxpool.Pool, demo bool) ([]string, 
 		applied[v] = c
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for v := range applied {
+		if _, found := slices.BinarySearch(names, v+".sql"); !found {
+			return nil, fmt.Errorf("unknown migration %s", v)
+		}
+	}
 	var done []string
 	for _, name := range names {
 		body, err := migrations.FS.ReadFile(name)
 		if err != nil {
 			return nil, err
 		}
-		sum := sha256.Sum256(body)
-		checksum := hex.EncodeToString(sum[:])
+		checksum, windowsChecksum := migrationHashes(body)
 		version := strings.TrimSuffix(name, ".sql")
 		if prev, ok := applied[version]; ok {
-			if prev != checksum {
+			if prev != checksum && prev != windowsChecksum {
 				return done, fmt.Errorf("migration %s was modified after being applied (checksum mismatch)", version)
 			}
 			continue

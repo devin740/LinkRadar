@@ -43,6 +43,12 @@ func (s *Server) loadCollectSources(r *http.Request) (map[string]*collectSource,
 		}
 		c.IntervalMin = iv / 60
 		_ = json.Unmarshal(raw, &c.Config)
+		if isNative(r.Context()) && c.ID == "webcrawl" {
+			var limits crawler.DesktopLimits
+			_ = json.Unmarshal(raw, &limits)
+			limits = limits.Effective(c.PageBudget, c.Concurrency)
+			c.PageBudget, c.Concurrency = limits.Pages, limits.Workers
+		}
 		byID[c.ID] = c
 		switch c.Kind {
 		case "search":
@@ -57,6 +63,17 @@ func (s *Server) loadCollectSources(r *http.Request) (map[string]*collectSource,
 
 func (s *Server) adminCollect(w http.ResponseWriter, r *http.Request) {
 	byID, engines, sites := s.loadCollectSources(r)
+	paging := workbenchPaging(r)
+	if paging != nil {
+		filtered := sites[:0]
+		for _, site := range sites {
+			if paging.matches(site.Enabled, site.ID+" "+site.Name+" "+site.Kind) {
+				filtered = append(filtered, site)
+			}
+		}
+		first, last := paging.bounds(len(filtered))
+		sites = filtered[first:last]
+	}
 	var cc crawler.Config
 	if c := byID["webcrawl"]; c != nil {
 		b, _ := json.Marshal(c.Config)
@@ -77,7 +94,7 @@ func (s *Server) adminCollect(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.render(w, r, "admin_collect", "采集设置", map[string]any{
-		"Crawler": byID["webcrawl"], "CC": eff, "Seeds": strings.Join(cc.CustomSeeds(), "\n"), "Exclude": strings.Join(cc.ExcludeHosts, "\n"),
+		"Paging": paging, "MissingRenderer": isNative(r.Context()) && s.Cfg.BrowserURL == "", "Crawler": byID["webcrawl"], "CC": eff, "Seeds": strings.Join(cc.CustomSeeds(), "\n"), "Exclude": strings.Join(cc.ExcludeHosts, "\n"),
 		"SearxReady": netsearch.SearxReady(), "TorznabReady": netsearch.TorznabURL() != "", "Builtin": len(crawler.DefaultSeeds), "GitHub": byID["github"], "Harvest": byID["netsearch"], "Topics": topics, "Engines": engines, "Sites": sites,
 	})
 }
@@ -112,10 +129,15 @@ func (s *Server) adminCollectUpdate(w http.ResponseWriter, r *http.Request) {
 			"resource_recrawl_hours": num("resource_recrawl_hours", 6, 1, 24*30), "queue_cap": num("queue_cap", 400000, 1000, 50000000),
 			"run_minutes": num("run_minutes", 8, 1, 55), "no_render": !on("render"), "no_builtin_seeds": !on("builtin_seeds"),
 		}
+		concurrency, pages := num("concurrency", 32, 1, 64), num("pages_per_run", 3000, 50, 50000)
+		if isNative(ctx) {
+			concurrency, pages = num("concurrency", 4, 1, 32), num("pages_per_run", 120, 1, 3000)
+			cfg["desktop_pages"], cfg["desktop_workers"] = pages, concurrency
+		}
 		b, _ := json.Marshal(cfg)
 		_, err = s.Pool.Exec(ctx, `UPDATE sources SET enabled=$1, max_concurrency=$2, page_budget=$3, request_interval_ms=$4, interval_seconds=$5,
 			config = (config - 'international') || $6::jsonb, updated_at=now() WHERE id='webcrawl'`,
-			on("enabled"), num("concurrency", 32, 1, 64), num("pages_per_run", 3000, 50, 50000), num("host_interval_ms", 3000, 500, 60000),
+			on("enabled"), concurrency, pages, num("host_interval_ms", 3000, 500, 60000),
 			num("run_interval", 60, 60, 3600), string(b))
 		if len(bad) > 0 {
 			msg += "；忽略无效种子：" + strings.Join(bad, " ")
@@ -160,17 +182,26 @@ func (s *Server) adminCollectUpdate(w http.ResponseWriter, r *http.Request) {
 		})
 	case "sites":
 		_, _, sites := s.loadCollectSources(r)
-		for _, c := range sites {
-			if _, err = s.Pool.Exec(ctx, `UPDATE sources SET enabled=$2, interval_seconds=$3, backfill_enabled=$4, updated_at=now() WHERE id=$1`,
-				c.ID, on("enabled_"+c.ID), num("interval_"+c.ID, c.IntervalMin, 1, 7*1440)*60, on("backfill_"+c.ID)); err != nil {
-				break
+		// The interval input is submitted even when the checkboxes are off.
+		// Omitted IDs belong to other pages or were added since the view loaded.
+		err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+			for _, c := range sites {
+				if !r.PostForm.Has("interval_" + c.ID) {
+					continue
+				}
+				if _, e := tx.Exec(ctx, `UPDATE sources SET enabled=$2,interval_seconds=$3,backfill_enabled=$4,updated_at=now() WHERE id=$1`,
+					c.ID, on("enabled_"+c.ID), num("interval_"+c.ID, c.IntervalMin, 1, 7*1440)*60, on("backfill_"+c.ID)); e != nil {
+					return e
+				}
 			}
-		}
+			return nil
+		})
 	default:
 		err = errors.New("未知设置项")
 	}
 	if err != nil {
-		msg = "保存失败：" + err.Error()
+		rejectFlash(w, r, "/admin/collect#"+r.FormValue("section"), "保存失败："+err.Error())
+		return
 	} else {
 		s.event(ctx, "collect_settings", "", "管理员修改采集设置："+r.FormValue("section"), map[string]string{"by": adminName(r)})
 	}

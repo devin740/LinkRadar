@@ -33,10 +33,10 @@ import (
 	"github.com/devin740/LinkRadar/internal/config"
 	"github.com/devin740/LinkRadar/internal/crawler"
 	"github.com/devin740/LinkRadar/internal/db"
-	"github.com/devin740/LinkRadar/internal/ingest"
+
+	"github.com/devin740/LinkRadar/internal/bootstrap"
 	"github.com/devin740/LinkRadar/internal/observe"
 	"github.com/devin740/LinkRadar/internal/registry"
-	"github.com/devin740/LinkRadar/internal/seed"
 	"github.com/devin740/LinkRadar/internal/web"
 	"github.com/devin740/LinkRadar/internal/worker"
 )
@@ -121,6 +121,8 @@ func main() {
 		err = runSearch(ctx, cfg, args)
 	case "check-link":
 		err = runCheckLink(ctx, cfg, args)
+	case "devices":
+		err = devices(ctx, cfg, args)
 	case "version":
 		fmt.Println(worker.Version)
 	default:
@@ -140,7 +142,7 @@ func logLevel() slog.Level {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: linkradar <web|worker|migrate|registry|import-metadata SOURCE [SHA256]|repair-catalog URL|admin|check|observe|demo-load|version>")
+	fmt.Fprintln(os.Stderr, "usage: linkradar <web|worker|migrate|registry|import-metadata SOURCE [SHA256]|repair-catalog URL|admin|check|observe|demo-load|devices|version>")
 }
 
 func fatal(err error) {
@@ -231,29 +233,14 @@ func runMigrate(ctx context.Context, cfg *config.Config) error {
 		return err
 	}
 	defer pool.Close()
-	done, err := db.MigrateMode(ctx, pool, cfg.DemoMode)
-	if err != nil {
-		return err
-	}
-	slog.Info("migrations applied", "new", done)
 	if cfg.DemoMode {
+		if _, err := db.MigrateMode(ctx, pool, true); err != nil {
+			return err
+		}
 		return db.SeedDemo(ctx, pool)
 	}
-	n, err := seed.Sources(ctx, pool)
-	if err != nil {
+	if err := bootstrap.Initialize(ctx, pool); err != nil {
 		return err
-	}
-	slog.Info("built-in sources seeded", "inserted", n)
-	if fixed, err := ingest.RepairSearchVectors(ctx, pool); err != nil {
-		return fmt.Errorf("repair search vectors: %w", err)
-	} else if fixed > 0 {
-		slog.Info("rebuilt missing search vectors", "resources", fixed)
-	}
-
-	if n, err := ingest.IndexLanguages(ctx, pool); err != nil {
-		return fmt.Errorf("index resource languages: %w", err)
-	} else if n > 0 {
-		slog.Info("indexed resource languages", "count", n)
 	}
 	pass := cfg.BootstrapPasswd
 	if pass == "" {

@@ -45,6 +45,29 @@ import (
 )
 
 // Config is the crawler source's JSON config (sources.config of the "webcrawl" source).
+// DesktopLimits keeps an explicit lower operator limit. Higher budgets are
+// opt-in on a desktop and never change the server's scheduling policy.
+type DesktopLimits struct {
+	Pages   int `json:"desktop_pages"`
+	Workers int `json:"desktop_workers"`
+}
+
+func (l DesktopLimits) Effective(pages, workers int) DesktopLimits {
+	if l.Pages < 1 {
+		l.Pages = 120
+	}
+	if l.Workers < 1 {
+		l.Workers = 4
+	}
+	if pages <= 0 {
+		pages = 3000
+	}
+	if workers <= 0 {
+		workers = 32
+	}
+	return DesktopLimits{Pages: min(pages, l.Pages, 3000), Workers: min(workers, l.Workers, 32)}
+}
+
 type Config struct {
 	PreferredLanguage    string   `json:"-"`
 	Seeds                []string `json:"seeds"`

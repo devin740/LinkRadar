@@ -154,7 +154,7 @@ func (s *Server) adminSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 		next.AIEnabled = on("ai_enabled")
 		if token := strings.TrimSpace(r.FormValue("ai_token")); token != "" {
 			next.AIToken = token
-		} else if on("clear_token") {
+		} else if on("clear_token") || on("clear_ai_token") {
 			next.AIToken = ""
 		}
 	case "proxy":
@@ -165,7 +165,7 @@ func (s *Server) adminSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 		if next.ProxyMode != "off" && next.ProxyURL != "" {
 			if _, err := fetch.ParseProxy(next.ProxyURL); err != nil {
-				redirectFlash(w, r, "/admin/settings#proxy", err.Error())
+				rejectFlash(w, r, "/admin/settings#proxy", err.Error())
 				return
 			}
 		}
@@ -181,12 +181,12 @@ func (s *Server) adminSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 	case "reset":
 		next = s.Settings.Defaults()
 	default:
-		redirectFlash(w, r, "/admin/settings", "未知的设置分组")
+		rejectFlash(w, r, "/admin/settings", "未知的设置分组")
 		return
 	}
 	saved, err := s.Settings.Save(ctx, next)
 	if err != nil {
-		redirectFlash(w, r, "/admin/settings", "保存失败："+err.Error())
+		rejectFlash(w, r, "/admin/settings", "保存失败："+err.Error())
 		return
 	}
 	msg := "已保存，所有进程将在 10 秒内生效"
@@ -218,7 +218,7 @@ func (s *Server) adminSourceCreate(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(r.FormValue("name"))
 	feed := strings.TrimSpace(r.FormValue("url"))
 	hint := strings.TrimSpace(r.FormValue("category_hint"))
-	fail := func(msg string) { redirectFlash(w, r, "/admin/sources", "新增失败："+msg) }
+	fail := func(msg string) { rejectFlash(w, r, "/admin/sources", "新增失败："+msg) }
 	if !reSourceID.MatchString(id) {
 		fail("ID 需为小写字母开头的 2-31 位字母、数字、-、_")
 		return

@@ -4,7 +4,7 @@
 
 <h3>自托管的全网资源爬虫与搜索引擎</h3>
 
-<p>7×24小时搜寻全网资源，自动收集网盘分享、磁力链接、ed2k、直链下载、开源项目与网站；<br>统一去重、分类、校验有效性。联网时只展示本轮找到的链接。采集服务确认断网后，才查询当前实例的收录库。</p>
+<p>7×24小时搜寻全网资源，自动收集网盘分享、磁力链接、ed2k、直链下载、开源项目与网站；<br>统一去重、分类、校验有效性。综合搜索可同时查看本轮命中与已收录的资源，也可只看本轮。</p>
 
 [English](README.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Русский](README.ru.md) · [Português](README.pt-BR.md)
 
@@ -24,6 +24,8 @@
 <img src="docs/images/home.png" alt="LinkRadar 首页" width="100%">
 
 </div>
+
+[下载桌面端](https://linkradar.net/app/) · [桌面使用指南](docs/desktop/README.md) · [Docker 版功能对照](docs/desktop/DOCKER_PARITY.md)
 
 > [!TIP]
 > 只需一条命令，用爬虫建立起你的资源库。
@@ -50,7 +52,7 @@
 
 <div align="center">
 
-**37,570** 个种子网址 · **35+** 种链接来源 · **40+** 个分类 · **214** 个代码分类 · **12** 种语言 · **1** 条命令安装
+**37,715** 个种子网址 · **35+** 种链接来源 · **40+** 个分类 · **214** 个代码分类 · **12** 种语言 · **1** 条命令安装
 
 </div>
 

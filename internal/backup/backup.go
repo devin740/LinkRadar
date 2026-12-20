@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,6 +40,12 @@ func Dir() string {
 
 // pgDump finds a pg_dump of version 16 or newer (bundled in the image, else PATH).
 func pgDump() (bin string, env []string, err error) {
+	if p := os.Getenv("LR_PG_DUMP"); filepath.IsAbs(p) {
+		if _, e := os.Stat(p); e != nil {
+			return "", nil, e
+		}
+		return p, os.Environ(), nil
+	}
 	if _, err := os.Stat("/usr/local/pgtools/pg_dump"); err == nil {
 		return "/usr/local/pgtools/pg_dump", append(os.Environ(), "LD_LIBRARY_PATH=/usr/local/pgtools/lib"), nil
 	}
@@ -82,6 +89,16 @@ func Run(ctx context.Context, pool *pgxpool.Pool, databaseURL, tag string) (Info
 	tmp := final + ".tmp"
 	cctx, cancel := context.WithTimeout(ctx, 2*time.Hour)
 	defer cancel()
+	if databaseURL == "" {
+		return Info{}, errors.New("database not configured")
+	}
+	if u, e := url.Parse(databaseURL); e == nil && u.User != nil {
+		if pass, ok := u.User.Password(); ok {
+			env = append(env, "PGPASSWORD="+pass)
+			u.User = url.User(u.User.Username())
+			databaseURL = u.String()
+		}
+	}
 	cmd := exec.CommandContext(cctx, bin, "--format=custom", "--no-owner", "--no-privileges", "--exclude-table-data=public.sessions", "--compress=6", "--file="+tmp, "--dbname="+databaseURL)
 	cmd.Env = env
 	out, err := cmd.CombinedOutput()

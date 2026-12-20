@@ -144,7 +144,8 @@ func (s *Server) adminSitesUpdate(w http.ResponseWriter, r *http.Request) {
 		err = errors.New("未知操作")
 	}
 	if err != nil {
-		msg = "失败：" + err.Error()
+		rejectFlash(w, r, back, "失败："+err.Error())
+		return
 	} else {
 		s.event(ctx, "sites_changed", "webcrawl", "管理员修改网址库："+r.FormValue("action"), map[string]string{"by": adminName(r)})
 	}

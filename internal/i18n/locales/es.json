@@ -918,5 +918,15 @@
  "数据保留": "Retención de datos",
  "采集与发布": "Recopilación y publicación",
  "笔记与协作": "Notas y colaboración",
- "教育": "Educación"
+ "教育": "Educación",
+ "工作台": "Área de trabajo",
+ "自动刷新": "Actualización automática",
+ "测试连接": "Probar conexión",
+ "保存服务配置": "Guardar servicios",
+ "本机接入": "Acceso local",
+ "可选采集服务": "Servicios de recopilación opcionales",
+ "保存本页站点来源设置": "Guardar los sitios de esta página",
+ "启用状态": "Estado de activación",
+ "条结果": "resultados",
+ "正在检测…": "Probando…"
 }

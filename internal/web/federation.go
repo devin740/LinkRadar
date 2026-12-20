@@ -246,7 +246,8 @@ func (s *Server) adminFederationUpdate(w http.ResponseWriter, r *http.Request) {
 		err = errors.New("未知的设置分组")
 	}
 	if err != nil {
-		msg = "保存失败：" + err.Error()
+		rejectFlash(w, r, "/admin/federation#"+r.FormValue("section"), "保存失败："+err.Error())
+		return
 	}
 	redirectFlash(w, r, "/admin/federation#"+r.FormValue("section"), msg)
 }

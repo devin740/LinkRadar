@@ -42,12 +42,12 @@ func filterFromQuery(q url.Values) Filter {
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	lang := s.displayLanguage(r)
-	recent, err := s.list(ctx, Filter{homePreview: true, group: true, Sort: "language", Language: lang, PerPage: 30, Public: true})
+	recent, err := s.list(ctx, Filter{HomePreview: true, Group: true, Sort: "language", Language: lang, PerPage: 30, Public: true})
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	updated, err := s.list(ctx, Filter{homePreview: true, Sort: "updated", PerPage: 8, Public: true})
+	updated, err := s.list(ctx, Filter{HomePreview: true, Sort: "updated", PerPage: 8, Public: true})
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -162,11 +162,11 @@ func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 	// Reuse the public category tree this request has already fetched. The
 	// virtual Files page uses the sum of its public members, not a single leaf.
 	if cur != nil {
-		f.browseTotal = cur.Count
+		f.BrowseTotal = cur.Count
 	} else if top != nil && top.Slug == slug {
-		f.browseTotal = top.Count
+		f.BrowseTotal = top.Count
 	}
-	f.group = true
+	f.Group = true
 	f.Public = true
 	f.Query = ""
 	f.Language = s.displayLanguage(r)

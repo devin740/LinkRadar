@@ -282,6 +282,9 @@ var DefaultSeeds = concat(fixedSeeds, registrySeeds)
 // slice, so the frontier's existing freshness check also prevents bursts.
 const rotationHours = 7 * 24
 
+// RotationHours is the interval over which all registry slices are scheduled.
+const RotationHours = rotationHours
+
 func (c Config) seedsAt(now time.Time) []string {
 	i := int(now.UTC().Unix() / 3600 % rotationHours)
 	seeds := concat(c.CustomSeeds(), fixedSeeds, registrySeeds[i*len(registrySeeds)/rotationHours:(i+1)*len(registrySeeds)/rotationHours])

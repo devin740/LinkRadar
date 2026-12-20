@@ -12,6 +12,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/devin740/LinkRadar/internal/app/search"
+	"github.com/devin740/LinkRadar/internal/clientapi"
 	"github.com/devin740/LinkRadar/internal/db"
 	"github.com/devin740/LinkRadar/internal/i18n"
 	"github.com/devin740/LinkRadar/internal/version"
@@ -524,6 +526,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, tit
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.Handle("/api/client/v1/", &clientapi.API{Pool: s.Pool, Settings: s.Settings, Workbench: s.Workbench(false)})
 	static, _ := fs.Sub(webassets.FS, "static")
 	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheStatic(http.FileServer(http.FS(static)))))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
@@ -797,10 +800,7 @@ func ago(t any) string {
 	return tt.In(cst).Format("2006-01-02")
 }
 
-func checkLabel(s string) string {
-	return map[string]string{"unchecked": "未检查", "valid": "有效", "invalid": "已失效", "needs_code": "需要提取码", "needs_login": "需要登录",
-		"restricted": "访问受限", "unknown": "暂时未知", "unsupported": "不支持检查"}[s]
-}
+func checkLabel(s string) string { return search.CheckLabel(s) }
 
 func zeroLabel(s string) string {
 	m := map[string]string{"no_updates": "没有更新", "structure_changed": "页面结构变化", "login_required": "需要登录", "access_restricted": "访问受限/验证",

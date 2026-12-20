@@ -1,4 +1,4 @@
-package web
+package search
 
 import (
 	"context"
@@ -75,8 +75,12 @@ func (l *Listing) project(ctx context.Context, tx pgx.Tx, ids []int64) ([]workGr
 	args := []any{ids, f.Provider, f.Check}
 	prefix := ""
 	if f.TaskID != "" {
-		prefix = taskLinks("$4", "$5")
+		prefix = taskLinks("$4", "$5", "")
 		args = append(args, f.TaskID, f.Version)
+		if f.Engine != "" {
+			prefix = taskLinks("$4", "$5", " AND engine=$6")
+			args = append(args, f.Engine)
+		}
 	}
 	rows, err := tx.Query(ctx, prefix+`SELECT r.id,r.title,r.category,r.origin_source,cardinality(r.manual_locks)>0,
  coalesce(nullif(array_to_string(rl.codes,','),''),r.meta->>'title_language',''),
@@ -149,4 +153,13 @@ func (l *Listing) fold(groups []workGroup) {
 		}
 		l.Cards = append(l.Cards, c)
 	}
+}
+
+func groupedTaskLinks(f Filter, arg func(any) string) string {
+	task, version := arg(f.TaskID), arg(f.Version)
+	engine := ""
+	if f.Engine != "" {
+		engine = " AND engine=" + arg(f.Engine)
+	}
+	return taskLinks(task, version, engine)
 }

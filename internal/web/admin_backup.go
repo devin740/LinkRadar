@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/devin740/LinkRadar/internal/backup"
+	"github.com/devin740/LinkRadar/internal/jobs"
 	"github.com/devin740/LinkRadar/internal/sysstat"
 )
 
@@ -42,6 +43,14 @@ func (s *Server) adminBackupsUpdate(w http.ResponseWriter, r *http.Request) {
 			msg = state.Reason + "，暂不能创建备份"
 			break
 		}
+		if ctx.Value(workbenchDevice{}) != nil {
+			if _, _, err := jobs.Enqueue(ctx, s.Pool, jobs.Spec{Kind: "backup", Lane: jobs.LaneMaintenance, DedupeKey: "backup:manual", MaxAttempts: 1}); err != nil {
+				http.Error(w, "backup", 503)
+				return
+			}
+			msg = "备份已加入任务队列"
+			break
+		}
 		s.bk.mu.Lock()
 		if s.bk.running {
 			s.bk.mu.Unlock()
@@ -69,7 +78,8 @@ func (s *Server) adminBackupsUpdate(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		if err := backup.Delete(r.FormValue("name")); err != nil {
-			msg = "删除失败：" + err.Error()
+			rejectFlash(w, r, "/admin/backups", "删除失败："+err.Error())
+			return
 		} else {
 			msg = "已删除 " + r.FormValue("name")
 		}
@@ -79,12 +89,14 @@ func (s *Server) adminBackupsUpdate(w http.ResponseWriter, r *http.Request) {
 		st.BackupIntervalHours = atoiDefault(r.FormValue("backup_interval_hours"), st.BackupIntervalHours)
 		st.BackupKeep = atoiDefault(r.FormValue("backup_keep"), st.BackupKeep)
 		if _, err := s.Settings.Save(ctx, st); err != nil {
-			msg = "保存失败：" + err.Error()
+			rejectFlash(w, r, "/admin/backups", "保存失败："+err.Error())
+			return
 		} else {
 			msg = "已保存自动备份设置"
 		}
 	default:
-		msg = "未知操作"
+		rejectFlash(w, r, "/admin/backups", "未知操作")
+		return
 	}
 	redirectFlash(w, r, "/admin/backups", msg)
 }

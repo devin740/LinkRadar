@@ -1,0 +1,596 @@
+.taskBadge {
+  margin-left: auto;
+  font-weight: 600;
+  line-height: 20px;
+  font-size: 12px;
+  color: var(--signal);
+  background: var(--wash);
+  border-radius: 10px;
+  padding: 0 7px;
+}
+.headerTools .nowRunning {
+  border-color: var(--line);
+  min-height: 36px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.nowRunning svg {
+  color: var(--signal);
+}
+.nowRunning span {
+  max-width: clamp(95px, 12vw, 190px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  padding-left: 9px;
+  border-left: 1px solid var(--line);
+}
+main.taskView:not(.welcome) {
+  padding: 17px 22px 12px;
+  gap: 13px;
+  overflow: hidden;
+}
+.taskView header h1 {
+  font-size: 22px;
+}
+.taskCenter {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 10px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.taskCenter button,
+.taskCenter input:not([type="checkbox"]),
+.taskCenter select {
+  font-size: 13px;
+  min-height: 31px;
+  padding: 4px 9px;
+  gap: 6px;
+}
+.taskCenter button svg {
+  width: 16px;
+  height: 16px;
+}
+.taskTotals {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  background: var(--rail);
+  border-radius: 11px;
+}
+.taskTotals button {
+  flex-direction: column;
+  align-items: flex-start;
+  position: relative;
+  border: 0;
+  padding: 10px 16px;
+  gap: 2px;
+}
+.taskTotals button + button:after {
+  position: absolute;
+  content: "";
+  top: 18%;
+  bottom: 18%;
+  left: 0;
+  width: 1px;
+  background: var(--line);
+}
+.taskTotals button[aria-pressed="true"] {
+  background: var(--wash);
+  color: var(--signal);
+}
+.taskTotals span,
+.taskMeta span,
+.taskCaption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.taskTotals span {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.taskTotals button svg {
+  color: var(--signal);
+}
+.taskTotals strong {
+  font-size: 23px;
+  font-weight: 640;
+  line-height: 1.2;
+}
+.taskTabs,
+.taskFilters,
+.taskPager,
+.taskCommands,
+.taskMeta,
+.trendKey,
+.trendAxis {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.taskTabs {
+  border-bottom: 1px solid var(--line);
+  gap: 10px;
+  overflow-x: auto;
+  flex: none;
+}
+.taskTabs button {
+  padding: 8px 9px 10px;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  white-space: nowrap;
+  font-size: 14px;
+}
+.taskTabs button[aria-pressed="true"] {
+  color: var(--signal);
+  border-color: var(--signal);
+  font-weight: 600;
+}
+.taskTabs .taskRefresh {
+  margin-left: auto;
+  font-size: 12px;
+}
+.taskFilters,
+.taskCommands {
+  flex-wrap: wrap;
+}
+.taskFilters input[type="search"] {
+  width: clamp(130px, 15vw, 230px);
+}
+.taskFilters input[type="checkbox"],
+.taskRow input {
+  accent-color: var(--accent);
+}
+.taskMeta {
+  color: var(--muted);
+  gap: 18px;
+  font-size: 12px;
+  min-height: 20px;
+  flex-wrap: wrap;
+}
+.taskMeta i,
+.taskState i {
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+  display: inline-block;
+}
+.taskMeta [data-online="true"] i {
+  background: #39c48c;
+}
+.taskMeta button,
+.taskMeta strong {
+  min-height: 0;
+  border: 0;
+  padding: 0 3px;
+  color: var(--signal);
+  font-size: 12px;
+}
+.taskMeta button:last-child,
+.taskPager select {
+  margin-left: auto;
+}
+.taskBody {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  gap: 12px;
+}
+.taskList,
+.taskInspect,
+.taskReport {
+  overflow: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+.taskList {
+  flex: 1;
+  min-width: 0;
+  border-top: 1px solid var(--line);
+}
+.taskRow {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+}
+.taskRow[data-current="true"] {
+  background: var(--wash);
+}
+.taskRow input {
+  margin: 0 0 0 9px;
+}
+.taskRow .taskEntry {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(125px, 1fr) 14% 21% 24% 18px;
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  padding: 10px 13px;
+  text-align: left;
+  gap: 10px;
+}
+.taskEntry:focus-visible {
+  outline-offset: -3px;
+}
+.taskEntry > div,
+.taskEntry small,
+.taskEntry strong,
+.taskEntry span,
+.taskEntry time {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.taskEntry small,
+.taskEntry time,
+.taskEntry strong {
+  display: block;
+}
+.taskEntry strong {
+  font-size: 14px;
+  font-weight: 590;
+}
+.taskEntry small,
+.taskTime time,
+.taskStat,
+.taskEntry > svg {
+  color: var(--muted);
+  font-size: 12px;
+}
+.taskStat b,
+.taskStat time {
+  color: var(--ink);
+  display: inline;
+  font-size: 13px;
+}
+.taskState {
+  padding-left: 5px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.taskRow:is([data-state="running"], [data-state="pending"]) .taskState,
+.taskRow[data-state="running"] .taskStat time {
+  color: var(--signal);
+}
+.taskRow[data-state="running"] .taskState i {
+  box-shadow: 0 0 0 4px var(--wash);
+}
+.taskRow:is(
+    [data-state="failed"],
+    [data-state="dead"],
+    [data-state="timeout"],
+    [data-state="stalled"]
+  )
+  .taskState,
+.taskReason {
+  color: #f16a5a;
+}
+.taskRow:is([data-state="queued"], [data-state="cancelled"]) .taskState {
+  color: var(--muted);
+}
+.taskRow:is(
+    [data-state="done"],
+    [data-state="succeeded"],
+    [data-state="completed"]
+  )
+  .taskState
+  i {
+  color: #39c48c;
+}
+.taskProgress progress {
+  display: block;
+  width: 100%;
+  max-width: 140px;
+  height: 6px;
+  accent-color: var(--signal);
+}
+.taskTime {
+  text-align: right;
+}
+.taskPager {
+  font-size: 12px;
+  color: var(--muted);
+  gap: 10px;
+}
+.taskPager button {
+  padding: 3px 6px;
+  min-height: 28px;
+}
+.taskCaption {
+  justify-content: space-between;
+}
+.taskInspect,
+.taskReport section,
+.taskScrim section {
+  background: var(--rail);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 15px;
+}
+.taskInspect {
+  width: clamp(300px, 29%, 400px);
+  overflow-wrap: anywhere;
+}
+.taskCenter h3 {
+  font-size: 15px;
+  margin: 0;
+}
+.taskInspect h3,
+.taskInspect h4 {
+  margin: 14px 0 2px;
+}
+.taskInspect p {
+  margin: 4px 0;
+}
+.taskInspect p:not(.taskReason) {
+  color: var(--muted);
+}
+.taskCenter dl {
+  margin: 12px 0 0;
+  display: block;
+}
+.taskCenter dl div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: relative;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+}
+.taskCenter dt {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.taskCenter dd {
+  margin: 0;
+  text-align: right;
+}
+.taskInspect .runBreakdown {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 16px;
+}
+.taskCommands {
+  margin-top: 18px;
+}
+.taskEmpty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  gap: 10px;
+  color: var(--muted);
+}
+.taskScrim {
+  padding: 0;
+  width: min(350px, 92%);
+  border: none;
+}
+.taskScrim section {
+  width: 100%;
+  padding: 21px;
+}
+.taskScrim p {
+  overflow-wrap: anywhere;
+}
+.taskScrim .taskCommands {
+  justify-content: flex-end;
+}
+.taskScrim button {
+  min-width: 78px;
+}
+.taskReport {
+  flex: 1;
+  display: grid;
+  align-items: start;
+  grid-auto-rows: max-content;
+  align-content: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(290px, 96%), 1fr));
+  gap: 10px;
+}
+.editor .crawlLimits {
+  padding: 10px;
+  background: var(--panel);
+  border-radius: 8px;
+}
+.crawlLimits summary {
+  cursor: pointer;
+  color: var(--signal);
+}
+.editor .crawlLimits label {
+  grid-template-columns: minmax(0, 1fr) 110px;
+  margin-top: 7px;
+  font-size: 13px;
+}
+.crawlLimits input {
+  min-width: 0;
+  justify-self: stretch;
+}
+.crawlLimits input[type="checkbox"] {
+  justify-self: start;
+  accent-color: var(--accent);
+}
+.taskReport section {
+  min-width: 0;
+  max-height: 322px;
+  overflow: auto;
+}
+.taskReport section.trend {
+  grid-column: 1/-1;
+}
+.taskReport h3 {
+  position: sticky;
+  top: -12px;
+  z-index: 1;
+  background: var(--rail);
+  padding: 5px 0;
+}
+.taskReport dl {
+  margin: 2px 0;
+}
+.taskReport dl i {
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  height: 1px;
+  background: var(--signal);
+}
+.taskReport table {
+  width: 100%;
+  font-size: 12px;
+  text-align: right;
+  border-collapse: collapse;
+}
+.taskReport :is(th, td) {
+  border-bottom: 1px solid var(--line);
+  padding: 4px;
+}
+.taskReport :is(th, td):first-child {
+  text-align: left;
+}
+.trendKey,
+.trendAxis {
+  font-size: 12px;
+  color: var(--muted);
+  gap: 14px;
+}
+.trendKey time {
+  margin-left: auto;
+}
+.trendKey span:before {
+  content: "";
+  display: inline-block;
+  margin-right: 5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+.trendKey span:nth-child(2):before,
+.trendBars i:last-child {
+  background: var(--accent);
+}
+.trendKey span:nth-child(3):before,
+.trendBars i:first-child {
+  background: #939197;
+}
+.trendBars {
+  display: flex;
+  gap: 3px;
+  height: 125px;
+  margin: 12px 0 4px;
+  background: repeating-linear-gradient(
+    0deg,
+    var(--line) 0 1px,
+    transparent 1px 25%
+  );
+}
+.trendBars div {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  flex: 1;
+}
+.trendBars div:hover {
+  background: var(--wash);
+}
+.trendAxis {
+  justify-content: space-between;
+}
+@media (max-width: 1170px) {
+  .nowRunning span,
+  .inspecting .taskTime,
+  .taskRefresh span {
+    display: none;
+  }
+  .inspecting .taskEntry {
+    grid-template-columns: minmax(0, 1fr) 80px 100px 17px;
+  }
+  .taskTabs {
+    gap: 5px;
+  }
+}
+@media (max-width: 1010px) {
+  .taskInspect {
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    box-shadow: -12px 0 28px #0006;
+  }
+  .inspecting .taskEntry,
+  .taskRow .taskEntry {
+    grid-template-columns: minmax(0, 1fr) 84px 112px 18px;
+  }
+  .taskTime,
+  .taskTabs button:not(.taskRefresh) svg,
+  .trendAxis time:nth-child(even) {
+    display: none;
+  }
+  .taskMeta {
+    gap: 9px;
+  }
+  .taskTotals button {
+    padding: 9px;
+  }
+  .taskTotals span {
+    font-size: 12px;
+  }
+  .taskCenter .taskTabs button {
+    font-size: 13px;
+    padding-inline: 6px;
+  }
+  main.taskView:not(.welcome) {
+    padding: 12px;
+    gap: 8px;
+  }
+}
+@media (max-width: 930px) {
+  .headerTools .nowRunning svg,
+  .taskTotals button svg {
+    display: none;
+  }
+  .app nav .taskBadge {
+    font-size: 11px;
+  }
+}
+@media (max-width: 800px) {
+  .app nav .taskBadge {
+    display: none;
+  }
+}
+@media (max-width: 720px) {
+  .taskView .taskMeta span:nth-of-type(2),
+  .headerTools .nowRunning,
+  .taskMeta span:nth-of-type(3),
+  .taskStat {
+    display: none;
+  }
+  .taskRow .taskEntry {
+    grid-template-columns: minmax(0, 1fr) 82px 18px;
+  }
+  .taskTotals button {
+    padding: 7px 4px;
+  }
+  .taskTotals strong {
+    font-size: 18px;
+  }
+  .taskTabs {
+    gap: 0;
+  }
+}

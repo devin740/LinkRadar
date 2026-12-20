@@ -178,12 +178,19 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 		Items       []rssItem `xml:"item"`
 	}
 	ch := channel{Title: site.Name + " · 最近新增", Link: base + "/", Description: site.Tagline, Language: "zh-cn"}
+	if ctx.Value(desktopReader{}) == true {
+		ch.Link = s.publicURL(r, "/api/v1/resources")
+	}
 	for _, c := range l.Cards {
 		var provs []string
 		for _, p := range c.Providers {
 			provs = append(provs, funcs["provider"].(func(string) string)(p))
 		}
-		ch.Items = append(ch.Items, rssItem{Title: c.Title, Link: fmt.Sprintf("%s/r/%d", base, c.ID), GUID: fmt.Sprintf("%s/r/%d", base, c.ID),
+		link := fmt.Sprintf("%s/r/%d", base, c.ID)
+		if ctx.Value(desktopReader{}) == true {
+			link = s.publicURL(r, fmt.Sprintf("/r/%d", c.ID))
+		}
+		ch.Items = append(ch.Items, rssItem{Title: c.Title, Link: link, GUID: link,
 			PubDate: c.FirstSeen.UTC().Format(time.RFC1123Z), Description: c.CategoryName + " · " + strings.Join(provs, " / "), Category: c.CategoryName})
 	}
 	w.Header().Set("Content-Type", "application/rss+xml; charset=utf-8")

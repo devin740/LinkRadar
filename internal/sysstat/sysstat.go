@@ -1,7 +1,5 @@
-// Package sysstat reads coarse resource usage of the host and of this process from /proc and
-// statfs (Linux). Inside a container, load average, memory and the root filesystem describe
-// the host (Docker shares the kernel and stores containers on the host disk). On other
-// systems the host fields stay zero.
+// Package sysstat reads host and process metrics. The desktop agent reports
+// storage on the volume containing its database, including on APFS.
 package sysstat
 
 import (
@@ -41,8 +39,9 @@ type sample struct {
 }
 
 var (
-	prevMu sync.Mutex
-	prev   sample
+	prevMu  sync.Mutex
+	prev    sample
+	lastCPU = -1
 )
 
 // cpuTimes reads aggregate busy and total jiffies from /proc/stat.
@@ -129,20 +128,32 @@ func Read() Stats {
 	}
 	readKB("/proc/meminfo", map[string]*uint64{"MemTotal": &s.MemTotal, "MemAvailable": &s.MemAvail})
 	readKB("/proc/self/status", map[string]*uint64{"VmRSS": &s.ProcRSS})
-	s.DiskTotal, s.DiskFree = disk("/")
+	path := os.Getenv("LR_STORAGE_PATH")
+	if path == "" {
+		path = "/"
+	}
+	s.DiskTotal, s.DiskFree = disk(path)
 	if b, err := os.ReadFile("/proc/uptime"); err == nil {
 		if f := strings.Fields(string(b)); len(f) > 0 {
 			s.Uptime, _ = strconv.ParseFloat(f[0], 64)
 		}
 	}
 	s.CPUPct = -1
-	busy, total, cpuOK := cpuTimes()
+	prevMu.Lock()
+	defer prevMu.Unlock()
+	busy, total, cpuOK := hostTimes(&s)
 	rx, tx, netOK := netBytes()
 	s.NetRxTotal, s.NetTxTotal = rx, tx
-	prevMu.Lock()
 	p := prev
+	// Overview, status and the worker may be sampled in the same clock tick.
+	// Keep a useful baseline instead of overwriting it on each of those reads.
+	if dt := s.At.Sub(p.at); !p.at.IsZero() && dt < 100*time.Millisecond {
+		if cpuOK {
+			s.CPUPct = lastCPU
+		}
+		return s
+	}
 	prev = sample{at: s.At, busy: busy, total: total, rx: rx, tx: tx}
-	prevMu.Unlock()
 	if !p.at.IsZero() {
 		if cpuOK && p.total > 0 && total > p.total && busy >= p.busy && busy-p.busy <= total-p.total {
 			s.CPUPct = int((busy - p.busy) * 100 / (total - p.total))
@@ -151,6 +162,7 @@ func Read() Stats {
 			s.NetRxRate, s.NetTxRate = float64(rx-p.rx)/dt, float64(tx-p.tx)/dt
 		}
 	}
+	lastCPU = s.CPUPct
 	return s
 }
 

@@ -163,6 +163,16 @@ func (rt *Runtime) handleDiscover(ctx context.Context, j *jobs.Job) (Outcome, er
 		return Outcome{State: "succeeded", Result: map[string]string{"skipped": "source disabled"}}, nil
 	}
 	if j.Priority < 50 && rt.Settings.Get(ctx).CollectionPaused {
+		// Scheduling advanced the timestamp before the pause. Leave this unstarted
+		// run due, so a resume does not lose the current interval (up to hours).
+		_, err := rt.Pool.Exec(ctx, `UPDATE sources SET
+ next_run_at=CASE WHEN $2='incremental' THEN least(next_run_at,now()) ELSE next_run_at END,
+ next_backfill_at=CASE WHEN $2='backfill' THEN least(next_backfill_at,now()) ELSE next_backfill_at END
+ WHERE id=$1`, src.ID, p.Mode)
+		if err != nil {
+			return Outcome{}, &HandlerError{Err: err, Retryable: true}
+		}
+
 		return Outcome{State: "succeeded", Result: map[string]string{"skipped": "collection paused in settings"}}, nil
 	}
 	// A source in cooldown is not crawled by queued retries either; only a manual run may.
@@ -201,6 +211,16 @@ func (rt *Runtime) handleDiscover(ctx context.Context, j *jobs.Job) (Outcome, er
 	if err != nil {
 		rt.finishRun(context.Background(), runID, src, p.Mode, nil, err)
 		return Outcome{}, &HandlerError{Err: err}
+	}
+	// Leave headroom for the local DB and interactive searches. Never
+	// increase an operator's explicitly lower crawl budget.
+	if rt.Desktop && src.Kind == "webcrawl" {
+		var limits crawler.DesktopLimits
+		if err := json.Unmarshal(src.Config, &limits); err != nil {
+			return Outcome{}, &HandlerError{Err: err}
+		}
+		limits = limits.Effective(src.PageBudget, src.MaxConcurrency)
+		src.PageBudget, src.MaxConcurrency = limits.Pages, limits.Workers
 	}
 	env := &sources.Env{
 		Fetch:           rt.Fetch,
@@ -255,6 +275,10 @@ func (rt *Runtime) handleDiscover(ctx context.Context, j *jobs.Job) (Outcome, er
 	runCtx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
 	res, derr := adapter.Discover(runCtx, env, p.Mode, cursor)
+	if ctx.Err() != nil {
+		rt.interruptRun(runID)
+		return Outcome{}, ctx.Err()
+	}
 	if res == nil {
 		res = &sources.Result{}
 	}
@@ -341,6 +365,10 @@ func (rt *Runtime) handleDiscover(ctx context.Context, j *jobs.Job) (Outcome, er
 		return nil
 	})
 	if err != nil {
+		if ctx.Err() != nil {
+			rt.interruptRun(runID)
+			return Outcome{}, ctx.Err()
+		}
 		rt.finishRun(context.Background(), runID, src, p.Mode, res, fmt.Errorf("persist batch: %w", err))
 		return Outcome{}, &HandlerError{Err: err, Retryable: true}
 	}
@@ -363,6 +391,14 @@ func (rt *Runtime) handleDiscover(ctx context.Context, j *jobs.Job) (Outcome, er
 		state = "partial"
 	}
 	return Outcome{State: state, Result: map[string]any{"run_id": runID, "staged": staged, "stats": res.Stats, "zero_reason": res.ZeroReason, "notes": res.Notes}}, nil
+}
+
+// A shutdown or pause is not a network failure. Leave the cursor, source
+// cooldown and failure counters untouched and let runJob return the lease.
+func (rt *Runtime) interruptRun(runID int64) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_, _ = rt.Pool.Exec(ctx, `UPDATE crawl_runs SET status='partial',zero_reason='interrupted',finished_at=now() WHERE id=$1 AND finished_at IS NULL`, runID)
 }
 
 func (rt *Runtime) finishRun(ctx context.Context, runID int64, src sources.Source, mode string, res *sources.Result, derr error) {

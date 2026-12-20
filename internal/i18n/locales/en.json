@@ -918,5 +918,15 @@
  "数据保留": "Data retention",
  "采集与发布": "Collection & publishing",
  "笔记与协作": "Notes & collaboration",
- "教育": "Education"
+ "教育": "Education",
+ "工作台": "Workbench",
+ "自动刷新": "Auto refresh",
+ "测试连接": "Test connections",
+ "保存服务配置": "Save services",
+ "本机接入": "Local access",
+ "可选采集服务": "Optional collection services",
+ "保存本页站点来源设置": "Save sites on this page",
+ "启用状态": "Enabled status",
+ "条结果": "results",
+ "正在检测…": "Testing…"
 }

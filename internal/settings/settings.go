@@ -37,10 +37,11 @@ type Settings struct {
 	ReuseSearches   bool   `json:"reuse_searches"`
 	ShowHotSearches bool   `json:"show_hot_searches"`
 	// 采集
-	CrawlerCPU       int  `json:"crawler_cpu"`
-	CollectionPaused bool `json:"collection_paused"`
-	AutoPublish      bool `json:"auto_publish"`
-	HideAdult        bool `json:"hide_adult"`
+	CrawlerCPU           int  `json:"crawler_cpu"`
+	CollectionPaused     bool `json:"collection_paused"`
+	DesktopNetworkPaused bool `json:"desktop_network_paused,omitempty"`
+	AutoPublish          bool `json:"auto_publish"`
+	HideAdult            bool `json:"hide_adult"`
 	// 数据共享：作为中心服务器接收其他实例推送的数据、向获授权的实例提供同步
 	HubEnabled bool `json:"hub_enabled"`
 	// 网络代理：爬虫、联网搜索与链接检查经由代理访问国际互联网
@@ -204,3 +205,6 @@ func (st *Store) Save(ctx context.Context, s Settings) (Settings, error) {
 	st.mu.Unlock()
 	return s, err
 }
+
+// Invalidate refreshes readers following an optimistic update.
+func (st *Store) Invalidate() { st.mu.Lock(); st.at = time.Time{}; st.mu.Unlock() }
