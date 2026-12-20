@@ -51,7 +51,7 @@ if [[ "$(uname)" = Darwin ]]; then
  fi
  while IFS= read -r -d '' path; do
    if file "$path" | grep -q Mach-O; then
-    lipo -verify_arch arm64 "$path"
+    lipo "$path" -verify_arch arm64
     if otool -L "$path" | tail -n +2 | grep -E '(/opt/homebrew/|/usr/local/|/stage-)'; then exit 1; fi
     codesign --force --sign "$identity" "${signing[@]}" "$path"
    fi
