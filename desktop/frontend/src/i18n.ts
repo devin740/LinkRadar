@@ -17,6 +17,12 @@ const catalogs = import.meta.glob<Record<string, string>>(
   { eager: true, import: "default" },
 );
 const extras: Record<string, [string, string]> = {
+  "从 DHT 网络自动发现磁力资源。开启后，其他节点可看到本机的公网 IP。": [
+    "Discover magnet links on the DHT network. Other peers will see this device’s public IP.",
+    "DHT ネットワークでマグネットリンクを自動検出します。有効にすると他のノードにこの端末の公開 IP が表示されます。",
+  ],
+  "完成后打开配置（可选）": ["Open settings after setup (optional)", "完了後に開く設定（任意）"],
+  "应用选择时将重启本机采集服务。": ["The local collection service will restart to apply this change.", "適用時にローカルの収集サービスが再起動します。"],
   章节与版本: ["Chapters and editions", "章と版"],
   其他版本: ["Other editions", "別の版"],
   章: [" chapters", "章"],

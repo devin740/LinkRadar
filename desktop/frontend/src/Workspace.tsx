@@ -122,6 +122,7 @@ const navigation = [
 ] as const;
 type Section = (typeof sections)[number][0];
 type Props = {
+  initialCollection?: import("./SourceSetup").CollectionTarget;
   session: Session;
   t: Translate;
   leave: (msg?: string) => Promise<void>;
@@ -269,6 +270,7 @@ function DeviceSettings(
   );
 }
 export function Workspace({
+  initialCollection,
   session,
   t,
   leave,
@@ -282,7 +284,9 @@ export function Workspace({
     [task, setTask] = useState(""),
     [term, submitted] = useState(""),
     [pending, wait] = useState(false);
-  const [tool, tools] = useState("");
+  const [tool, tools] = useState(
+    initialCollection ? "/admin/collect#" + initialCollection : "",
+  );
   const [checking, setChecking] = useState("");
   const [checked, verified] = useState<{ title: string; rows: Item[] }>();
   const [editor, setEditor] = useState("");

@@ -1,6 +1,7 @@
 import { Avatar } from "./Avatar";
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -103,6 +104,31 @@ export function Workbench({
   const [automatic, setAutomatic] = useState(true);
   const [period, setPeriod] = useState("hours"),
     [series, setSeries] = useState("");
+  const guideField =
+    initial === "/admin/collect#crawler"
+      ? "seeds"
+      : initial === "/admin/collect#engines"
+        ? "custom_search"
+        : "";
+  const landed = useRef(false);
+  // Wait for React to commit the workspace fields. The response can arrive
+  // before the dialog content mounts, especially during first-run setup.
+  useLayoutEffect(() => {
+    if (!guideField || landed.current || pending || !page || !panel.current)
+      return;
+    landed.current = true;
+    const input = panel.current.querySelector<HTMLTextAreaElement>(
+      "textarea[name=" + guideField + "]",
+    );
+    if (!input) {
+      jump(initial, 0);
+      return;
+    }
+    const fold = input.closest("details");
+    if (fold) fold.open = true;
+    input.scrollIntoView({ block: "center" });
+    input.focus({ preventScroll: true });
+  }, [guideField, initial, page, pending]);
   const tickPath = route.split(/[?#]/)[0];
   const interval =
     ["/admin/jobs", "/admin/events", "/admin/backups"].includes(tickPath) ||
@@ -236,6 +262,7 @@ export function Workbench({
       }
       requestAnimationFrame(() => {
         if (sequence.current !== ticket) return;
+        if (mode === "first" && guideField) return;
         if (mode === "open" && next.includes("?") && !next.includes("#")) {
           if (next.startsWith("/admin/categories?")) {
             jump("#rules", 0);

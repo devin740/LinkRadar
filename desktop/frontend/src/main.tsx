@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { api, type Session } from "./bridge";
 import { languages, translator } from "./i18n";
 import { LanguageSetup, Welcome } from "./Welcome";
+import { needsGuide, SourceSetup, type CollectionTarget } from "./SourceSetup";
 import { remembered, restore } from "./connection";
 import { Logo, reason } from "./ui";
 import { Workspace } from "./Workspace";
@@ -25,6 +26,8 @@ const cache = new QueryClient({
 function App() {
   const [session, ready] = useState<Session>(),
     [notice, report] = useState("");
+  const [target, setTarget] = useState<CollectionTarget>();
+  const [guided, setGuided] = useState(false);
   const [configured, configure] = useState(
     localStorage.getItem("language.confirmed") === "1",
   );
@@ -59,6 +62,8 @@ function App() {
     await cache.cancelQueries();
     cache.clear();
     await api.Disconnect();
+    setTarget(undefined);
+    setGuided(false);
     ready(undefined);
   }
   if (!configured)
@@ -84,9 +89,23 @@ function App() {
         </section>
       </main>
     );
+  if (session && !guided && needsGuide(session))
+    return (
+      <SourceSetup
+        session={session}
+        t={t}
+        disconnected={leave}
+        finish={(s, dest) => {
+          setTarget(dest);
+          setGuided(true);
+          ready(s);
+        }}
+      />
+    );
   return session ? (
     <Workspace
       key={session.generation}
+      initialCollection={target}
       {...{ session, lang, language, theme, appearance, t, leave }}
     />
   ) : (

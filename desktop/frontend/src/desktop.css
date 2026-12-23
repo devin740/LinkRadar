@@ -2123,3 +2123,91 @@ main.languageSetup {
     margin-top: 4px;
   }
 }
+
+.sourceSetup h2 {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  margin: 19px 0 8px;
+}
+.sourceSetup :is(.guideOption, .discoverySwitch) {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  margin: 0 0 8px;
+  text-align: start;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  white-space: normal;
+  height: auto;
+  font-size: 14px;
+  background: var(--panel);
+  color: var(--ink);
+  line-height: 1.5;
+}
+.sourceSetup
+  :is(.guideOption[aria-pressed="true"], .discoverySwitch:has(:checked)) {
+  border-color: var(--accent);
+  background: var(--wash);
+  color: var(--signal);
+}
+.sourceSetup :is(.guideOption, .discoverySwitch):hover {
+  border-color: var(--signal);
+}
+.sourceSetup svg:first-child {
+  color: var(--signal);
+}
+.sourceSetup small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.sourceSetup .discoverySwitch input {
+  appearance: none;
+  box-sizing: border-box;
+  border: 1px solid var(--muted);
+  border-radius: 12px;
+  background: var(--line);
+  width: 38px;
+  height: 22px;
+  cursor: pointer;
+}
+.sourceSetup .discoverySwitch input::before {
+  content: "";
+  display: block;
+  margin: 2px;
+  background: white;
+  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+}
+.sourceSetup .discoverySwitch input:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.sourceSetup .discoverySwitch input:checked::before {
+  transform: translateX(16px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sourceSetup .discoverySwitch input::before {
+    transition: transform 0.15s ease;
+  }
+}
+.sourceSetup footer {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 20px;
+}
+.sourceSetup .primary {
+  min-width: 114px;
+  flex-shrink: 0;
+}
+.sourceSetup [role="alert"] {
+  color: var(--signal);
+}

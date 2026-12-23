@@ -170,6 +170,45 @@ async function test() {
     );
     await snap("start");
     await click("打开本机库");
+    const dhtSwitch = page.getByRole("switch", { name: "DHT 网络发现" });
+    await dhtSwitch.waitFor({ timeout: 60000 });
+    await expect(dhtSwitch).toBeEnabled();
+    await expect(dhtSwitch).not.toBeChecked();
+    await expect(page.locator(".sourceSetup")).toContainText("{q}");
+    await expect(page.locator(".sourceSetup")).toContainText("允许采集的网址");
+    await snap("sourceGuide");
+    await dhtSwitch.dispatchEvent("click");
+    await expect(dhtSwitch).toBeChecked();
+    await dhtSwitch.dispatchEvent("click");
+    const enginesGuide = process.env.LR_GUIDE_ENGINES === "1";
+    await page
+      .locator(".guideOption")
+      .filter({ hasText: enginesGuide ? "联网搜索" : "网站采集" })
+      .dispatchEvent("click");
+    await click("完成");
+    const editor = page.locator(
+      enginesGuide
+        ? "dialog textarea[name=custom_search]"
+        : "dialog textarea[name=seeds]",
+    );
+    await expect(editor).toBeVisible();
+    // The hidden WebView does not produce IntersectionObserver callbacks.
+    const bounds = await editor.evaluate((el) => {
+      const view = el.closest(".wb-content").getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      return {
+        inside: box.top >= view.top && box.bottom <= view.bottom,
+        top: box.top,
+        bottom: box.bottom,
+        focused: document.activeElement === el,
+      };
+    });
+    console.log("First-run field", bounds);
+    expect(bounds.inside).toBe(true);
+    await snap(enginesGuide ? "sourceGuideEngines" : "sourceGuideSeeds");
+    await page
+      .locator('dialog .wb-head button[aria-label="关闭"]')
+      .dispatchEvent("click");
     const field = page.getByLabel("输入关键词", { exact: true });
     await field.waitFor({ timeout: 60000 });
     await expect(
@@ -1269,6 +1308,7 @@ async function test() {
     await page.reload({ waitUntil: "domcontentloaded" });
     await field.waitFor({ timeout: 60000 });
     await expect(button("打开本机库")).toHaveCount(0);
+    await expect(page.locator(".sourceSetup")).toHaveCount(0);
     await expect(page.locator("nav .instance")).toHaveCount(0);
     await expect(page.locator(".hero")).toBeVisible();
     console.log("PASS reopened local instance without setup");
