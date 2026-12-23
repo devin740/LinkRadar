@@ -140,3 +140,19 @@ func TestCachedBookBatchPressure(t *testing.T) {
 		t.Fatal(err, len(out.candidates))
 	}
 }
+
+func TestDuePublisherRetrySurvivesFreshBacklog(t *testing.T) {
+	now := time.Now()
+	c := Crawler{Cfg: Config{PreferredLanguage: "zh"}}
+	v := visits{twIndex: {Failures: 1, Due: now.Add(time.Second).Unix()}}
+	hasTW := func(now time.Time) bool {
+		pages, _, _ := c.duePages(v, now, 5)
+		if len(pages) != 5 {
+			t.Fatal(len(pages))
+		}
+		return slices.ContainsFunc(pages, func(u *url.URL) bool { return u.String() == twIndex })
+	}
+	if hasTW(now) || !hasTW(now.Add(time.Second)) {
+		t.Fatal("must honor cooldown and then retry")
+	}
+}

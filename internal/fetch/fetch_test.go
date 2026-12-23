@@ -108,3 +108,23 @@ func TestPrefixAgainstServerIgnoringRange(t *testing.T) {
 		t.Fatalf("prefix: %v %v", res, err)
 	}
 }
+
+// Some catalogue exports declare HTML with a charset even for gzip bytes.
+// An explicit Accept-Encoding leaves decompression to the caller.
+func TestEncodedCataloguePreservesGzipBytes(t *testing.T) {
+	raw := "\x1f\x8b\x08\x00\xff\xfe"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=UTF-8")
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Write([]byte(raw))
+	}))
+	defer srv.Close()
+	f := New(nil, 1<<20, "test", true)
+	resp, err := f.Do(context.Background(), srv.URL, Options{Header: http.Header{"Accept-Encoding": {"gzip"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(resp.Body) != raw {
+		t.Fatalf("gzip payload was transcoded: %x", resp.Body)
+	}
+}

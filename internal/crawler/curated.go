@@ -185,7 +185,30 @@ func (c *Crawler) publisherSchedule(cursor publisherCursor, now time.Time, budge
 			rotation = append(rotation, u)
 		}
 	}
-	chosen = append(chosen, rotation[:min(len(rotation), max(0, budget-len(chosen)))]...)
+	// Fresh pages have Due=0. A large unvisited catalogue can otherwise
+	// keep every recovered publisher behind it for hours. Give one due
+	// retry a slot, keeping the one-page-per-host and cache priorities.
+	room := max(0, budget-len(chosen))
+	if budget >= 3 && len(rotation) > room && room > 0 {
+		retry := -1
+		for i, u := range rotation {
+			if v[u.String()].Failures == 0 {
+				continue
+			}
+			if i < room {
+				retry = -1
+				break
+			}
+			if retry < 0 || preferred[u] && !preferred[rotation[retry]] {
+				retry = i
+			}
+		}
+		last := room - 1
+		if state := v[rotation[last].String()]; retry >= room && state.Offset == 0 && !state.Deferred {
+			rotation[last] = rotation[retry]
+		}
+	}
+	chosen = append(chosen, rotation[:min(len(rotation), room)]...)
 	return chosen, next, pending
 }
 

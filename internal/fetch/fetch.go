@@ -538,6 +538,11 @@ func (f *Fetcher) Do(ctx context.Context, raw string, opt Options) (*Response, e
 			req.Header.Add(k, v)
 		}
 	}
+	if host == githubAPI {
+		if err := f.githubReady(ctx, githubBucket(req)); err != nil {
+			return nil, err
+		}
+	}
 	client := *f.client
 	if obs, ok := ctx.Value(observeKey{}).(func(string, error)); ok {
 		client.Transport = observedTransport{client.Transport, obs}
@@ -602,7 +607,11 @@ func (f *Fetcher) Do(ctx context.Context, raw string, opt Options) (*Response, e
 	if int64(len(data)) > maxBytes {
 		return out, &Error{Kind: KindTooLarge, Status: resp.StatusCode, Err: fmt.Errorf("body exceeds %d bytes", maxBytes)}
 	}
-	if !opt.ReadPrefix && isText(out.ContentType) {
+	// Explicitly requested encodings are still compressed here. Go removes
+	// Content-Encoding when it decompresses a response automatically.
+	encoding := strings.TrimSpace(resp.Header.Get("Content-Encoding"))
+	plain := encoding == "" || strings.EqualFold(encoding, "identity")
+	if plain && !opt.ReadPrefix && isText(out.ContentType) {
 		if r, err := charset.NewReader(bytes.NewReader(data), out.ContentType); err == nil {
 			if dec, err := io.ReadAll(r); err == nil {
 				data = dec
@@ -610,6 +619,11 @@ func (f *Fetcher) Do(ctx context.Context, raw string, opt Options) (*Response, e
 		}
 	}
 	out.Body = data
+	if host == githubAPI && strings.EqualFold(resp.Request.URL.Hostname(), githubAPI) {
+		if err := f.observeGitHub(req, out, time.Now()); err != nil {
+			return out, err
+		}
+	}
 	switch {
 	case resp.StatusCode == 429 || resp.StatusCode == 503:
 		ra := parseRetryAfter(resp.Header.Get("Retry-After"))

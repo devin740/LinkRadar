@@ -2,10 +2,13 @@ package worker
 
 import (
 	"context"
+	"net/http"
 	"testing"
 	"time"
 
+	"github.com/devin740/LinkRadar/internal/fetch"
 	"github.com/devin740/LinkRadar/internal/netsearch"
+	"github.com/devin740/LinkRadar/internal/sources"
 	"github.com/devin740/LinkRadar/internal/testdb"
 )
 
@@ -93,4 +96,40 @@ func TestRepoNameReuseDoesNotAbortPage(t *testing.T) {
 	}
 	original.FullName = "sample/renamed"
 	save(2, 1, original, reused)
+}
+
+// Simulate concurrent exhaustion without any requests to GitHub. The
+// second reservation shows that a paused core check did not end the run.
+func TestGitHubCorePausePreservesVerificationAndAttemptsSearch(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", "")
+	pool := testdb.New(t)
+	ctx := context.Background()
+	_, err := pool.Exec(ctx, `INSERT INTO repo_discoveries(full_name,discovered_from) VALUES ('example/project','test');
+		INSERT INTO host_throttle(host,blocked_until) VALUES
+		 ('api.github.com#core',now()+interval '5 minutes'),
+		 ('api.github.com#search',now()+interval '3 minutes')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := &Runtime{Pool: pool, Fetch: fetch.New(pool, 1024, "test", false), Search: &netsearch.Client{Pool: pool}}
+	res, err := (&githubAdapter{rt}).Discover(ctx, &sources.Env{}, "incremental", nil)
+	if fetch.KindOf(err) != fetch.KindRateLimited || res.Stats.Requests != 2 || !res.Partial || len(res.Cursor) == 0 {
+		t.Fatalf("search not attempted: %+v %v", res, err)
+	}
+	var pending bool
+	if err := pool.QueryRow(ctx, `SELECT attempts=0 AND next_at<=now() FROM repo_discoveries WHERE full_name='example/project'`).Scan(&pending); err != nil || !pending {
+		t.Fatalf("throttle penalized the repo: %v", err)
+	}
+}
+
+func TestGitHubSearchWindowPacing(t *testing.T) {
+	now := time.Unix(1000, 0)
+	resp := &fetch.Response{Header: http.Header{}}
+	resp.Header.Set("X-RateLimit-Reset", "1058")
+	for n, want := range map[string]time.Duration{"0": 60 * time.Second, "3": 15 * time.Second, "9": 6 * time.Second, "-1": 0, "": 0} {
+		resp.Header.Set("X-RateLimit-Remaining", n)
+		if got := githubPageDelay(resp, now); got != want {
+			t.Fatalf("%s remaining: %s != %s", n, got, want)
+		}
+	}
 }
