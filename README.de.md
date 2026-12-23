@@ -42,7 +42,7 @@
     <th width="33%">🔍 Suchen</th>
   </tr>
   <tr valign="top">
-    <td>Crawlt das offene Web rund um die Uhr ab 37570 Start-URLs, entdeckt selbst neue Websites, liest Sitemaps und Feeds, rendert JavaScript-Seiten und sammelt GitHub.</td>
+    <td>Die Standardquellen umfassen offizielle Downloads, Systemabbilder, offene Kurse, öffentliche Daten und öffentliche Repositories. Administratoren können weitere freigegebene Websites hinzufügen.</td>
     <td>Extrahiert Links für über 35 Cloud-Speicher, Magnet, ed2k und Direktdownloads, dedupliziert sie per Freigabe-ID, ordnet sie in über 40 Kategorien (214 für Code) und prüft, ob sie noch funktionieren.</td>
     <td>Lokale Abfragen können in Millisekunden beantwortet werden. Live-Treffer erscheinen nach und nach, sobald die Quellen antworten. Bei bestätigtem Verbindungsausfall wechselt LinkRadar zum lokalen Index. Mit Weboberfläche in 12 Sprachen, MCP-Server und JSON-API.</td>
   </tr>
@@ -50,7 +50,7 @@
 
 <div align="center">
 
-**37570** Start-URLs · **35+** Link-Anbieter · **40+** Kategorien · **214** Code-Kategorien · **12** Sprachen · **1** Befehl zur Installation
+**435** Start-URLs · **35+** Link-Anbieter · **40+** Kategorien · **214** Code-Kategorien · **12** Sprachen · **1** Befehl zur Installation
 
 </div>
 
@@ -60,15 +60,15 @@
 
 ### 🕷️ Ein Crawler, der nie schläft
 
-- [**DHT**](docs/DISCOVERY.md) · `LR_NATIVE_DHT=true` · Die optionale DHT-Suche prüft den Hash und indexiert Dateinamen und Größen. Peers sehen die IP-Adresse des Servers. Dateiinhalte werden nicht übertragen.
-- **Ein Web-Crawler, der nie ruht** und an keine bestimmte Website gebunden ist. Ausgehend von 37570 eingebauten Seeds entdeckt er selbstständig neue Websites, beachtet robots.txt und Zugriffsintervalle pro Site, liest Sitemaps und RSS/Atom-Feeds und crawlt ergiebige Sites tiefer und häufiger.
+- Die Suche nutzt zunächst den lokalen Index. Online-Suche und DHT sind standardmäßig deaktiviert und lassen sich getrennt einschalten.
+- Die Standardquellen umfassen offizielle Downloads, Systemabbilder, offene Kurse, öffentliche Daten und öffentliche Repositories. Administratoren können weitere freigegebene Websites hinzufügen.
 - **Jeder Link-Typ**: über 35 Cloud-Speicher (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox und mehr), Magnet (BTIH v1 und v2), ed2k sowie gewöhnliche Direktdownloads (Archive, Installer, ISOs, APKs, E-Books, Audio und Video, `thunder://`).
 - **Open-Source-Code-Radar**: sammelt fortlaufend öffentliche GitHub-Repositories (in Stern- und Datumsfenstern, um die 1.000-Treffer-Grenze zu umgehen), ordnet sie in eine dreistufige Taxonomie mit 214 Kategorien ein und erfasst täglich die Sterne, um die Trends der Woche zu zeigen.
 - **Live-Betriebsansicht**: Echtzeit-Crawl-Konsole, 48-Stunden-Verlauf, Zustand je Quelle, CPU-, Speicher-, Festplatten-, Netzwerk- und Datenbanknutzung, auf einer öffentlichen Statusseite, die sich abschalten lässt.
 
 ### 🔍 Eine Suchmaschine, die immer aktuell ist
 
-- **Live-Suche.** Jede Stichwortsuche fragt die Online-Quellen neu ab und zeigt nur die aktuellen Treffer. Aktualisieren oder Blättern löst keine neue Suche aus. Freigabelinks und Hashwerte prüft LinkRadar nur lokal. Bei Stichworten greift es erst bei bestätigtem Verbindungsausfall auf den lokalen Index zurück.
+- Die Suche nutzt zunächst den lokalen Index. Online-Suche und DHT sind standardmäßig deaktiviert und lassen sich getrennt einschalten.
 - **Präzise Deduplizierung**: Links werden über Plattform und Freigabe-ID erkannt, Magnet-Hashes (Hex und Base32) normalisiert und dasselbe Werk von verschiedenen Sites zusammengeführt.
 - **Intelligente Klassifizierung**: Datenbankregeln, strukturelle Titelmerkmale (Jahr, Release-Angaben, Staffeln, Versionen, Klassenstufen, Formate) und Hinweise der Quell-Site sortieren alles in 10 Bereiche und über 40 Unterkategorien, mit Filtern nach Genre, Region und Jahr. Bei Regeländerungen wird automatisch neu klassifiziert.
 - **Website-Verzeichnis**: Jede vom Crawler erreichte Site wird beschrieben und in über 20 Kategorien eingeordnet; ein kuratiertes Webverzeichnis gibt es gratis dazu.
@@ -146,7 +146,7 @@ Backups lassen sich auch unter **Admin → Datensicherung** erstellen, herunterl
 ```mermaid
 flowchart LR
     subgraph Discover
-      A[Web crawler<br/>37570 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      A[Web crawler<br/>435 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
       DHT[Optional native DHT<br/>BEP 51 · BEP 9] --> S
       B[Live web search] --> S
       C[GitHub harvester] --> R[(Repos & stars)]

@@ -95,8 +95,8 @@ CREATE TABLE site_rules (
 INSERT INTO site_rules (category, kind, pattern, weight) VALUES
  ('resource','keyword','网盘',0.6),('resource','keyword','资源',0.4),('resource','keyword','下载站',0.7),('resource','keyword','资源分享',0.8),
  ('resource','keyword','百度云',0.6),('resource','keyword','夸克',0.5),('resource','keyword','阿里云盘',0.6),('resource','keyword','磁力',0.6),
- ('resource','keyword','bt下载',0.7),('resource','keyword','种子',0.4),('resource','keyword','软件下载',0.7),('resource','keyword','破解',0.4),
- ('resource','keyword','绿色软件',0.7),('resource','keyword','免费下载',0.5),('resource','source_hint','has_resource_links',0.9),
+ ('resource','keyword','bt下载',0.7),('resource','keyword','种子',0.4),('resource','keyword','软件下载',0.7),
+ ('resource','keyword','免费下载',0.5),('resource','source_hint','has_resource_links',0.9),
  ('video','keyword','电影',0.6),('video','keyword','影视',0.7),('video','keyword','在线观看',0.8),('video','keyword','电视剧',0.6),('video','keyword','美剧',0.6),
  ('video','keyword','韩剧',0.6),('video','keyword','视频',0.4),('video','keyword','影院',0.7),('video','keyword','综艺',0.5),('video','keyword','直播',0.4),
  ('video','keyword','短剧',0.6),('video','keyword','movie',0.5),

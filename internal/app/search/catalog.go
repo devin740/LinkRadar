@@ -77,6 +77,9 @@ func (c Card) AvailabilityState() string {
 
 var reSummaryNoise = regexp.MustCompile(`[◎●★☆■□◆◇▲△▼▽○【】\[\]「」『』]+|(?i)https?://\S+|(提取码|访问码|密码)\s*[:：]?\s*\w{4,8}`)
 
+// Older dataset summaries start with the source hostname, sometimes followed by a license.
+var reSummaryHost = regexp.MustCompile(`(?i)^(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\s+|$)`)
+
 var reSummaryAd = regexp.MustCompile(`(?i)(进群|加群|加\s*vx|加微信|vx[:：]|微信号|公众号|关注我们|扫码|qq群)`)
 
 var reSpacedLabel = regexp.MustCompile(`(?:^|\s)(译|片|年|产|类|语|字|国|地|导|编|主|简|集|片|上)\s+(名|代|地|别|言|幕|家|区|演|剧|介|数|长|映)(?:\s|$)`)
@@ -88,7 +91,7 @@ func CardSummary(desc, title string) string {
 		return "" // a file listing or an advert, not a description
 	}
 	d := reSummaryNoise.ReplaceAllString(desc, " ")
-	d = strings.Join(strings.Fields(d), " ")
+	d = reSummaryHost.ReplaceAllString(strings.Join(strings.Fields(d), " "), "")
 	// release notes write their field names letter-spaced ("◎译　　名", "年 代"): join them and
 	// separate the fields, so "译名 PolarStar · 片名 北极星 · 年代 2017" reads as a summary
 	d = reSpacedLabel.ReplaceAllString(d, " · $1$2 ")
@@ -159,8 +162,9 @@ type Listing struct {
 
 const CardCols = `r.id, r.title, r.category, c.name, r.tags, coalesce((r.meta->>'size')::bigint,0), r.first_seen_at, r.content_updated_at,
 	r.source_published_at, r.is_test_data, r.status,
-	lc.providers, lc.valid, lc.invalid, lc.states, lc.active, lc.checked_at, left(r.description, 400),coalesce(r.meta->>'page_language',''),coalesce(r.meta->>'title_language',''),false AS alias_match,'' AS source_host, coalesce(r.origin_source,''), coalesce(nullif((SELECT codes FROM resource_languages WHERE resource_id=r.id),'{}'),
- CASE WHEN r.meta->'languages' @> '[{"source":"opds_language","aspect":"catalog","language":"mul"}]' THEN ARRAY['mul'] END)`
+	lc.providers, lc.valid, lc.invalid, lc.states, lc.active, lc.checked_at, left(r.description, 400),coalesce(r.meta->>'page_language',''),coalesce(r.meta->>'title_language',''),false AS alias_match,'' AS source_host, '' AS card_origin, coalesce(nullif((SELECT codes FROM resource_languages WHERE resource_id=r.id),'{}'),
+ CASE WHEN r.meta->'languages' @> '[{"source":"opds_language","aspect":"catalog","language":"mul"}]'
+ OR r.meta->'languages' @> '[{"source":"publisher_filename","aspect":"resource","language":"mul"}]' THEN ARRAY['mul'] END)`
 
 const LinkSummary = ` CROSS JOIN LATERAL (
  SELECT coalesce(array_agg(DISTINCT provider ORDER BY provider),'{}') providers,

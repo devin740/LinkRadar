@@ -43,7 +43,7 @@ func TestLemonPublicResultsAndRestriction(t *testing.T) {
  <a href="https://other.example/detail/123">Ignore</a>`)
 			}))
 			defer srv.Close()
-			m := magnetSearch{id: "lemonto", home: srv.URL, query: "/search?keyword=", spacing: time.Millisecond}
+			m := magnetSearch{id: "hashcards", home: srv.URL, query: "/search?keyword=", spacing: time.Millisecond}
 			hits, err := m.Search(context.Background(), &Client{Fetch: fetch.New(nil, 1<<20, "LinkRadar", true)}, "Example 1")
 			if fetch.KindOf(err) != tc.kind || tc.kind == "" && (err != nil || len(hits) != 2 || hits[0].Links[0].Code != "7bNG" || hits[1].Title != "Data") {
 				t.Fatalf("%+v %v", hits, err)

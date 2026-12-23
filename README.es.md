@@ -42,7 +42,7 @@
     <th width="33%">🔍 Buscar</th>
   </tr>
   <tr valign="top">
-    <td>Rastrea la web abierta sin pausa desde 37570 URL semilla, descubre sitios nuevos por sí mismo, lee sitemaps y feeds, renderiza páginas JavaScript y recopila GitHub.</td>
+    <td>Las fuentes predeterminadas incluyen descargas oficiales, imágenes de sistemas, cursos abiertos, datos públicos y repositorios públicos. Los administradores pueden añadir sitios autorizados.</td>
     <td>Extrae enlaces de más de 35 nubes, magnet, ed2k y descargas directas, los deduplica por ID de compartición, los ordena en más de 40 categorías (214 para código) y comprueba que sigan funcionando.</td>
     <td>El índice local puede responder en milisegundos. Los resultados en línea aparecen a medida que responde cada fuente. Si se confirma que no hay conexión, LinkRadar pasa al índice local. Incluye una interfaz web en 12 idiomas, un servidor MCP y una API JSON.</td>
   </tr>
@@ -50,7 +50,7 @@
 
 <div align="center">
 
-**37570** URL semilla · **35+** proveedores de enlaces · **40+** categorías · **214** categorías de código · **12** idiomas · **1** comando para instalar
+**435** URL semilla · **35+** proveedores de enlaces · **40+** categorías · **214** categorías de código · **12** idiomas · **1** comando para instalar
 
 </div>
 
@@ -60,15 +60,15 @@
 
 ### 🕷️ Un rastreador que nunca duerme
 
-- [**DHT**](docs/DISCOVERY.md) · `LR_NATIVE_DHT=true` · La búsqueda DHT opcional verifica el hash e indexa los nombres y tamaños de los archivos sin transferir su contenido. Los pares ven la IP pública del servidor.
-- **Un rastreador web incansable** que no depende de ningún sitio concreto. Partiendo de 37570 semillas integradas, descubre sitios nuevos por sí mismo, respeta robots.txt y el intervalo de acceso de cada sitio, lee sitemaps y feeds RSS/Atom, y rastrea con más profundidad y frecuencia los sitios productivos.
+- La búsqueda usa el índice local. La búsqueda en línea y DHT están desactivados de forma predeterminada y se activan por separado.
+- Las fuentes predeterminadas incluyen descargas oficiales, imágenes de sistemas, cursos abiertos, datos públicos y repositorios públicos. Los administradores pueden añadir sitios autorizados.
 - **Todos los tipos de enlace**: más de 35 nubes (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox y más), magnet (BTIH v1 y v2), ed2k y descargas directas comunes (archivos comprimidos, instaladores, ISO, APK, libros electrónicos, audio y vídeo, `thunder://`).
 - **Radar de código abierto**: recopila de forma continua repositorios públicos de GitHub (en ventanas de estrellas y fechas para superar el límite de 1.000 resultados), los organiza en una taxonomía de 3 niveles con 214 categorías y registra las estrellas a diario para mostrar las tendencias de la semana.
 - **Operación en tiempo real**: consola de rastreo en vivo, actividad de 48 horas, estado de cada fuente y uso de CPU, memoria, disco, red y base de datos, en una página de estado pública que se puede desactivar.
 
 ### 🔍 Un buscador siempre al día
 
-- **Búsqueda en vivo.** Cada consulta por palabras clave inicia una nueva búsqueda en línea y solo muestra los enlaces encontrados en esa búsqueda. Actualizar la página o cambiar de página no repite la consulta. Los enlaces compartidos y los hashes se consultan solo en local. La búsqueda por palabras clave usa el índice local únicamente si se confirma la pérdida de conexión.
+- La búsqueda usa el índice local. La búsqueda en línea y DHT están desactivados de forma predeterminada y se activan por separado.
 - **Deduplicación precisa**: los enlaces se identifican por plataforma e ID de compartición, los hashes magnet (hex y Base32) se normalizan y la misma obra de distintos sitios se fusiona.
 - **Clasificación inteligente**: reglas en base de datos, rasgos estructurales del título (año, especificaciones del release, temporadas, versiones, cursos escolares, formatos) y pistas del sitio de origen lo ordenan todo en 10 secciones y más de 40 subcategorías, con filtros por género, región y año. Los cambios de reglas reclasifican automáticamente.
 - **Directorio de sitios**: cada sitio que alcanza el rastreador se describe y clasifica (más de 20 categorías); un directorio web curado, sin esfuerzo.
@@ -146,7 +146,7 @@ También puedes crear, descargar y programar copias de seguridad desde **Admin �
 ```mermaid
 flowchart LR
     subgraph Discover
-      A[Web crawler<br/>37570 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      A[Web crawler<br/>435 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
       DHT[Optional native DHT<br/>BEP 51 · BEP 9] --> S
       B[Live web search] --> S
       C[GitHub harvester] --> R[(Repos & stars)]

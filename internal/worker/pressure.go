@@ -10,17 +10,14 @@ import (
 )
 
 func laneCollects(lane string) bool {
-	return lane == jobs.LaneBackground || lane == jobs.LaneDHT || lane == jobs.LaneCheck
+	switch lane {
+	case jobs.LaneBackground, jobs.LaneDHT, jobs.LaneCheck, "other", "github", "directory", "rss", "webcrawl", "netsearch", "ingest":
+		return true
+	}
+	return false
 }
 
 func (rt *Runtime) blocked(lane string) bool {
-	// Docker enforces CPU quotas. A busy host must not suspend collection.
-	if rt.Desktop {
-		switch lane {
-		case "other", "github", "rss", "webcrawl", "netsearch", "ingest":
-			lane = jobs.LaneBackground
-		}
-	}
 	return laneCollects(lane) && rt.diskPaused.Load()
 }
 

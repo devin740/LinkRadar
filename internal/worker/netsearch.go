@@ -16,9 +16,12 @@ import (
 	"github.com/devin740/LinkRadar/internal/textsearch"
 )
 
-// enabledEngines returns the search engines whose sources are enabled and not cooling down.
-func (rt *Runtime) enabledEngines(ctx context.Context) []netsearch.Engine {
-	rows, err := rt.Pool.Query(ctx, `SELECT s.id,
+// EnabledEngines returns the search engines whose sources are enabled and not cooling down.
+func (rt *Runtime) EnabledEngines(ctx context.Context) []netsearch.Engine {
+	if rt.Settings != nil && !rt.Settings.Get(ctx).OnlineSearchEnabled {
+		return nil
+	}
+	rows, err := rt.Pool.Query(ctx, `SELECT s.id, src.config,
  coalesce((SELECT CASE WHEN count(*)>=3 THEN
    (1.0+sum(least(12,coalesce((r.stats->>'created')::int,0)))) /
    (4.0+sum(greatest(1,coalesce((r.stats->>'requests')::int,0))) +
@@ -26,22 +29,27 @@ func (rt *Runtime) enabledEngines(ctx context.Context) []netsearch.Engine {
  END FROM (SELECT stats FROM crawl_runs
     WHERE source_id=s.id AND started_at>now()-interval '24 hours' AND finished_at IS NOT NULL
     ORDER BY started_at DESC LIMIT 20) r),0.25)::float8
- FROM enabled_search_sources s WHERE coalesce(cooldown_until <= now(), true)`)
+ FROM enabled_search_sources s JOIN sources src ON src.id=s.id WHERE coalesce(s.cooldown_until <= now(), true)`)
 	if err != nil {
 		return nil
 	}
 	on := map[string]float64{}
+	var configured []netsearch.Engine
 	for rows.Next() {
 		var id string
 		var score float64
-		if rows.Scan(&id, &score) == nil {
+		var cfg netsearch.UserSource
+		if rows.Scan(&id, &cfg, &score) == nil {
+			if e := cfg.Engine(); e != nil && netsearch.SourceID(e.ID()) == id {
+				configured = append(configured, e)
+			}
 			on[id] = score
 		}
 	}
 	rows.Close()
 	all := rt.Engines
 	if all == nil {
-		all = netsearch.All()
+		all = configured
 	}
 	var out []netsearch.Engine
 	for _, e := range all {
@@ -221,14 +229,14 @@ func (a *harvestAdapter) Discover(ctx context.Context, env *sources.Env, mode st
 	if err != nil {
 		return res, err
 	}
-	engines := a.rt.enabledEngines(ctx)
+	engines := a.rt.EnabledEngines(ctx)
 	if len(topics) == 0 || len(engines) == 0 {
 		res.ZeroReason = sources.ZeroNoUpdates
 		res.Notes = append(res.Notes, "暂无到期的关键词或没有启用的搜索引擎")
 		return res, nil
 	}
 	for _, kw := range topics {
-		engines = a.rt.enabledEngines(ctx)
+		engines = a.rt.EnabledEngines(ctx)
 		if len(engines) == 0 {
 			break
 		}

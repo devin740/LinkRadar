@@ -71,7 +71,7 @@ func TestPublisherIngestion(t *testing.T) {
 				hits++
 			}
 		}
-		if id == "meta-academic" || id == "meta-knaben" {
+		if id == "meta-academic" || id == "meta-hashquery" {
 			var names []string
 			if e = pool.QueryRow(ctx, `select count(*),coalesce(array_agg(title),'{}') from (
              select distinct x.id,x.title from resources x join resource_links l on l.resource_id=x.id

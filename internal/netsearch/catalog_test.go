@@ -71,7 +71,8 @@ func TestPublisherReplays(t *testing.T) {
 		t.Fatalf("I05 %+v %+v", h, refs)
 	}
 	p = NewPlan("夏目漱石", "en", "", "", "")
-	f, _ := p.Route(All())
+	p.Sources = []string{"japan"}
+	f, _ := p.Route(configuredFixtures())
 	if p.Language != "ja" || ByID(f)["japan"] == nil {
 		t.Fatal("I06", p)
 	}
@@ -151,11 +152,11 @@ func TestReusedOriginLink(t *testing.T) {
 
 func TestInteractiveCoverage(t *testing.T) {
 	p := NewPlan("GTA6", "en", "", "", "")
-	for _, e := range All() {
+	for _, e := range configuredFixtures() {
 		p.Sources = append(p.Sources, e.ID())
 	}
-	a, b := p.Route(All())
-	if len(a)+len(b) < 12 || len(p.ForEngine("xcili")) != 2 {
+	a, b := p.Route(configuredFixtures())
+	if len(a)+len(b) < 12 || len(p.ForEngine("hashdetail")) != 2 {
 		t.Fatalf("missing sources or variants: %v %v", len(a)+len(b), p.Variants)
 	}
 	for _, title := range []string{"GTA6 Soundtrack", "GTA 6 soundtrack", "GTA.6 OST"} {

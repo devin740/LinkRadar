@@ -34,7 +34,7 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	addSource(t, pool, "s1", "site", "https://example.com", map[string]any{"profile": "dygang"})
+	addSource(t, pool, "s1", "site", "https://example.com", map[string]any{"profile": "datedlist"})
 	addSource(t, pool, "webcrawl", "webcrawl", "", map[string]any{"seeds": []string{}, "no_builtin_seeds": true}) // pinned row on /status
 	pool.Exec(ctx, `INSERT INTO crawl_runs (source_id, mode, status, stats, finished_at) VALUES ('s1','incremental','completed','{"candidates":1,"created":1}', now())`)
 	pool.Exec(ctx, `INSERT INTO events (kind, message) VALUES ('test','测试事件')`)
@@ -258,7 +258,8 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 	}
 
 	// 采集设置: crawler parameters and seeds land on the crawler source
-	pool.Exec(ctx, `INSERT INTO sources (id, kind, name, enabled, config) VALUES ('webcrawl','webcrawl','全网爬虫',true,'{"seeds":[]}')`)
+	pool.Exec(ctx, `INSERT INTO sources (id, kind, name, enabled, config) VALUES ('directory','directory','网站发现',true,'{}')`)
+	post("/admin/collect", url.Values{"section": {"directory"}, "enabled": {"on"}, "cross": {"on"}, "directory_seeds": {"https://docs.example.net/help?q=1"}})
 	post("/admin/collect", url.Values{"section": {"crawler"}, "enabled": {"on"}, "concurrency": {"12"}, "pages_per_run": {"800"},
 		"host_interval_ms": {"2500"}, "run_interval": {"120"}, "site_pages": {"5"}, "seeds": {"example.org\nhttps://foo.example/"}})
 	var conc, budget int
@@ -266,6 +267,9 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 	pool.QueryRow(ctx, `SELECT max_concurrency, page_budget, config->>'seeds', config->>'no_render' FROM sources WHERE id='webcrawl'`).Scan(&conc, &budget, &seeds, &render)
 	if conc != 12 || budget != 800 || !strings.Contains(seeds, "https://example.org/") || render != "true" {
 		t.Fatalf("crawler settings: %d %d %s render-off=%s", conc, budget, seeds, render)
+	}
+	if strings.Contains(seeds, "docs.example.net") || count(t, pool, `SELECT count(*) FROM sources WHERE id='directory' AND enabled AND config->>'no_cross'='false' AND config->'directory_seeds'->>0='https://docs.example.net/'`) != 1 {
+		t.Fatal("website discovery settings mixed with download permissions")
 	}
 	// data sharing: issue an instance token (hash stored only), enable sharing as a participant
 	post("/admin/federation", url.Values{"section": {"new_peer"}, "name": {"NAS"}, "can_push": {"on"}})
@@ -287,7 +291,7 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 	if enabled {
 		t.Fatal("site source not disabled from 采集设置")
 	}
-	if !strings.Contains(get("/admin/collect"), "全网爬虫") {
+	if !strings.Contains(get("/admin/collect"), "保存网站发现设置") || !strings.Contains(get("/admin/collect"), "保存资源采集设置") {
 		t.Fatal("collect page")
 	}
 }

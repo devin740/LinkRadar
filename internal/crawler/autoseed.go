@@ -11,6 +11,7 @@ import (
 func (c *Crawler) autoSeeds(ctx context.Context, slots int) (int, error) {
 	if _, err := c.Pool.Exec(ctx, `UPDATE sites SET auto_seed_at=now(),next_crawl_at=least(next_crawl_at,now())
  WHERE id IN (SELECT id FROM sites WHERE status='ok' AND discovered_from<>'seed' AND auto_seed_at IS NULL
+ AND NOT EXISTS(SELECT FROM directory_frontier d WHERE d.host=sites.host AND sites.resource_pages=0)
  AND (category IN ('resource','res-netdisk','res-bt','res-search','res-soft') OR resource_links>=10)
  ORDER BY resource_links DESC,id LIMIT 500)`); err != nil {
 		return 0, err

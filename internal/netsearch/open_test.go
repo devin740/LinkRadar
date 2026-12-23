@@ -28,19 +28,19 @@ func TestOpenCatalogs(t *testing.T) {
 	if p.Language != "en" {
 		t.Fatal(p.Language)
 	}
-	for _, engine := range p.BackgroundPool(All()) {
+	for _, engine := range p.BackgroundPool(configuredFixtures()) {
 		if OpenCatalog(engine.ID()) {
 			t.Fatal("interactive engine used in background")
 		}
 	}
 	p.Sources = []string{"gutendex", "commons", "modrinth"}
 	p.Category = "book"
-	first, _ := p.Route(All())
+	first, _ := p.Route(configuredFixtures())
 	if len(first) != 1 || first[0].ID() != "gutendex" {
 		t.Fatal(first)
 	}
 	p.Platform = "magnet"
-	if first, _ := p.Route(All()); len(first) != 0 {
+	if first, _ := p.Route(configuredFixtures()); len(first) != 0 {
 		t.Fatal(first)
 	}
 }

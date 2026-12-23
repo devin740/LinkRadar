@@ -46,11 +46,23 @@ type detailCache struct {
 
 type frontierTotals struct{ hour, day, hits, queued, done int }
 
-func (c *Collector) frontier(ctx context.Context) (*frontierTotals, error) {
+func frontier(ctx context.Context, p inventoryReader) (*frontierTotals, error) {
 	var f frontierTotals
-	err := c.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE fetched_at > now() - interval '1 hour'), count(*) FILTER (WHERE fetched_at > now() - interval '24 hours'),
+	err := p.QueryRow(ctx, `SELECT count(*) FILTER (WHERE fetched_at > now() - interval '1 hour'), count(*) FILTER (WHERE fetched_at > now() - interval '24 hours'),
 		count(*) FILTER (WHERE fetched_at > now() - interval '24 hours' AND found_links > 0), count(*) FILTER (WHERE state='queued'), count(*) FILTER (WHERE state='done')
-		FROM crawl_frontier`).Scan(&f.hour, &f.day, &f.hits, &f.queued, &f.done)
+		FROM (SELECT fetched_at,found_links,state FROM crawl_frontier UNION ALL
+ SELECT fetched_at,0,CASE WHEN next_at<=now() THEN 'queued' WHEN fetched_at IS NOT NULL THEN 'done' ELSE 'failed' END FROM directory_frontier) AS frontier`).Scan(&f.hour, &f.day, &f.hits, &f.queued, &f.done)
+	if err != nil {
+		return nil, err
+	}
+	// Remaining reviewed publisher pages are scheduled separately from the custom spider.
+	// Do not count cached slices of a manifest as new network requests.
+	var publishers int
+	err = p.QueryRow(ctx, `SELECT coalesce(sum((c.cursor->>'pending_pages')::int),0)
+ FROM source_cursors c JOIN sources s ON s.id=c.source_id
+ WHERE c.source_id='webcrawl' AND c.lane='incremental' AND s.enabled
+ AND NOT s.config @> '{"no_builtin_seeds":true}'`).Scan(&publishers)
+	f.queued += publishers
 	return &f, err
 }
 
@@ -62,7 +74,7 @@ func (c *Collector) recentFrontier(ctx context.Context) *frontierTotals {
 	if last != nil && last.frontier != nil && time.Since(at) < time.Minute {
 		return last.frontier
 	}
-	f, err := c.frontier(ctx)
+	f, err := frontier(ctx, c.pool)
 	if err != nil {
 		return &frontierTotals{}
 	}
@@ -106,7 +118,7 @@ func (c *Collector) Detail(ctx context.Context) *Detail {
 	}
 	f := c.recentFrontier(ctx)
 	d.Pages1h, d.Pages24h, d.ResourcePages24h, d.CrawlQueue, d.CrawlDone = f.hour, f.day, f.hits, f.queued, f.done
-	_ = p.QueryRow(ctx, `SELECT count(*) FROM sites WHERE first_seen_at > now() - interval '24 hours'`).Scan(&d.NewSites24h)
+	_ = p.QueryRow(ctx, `SELECT count(*) FROM sites WHERE status='ok' AND first_seen_at > now() - interval '24 hours'`).Scan(&d.NewSites24h)
 	if rows, err := p.Query(ctx, `SELECT split_part(error, ' ', 1), count(*) FROM crawl_frontier
 		WHERE state IN ('failed','skipped') AND fetched_at > now() - interval '24 hours' GROUP BY 1 ORDER BY 2 DESC LIMIT 8`); err == nil {
 		for rows.Next() {
@@ -127,7 +139,8 @@ func (c *Collector) Detail(ctx context.Context) *Detail {
 		count(*) FILTER (WHERE origin_source NOT LIKE 'web:%' AND origin_source NOT LIKE 'search-%' AND origin_source NOT IN ('import','dht','native-dht')),
 		count(*) FILTER (WHERE origin_source LIKE 'web:%'), count(*) FILTER (WHERE origin_source LIKE 'search-%'),
 		count(*) FILTER (WHERE origin_source IN ('import','dht','native-dht'))
-		FROM resources WHERE status='published' AND created_at >= $1 GROUP BY 1 ORDER BY 1 DESC`, dashboardDay(d.GeneratedAt).AddDate(0, 0, -13)); err == nil {
+		FROM (SELECT created_at,origin_source FROM resources WHERE status='published' AND created_at >= $1
+ UNION ALL SELECT first_seen_at,'github' FROM repos WHERE NOT is_fork AND first_seen_at >= $1) added GROUP BY 1 ORDER BY 1 DESC`, dashboardDay(d.GeneratedAt).AddDate(0, 0, -13)); err == nil {
 		for rows.Next() {
 			var o OriginDay
 			if rows.Scan(&o.Day, &o.Site, &o.Web, &o.Search, &o.Other) == nil {

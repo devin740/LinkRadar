@@ -15,6 +15,12 @@
   </form>
 </header>
 
+{{with .Online.Catalog}}
+<div class="index-grid" id="catalog-preview">
+  {{range .Sites}}<a class="result-reference" href="{{.Page}}"><strong>{{.Title}}</strong><small>{{t "网站"}} · {{.Label}}</small></a>{{end}}
+  {{range .Code}}<a class="result-reference" href="{{.Page}}"><strong>{{.Title}}</strong><small>{{t "代码"}}{{if .Label}} · {{.Label}}{{end}}</small></a>{{end}}
+</div>
+{{end}}
 {{template "round" $}}
 {{with .Online.Indexed}}{{$hits:=.}}
 <div class="index-grid" id="index-refs">

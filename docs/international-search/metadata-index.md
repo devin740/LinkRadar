@@ -1,5 +1,7 @@
 # 自建元数据索引与实时搜索
 
+> 本文记录旧版测试与配置。当前默认来源见[采集设置](../SOURCES.md)。联网搜索与 DHT 默认关闭。
+
 2026-12-17 · 迁移 0039 · 双机测试版本 `metadata-20261217-205904`
 
 普通搜索同时启动聚合任务并查询本实例的持久索引。首屏先展示能立即查到的资源及参考资料。网络任务有独立的筛选、版本和可见结果数。两组资源可能重叠，不能相加。预览不会把此前已收录的内容算成本轮新增。
@@ -21,9 +23,9 @@ go test ./internal/metadata ./internal/crawler
 
 | 同步内容 | 入库规则 |
 | --- | --- |
-| [Academic Torrents](https://dev.academictorrents.com/docs/searching.html) 全库 XML | 校验详情链接和 infohash 后跳过已知哈希，进入资源暂存、分类和审核流程。以来源记录追踪，单独统计，与原生 DHT 区分。 |
+| 用户配置的接口 全库 XML | 校验详情链接和 infohash 后跳过已知哈希，进入资源暂存、分类和审核流程。以来源记录追踪，单独统计，与原生 DHT 区分。 |
 | [Project Gutenberg](https://www.gutenberg.org/ebooks/offline_catalogs) 书目、[Homebrew](https://formulae.brew.sh/docs/api/) Formulae 与 Casks | 每日检查完整快照，支持 HTTP 缓存验证。内容变化时只对变化行分词。快照较原库减少超过 20% 时拒绝替换。 |
-| PyPI、SoftPortal、Kiwix、TVmaze | 前两项跟踪更新订阅，后两项按页轮转。只保留标题、归属、语言和来源页等元数据。 |
+| PyPI、Updatesfeed、Kiwix、TVmaze | 前两项跟踪更新订阅，后两项按页轮转。只保留标题、归属、语言和来源页等元数据。 |
 | [Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api)、DataCite、OpenAlex | Crossref 在近期索引窗口内滚动读取，另两项按仓库轮转。同一 DOI 链接在查询时合并。 |
 
 [写入代码](../../internal/worker/catalog.go)用 COPY 和临时表比较变更，在同一事务内提交记录、快照清理及进度。`metadata_documents` 按来源和文档键唯一，`search_tsv` 建 GIN 索引。可下载资源继续使用原有资源表。关闭相应目录来源后，其参考资料不再公开展示。管理员关闭自动发布时不公开该目录的参考资料。参考资料不计入资源总数，也不用于推断文件可下载。
@@ -43,7 +45,7 @@ docker compose exec -T worker linkradar import-metadata meta-cask < cask.json
 
 ## 双机实测
 
-2026-12-17 约 21:21 JST。国内 98,057 条参考资料，东京 98,168 条。两台均含 79,769 条古腾堡书目。东京 11 个来源均已成功同步，Academic Torrents 关联 3,691 个已发布、带活跃链接的不同资源。该数含之前已存在的资源，未验证对端是否在线。国内直连成功 7 个，另用官方快照补录 8,789 个 Formulae、7,942 个 Casks，两份文件跨机器核对 SHA-256。国内 Academic Torrents 和 Kiwix 当时未能连通。未复制任一实例的私有库、会话或搜索历史。
+2026-12-17 约 21:21 JST。国内 98,057 条参考资料，东京 98,168 条。两台均含 79,769 条古腾堡书目。东京 11 个来源均已成功同步，Dataset feed 关联 3,691 个已发布、带活跃链接的不同资源。该数含之前已存在的资源，未验证对端是否在线。国内直连成功 7 个，另用官方快照补录 8,789 个 Formulae、7,942 个 Casks，两份文件跨机器核对 SHA-256。国内 Dataset feed 和 Kiwix 当时未能连通。未复制任一实例的私有库、会话或搜索历史。
 
 两台爬取队列均查到 24 个网页入口。按队列状态，东京完成 17、失败 2、排队 2、跳过 3，国内完成 9、失败 8、排队 6、跳过 1。抓取完成也可能没有可用链接。
 
@@ -57,6 +59,6 @@ docker compose exec -T worker linkradar import-metadata meta-cask < cask.json
 | 东京 · ImageNet | 16 | 1 | 1.83 秒 | 20 | 完成 |
 | 东京 · Blender | 24 | 3 | 3.28 秒 | 234 | 完成 |
 
-单次样本，计时从客户端提交任务到首次带索引的 GET 读完，包含网络时间。东京 ImageNet 在种子库完成前为 0 条资源预览，完成后出现 16 条磁力资源，按来源核对均关联 Academic Torrents。两轮联网均为 20 条。实际结果会随采集进度、网络和来源状态变化。
+单次样本，计时从客户端提交任务到首次带索引的 GET 读完，包含网络时间。东京 ImageNet 在种子库完成前为 0 条资源预览，完成后出现 16 条磁力资源，按来源核对均关联 Dataset feed。两轮联网均为 20 条。实际结果会随采集进度、网络和来源状态变化。
 
 隔离环境使用 320 条规则在同一份 79,769 条书目上比较分类。完整分类用时 57.29 秒，仅判定参考资料是否需要隐藏用时 2.05 秒，判定完全一致。该测试不含下载、分词和数据库写入。Chrome 验证了中文手机页的完整资源列表、英文桌面页连续两页参考资料无重复、联网刷新保留预览。两台机四个常驻容器的配额均合计为整机 CPU 的 80%。

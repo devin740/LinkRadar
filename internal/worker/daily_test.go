@@ -30,7 +30,7 @@ func TestBackgroundYield(t *testing.T) {
  VALUES(date_trunc('week',now() AT TIME ZONE 'UTC')::date-1,'collect','archive','en','all',1,2,2)`); err != nil {
 		t.Fatal(err)
 	}
-	out := rt.backgroundEngines(ctx, netsearch.All(), "en")
+	out := rt.backgroundEngines(ctx, configuredFixtures(), "en")
 	if len(out) != 5 || out[0].ID() != "archive" {
 		t.Fatal("yield ordering", out)
 	}
@@ -63,23 +63,23 @@ func TestReleaseCursorAndDuplicate(t *testing.T) {
 
 func TestBackgroundFamiliesAfterRouting(t *testing.T) {
 	plan := netsearch.NewPlan("Sample", "ja", "ja", "video", "")
-	plan.Sources = []string{"swarm", "torznab", "knaben"}
-	pool := plan.BackgroundPool(netsearch.All())
+	plan.Sources = []string{"swarm", "torznab", "hashquery"}
+	pool := plan.BackgroundPool(configuredFixtures())
 	if len(pool) <= 9 {
 		t.Fatal("worker inherited interactive cutoff", len(pool))
 	}
 	for _, e := range pool {
 		switch e.ID() {
-		case "torznab", "bitsearch", "torrentscsv", "knaben", "swarm":
+		case "torznab", "hashindex", "hashcsv", "hashquery", "swarm":
 			t.Fatalf("interactive-only engine %s", e.ID())
 		}
 	}
-	got := selectEngines(pool, map[string]float64{"archive": 5, "melost": 4, "nyaa": 3}, 0)
+	got := selectEngines(pool, map[string]float64{"archive": 5, "diskjson": 4, "hashrows": 3}, 0)
 	seen := map[string]bool{}
 	for _, e := range got {
 		seen[e.ID()] = true
 	}
-	if len(seen) != 5 || !seen["archive"] || !seen["melost"] || !seen["nyaa"] {
+	if len(seen) != 5 || !seen["archive"] || !seen["diskjson"] || !seen["hashrows"] {
 		t.Fatal(seen)
 	}
 }
@@ -88,9 +88,12 @@ func TestHarvestPreferredShare(t *testing.T) {
 	ctx := t.Context()
 	db := testdb.New(t)
 	rt := New(db, &config.Config{})
-	_, err := db.Exec(ctx, `INSERT INTO settings(key,value) VALUES('app','{"collection_language":"de"}') ON CONFLICT(key) DO UPDATE SET value=excluded.value;
-    INSERT INTO harvest_topics(query_key,keyword,origin,lang,pack_version)
-    SELECT lang||i,lang||i,'seed',lang,1 FROM unnest(ARRAY['de','en','fr','zh'])lang,generate_series(1,5)i`)
+	_, err := db.Exec(ctx, `INSERT INTO settings(key,value) VALUES('app','{"collection_language":"de"}') ON CONFLICT(key) DO UPDATE SET value=excluded.value`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(ctx, `INSERT INTO harvest_topics(query_key,keyword,origin,lang,pack_version)
+    SELECT lang||i,lang||i,'seed',lang,$1 FROM unnest(ARRAY['de','en','fr','zh'])lang,generate_series(1,5)i`, packVersion)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,7 +2,6 @@ package crawler
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -235,35 +234,19 @@ func TestDirectoryPreservesHeadingsAcrossLinkTypes(t *testing.T) {
 	}
 }
 
-func TestResourceDirectories(t *testing.T) {
-	seen := map[string]bool{}
-	for _, raw := range concat(resourceDirectories, globalDirectories) {
-		n := Normalize(nil, raw)
-		u, err := url.Parse(n)
-		if n == "" || err != nil || !Crawlable(u) || seen[n] {
-			t.Errorf("invalid or duplicate directory %q normalized to %q", raw, n)
-		}
-		seen[n] = true
+func TestReleaseScope(t *testing.T) {
+	cfg := Config{NoBuiltinSeeds: true}
+	if len(cfg.AllSeeds()) != 0 || len(DefaultSeeds) < 20 {
+		t.Fatal("unexpected seed inventory")
 	}
-	if len((Config{NoBuiltinSeeds: true}).AllSeeds()) != 0 {
-		t.Fatal("disabling built-in seeds should exclude directories too")
+	cfg.Seeds = []string{"https://example.org/"}
+	if !slices.Equal(cfg.AllSeeds(), cfg.Seeds) {
+		t.Fatal(cfg.AllSeeds())
 	}
-	t.Logf("default %d, new %d", len(DefaultSeeds), len(globalDirectories))
-	var old Config
-	if err := json.Unmarshal([]byte(`{"international":false,"seeds":["https://example.net/"]}`), &old); err != nil {
-		t.Fatal(err)
-	}
-	for _, u := range []string{"https://example.net/", "https://academictorrents.com/collections.php", "https://curlie.org/", "https://www.hao123.com/"} {
-		if !slices.Contains(old.AllSeeds(), u) {
-			t.Error("missing seed", u)
-		}
-	}
-	old.NoBuiltinSeeds = true
-	if !slices.Equal(old.AllSeeds(), old.Seeds) {
-		t.Fatal("custom-only config ignored")
-	}
-	if len((Config{Seeds: originalSeeds}).CustomSeeds()) != 0 {
-		t.Fatal("duplicated legacy seeds")
+	base, _ := url.Parse("https://curl.se/download.html")
+	files := releaseCandidates(base, []byte(`<a href="download/curl-8.5.0.tar.gz">src</a><a href="//other.org/download/curl-8.5.0.tar.gz">offsite</a><a href="/uploads/other.zip">user</a><a href="/download/curl-8.5.0.tar.gz?url=other">redirect</a>`))
+	if len(files) != 1 || files[0].Title != "curl-8.5.0.tar.gz" {
+		t.Fatalf("bad selection %#v", files)
 	}
 }
 

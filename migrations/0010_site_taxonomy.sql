@@ -24,7 +24,7 @@ ON CONFLICT (slug) DO NOTHING;
 -- Move the type-specific rules to subcategories (a subcategory's score also counts for its parent).
 UPDATE site_rules SET category='res-netdisk' WHERE category='resource' AND pattern IN ('网盘','百度云','夸克','阿里云盘');
 UPDATE site_rules SET category='res-bt'      WHERE category='resource' AND pattern IN ('磁力','bt下载','种子');
-UPDATE site_rules SET category='res-soft'    WHERE category='resource' AND pattern IN ('软件下载','绿色软件','破解');
+UPDATE site_rules SET category='res-soft'    WHERE category='resource' AND pattern IN ('软件下载');
 UPDATE site_rules SET category='video-online' WHERE category='video' AND pattern IN ('在线观看','影院');
 UPDATE site_rules SET category='video-live'  WHERE category='video' AND pattern='直播';
 UPDATE site_rules SET category='tech-oss'    WHERE category='tech' AND pattern IN ('开源','github');
@@ -54,7 +54,7 @@ INSERT INTO site_rules (category, kind, pattern, weight) VALUES
  ('res-search','keyword','网盘搜索',0.9),('res-search','keyword','资源搜索',0.8),('res-search','keyword','搜索引擎',0.4),('res-search','keyword','云盘搜索',0.9),
  ('res-netdisk','keyword','网盘资源',0.9),('res-netdisk','keyword','云盘资源',0.9),('res-netdisk','keyword','分享资源',0.6),
  ('res-bt','keyword','磁力链接',0.9),('res-bt','keyword','bt种子',0.9),('res-bt','keyword','torrent',0.7),('res-bt','keyword','电驴',0.6),
- ('res-soft','keyword','软件',0.4),('res-soft','keyword','app下载',0.7),('res-soft','keyword','绿色版',0.6),('res-soft','keyword','安卓应用',0.5),
+ ('res-soft','keyword','软件',0.4),('res-soft','keyword','app下载',0.7),('res-soft','keyword','安卓应用',0.5),
  ('video-online','keyword','免费观看',0.8),('video-online','keyword','高清在线',0.8),('video-online','keyword','追剧',0.6),('video-online','keyword','影视大全',0.6),
  ('video-news','keyword','影评',0.8),('video-news','keyword','豆瓣',0.4),('video-news','keyword','票房',0.7),('video-news','keyword','娱乐新闻',0.7),
  ('video-live','keyword','直播间',0.8),('video-live','keyword','主播',0.6),
@@ -70,7 +70,7 @@ INSERT INTO site_rules (category, kind, pattern, weight) VALUES
  ('comm-social','keyword','社交',0.7),('comm-social','keyword','交友',0.7),('comm-social','keyword','微博',0.6),
  ('read-novel','keyword','网络小说',0.9),('read-novel','keyword','最新章节',0.9),('read-novel','keyword','全文阅读',0.8),('read-novel','keyword','笔趣阁',0.9),
  ('read-ebook','keyword','epub',0.7),('read-ebook','keyword','mobi',0.7),('read-ebook','keyword','pdf下载',0.6),
- ('game-download','keyword','游戏下载',0.9),('game-download','keyword','pc游戏',0.8),('game-download','keyword','破解游戏',0.8),
+ ('game-download','keyword','游戏下载',0.9),('game-download','keyword','pc游戏',0.8),
  ('game-news','keyword','游戏资讯',0.9),('game-news','keyword','游戏攻略',0.9),
  ('design-asset','keyword','矢量',0.6),('design-asset','keyword','免抠',0.8),('design-asset','keyword','psd',0.6),('design-asset','keyword','图库',0.8),
  ('design-font','keyword','字库',0.8),('design-wallpaper','keyword','高清壁纸',0.9)

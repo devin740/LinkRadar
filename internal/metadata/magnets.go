@@ -29,12 +29,12 @@ func ParseObservations(id string, b []byte) ([]Observation, error) {
 	}
 	rows := data.Hits
 	switch id {
-	case "bitsearch":
+	case "hashindex":
 		if data.Success == nil || !*data.Success {
 			return nil, errors.New("source_error")
 		}
 		rows = data.Results
-	case "knaben":
+	case "hashquery":
 	default:
 		return nil, errFormat
 	}

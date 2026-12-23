@@ -132,8 +132,10 @@ func priority(p Package) int {
 	return score
 }
 
+func OpenLicense(spdx string) bool { return license.MatchString(spdx) }
+
 func Build(a App, r Release) (App, bool) {
-	if !license.MatchString(a.License) || r.Draft || r.Prerelease || len(r.Published) < 10 || len(r.Tag) > 100 {
+	if r.Draft || r.Prerelease || len(r.Published) < 10 || len(r.Tag) > 100 {
 		return App{}, false
 	}
 	a.Version = r.Tag

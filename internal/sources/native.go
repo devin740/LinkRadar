@@ -20,6 +20,10 @@ type NativeDHT struct {
 }
 
 func NativeDHTEnabled() bool {
+	// The environment may veto the capability. Actual consent lives in sources.enabled.
+	if os.Getenv("LR_NATIVE_DHT") == "" {
+		return true
+	}
 	v, _ := strconv.ParseBool(os.Getenv("LR_NATIVE_DHT"))
 	return v
 }

@@ -82,6 +82,7 @@ var jobLabels = map[string]string{"discover": "采集", "online_search": "联网
 	"retention": "数据清理", "reclassify": "重新分类", "classify_model": "模型分类"}
 
 func (s *Server) activityDB(ctx context.Context) (Activity, error) {
+	searchHosts := s.searchHosts(ctx)
 	a := Activity{GeneratedAt: time.Now().UTC()}
 	rows, err := s.Pool.Query(ctx, `SELECT url, http_status, state, found_links, fetched_at FROM crawl_frontier
 		WHERE fetched_at IS NOT NULL ORDER BY fetched_at DESC LIMIT 14`)

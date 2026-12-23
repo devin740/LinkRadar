@@ -9,45 +9,61 @@ import (
 	"github.com/devin740/LinkRadar/internal/ingest"
 )
 
-const bookHome = "https://www.digitalbook.io/"
-
 // Refresh through the ordinary frontier. Only an already productive site
 // can qualify. Use existing queue capacity, leases, robots and per-host
 // delays for the home page, detail pages and the slow one-off repair.
 func (c *Crawler) prepareBooks(ctx context.Context) error {
 	room := c.freeSlots(true)
-	if c.Cfg.NoBuiltinSeeds || room < 8 || c.excluded("www.digitalbook.io") {
+	if room < 8 || len(c.Cfg.CustomSeeds()) == 0 {
+		return nil
+	}
+	// Select an existing catalogue by previously observed page structure.
+	// No request is issued here. Recheck the current seed allowlist before requeueing.
+	var raw string
+	err := c.Pool.QueryRow(ctx, `SELECT s.url FROM sites s
+   JOIN crawl_frontier f ON f.site_id=s.id
+   WHERE s.status='ok' AND s.resource_pages>0 AND f.url LIKE '%/audiobook/%'
+   LIMIT 1`).Scan(&raw)
+	if err != nil {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || c.excluded(u.Hostname()) {
+		return nil
+	}
+	home := u.Scheme + "://" + u.Host + "/"
+	if c.allowedOrigins != nil && !c.allowedOrigins[strings.ToLower(u.Hostname())] {
 		return nil
 	}
 	tag, err := c.Pool.Exec(ctx, `WITH active AS (
-   SELECT id FROM sites WHERE host='digitalbook.io' AND status='ok' AND resource_pages>0
+   SELECT id FROM sites WHERE host=$3 AND status='ok' AND resource_pages>0
  ), due AS (
    SELECT url FROM crawl_frontier
    WHERE url=$1 AND site_id IN(SELECT id FROM active) AND is_home AND state='done'
    AND fetched_at<now()-interval '45 minutes'
-   AND (SELECT count(*) FROM (SELECT 1 FROM crawl_frontier WHERE host='digitalbook.io'
-        AND state='queued' AND url LIKE 'https://www.digitalbook.io/audiobook/%' LIMIT 240) q)<240
+   AND (SELECT count(*) FROM (SELECT 1 FROM crawl_frontier WHERE host=$3
+        AND state='queued' AND url LIKE $1||'audiobook/%' LIMIT 240) q)<240
  ), capacity AS (
    -- Repair pages outrank new ones. Keep only one outstanding when
    -- fresh works are due, even if a previous run did not reach this site.
    SELECT greatest(0, (CASE WHEN EXISTS (
-     SELECT 1 FROM crawl_frontier WHERE host='digitalbook.io' AND state='queued'
+     SELECT 1 FROM crawl_frontier WHERE host=$3 AND state='queued'
        AND NOT is_home AND fetched_at IS NULL AND next_at<=now()
    ) THEN 1 ELSE $2::int END) - (
-     SELECT count(*) FROM (SELECT 1 FROM crawl_frontier WHERE host='digitalbook.io'
+     SELECT count(*) FROM (SELECT 1 FROM crawl_frontier WHERE host=$3
        AND state IN ('queued','running') AND fetched_at IS NOT NULL AND priority=92
-       AND url LIKE 'https://www.digitalbook.io/%audiobook/%' LIMIT 4) backlog
+       AND url LIKE $1||'%audiobook/%' LIMIT 4) backlog
    )) AS slots
  ), old AS (
-   SELECT url FROM crawl_frontier WHERE host='digitalbook.io' AND site_id IN(SELECT id FROM active)
+   SELECT url FROM crawl_frontier WHERE host=$3 AND site_id IN(SELECT id FROM active)
    AND state='done' AND found_links>=4 AND coalesce(validator_profile,'')<>'books-v2'
-   AND url LIKE 'https://www.digitalbook.io/%audiobook/%'
+   AND url LIKE $1||'%audiobook/%'
    AND fetched_at<now()-interval '30 minutes'
    ORDER BY found_links DESC,fetched_at LIMIT (SELECT slots FROM capacity)
  )
  UPDATE crawl_frontier SET state='queued',next_at=now(),priority=CASE WHEN is_home THEN 104 ELSE 92 END,
     etag='',last_modified=''
- WHERE state='done' AND url IN (SELECT url FROM due UNION ALL SELECT url FROM old)`, bookHome, min(4, room/8))
+ WHERE state='done' AND url IN (SELECT url FROM due UNION ALL SELECT url FROM old)`, home, min(4, room/8), HostKey(u))
 	if err == nil {
 		c.queueSize.Add(tag.RowsAffected())
 	}
@@ -87,11 +103,11 @@ func bookSitemapOrder(children []string, turn int64) []string {
 
 func bookSitemapTurn() int64 { return time.Now().Unix() / int64((45 * time.Minute).Seconds()) }
 
-// DigitalBook translates its navigation into many languages. Only the
+// Catalogues can translate their navigation into many languages. Only the
 // actual title slug helps choose among works on the same site. Use this
 // hint solely for scheduling; the HTML declaration decides indexing.
 func (b *siteBatch) preferWorkTitles(preferred string) {
-	if b.host != "digitalbook.io" || preferred == "" {
+	if preferred == "" {
 		return
 	}
 	var primary, english, other []string
@@ -101,11 +117,11 @@ func (b *siteBatch) preferWorkTitles(preferred string) {
 			other = append(other, raw)
 			continue
 		}
-		if raw == bookHome {
+		if u.Path == "/" {
 			primary = append(primary, raw)
 			continue
 		}
-		prefix := digitalBookPage.FindString(u.Path)
+		prefix := catalogueBookPage.FindString(u.Path)
 		if prefix == "" {
 			other = append(other, raw)
 			continue

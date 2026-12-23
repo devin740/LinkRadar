@@ -23,7 +23,7 @@ func TestPartitionReplay(t *testing.T) {
 		"winget":   `{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","html_url":"https://github.com/microsoft/winget-pkgs/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","commit":{"message":"CatalogFixture manifest"}}`,
 	} {
 		source := "meta-" + id
-		if _, e := f.pool.Exec(ctx, `UPDATE sources SET enabled=true WHERE id=$1`, source); e != nil {
+		if _, e := f.pool.Exec(ctx, `INSERT INTO sources(id,kind,name,enabled) VALUES($1,'metadata',$1,true) ON CONFLICT(id) DO UPDATE SET enabled=true`, source); e != nil {
 			t.Fatal(e)
 		}
 		digest := fmt.Sprintf("%x", sha256.Sum256([]byte(body)))

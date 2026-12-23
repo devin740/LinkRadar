@@ -75,18 +75,18 @@ func declaredLanguages(v any) []string {
 	return codes
 }
 
-var digitalBookPage = regexp.MustCompile(`^/(?:[a-z]{2}/)?(audiobook|ebook)/([0-9a-f]{32})(?:/|$)`)
+var catalogueBookPage = regexp.MustCompile(`^/(?:[a-z]{2}/)?(audiobook|ebook)/([0-9a-f]{32})(?:/|$)`)
 var archiveBook = regexp.MustCompile(`^/details/([a-zA-Z0-9_.-]{1,180})/?$`)
 var digitalEpub = regexp.MustCompile(`^/pg/([0-9]{1,10})/pg([0-9]{1,10})(?:-images)?\.epub$`)
 
-// The work declaration and the HTML attachments are separate on DigitalBook.
+// The work declaration and the HTML attachments are separate on catalogue pages.
 // Match the work ID across translated editions, then bind only tracks of
 // the referenced Archive item. Other recommendations must not inherit it.
 func bindWork(base *url.URL, work map[string]any, codes []string, found []linkid.Found) {
-	if len(codes) == 0 || base.Host != "www.digitalbook.io" || base.Scheme != "https" {
+	if len(codes) == 0 || base.Host == "" || base.Scheme != "https" {
 		return
 	}
-	page := digitalBookPage.FindStringSubmatch(base.Path)
+	page := catalogueBookPage.FindStringSubmatch(base.Path)
 	if page == nil {
 		return
 	}
@@ -95,7 +95,7 @@ func bindWork(base *url.URL, work map[string]any, codes []string, found []linkid
 	if err != nil || u.User != nil || u.Scheme != "https" || u.Host != base.Host {
 		return
 	}
-	declared := digitalBookPage.FindStringSubmatch(u.Path)
+	declared := catalogueBookPage.FindStringSubmatch(u.Path)
 	if declared == nil || declared[1] != page[1] || declared[2] != page[2] {
 		return
 	}
@@ -130,7 +130,7 @@ func bindWork(base *url.URL, work map[string]any, codes []string, found []linkid
 	var epubID string
 	if !audio {
 		for _, f := range found {
-			if m := digitalEpub.FindStringSubmatch(strings.TrimPrefix(f.Link.Canonical, "https://www.digitalbook.io")); m != nil && m[1] == m[2] {
+			if m := digitalEpub.FindStringSubmatch(strings.TrimPrefix(f.Link.Canonical, base.Scheme+"://"+base.Host)); m != nil && m[1] == m[2] {
 				if epubID != "" && epubID != m[1] {
 					return
 				}

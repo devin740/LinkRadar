@@ -44,6 +44,7 @@ func (s *Server) searchOwner(w http.ResponseWriter, r *http.Request) string {
 var safeKeyword = search.SafeKeyword
 
 type searchView struct {
+	Catalog    *search.LocalMatches  `json:"catalog,omitempty"`
 	Hybrid     bool                  `json:"-"`
 	Indexed    *indexHits            `json:"indexed,omitempty"`
 	Preference string                `json:"preference,omitempty"`
@@ -159,10 +160,13 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 	form := r.URL.Path == "/search"
 	st := s.st(ctx)
 	scope := b.Scope
-	if s.Cfg.DemoMode {
+	if scope == "" && r.URL.Path == "/api/search/online" {
+		scope = "online"
+	}
+	if s.Cfg.DemoMode || scope == "" {
 		scope = "library"
 	}
-	if form && (scope == "" || scope == "online") && v.Get("scope") == "" && st.HybridDefault {
+	if form && scope == "online" && v.Get("scope") == "" && st.HybridDefault {
 		scope = "hybrid"
 	}
 	if b.Language == "auto" {
@@ -391,6 +395,9 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 			}
 			o.Indexed.References = matches
 		}
+	}
+	if !partial && (o.Scope == "library" || o.Scope == "offline") && v.Get("fixed") != "1" && v.Get("ref_page") == "" {
+		o.Catalog = search.LocalCatalog(ctx, s.Pool, f, st.HideAdult)
 	}
 	o.describe()
 	if s.Cfg.DemoMode {

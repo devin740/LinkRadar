@@ -68,6 +68,9 @@ func Submit(ctx context.Context, pool *pgxpool.Pool, st settings.Settings, owner
 		return
 	}
 
+	if b.Scope == "" {
+		b.Scope = "library"
+	}
 	if b.Scope == "library" || b.Scope == "dht" {
 		out.Scope = b.Scope
 		return

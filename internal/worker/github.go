@@ -126,7 +126,10 @@ func splitQuery(q string) []string {
 
 func (a *githubAdapter) Discover(ctx context.Context, env *sources.Env, mode string, raw json.RawMessage) (*sources.Result, error) {
 	var cfg struct {
-		Token string `json:"token"`
+		Token     string `json:"token"`
+		NoWeb     bool   `json:"no_web_repos"`
+		NoRelease bool   `json:"no_release"`
+		Budget    int    `json:"request_budget"`
 	}
 	_ = json.Unmarshal(env.Source.Config, &cfg)
 	token := strings.TrimSpace(cfg.Token)
@@ -138,7 +141,7 @@ func (a *githubAdapter) Discover(ctx context.Context, env *sources.Env, mode str
 	if token != "" {
 		interval, budget = 2100*time.Millisecond, 80 // 30 per minute with a token
 	}
-	reclassified := a.reclassify(ctx)
+
 	var cur ghCursor
 	_ = json.Unmarshal(raw, &cur)
 	res := &sources.Result{}
@@ -147,13 +150,24 @@ func (a *githubAdapter) Discover(ctx context.Context, env *sources.Env, mode str
 		hdr["Authorization"] = []string{"Bearer " + token}
 	}
 	opts := fetch.Options{Timeout: 30 * time.Second, RequestInterval: interval, MaxWait: 2 * time.Minute, MaxBytes: 16 << 20, Header: hdr, AllowedHosts: []string{"api.github.com"}}
-	saved, created, requests, err := a.discovered(ctx, opts, budget/8)
+	opts.NoRedirect = true
+	reclassified := a.reclassify(ctx)
+	if cfg.Budget > 0 {
+		budget = min(budget, max(8, cfg.Budget))
+	}
+	var saved, created, requests int
+	var err error
+	if !cfg.NoWeb && mode != "backfill" {
+		saved, created, requests, err = a.discovered(ctx, opts, budget/8)
+	}
+	res.Stats.DetailErrors = requests - saved
+	defer func() { res.Stats.Requests = requests; res.Stats.Candidates = saved; res.Stats.NewItems = created }()
 	if err != nil {
 		return res, err
 	}
 	res.Notes = append(res.Notes, fmt.Sprintf("网页发现的公开仓库已核验 %d 个", saved))
-	defer func() { res.Stats.Requests = requests; res.Stats.Candidates = saved; res.Stats.NewItems = created }()
-	if requests < budget && mode != "backfill" {
+
+	if !cfg.NoRelease && requests < budget && mode != "backfill" {
 		n, relErr := a.trackRelease(ctx, opts)
 		requests += n
 		if relErr != nil {
@@ -161,12 +175,12 @@ func (a *githubAdapter) Discover(ctx context.Context, env *sources.Env, mode str
 			_, _ = a.rt.Pool.Exec(ctx, `UPDATE sources SET cooldown_until=greatest(cooldown_until,now()+interval '30 minutes') WHERE id='search-releases'`)
 		}
 	}
-	if mode != "backfill" && requests < budget {
+	if !cfg.NoRelease && mode != "backfill" && requests < budget {
 		storeBudget := 6
 		if token != "" {
 			storeBudget = 16
 		}
-		n, err := a.refreshStore(ctx, opts, min(budget-requests, storeBudget))
+		n, err := a.refreshStore(ctx, opts, min((budget-requests)/2, storeBudget))
 		requests += n
 		if err != nil {
 			res.Notes = append(res.Notes, "商店发行包暂不可用，保留上次结果")
@@ -197,6 +211,7 @@ func (a *githubAdapter) Discover(ctx context.Context, env *sources.Env, mode str
 		resp, err := a.rt.Fetch.Do(ctx, "https://api.github.com/search/repositories?"+params.Encode(),
 			opts)
 		if err != nil {
+			res.Stats.DetailErrors++
 			save()
 			var fe *fetch.Error
 			if errors.As(err, &fe) && (fe.Status == 403 || fe.Status == 429) {
@@ -279,6 +294,9 @@ func (a *githubAdapter) discovered(ctx context.Context, opts fetch.Options, limi
 		return 0, 0, 0, err
 	}
 	for _, name := range names {
+		if !repoName.MatchString(name) || strings.Contains(name, "/..") || strings.HasSuffix(name, "/.") {
+			continue
+		}
 		owner, repo, _ := strings.Cut(name, "/")
 		requests++
 		resp, e := a.rt.Fetch.Do(ctx, "https://api.github.com/repos/"+url.PathEscape(owner)+"/"+url.PathEscape(repo), opts)
@@ -286,7 +304,7 @@ func (a *githubAdapter) discovered(ctx context.Context, opts fetch.Options, limi
 		if e == nil {
 			e = json.Unmarshal(resp.Body, &r)
 		}
-		if e != nil || r.Private || r.ID <= 0 || r.FullName == "" {
+		if e != nil || !r.webCandidate(name) {
 			// Defer missing/private names. Throttles are shared with the search lane.
 			_, err = a.rt.Pool.Exec(ctx, `UPDATE repo_discoveries SET attempts=attempts+1,
                 next_at=now()+CASE WHEN $2 THEN interval '30 days' ELSE interval '6 hours' END WHERE full_name=$1`, name, r.Private || fetch.KindOf(e) == fetch.KindNotFound)
@@ -294,7 +312,8 @@ func (a *githubAdapter) discovered(ctx context.Context, opts fetch.Options, limi
 				return
 			}
 			if fetch.KindOf(e) == fetch.KindRateLimited || fetch.KindOf(e) == fetch.KindRestricted {
-				break
+				err = e
+				return
 			}
 			continue
 		}
@@ -324,7 +343,7 @@ func (a *githubAdapter) store(ctx context.Context, items []ghRepo) (saved, creat
 	err = pgx.BeginFunc(ctx, a.rt.Pool, func(tx pgx.Tx) error {
 		ids := make([]int64, 0, len(items))
 		for _, r := range items {
-			if r.Private || r.ID <= 0 || r.FullName == "" {
+			if !r.indexable() {
 				continue
 			}
 			cr := codecat.Classify(codecat.Repo{Name: r.FullName, Description: r.Description, Language: r.Language, Topics: r.Topics})
@@ -373,7 +392,7 @@ func (a *githubAdapter) store(ctx context.Context, items []ghRepo) (saved, creat
 			if err != nil {
 				return err
 			}
-			if inserted {
+			if inserted && !r.Fork {
 				created++
 			}
 			ids = append(ids, r.ID)
@@ -502,4 +521,15 @@ func (rt *Runtime) saveRelease(ctx context.Context, id int64, pushed *time.Time,
 		}
 	}
 	return err
+}
+
+var repoName = regexp.MustCompile(`^[a-zA-Z0-9-]+/[a-zA-Z0-9._-]+$`)
+
+// A public listing records the reported license, never infers permission to redistribute.
+func (r ghRepo) webCandidate(name string) bool {
+	return r.indexable() && !r.Fork && !r.Archived && strings.EqualFold(r.FullName, name)
+}
+
+func (r ghRepo) indexable() bool {
+	return !r.Private && r.ID > 0 && repoName.MatchString(r.FullName) && !strings.Contains(r.FullName, "/..") && !strings.HasSuffix(r.FullName, "/.")
 }

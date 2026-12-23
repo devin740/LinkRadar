@@ -88,7 +88,7 @@ func TestHarvestScriptRotation(t *testing.T) {
 	db := testdb.New(t)
 	rt := New(db, &config.Config{})
 	for _, term := range []string{"Ubuntu", "한국어", "书籍", "教程", "音乐", "电影", "课程", "软件"} {
-		if _, err := db.Exec(ctx, `INSERT INTO harvest_topics(query_key,keyword,origin,pack_version) VALUES ($1,$2,'seed',1)`, topicKey(term), term); err != nil {
+		if _, err := db.Exec(ctx, `INSERT INTO harvest_topics(query_key,keyword,origin,pack_version) VALUES ($1,$2,'seed',$3)`, topicKey(term), term, packVersion); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -139,7 +139,7 @@ func TestExplicitTopicLanguageKeepsOtherHarvestTopics(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(ctx, `INSERT INTO harvest_topics(query_key,keyword,origin,lang,pack_version) VALUES
- ('algebra','algebra','seed','en',1), ('数学','数学','seed','zh',1), ('代数学','代数学','seed','ja',1), ('算法','算法','seed','zh',1)`); err != nil {
+ ('algebra','algebra','seed','en',$1), ('数学','数学','seed','zh',$1), ('代数学','代数学','seed','ja',$1), ('算法','算法','seed','zh',$1)`, packVersion); err != nil {
 		t.Fatal(err)
 	}
 	got, err := rt.pickHarvestTopics(ctx, 3, nil)

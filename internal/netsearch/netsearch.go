@@ -62,15 +62,16 @@ func SourceID(engineID string) string { return "search-" + engineID }
 
 // Client is the HTTP access engines use.
 type Client struct {
-	Plan       *Plan
-	Background bool
-	Total      *atomic.Int32
-	remaining  *atomic.Int32
-	host       string
-	Language   string
-	Observe    func(string, error)
-	Pool       *pgxpool.Pool
-	Fetch      *fetch.Fetcher
+	quotaFamily string
+	Plan        *Plan
+	Background  bool
+	Total       *atomic.Int32
+	remaining   *atomic.Int32
+	host        string
+	Language    string
+	Observe     func(string, error)
+	Pool        *pgxpool.Pool
+	Fetch       *fetch.Fetcher
 	// Interval between requests to the same host (search and detail pages).
 	Interval time.Duration
 }

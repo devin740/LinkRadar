@@ -68,6 +68,9 @@ func setup(t *testing.T) *fixture {
 		}
 	}
 	cfg := testConfig(t)
+	if _, e := f.pool.Exec(t.Context(), `INSERT INTO settings(key,value) VALUES('app','{"online_search_enabled":true}') ON CONFLICT(key) DO UPDATE SET value=settings.value||excluded.value`); e != nil {
+		t.Fatal(e)
+	}
 	s, err := web.New(f.pool, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -472,7 +475,7 @@ func TestOfflineReplay(t *testing.T) {
 	f.rt.Probe = func(context.Context) string { return "offline" }
 	go f.rt.MonitorExit(ctx)
 	for _, q := range []string{"OfflineExample", "OfflineExample", "Changed"} {
-		w := f.send("POST", "/search", "q="+q+"&request_id=off-fixture", "a", false)
+		w := f.send("POST", "/search", "scope=online&q="+q+"&request_id=off-fixture", "a", false)
 		if q == "Changed" && w.Code != 409 || q != "Changed" && (w.Code != 303 || strings.Contains(w.Header().Get("Location"), q)) {
 			t.Fatal(w.Code)
 		}

@@ -89,10 +89,8 @@ func Run(ctx context.Context, root, bin string, start platform.Launch) error {
 		return err
 	}
 	access.dht = access.enabled()
-	if access.dht {
-		if err := os.Setenv("LR_NATIVE_DHT", "true"); err != nil {
-			return err
-		}
+	if err := os.Setenv("LR_NATIVE_DHT", strconv.FormatBool(access.dht)); err != nil {
+		return err
 	}
 	dump := "pg_dump"
 	if runtime.GOOS == "windows" {
@@ -110,6 +108,9 @@ func Run(ctx context.Context, root, bin string, start platform.Launch) error {
 	defer cluster.Close()
 	if e = initialize(ctx, cluster.Pool, p.ID, start.Collect); e != nil {
 		return errors.New("本机库迁移或初始化失败，已保留原始数据")
+	}
+	if _, e = cluster.Pool.Exec(ctx, "UPDATE sources SET enabled=$1 WHERE id='native-dht' AND enabled<>$1", access.dht); e != nil {
+		return e
 	}
 	cfg := defaults()
 	cfg.DatabaseURL = cluster.DatabaseURL()

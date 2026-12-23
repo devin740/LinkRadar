@@ -72,7 +72,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	data := map[string]any{"Recent": cards, "Updated": more, "PublicStatus": st.PublicStatus,
 		"HybridDefault": st.HybridDefault, "OnlineSearch": st.OnlineSearchEnabled}
 	if st.PublicStatus {
-		data["Overview"] = s.loadOverview(st.CollectionPaused, false)
+		data["Overview"] = s.homeOverview(ctx, st.CollectionPaused)
 		data["Activity"] = s.activity(ctx).Localized(lang)
 		data["Collect"] = s.collectStats(ctx)
 	}
@@ -97,7 +97,7 @@ var sections = []section{
 	{"document", "文档", []string{"document"}, true},
 	{"music", "音乐", []string{"music"}, true},
 	// everything that is not one of the above kinds: datasets, other files, not yet classified
-	{"files", "文件", []string{"material", "dataset", "other", "uncategorized"}, true},
+	{"files", "文件", []string{"material", "dataset", "os-image", "source-archive", "binary-archive", "other", "uncategorized"}, true},
 }
 
 // sectionOf returns the section a top-level category belongs to.
@@ -185,10 +185,33 @@ func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 	}
 	members = publicMembers(members, s.st(ctx).HideAdult)
 	groups, tags := categoryOptions(s.facetGroups(ctx, section, members, lang), otherTags(section, s.topTags(ctx, members, lang)), section, r.URL.Query())
-	filtered := f.ResourceLanguage != "" || f.Tag != "" || f.Level != "" || f.Genre != "" || f.Region != "" || f.Year != "" || f.Format != "" ||
-		f.Provider != "" || f.Check != "" || f.Days > 0 || (top != nil && top.Slug != slug)
+	narrowed := f.Tag != "" || f.Level != "" || f.Genre != "" || f.Region != "" || f.Year != "" || f.Format != "" ||
+		f.Provider != "" || f.Check != "" || f.Days > 0
+	if !narrowed && top != nil {
+		top = categoryListingCount(top, slug, l.Total)
+	}
+	filtered := narrowed || f.ResourceLanguage != "" || (top != nil && top.Slug != slug)
 	s.render(w, r, "list", name, map[string]any{"Heading": name, "Listing": l, "Top": top, "Providers": s.providers(ctx), "Slug": slug,
 		"Tags": tags, "Facets": groups, "Filtered": filtered})
+}
+
+// The menu snapshot can lag a live listing during a bulk import. Keep the
+// selected count in sync without modifying cached siblings for other visitors.
+func categoryListingCount(top *CategoryCount, slug string, total int) *CategoryCount {
+	v := *top
+	if v.Slug == slug {
+		v.Count = total
+	} else {
+		for i, child := range v.Children {
+			if child.Slug == slug && child.Count != total {
+				v.Children = slices.Clone(v.Children)
+				v.Children[i].Count = total
+				v.Count += total - child.Count
+				break
+			}
+		}
+	}
+	return &v
 }
 
 // Keep bookmarked filters visible even when a value falls out of the popular

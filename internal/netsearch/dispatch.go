@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"os"
+
 	"strings"
 	"sync/atomic"
 	"time"
@@ -43,6 +43,7 @@ func (c *Client) forEngine(e Engine, p Plan) *Client {
 	}
 	id := e.ID()
 	local := *c
+	local.quotaFamily = id
 	limit := int32(12)
 	if !c.Background {
 		limit = 6 // leave shared request capacity for slower indexes
@@ -186,16 +187,14 @@ func searchVariants(ctx context.Context, c *Client, e Engine, p Plan) ([]Hit, []
 	return hits, refs, raw, nil
 }
 func (c *Client) quota(ctx context.Context, host string) error {
-	if host == "bitsearch.eu" {
+	if c.quotaFamily == "hashindex" {
 		if c.Pool == nil {
 			return errors.New("not_configured")
 		}
 		// One shared budget for all users and workers on this installation.
 		n := 200
-		if strings.TrimSpace(os.Getenv("LR_BITSEARCH_API_KEY")) != "" {
-			n = 1000
-		}
-		tag, e := c.Pool.Exec(ctx, `INSERT INTO discovery_quota(bucket,family,used) VALUES(date_trunc('day',now()),'bitsearch',1)
+
+		tag, e := c.Pool.Exec(ctx, `INSERT INTO discovery_quota(bucket,family,used) VALUES(date_trunc('day',now()),'hashindex',1)
  ON CONFLICT(bucket,family) DO UPDATE SET used=discovery_quota.used+1 WHERE discovery_quota.used<$1`, n)
 		if e != nil {
 			return e

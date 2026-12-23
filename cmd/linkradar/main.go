@@ -360,13 +360,21 @@ func runDemo(ctx context.Context, cfg *config.Config, args []string) error {
 	return db.SeedDemo(ctx, pool)
 }
 
-// runSearch runs the netdisk aggregate search for a keyword without touching the database
+// runSearch uses the instance's consent settings and configured search engines
 // (diagnostics: which engines answer from this network, how fast, how many results).
 func runSearch(ctx context.Context, cfg *config.Config, args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: linkradar search <keyword> [engine...]")
 	}
-	engines := netsearch.All()
+	pool, err := connect(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	engines := worker.New(pool, cfg).EnabledEngines(ctx)
+	if len(engines) == 0 {
+		return fmt.Errorf("online search is off or no sources are enabled")
+	}
 	if len(args) > 1 {
 		byID := netsearch.ByID(engines)
 		engines = nil
@@ -376,7 +384,7 @@ func runSearch(ctx context.Context, cfg *config.Config, args []string) error {
 			}
 		}
 	}
-	c := &netsearch.Client{Fetch: fetch.New(nil, cfg.FetchMaxBytes, cfg.UserAgent, cfg.AllowPrivateFetch, cfg.FetchProxy)}
+	c := &netsearch.Client{Pool: pool, Fetch: fetch.New(pool, cfg.FetchMaxBytes, cfg.UserAgent, cfg.AllowPrivateFetch, cfg.FetchProxy)}
 	start := time.Now()
 	netsearch.Run(ctx, c, engines, args[0], 40*time.Second, func(e netsearch.Engine, hits []netsearch.Hit, rep netsearch.EngineReport) {
 		fmt.Printf("%6.1fs  %-10s %4d  %s\n", time.Since(start).Seconds(), e.ID(), len(hits), rep.Error)

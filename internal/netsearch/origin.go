@@ -52,13 +52,22 @@ func loadOriginPolicy(ctx context.Context, pool *pgxpool.Pool) (originPolicy, er
 	}
 	exclude := crawler.ExcludedHosts(cfg.ExcludeHosts)
 	// An indexed search mirror must not become an implicit external adapter.
-	for _, e := range All() {
-		if e.ID() == "ubuntu" || e.ID() == "webtorrent" {
-			continue
+	rows, err := pool.Query(ctx, `SELECT base_url FROM sources WHERE kind='search' AND base_url<>''`)
+	if err != nil {
+		return originPolicy{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return originPolicy{}, err
 		}
-		if u, err := url.Parse(e.Home()); err == nil && u.Hostname() != "" {
+		if u, e := url.Parse(raw); e == nil && u.Hostname() != "" {
 			exclude = append(exclude, crawler.HostKey(u))
 		}
+	}
+	if err := rows.Err(); err != nil {
+		return originPolicy{}, err
 	}
 	return originPolicy{exclude, time.Duration(ms) * time.Millisecond, cfg.NoBuiltinSeeds}, nil
 }
@@ -199,10 +208,6 @@ func (e originEngine) Search(ctx context.Context, c *Client, kw string) ([]Hit, 
 				defer func() { <-slots }()
 			case <-ctx.Done():
 				results[i].err = ctx.Err()
-				return
-			}
-			if e.publishers && e.read == nil && u.String() == crawler.FOSSTorrentPage {
-				results[i].hits, results[i].err = local.torrentFeed(ctx, kw)
 				return
 			}
 			doc, err := read(ctx, &local, u)

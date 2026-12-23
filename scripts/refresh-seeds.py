@@ -1,4 +1,4 @@
-"""Build the reviewed, offline HTTPS domain list. Sources and attribution in docs/DISCOVERY.md."""
+"""Export optional URLs from administrator-provided files for manual review."""
 import hashlib
 import json
 import re
@@ -39,8 +39,6 @@ def add(url, source):
 
 for host in re.findall(r'https://([^/"]+)', (crawler / "seeds.go").read_text()):
     add("https://" + host, "existing")
-for url in (crawler / "learning.txt").read_text().split():
-    add(url, "existing")
 for item in json.loads((inputs / "arch").read_text())["urls"]:
     if item["active"] and (item["completion_pct"] or 0) >= .98 and item["last_sync"]:
         add(item["url"], "mirror")
@@ -63,4 +61,7 @@ rows.sort(key=lambda item: hashlib.sha256(item[0].encode()).digest())
 print(Counter(source for h, source in rows))
 if len(rows) < 5000:
     sys.exit("Unexpectedly small registry")
-(crawler / "domains.txt").write_text("".join(h + "\n" for h, _ in rows))
+# Never write private source inventories into the repository or the release image.
+with (inputs / "candidate-urls.txt").open("x", encoding="utf-8") as output:
+    for host, _ in rows:
+        output.write(f"https://{host}/\n")

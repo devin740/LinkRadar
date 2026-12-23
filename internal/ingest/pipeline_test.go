@@ -213,12 +213,12 @@ func TestResyncWithMetaIsUnchanged(t *testing.T) {
 func TestSameWorkNameLendsCategory(t *testing.T) {
 	p, pool := setup(t)
 	ctx := context.Background()
-	site := Candidate{SourceID: "xb6v", ItemKey: "9", PageURL: "https://x.example/9", Title: "长安的荔枝[全集]", SourceCategory: "电视剧/影视",
+	site := Candidate{SourceID: "categorylist", ItemKey: "9", PageURL: "https://x.example/9", Title: "长安的荔枝[全集]", SourceCategory: "电视剧/影视",
 		Links: []CandidateLink{{URI: "https://pan.baidu.com/s/1siteLINK9"}}}
 	if _, err := p.Ingest(ctx, site); err != nil {
 		t.Fatal(err)
 	}
-	r, err := p.Ingest(ctx, Candidate{SourceID: "search-melost", ItemKey: "m-1", PageURL: "search-melost:m-1", Title: "长安的荔枝",
+	r, err := p.Ingest(ctx, Candidate{SourceID: "search-diskjson", ItemKey: "m-1", PageURL: "search-diskjson:m-1", Title: "长安的荔枝",
 		Links: []CandidateLink{{URI: "https://pan.quark.cn/s/0f0f0f0f0f0f"}}})
 	if err != nil {
 		t.Fatal(err)
@@ -229,7 +229,7 @@ func TestSameWorkNameLendsCategory(t *testing.T) {
 		t.Fatalf("category=%s name_key=%s", cat, key)
 	}
 	// without a library match the same kind of title stays uncategorized
-	r2, _ := p.Ingest(ctx, Candidate{SourceID: "search-melost", ItemKey: "m-2", PageURL: "search-melost:m-2", Title: "无名之作",
+	r2, _ := p.Ingest(ctx, Candidate{SourceID: "search-diskjson", ItemKey: "m-2", PageURL: "search-diskjson:m-2", Title: "无名之作",
 		Links: []CandidateLink{{URI: "https://pan.quark.cn/s/1e1e1e1e1e1e"}}})
 	pool.QueryRow(ctx, `SELECT category FROM resources WHERE id=$1`, r2.ResourceID).Scan(&cat)
 	if cat != "uncategorized" {
@@ -254,7 +254,7 @@ func TestShippedRulesOnRealTitles(t *testing.T) {
 		{"奥本海默 BD国语中字", "电影/影视", "movie"},
 		{"猫和老鼠：星盘奇缘 蓝光原盘REMUX 国英双音轨", "", "movie"},
 		{"《GTA6》PC移植版v1.0.2.1（xbox移植）【208GB】", "", "game"}, // PC and Xbox signals: subtype unclear
-		{"Adobe Photoshop 2025 v26.1 破解版 Windows", "", "windows"},
+		{"Adobe Photoshop 2025 v26.1 Windows", "", "windows"},
 	}
 	for _, c := range cases {
 		var hints []string
@@ -298,7 +298,7 @@ func TestCompoundTorrentNameIsOnlyAHint(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, tc := range []struct{ file, want string }{
-		{"alpine-standard-3.25.1-armv7.iso.torrent", "software"},
+		{"alpine-standard-3.25.1-armv7.iso.torrent", "os-image"},
 		{"01a21111-1111-7111-9912-7ff8cc8077e2.torrent", "uncategorized"},
 	} {
 		r, err := p.Ingest(ctx, Candidate{Title: fmt.Sprintf("Package %c", 'A'+i), SourceID: "fixture", ItemKey: tc.file, Links: []CandidateLink{{URI: "https://example.org/" + tc.file}}})

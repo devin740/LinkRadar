@@ -117,8 +117,12 @@ func (q *Queue) claim(ctx context.Context, lane, group string) (*Job, error) {
 		args = append(args, group)
 		predicate = ` AND CASE
      WHEN kind='ingest_staged' THEN 'ingest'
-     WHEN kind='discover' THEN coalesce((SELECT s.kind FROM sources s WHERE s.id=jobs.payload->>'source_id' AND s.kind IN ('rss','webcrawl','github','netsearch')),'other')
+     WHEN kind='discover' THEN coalesce((SELECT s.kind FROM sources s WHERE s.id=jobs.payload->>'source_id' AND s.kind IN ('rss','webcrawl','github','netsearch','directory')),'other')
      ELSE 'other' END = $4`
+		if group == "general" {
+			predicate = ` AND NOT (kind='discover' AND coalesce(payload->>'source_id','') IN ('directory','webcrawl','github'))`
+			args = args[:3]
+		}
 	}
 	err := q.Pool.QueryRow(ctx, `UPDATE jobs SET generation=generation+1,state='running', lease_owner=$2, lease_until=now() + $3 * interval '1 second',
 			attempts=attempts+1, started_at=now(), updated_at=now()

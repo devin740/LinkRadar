@@ -108,7 +108,7 @@ Windows 发行证书和时间戳、Apple Developer ID 签名及公证、macOS �
 |实际采集与分类|独立 Windows 库持续观察约 101 秒。25 秒、65 秒、101 秒分别读到 14、17、19 条资源。最后一次读取时资源库和首页都为 19 条，网址 22、项目 1,287。首次采样脚本只统计无上级的分类，漏计子分类。已修正测试脚本并单独验证分类接口。采集中各次读取之间还会有新数据入库。|continued8.log、category8.log|
 |T19|Linux 校验 1,623 个文件。Apple Silicon 交叉构建校验 1,363 个文件，DMG 解回 ISO 后逐字节一致。三端内测包与配套服务端 SHA-256 全部核对。|package-checks.txt、相邻产物目录 SHA256SUMS-0.8.0.txt|
 
-不同批次中 academic-rss、mikan-rss 或 xb6v 报网络错误，未阻塞其他来源。没有验证公网 DHT、外部共享推送、付费模型或真实 Bitmagnet、SearXNG。Ubuntu 24.04、macOS 真机、签名公证及 24 小时连续运行均未完成。现有 Docker 部署未升级。
+不同批次中 academic-rss、episode-rss 或 categorylist 报网络错误，未阻塞其他来源。没有验证公网 DHT、外部共享推送、付费模型或真实 Bitmagnet、SearXNG。Ubuntu 24.04、macOS 真机、签名公证及 24 小时连续运行均未完成。现有 Docker 部署未升级。
 
 ## 0.7.0 工作台与本机接入
 

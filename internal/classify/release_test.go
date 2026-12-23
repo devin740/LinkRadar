@@ -21,7 +21,7 @@ func TestStreamLabelsAndControls(t *testing.T) {
 }
 func TestReleaseSpecificity(t *testing.T) {
 	e := NewEngine(nil)
-	for title, want := range map[string]string{"夜空 1080p BluRay": "movie", "Solstice.2160p.Blu-Ray.mkv": "movie", "电脑游戏 冰川": "pcgame", "電腦遊戲 星空": "pcgame", "夜空.S01E03.1080p.BluRay": "tv", "纪录片 1080p BluRay": "documentary", "美剧影视软件 去广告版": "software", "影视软件开发教程": "programming"} {
+	for title, want := range map[string]string{"夜空 1080p BluRay": "movie", "Solstice.2160p.Blu-Ray.mkv": "movie", "电脑游戏 冰川": "pcgame", "電腦遊戲 星空": "pcgame", "夜空.S01E03.1080p.BluRay": "tv", "纪录片 1080p BluRay": "documentary", "美剧影视软件 桌面版": "software", "影视软件开发教程": "programming"} {
 		if r := e.Classify(Input{Title: title}); r.Category != want {
 			t.Errorf("%q => %s want %s %v", title, r.Category, want, r.Scores)
 		}

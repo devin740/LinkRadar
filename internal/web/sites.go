@@ -245,9 +245,9 @@ type DirectoryStats struct {
 func (s *Server) directoryStatsDB(ctx context.Context) DirectoryStats {
 	var d DirectoryStats
 	_ = s.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status='ok'), count(*) FILTER (WHERE status='ok' AND resource_pages > 0),
-		count(*) FILTER (WHERE first_seen_at > now() - interval '24 hours') FROM sites`).Scan(&d.Sites, &d.ResourceSites, &d.New24h)
-	_ = s.Pool.QueryRow(ctx, `SELECT count(*) FROM crawl_frontier WHERE fetched_at > now() - interval '24 hours'`).Scan(&d.Crawled24h)
-	_ = s.Pool.QueryRow(ctx, `SELECT count(*) FROM crawl_frontier WHERE state='queued'`).Scan(&d.Queued)
+		count(*) FILTER (WHERE status='ok' AND first_seen_at > now() - interval '24 hours') FROM sites`).Scan(&d.Sites, &d.ResourceSites, &d.New24h)
+	_ = s.Pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM crawl_frontier WHERE fetched_at > now() - interval '24 hours')+(SELECT count(*) FROM directory_frontier WHERE fetched_at>now()-interval '24 hours')`).Scan(&d.Crawled24h)
+	_ = s.Pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM crawl_frontier WHERE state='queued')+(SELECT count(*) FROM directory_frontier WHERE next_at<=now())`).Scan(&d.Queued)
 	return d
 }
 

@@ -181,12 +181,12 @@ func (p Plan) Route(engines []Engine) (first, more []Engine) {
 			switch id {
 			case "kiwix", "publishers", "webtorrent", "ubuntu", "japan":
 				return 0
-			case "origin", "torrentscsv", "archive", "releases", "searxng", "torznab":
+			case "origin", "hashcsv", "archive", "releases", "searxng", "torznab":
 				return 1
 			case "swarm":
 				return 3
 			}
-			if International(id) || id == "nyaa" {
+			if International(id) || id == "hashrows" {
 				return 2
 			}
 			return 4
@@ -241,7 +241,7 @@ func (p Plan) eligible(engines []Engine) (first []Engine) {
 			}
 		}
 		switch e.ID() {
-		case "torznab", "torrentscsv", "knaben", "bitsearch":
+		case "torznab", "hashcsv", "hashquery", "hashindex":
 			if p.Sources == nil || p.Platform != "" && p.Platform != "magnet" {
 				continue
 			}
@@ -273,15 +273,15 @@ func (p Plan) eligible(engines []Engine) (first []Engine) {
 			if p.Language != "ja" && p.Category != "book" && !strings.Contains(k, "漱石") {
 				continue
 			}
-		case "nyaa", "5266ys", "dyyjpro", "xykmovie", "meitizy", "hjzhencai", "kkv":
+		case "hashrows", "formlist", "postcards", "pathcards", "mediajson", "modulecards", "blogcards":
 			if p.Category != "" && p.Category != "video" && p.Category != "anime" && p.Category != "movie" && p.Category != "music" {
 				continue
 			}
-			if p.Language != "zh" && e.ID() != "nyaa" {
+			if p.Language != "zh" && e.ID() != "hashrows" {
 				backup = append(backup, e)
 				continue
 			}
-		case "xcili", "lemonto", "melost", "yunso", "1lou":
+		case "hashdetail", "hashcards", "diskjson", "sharejson", "threadjson":
 			if p.Language != "zh" {
 				backup = append(backup, e)
 				continue

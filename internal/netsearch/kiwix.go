@@ -24,7 +24,7 @@ func kiwixQuery(p Plan) bool {
 	return false
 }
 
-func kiwix(ctx context.Context, c *Client, kw string) ([]Hit, error) {
+func kiwix(ctx context.Context, c *Client, kw, home string) ([]Hit, error) {
 	q := url.Values{"q": {kw}, "count": {"24"}}
 	lang := c.Language
 	if c.Plan != nil {
@@ -33,7 +33,7 @@ func kiwix(ctx context.Context, c *Client, kw string) ([]Hit, error) {
 	if b, err := language.ParseBase(lang); err == nil && !b.IsPrivateUse() && b.ISO3() != "und" {
 		q.Set("lang", b.ISO3())
 	}
-	r, err := c.Do(ctx, "GET", capabilities["kiwix"].Home+"/catalog/v2/entries?"+q.Encode(), nil, map[string]string{"Accept": "application/atom+xml"})
+	r, err := c.Do(ctx, "GET", home+"/catalog/v2/entries?"+q.Encode(), nil, map[string]string{"Accept": "application/atom+xml"})
 	if err != nil {
 		return nil, err
 	}

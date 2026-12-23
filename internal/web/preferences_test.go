@@ -59,6 +59,42 @@ func TestPreferenceScope(t *testing.T) {
 	post("/admin/preferences", "ui=auto&display=en", false, 401)
 	post("/admin/preferences", "ui=auto&display=en", true, 403)
 	post("/preferences", "ui=en&display=xx", false, 400)
+	t.Setenv("LR_NATIVE_DHT", "")
+	if _, err := db.Exec(ctx, `INSERT INTO sources(id,kind,name,enabled,interval_seconds) VALUES('native-dht','native_dht','DHT',false,20) ON CONFLICT(id) DO UPDATE SET enabled=false`); err != nil {
+		t.Fatal(err)
+	}
+	checkDHT := func(want bool) {
+		t.Helper()
+		var enabled bool
+		if e := db.QueryRow(ctx, `SELECT enabled FROM sources WHERE id='native-dht'`).Scan(&enabled); e != nil || enabled != want {
+			t.Fatalf("DHT consent %v, want %v (%v)", enabled, want, e)
+		}
+	}
+	for _, admin := range []bool{false, true} {
+		r := httptest.NewRequest("GET", "/?guide=sources", nil)
+		if admin {
+			r.AddCookie(&http.Cookie{Name: sessionCookie, Value: session})
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		body := w.Body.String()
+		if !strings.Contains(body, `name="discovery_only"`) || !strings.Contains(body, "data-source-step") ||
+			!strings.Contains(body, `data-dht-switch`) || strings.Contains(body, `name="password"`) == admin {
+			t.Fatalf("wrong discovery controls for admin=%v", admin)
+		}
+	}
+	post("/preferences", "ui=en&guide_dht=on", false, 401)
+	checkDHT(false)
+	if err := SetAdminPassword(ctx, db, "owner", "test-guide-password", false); err != nil {
+		t.Fatal(err)
+	}
+	const choice = "ui=fr&username=owner&password=test-guide-password&guide_dht="
+	post("/preferences", choice+"on", false, 204)
+	checkDHT(true)
+	post("/preferences", choice+"off", false, 204)
+	checkDHT(false)
+	post("/preferences", "ui=en&enable_dht=1", false, 204)
+	checkDHT(false)
 	guest := post("/preferences", "ui=en&display=ja", false, 204)
 	r := httptest.NewRequest("GET", "/", nil)
 	r.Header.Set("Accept-Language", "zh-CN")
@@ -69,6 +105,13 @@ func TestPreferenceScope(t *testing.T) {
 		t.Fatal("guest preferences changed instance or ignored UI choice")
 	}
 	post("/admin/preferences", "csrf=testtoken&ui=en", true, 204)
+	checkDHT(false)
+	t.Setenv("LR_NATIVE_DHT", "false")
+	post("/admin/preferences", "csrf=testtoken&ui=en&enable_dht=1", true, 403)
+	checkDHT(false)
+	t.Setenv("LR_NATIVE_DHT", "")
+	post("/admin/preferences", "csrf=testtoken&ui=fr&discovery_only=1&enable_dht=1", true, 204)
+	checkDHT(true)
 	post("/preferences", "ui=de", false, 204)
 	if s.st(ctx).CollectionLanguage != "en" || collectionLanguage("pt-BR") != "pt" || collectionLanguage("zh-TW") != "zh" {
 		t.Fatal("collection language must follow only the administrator")

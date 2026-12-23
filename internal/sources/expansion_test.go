@@ -23,10 +23,10 @@ func TestPublicListings(t *testing.T) {
 		parse    func(*goquery.Document, string) []ListItem
 		row, cat string
 	}{
-		{dmhyList, `<table><tr><td></td><td>音樂</td><td class="title"><a href="/topics/view/123">Example</a></td><td>` + link + `</td><td>1 MiB</td></tr></table>`, "音乐"},
+		{calendarlistList, `<table><tr><td></td><td>音樂</td><td class="title"><a href="/topics/view/123">Example</a></td><td>` + link + `</td><td>1 MiB</td></tr></table>`, "音乐"},
 		{animeList, `<div class="home_list_entry"><span class="link"><a href="/view/a">Example</a></span>` + link + `<div class="size">1 MiB</div></div>`, "动漫"},
 		{tokyoList, `<table class="listing"><tr><td><a href="?cat=3"></a></td><td class="desc-top">` + link + `<a href="/download">Example</a></td><td><a href="details.php?id=1"></a></td></tr><tr><td class="desc-bot">Size: 1 MiB</td></tr></table>`, "漫画"},
-		{NyaaList, `<table class="torrent-list"><tr><td><img class="category-icon" alt="Software - Other"></td><td><a href="/view/123#comments">ignored</a><a href="/view/123">Example</a></td><td>` + link + `</td><td>1 MiB</td></tr></table>`, "软件"},
+		{HashrowsList, `<table class="torrent-list"><tr><td><img class="category-icon" alt="Software - Other"></td><td><a href="/view/123#comments">ignored</a><a href="/view/123">Example</a></td><td>` + link + `</td><td>1 MiB</td></tr></table>`, "软件"},
 	} {
 		doc, _ := parseDoc([]byte(tc.row))
 		items := tc.parse(doc, "https://example.org/")
@@ -35,11 +35,11 @@ func TestPublicListings(t *testing.T) {
 		}
 	}
 }
-func TestXCiliMetadata(t *testing.T) {
+func TestHashdetailMetadata(t *testing.T) {
 	doc, _ := parseDoc([]byte(`<h1>Example</h1><div class="magnet-box"><input value="` + sampleMag + `"></div>
  <dl class="torrent-info"><dt>大小：</dt><dd>2 GiB</dd><dt>发布日期</dt><dd>2025-06-07 12:13:14</dd><dd><a data-random-domain="javtxt.example"></a></dd></dl>
  <table class="file-list"><tr><td>Example.mkv</td><td>2 GiB</td></tr></table><table class="file-list"><tr><td>Related.mkv</td><td>3 GiB</td></tr></table>`))
-	d := XCiliDetail(doc, "")
+	d := HashdetailDetail(doc, "")
 	if d.Meta.FilesCount != 1 || d.Meta.Files[0].Path != "Example.mkv" || d.Meta.Size != 2<<30 || d.Meta.UpstreamType != "xxx" || d.PublishedAt == nil || len(d.Links) != 1 {
 		t.Fatalf("%+v", d)
 	}
@@ -58,7 +58,7 @@ func TestBackfillStaysOnIncompletePage(t *testing.T) {
 	}))
 	defer srv.Close()
 	env := fixtureEnv(srv.URL)
-	p, _ := Profile("xcili")
+	p, _ := Profile("hashdetail")
 	local := *p
 	local.BaseURL = srv.URL
 	local.BackfillEntries = []string{srv.URL + "/listing"}
@@ -119,12 +119,12 @@ func TestSitemapResumesAcrossShards(t *testing.T) {
 func TestRSSIdentityAndCursor(t *testing.T) {
 	for _, tc := range []struct{ id, xml, cat string }{
 		{"academic-rss", `<guid>one</guid><category>Dataset</category><infohash>` + sampleHash + `</infohash><size>1048576</size>`, "数据集"},
-		{"mikan-rss", `<link>https://mikanani.me/Home/Episode/` + sampleHash + `</link><enclosure url="https://mikanani.me/Download/1/` + sampleHash + `.torrent" length="1048576"/>`, ""},
+		{"episode-rss", `<link>https://episode.example/Home/Episode/` + sampleHash + `</link><enclosure url="https://episode.example/Download/1/` + sampleHash + `.torrent" length="1048576"/>`, ""},
 		{"torznab", `<guid>two</guid><torznab:attr name="infohash" value="` + sampleHash + `"/><torznab:attr name="size" value="1048576"/>`, ""},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				fmt.Fprintf(w, "<rss><channel><item><title>Example</title>%s</item></channel></rss>", tc.xml)
+				fmt.Fprintf(w, "<rss><channel><item><title>Example</title>%s</item></channel></rss>", strings.ReplaceAll(tc.xml, "https://episode.example", "http://"+r.Host))
 			}))
 			defer srv.Close()
 			env := fixtureEnv(srv.URL)
@@ -166,14 +166,14 @@ func TestLatestCatchesUpToPriorListing(t *testing.T) {
 	env.Known = func(_ context.Context, key string) (KnownItem, bool) {
 		return KnownItem{FetchState: "ok", LastFetched: time.Now()}, key == "/!Old"
 	}
-	p, _ := Profile("xcili")
+	p, _ := Profile("hashdetail")
 	local := *p
 	local.BaseURL = srv.URL
 	local.LatestURLs = []string{srv.URL + "/listing"}
 	local.ParseList = func(doc *goquery.Document, pageURL string) []ListItem {
-		items := XCiliList(doc, pageURL)
+		items := HashdetailList(doc, pageURL)
 		for i := range items {
-			items[i].InlineLinks = xciliDetailFromFixture(t).Links
+			items[i].InlineLinks = hashdetailDetailFromFixture(t).Links
 		}
 		return items
 	}
@@ -184,13 +184,13 @@ func TestLatestCatchesUpToPriorListing(t *testing.T) {
 		t.Fatalf("%+v %v", res, err)
 	}
 }
-func xciliDetailFromFixture(t *testing.T) Detail {
+func hashdetailDetailFromFixture(t *testing.T) Detail {
 	t.Helper()
 	doc, err := parseDoc([]byte(`<div class="magnet-box"><input value="` + sampleMag + `"></div>`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return XCiliDetail(doc, "")
+	return HashdetailDetail(doc, "")
 }
 
 func TestAtomEntryAndEnclosure(t *testing.T) {

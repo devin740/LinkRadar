@@ -143,10 +143,14 @@ func repoName(u *url.URL) string {
 	return m[1] + "/" + repo
 }
 
-func (c *Crawler) queueRepos(ctx context.Context, host string, repos []string) {
-	_, _ = c.Pool.Exec(ctx, `INSERT INTO repo_discoveries(full_name,discovered_from)
+func (c *Crawler) queueRepos(ctx context.Context, host string, repos []string) error {
+	if c.Cfg.NoRepoLinks || len(repos) == 0 {
+		return nil
+	}
+	_, err := c.Pool.Exec(ctx, `INSERT INTO repo_discoveries(full_name,discovered_from)
         SELECT DISTINCT name,$2 FROM unnest($1::text[]) AS t(name)
-        WHERE EXISTS (SELECT 1 FROM sources WHERE id='github' AND enabled)
+        WHERE EXISTS (SELECT 1 FROM sources WHERE id='github' AND enabled AND NOT config @> '{"no_web_repos":true}')
         AND NOT EXISTS (SELECT 1 FROM repos WHERE lower(full_name)=name)
-        ORDER BY name ON CONFLICT DO NOTHING`, repos, host)
+        ORDER BY name LIMIT (SELECT greatest(0,50000-count(*)) FROM repo_discoveries) ON CONFLICT DO NOTHING`, repos, host)
+	return err
 }

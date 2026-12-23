@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/devin740/LinkRadar/internal/crawler"
+	"github.com/devin740/LinkRadar/internal/fetch"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -54,13 +57,36 @@ func nextCheckDelay(state string, base time.Duration) time.Duration {
 	return 24 * time.Hour // unknown / restricted / login: try again tomorrow
 }
 
+// Apply publisher policy to the file host as well as the listing host.
+// A disallowed check stays unverified. It is never proof of a dead link.
+type publisherProbe struct {
+	client *fetch.Fetcher
+	gate   func(context.Context, *url.URL, time.Duration) (time.Duration, error)
+}
+
+func (p publisherProbe) Do(ctx context.Context, raw string, opts fetch.Options) (*fetch.Response, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return nil, &fetch.Error{Kind: fetch.KindRestricted}
+	}
+	interval, err := p.gate(ctx, u, opts.RequestInterval)
+	if err != nil {
+		return nil, err
+	}
+	opts.RequestInterval = interval
+	opts.NoRedirect = true
+	opts.AllowedHosts = []string{u.Hostname()}
+	return p.client.Do(ctx, raw, opts)
+}
+
 type dueLink struct {
-	id       int64
-	provider string
-	url      string
-	raw      string
-	code     string
-	claim    time.Time
+	publisher bool
+	id        int64
+	provider  string
+	url       string
+	raw       string
+	code      string
+	claim     time.Time
 }
 
 // Pull a bounded window per provider before rotating hosts. A large, older
@@ -129,7 +155,9 @@ func (rt *Runtime) handleCheckLinks(ctx context.Context, j *jobs.Job) (Outcome, 
 		}
 		for i, d := range batch {
 			// claim: push due time forward so a crash does not cause a tight retry loop
-			if err := tx.QueryRow(ctx, `UPDATE resource_links SET check_due_at = now() + interval '1 hour' WHERE id=$1 RETURNING check_due_at`, d.id).Scan(&batch[i].claim); err != nil {
+			if err := tx.QueryRow(ctx, `UPDATE resource_links SET check_due_at = now() + interval '1 hour' WHERE id=$1 RETURNING check_due_at,
+  provider='direct' AND EXISTS(SELECT 1 FROM resources r WHERE r.id=resource_links.resource_id
+  AND r.origin_source='webcrawl' AND r.meta->>'upstream_type' LIKE 'release:%')`, d.id).Scan(&batch[i].claim, &batch[i].publisher); err != nil {
 				return err
 			}
 		}
@@ -144,6 +172,7 @@ func (rt *Runtime) handleCheckLinks(ctx context.Context, j *jobs.Job) (Outcome, 
 	cctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
 	results := make([]linkcheck.Result, len(batch))
+	official := &linkcheck.Checker{Fetch: publisherProbe{rt.Fetch, crawler.RobotsGate(rt.Pool, rt.Fetch)}}
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 4) // per-host spacing in the fetcher keeps each netdisk polite
 	for i, d := range batch {
@@ -152,7 +181,11 @@ func (rt *Runtime) handleCheckLinks(ctx context.Context, j *jobs.Job) (Outcome, 
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			results[i] = rt.Checker.Check(cctx, d.url, d.code)
+			checker := rt.Checker
+			if d.publisher {
+				checker = official
+			}
+			results[i] = checker.Check(cctx, d.url, d.code)
 		}(i, d)
 	}
 	wg.Wait()

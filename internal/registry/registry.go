@@ -17,7 +17,7 @@ import (
 )
 
 var aliases = map[string][]string{
-	"tcsv": {"search-torrentscsv"}, "fig": {"meta-fig"}, "at": {"meta-academic", "academic-rss"}, "guten": {"meta-gutenberg"}, "brew": {"meta-cask", "meta-formula"}, "ny": {"search-nyaa", "nyaa-rss"}, "iac": {"search-archive"}, "github": {"github", "search-releases"}, "dta": {"meta-datacite"}, "oalex": {"meta-openalex"}, "cross": {"meta-crossref"}, "podki": {"meta-kiwix"}, "foss": {"meta-fdroid"}, "fossbt": {"meta-fossbt"}, "bitsearch": {"search-bitsearch"}, "knaben": {"search-knaben", "meta-knaben"},
+	"tcsv": {"search-hashcsv"}, "fig": {"meta-fig"}, "at": {"meta-academic", "academic-rss"}, "guten": {"meta-gutenberg"}, "brew": {"meta-cask", "meta-formula"}, "ny": {"search-hashrows", "hashrows-rss"}, "iac": {"search-archive"}, "github": {"github", "search-releases"}, "dta": {"meta-datacite"}, "oalex": {"meta-openalex"}, "cross": {"meta-crossref"}, "podki": {"meta-kiwix"}, "foss": {"meta-fdroid"}, "fossbt": {"meta-fossbt"}, "hashindex": {"search-hashindex"}, "hashquery": {"search-hashquery", "meta-hashquery"},
 }
 var key = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
 
@@ -108,7 +108,7 @@ func Import(ctx context.Context, p *pgxpool.Pool, rd io.Reader, apply bool) (c C
 			if binds == nil {
 				binds = []string{}
 				switch r.ID {
-				case "tvmaze", "softportal", "pypi", "openlib", "npm", "gitlab", "codeberg", "winget", "crates", "zen", "commons", "mods", "librivox", "ruby", "pub", "arxiv":
+				case "tvmaze", "updatesfeed", "pypi", "openlib", "npm", "gitlab", "codeberg", "winget", "crates", "zen", "commons", "mods", "librivox", "ruby", "pub", "arxiv":
 					binds = []string{"meta-" + r.ID}
 				}
 			}

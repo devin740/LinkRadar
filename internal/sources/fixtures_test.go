@@ -39,16 +39,16 @@ func utfDoc(t *testing.T, name string) *goquery.Document {
 	return d
 }
 
-func TestDygangFixtures(t *testing.T) {
-	p, _ := Profile("dygang")
-	items := p.ParseList(gbDoc(t, "dygang_home.html"), "https://www.dygang.tv/")
+func TestDatedlistFixtures(t *testing.T) {
+	p, _ := Profile("datedlist")
+	items := p.ParseList(gbDoc(t, "datedlist_home.html"), "https://www.datedlist.example/")
 	if len(items) < 20 {
 		t.Fatalf("list items: %d", len(items))
 	}
 	if items[0].PublishedAt == nil || items[0].Key == "" || items[0].Title == "" {
 		t.Errorf("%+v", items[0])
 	}
-	d := p.ParseDetail(gbDoc(t, "dygang_detail.html"), "https://www.dygang.tv/bd/20261111/60931.htm")
+	d := p.ParseDetail(gbDoc(t, "datedlist_detail.html"), "https://www.datedlist.example/bd/20261111/60931.htm")
 	if d.Title != "不列颠之战" {
 		t.Errorf("title %q", d.Title)
 	}
@@ -65,9 +65,9 @@ func TestDygangFixtures(t *testing.T) {
 	}
 }
 
-func TestXb6vFixtures(t *testing.T) {
-	p, _ := Profile("xb6v")
-	items := p.ParseList(utfDoc(t, "xb6v_list.html"), "https://www.xb6v.com/dianshiju/guoju/")
+func TestCategorylistFixtures(t *testing.T) {
+	p, _ := Profile("categorylist")
+	items := p.ParseList(utfDoc(t, "categorylist_list.html"), "https://www.categorylist.example/dianshiju/guoju/")
 	tv := 0
 	for _, it := range items {
 		if it.Category == "电视剧" {
@@ -77,7 +77,7 @@ func TestXb6vFixtures(t *testing.T) {
 	if len(items) < 10 || tv < 10 {
 		t.Fatalf("list: %d tv=%d", len(items), tv)
 	}
-	d := p.ParseDetail(utfDoc(t, "xb6v_detail.html"), "https://www.xb6v.com/dianshiju/guoju/30166.html")
+	d := p.ParseDetail(utfDoc(t, "categorylist_detail.html"), "https://www.categorylist.example/dianshiju/guoju/30166.html")
 	if d.Title == "" || len(d.Links) < 3 {
 		t.Fatalf("detail %q links %d", d.Title, len(d.Links))
 	}
@@ -92,9 +92,9 @@ func TestXb6vFixtures(t *testing.T) {
 	}
 }
 
-func TestSm3InlineList(t *testing.T) {
-	p, _ := Profile("sm3")
-	items := p.ParseList(utfDoc(t, "sm3_new.html"), "https://sm3.cc/new/")
+func TestInlineepisodesInlineList(t *testing.T) {
+	p, _ := Profile("inlineepisodes")
+	items := p.ParseList(utfDoc(t, "inlineepisodes_new.html"), "https://inlineepisodes.example/new/")
 	if len(items) < 100 {
 		t.Fatalf("items %d", len(items))
 	}
@@ -105,23 +105,23 @@ func TestSm3InlineList(t *testing.T) {
 }
 
 func Test488ArticleAndSitemap(t *testing.T) {
-	doc := utfDoc(t, "488_article.html")
-	d := ParseGenericDetail(doc, "h1.tit", "#article-body, #article-down", []string{" - 488绿站"})
+	doc := utfDoc(t, "article_page.html")
+	d := ParseGenericDetail(doc, "h1.tit", "#article-body, #article-down", []string{" - 文章目录"})
 	if d.Title != "windows网卡切换小工具" || len(d.Links) == 0 {
 		t.Fatalf("%q %+v", d.Title, d.Links)
 	}
-	sm, err := parseSitemap(fixture(t, "488_sitemap_articles.xml"))
+	sm, err := parseSitemap(fixture(t, "article_sitemap_articles.xml"))
 	if err != nil || len(sm.URLs) < 100 || parseLastMod(sm.URLs[0].LastMod).IsZero() {
 		t.Fatalf("sitemap: %v %d", err, len(sm.URLs))
 	}
-	idx, _ := parseSitemap(fixture(t, "488_sitemap_index.xml"))
+	idx, _ := parseSitemap(fixture(t, "article_sitemap_index.xml"))
 	if len(idx.Sitemaps) != 6 {
 		t.Errorf("index children %d", len(idx.Sitemaps))
 	}
 }
 
-func TestNyaaRSS(t *testing.T) {
-	items, err := parseFeed(fixture(t, "nyaa_rss.xml"))
+func TestHashrowsRSS(t *testing.T) {
+	items, err := parseFeed(fixture(t, "hashrows_rss.xml"))
 	if err != nil || len(items) < 20 {
 		t.Fatalf("%v %d", err, len(items))
 	}
@@ -208,5 +208,15 @@ func TestSiteEngineAgainstLocalServer(t *testing.T) {
 	res, err = a.Discover(context.Background(), env, "backfill", nil)
 	if err != nil || !res.Done {
 		t.Fatalf("backfill: %v %+v", err, res)
+	}
+}
+
+func init() {
+	for id, host := range map[string]string{"datedlist": "www.datedlist.example", "categorylist": "www.categorylist.example", "inlineepisodes": "inlineepisodes.example", "hashdetail": "hashdetail.example", "sizelist": "sizelist.example", "releaselist": "releaselist.example", "calendarlist": "calendarlist.example"} {
+		p, ok := siteTemplate(id, "https://"+host)
+		if !ok {
+			panic(id)
+		}
+		registerProfile(p)
 	}
 }

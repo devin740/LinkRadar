@@ -19,7 +19,7 @@
     <input id="bq" type="search" name="q" placeholder="{{t "输入片名、软件名、课程名…"}}" maxlength="4096" required autocomplete="off">
     <select class="search-scope" name="scope" aria-label="{{t "搜索范围"}}">
  {{if .OnlineSearch}}<option value="online">{{t "联网搜索"}}</option>{{end}}
-      <option value="library" {{if not .OnlineSearch}}selected{{end}}>{{t "本地搜索"}}</option>
+      <option value="library" selected>{{t "本地搜索"}}</option>
     </select>
  <button type="submit" class="primary">{{t "搜索"}}</button>
   </form>
@@ -30,14 +30,14 @@
 <div id="home-overview">
 {{with .Overview}}
 <section class="stat-bar" aria-label="{{t "运行概况"}}">
-  <div class="stat"><span class="stat-label">{{t "已收录资源"}}</span><span class="stat-value">{{compact .Resources}}</span>{{sparkline .Daily30 (t "近 30 天每日新增资源")}}</div>
-  <div class="stat"><span class="stat-label">{{t "24 小时新增"}}</span><span class="stat-value">{{compact .New24h}}</span>{{deltaText .New24h .NewPrev24h}}</div>
-  <div class="stat"><span class="stat-label">{{t "已收录网站"}}</span><span class="stat-value">{{compact .WebSites}}</span><span class="faint small">{{tf "%d 个有资源" .ResourceSites}}</span></div>
-  <div class="stat"><span class="stat-label">{{t "爬虫速度"}}</span><span class="stat-value">{{compact .PagesHour}}<small> {{t "页/时"}}</small></span><span class="faint small">{{t "队列"}} {{compact .CrawlQueue}}</span></div>
+  <div class="stat"><span class="stat-label">{{t "已收录资源"}}</span><span class="stat-value" title="{{.Resources}}">{{compact .Resources}}</span>{{sparkline .Daily30 (t "近 30 天每日新增资源")}}</div>
+  <div class="stat"><span class="stat-label">{{t "24 小时新增"}}</span><span class="stat-value" title="{{.New24h}}">{{compact .New24h}}</span>{{deltaText .New24h .NewPrev24h}}</div>
+  <div class="stat"><span class="stat-label">{{t "已收录网站"}}</span><span class="stat-value" title="{{.WebSites}}">{{compact .WebSites}}</span><span class="faint small">{{tf "%d 个有资源" .ResourceSites}}</span></div>
+  <div class="stat"><span class="stat-label">{{t "爬虫速度"}}</span><span class="stat-value" title="{{.PagesHour}}">{{compact .PagesHour}}<small> {{t "页/时"}}</small></span><span class="faint small">{{t "队列"}} {{compact .CrawlQueue}}</span></div>
   <a class="stat stat-link" href="/status#collect"><span class="stat-label">{{t "收录来源"}}</span><span class="stat-value">{{compact $.Data.Collect.Total}}</span><span class="faint small">{{tf "资源站 %d · 种子站 %d · 采集器 %d" $.Data.Collect.ResourceSites $.Data.Collect.SeedSites $.Data.Collect.Sources}}</span></a>
   <div class="stat stat-ring" title="{{if .Assessed}}{{.ValidCount}} / {{.Assessed}} · {{t "覆盖率"}} {{.Coverage}}% ({{.Assessed}}/{{.Eligible}}){{with .LastCheck}} · {{ago .}}{{end}}{{else}}{{t "待检查"}}{{end}}">{{if ge .LinkValidPct 0}}{{ring .LinkValidPct 100 (t "链接有效率")}}{{else}}{{ring 0 0 (t "链接有效率")}}{{end}}
 
-<div><span class="stat-label">{{t "链接有效率"}}</span><span class="faint small">{{t "不含磁力"}}</span></div></div>
+<div><span class="stat-label">{{t "链接有效率"}}</span><span class="faint small">{{t "覆盖率"}} {{.Coverage}}%</span></div></div>
 </section>
 {{else}}<div class="stat-bar" data-pending role="status">{{t "运行概况"}} …</div>{{end}}
 </div>
@@ -51,7 +51,7 @@
   </div>
   <ul class="cat-tiles">
     {{range $.Menu}}<li class="cat-tile">
-      <a class="cat-tile-head" href="{{.Href}}"><span class="cat-tile-ico" aria-hidden="true">{{template "glyph" .Key}}</span><span class="cat-tile-name">{{t .Name}}</span><span class="cat-tile-count">{{if .Pending}}<span data-pending>…</span>{{else}}{{compact .Count}}{{end}}</span></a>
+      <a class="cat-tile-head" href="{{.Href}}"><span class="cat-tile-ico" aria-hidden="true">{{template "glyph" .Key}}</span><span class="cat-tile-name">{{t .Name}}</span><span class="cat-tile-count">{{if .Pending}}<span data-pending>…</span>{{else}}{{.Count}}{{end}}</span></a>
       {{if .Children}}<div class="cat-tile-subs">{{range $i, $c := .Children}}{{if lt $i 6}}<a href="{{$c.Href}}">{{template "mname" (list $.L $c.Name $c.NameEN)}}</a>{{end}}{{end}}</div>{{end}}
     </li>{{end}}
   </ul>

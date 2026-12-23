@@ -16,6 +16,7 @@ import (
 	"github.com/devin740/LinkRadar/internal/clientapi"
 	"github.com/devin740/LinkRadar/internal/db"
 	"github.com/devin740/LinkRadar/internal/i18n"
+	"github.com/devin740/LinkRadar/internal/sources"
 	"github.com/devin740/LinkRadar/internal/version"
 	"html/template"
 	"io/fs"
@@ -363,29 +364,30 @@ func (s *Server) statusStrip(ctx context.Context) *StatusStrip {
 }
 
 type page struct {
-	Status             *StatusStrip
-	Site               siteSettings
-	Title              string
-	Admin              *adminCtx
-	Demo               bool
-	Data               any
-	Flash              string
-	Query              url.Values
-	Path               string
-	Nav                string // top navigation section: home | <top category slug> | sites | status
-	Year               int
-	L                  string // interface language
-	ResourceLangs      []resourceLang
-	FirstVisit         bool
-	PrefCSRF           string
-	DisplayLanguage    string
-	LangSet            bool // chosen explicitly (cookie) rather than from the browser
-	Langs              []i18n.Lang
-	JS                 map[string]string // translations for strings that scripts display
-	Menu               []MenuItem
-	Repo               string
-	ViewHome, ViewList string // card layout: list | grid
-	Version            string
+	Status                             *StatusStrip
+	Site                               siteSettings
+	Title                              string
+	Admin                              *adminCtx
+	Demo                               bool
+	Data                               any
+	Flash                              string
+	Query                              url.Values
+	Path                               string
+	Nav                                string // top navigation section: home | <top category slug> | sites | status
+	Year                               int
+	L                                  string // interface language
+	ResourceLangs                      []resourceLang
+	FirstVisit                         bool
+	PrefCSRF                           string
+	OfferDHT, DHTActive, DiscoveryOnly bool
+	DisplayLanguage                    string
+	LangSet                            bool // chosen explicitly (cookie) rather than from the browser
+	Langs                              []i18n.Lang
+	JS                                 map[string]string // translations for strings that scripts display
+	Menu                               []MenuItem
+	Repo                               string
+	ViewHome, ViewList                 string // card layout: list | grid
+	Version                            string
 }
 
 // jsStrings are the texts app.js displays (translated per page into page.JS).
@@ -445,6 +447,23 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, tit
 	}
 	if !strings.HasPrefix(r.URL.Path, "/admin") {
 		p.Menu = s.menu(r.Context())
+		if name == "home" && !p.Demo {
+			fields, _ := data.(map[string]any)
+			if o, _ := fields["Overview"].(*metrics.Overview); o != nil {
+				// Never mutate the cached menu shared with other requests.
+				p.Menu = append([]MenuItem(nil), p.Menu...)
+				counts := map[string]int{"code": o.Repositories, "sites": o.WebSites}
+				for _, c := range o.Categories {
+					if c.Key != "code" && !(c.Key == "adult" && s.st(r.Context()).HideAdult) {
+						counts[sectionOf(c.Key)] += c.Count
+					}
+				}
+				for i := range p.Menu {
+					p.Menu[i].Count = counts[p.Menu[i].Key]
+					p.Menu[i].Pending = false
+				}
+			}
+		}
 		if p.Demo {
 			var menus []MenuItem
 			for _, item := range p.Menu {
@@ -460,8 +479,15 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, tit
 	p.ResourceLangs = localizedLanguages(lang)
 	p.DisplayLanguage = s.displayLanguage(r)
 	if !strings.HasPrefix(r.URL.Path, "/admin") {
-		_, err := r.Cookie("lr-guided")
-		p.FirstVisit = err != nil && !set && (r.URL.Path == "/" || strings.HasPrefix(r.URL.Path, "/c/"))
+		guide, _ := r.Cookie("lr-guided")
+		path := r.URL.Path
+		entry := path == "/" || strings.HasPrefix(path, "/c/") || path == "/apps" || path == "/code" || path == "/sites"
+		replay := path == "/" && r.URL.Query().Get("guide") == "sources"
+		// Keep the Chinese choices together at the front of the welcome grid.
+		p.Langs = append([]i18n.Lang(nil), i18n.Langs...)
+		p.Langs[0], p.Langs[1], p.Langs[2] = p.Langs[1], p.Langs[2], p.Langs[0]
+		p.DiscoveryOnly = replay
+		p.FirstVisit = replay || (path == "/" && r.URL.Query().Get("guide") == "welcome") || (entry && (guide == nil || guide.Value == "1" && !isNative(r.Context())))
 		if a := s.currentAdmin(r); a != nil && !a.MustChange {
 			p.PrefCSRF = a.CSRF
 		}
@@ -480,6 +506,11 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, tit
 		p.Admin = a
 		if !a.MustChange {
 			p.PrefCSRF = a.CSRF
+		}
+	}
+	if p.FirstVisit && !p.Demo && sources.NativeDHTEnabled() && !isNative(r.Context()) {
+		if err := s.Pool.QueryRow(r.Context(), `SELECT enabled FROM sources WHERE id='native-dht' AND kind='native_dht'`).Scan(&p.DHTActive); err == nil {
+			p.OfferDHT = !p.DHTActive
 		}
 	}
 	if p.PrefCSRF != "" {
@@ -537,6 +568,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /setup", s.setup)
 	mux.HandleFunc("POST /setup", s.setup)
 	mux.HandleFunc("POST /preferences", s.preferences)
+	mux.HandleFunc("GET /admin/guide", s.requireAdmin(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/?guide=sources", http.StatusSeeOther)
+	}))
 	mux.HandleFunc("POST /admin/preferences", s.requireAdmin(s.preferences))
 	mux.HandleFunc("GET /c/{slug}", s.handleCategory)
 	mux.HandleFunc("GET /sites", s.handleSites)
@@ -815,7 +849,7 @@ func resourceIcon(slug string) string {
 	switch slug {
 	case "dataset":
 		return "data"
-	case "other", "uncategorized", "files":
+	case "os-image", "source-archive", "binary-archive", "other", "uncategorized", "files":
 		return "files"
 	}
 	if sectionFor(slug) == "material" {

@@ -107,6 +107,28 @@ func MigrateMode(ctx context.Context, pool *pgxpool.Pool, demo bool) ([]string, 
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	// Recognize only the exact shipped SQL (including Windows line endings)
+	// and its exact site-neutral replacement. Never accept an arbitrary rewrite.
+	for _, entry := range retiredMigrations {
+		for v, h := range applied {
+			if !strings.HasPrefix(v, entry.name[:5]) || (h != entry.lf && h != entry.crlf) {
+				continue
+			}
+			data, e := migrations.FS.ReadFile(entry.name + ".sql")
+			if e != nil {
+				return nil, e
+			}
+			current, _ := migrationHashes(data)
+			if current != entry.replacement {
+				return nil, fmt.Errorf("migration %s checksum mismatch", entry.name)
+			}
+			if _, e = conn.Exec(ctx, `UPDATE schema_migrations SET version=$1,checksum=$2 WHERE version=$3 AND checksum=$4`, entry.name, current, v, h); e != nil {
+				return nil, e
+			}
+			delete(applied, v)
+			applied[entry.name] = current
+		}
+	}
 	for v := range applied {
 		if _, found := slices.BinarySearch(names, v+".sql"); !found {
 			return nil, fmt.Errorf("unknown migration %s", v)

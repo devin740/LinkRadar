@@ -18,10 +18,10 @@ func TestOriginFreshEvidence(t *testing.T) {
 	pool := testdb.New(t)
 	ctx := t.Context()
 	_, err := pool.Exec(ctx, `INSERT INTO sources (id,kind,name,enabled,config) VALUES
-	('webcrawl','webcrawl','web',true,'{"exclude_hosts":["excluded.example"]}');
+	('webcrawl','webcrawl','web',true,'{"exclude_hosts":["excluded.example","sharejson.net"]}');
 	INSERT INTO sites(host,url,status) VALUES
 	('open.example','https://open.example/','ok'),('excluded.example','https://excluded.example/','ok'),
-	('hidden.example','https://hidden.example/','hidden'),('yunso.net','https://yunso.net/','ok');
+	('hidden.example','https://hidden.example/','hidden'),('sharejson.net','https://sharejson.net/','ok');
 	INSERT INTO crawl_frontier(url,host,state,http_status,origin_terms) SELECT url||'catalog',host,'done',200,
 	array_to_tsvector(ARRAY['machine','learning']) FROM sites`)
 	if err != nil {
@@ -106,7 +106,7 @@ func TestPublisherRoutingAndFreshFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	html := `<a href="/tool-3.1.exe">Installer</a><a href="/tool-3.1.exe">dup</a><a href="/macos.dmg">Mac</a>`
+	html := `<a href="/curl-3.1.exe">curl Installer</a><a href="/curl-3.1.exe">dup</a><a href="/macos.dmg">Mac</a>`
 	var calls atomic.Int32
 	e := originEngine{publishers: true, read: func(_ context.Context, c *Client, u *url.URL) (*goquery.Document, error) {
 		calls.Add(1)
@@ -115,26 +115,26 @@ func TestPublisherRoutingAndFreshFiles(t *testing.T) {
 		}
 		return goquery.NewDocumentFromReader(strings.NewReader(html))
 	}}
-	p := NewPlan("Windows", "zh", "", "", "")
+	p := NewPlan("curl", "zh", "", "", "")
 	c := &Client{Pool: pool, Plan: &p}
 	h, _, _, err := searchVariants(ctx, c, e, p)
 	if err != nil || len(h) == 0 || len(h) != int(calls.Load()) || p.Language != "en" {
 		t.Fatalf("calls %d results %d language %s err %v", calls.Load(), len(h), p.Language, err)
 	}
 	for _, v := range h {
-		if !strings.Contains(v.Title, "Windows") || len(v.Links) != 1 || !strings.HasSuffix(v.Links[0].URI, ".exe") {
+		if !strings.Contains(v.Title, "curl") || len(v.Links) != 1 || !strings.HasSuffix(v.Links[0].URI, ".exe") {
 			t.Fatal(v)
 		}
 	}
 	html = `<a href="/macos.dmg">Mac</a>`
-	if h, err = e.Search(ctx, c, "Windows"); err != nil || len(h) > 0 {
+	if h, err = e.Search(ctx, c, "curl"); err != nil || len(h) > 0 {
 		t.Fatal("stale Windows files", err)
 	}
 	calls.Store(0)
 	if _, err = pool.Exec(ctx, `UPDATE sources SET config='{"no_builtin_seeds":true}'`); err != nil {
 		t.Fatal(err)
 	}
-	if h, err = e.Search(ctx, c, "Windows"); err != nil || len(h) > 0 || calls.Load() != 0 {
+	if h, err = e.Search(ctx, c, "curl"); err != nil || len(h) > 0 || calls.Load() != 0 {
 		t.Fatal("disabled builtins reached", err)
 	}
 }

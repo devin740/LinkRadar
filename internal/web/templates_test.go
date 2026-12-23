@@ -80,7 +80,7 @@ func TestCollectorPanels(t *testing.T) {
 				t.Errorf("incorrect stopped panel or missing usage metrics: %s", got)
 			}
 			p.Status = &StatusStrip{Level: "good", Text: "采集运行正常"}
-			if !strings.Contains(render(), ">正在工作<") {
+			if !strings.Contains(render(), ">采集运行正常<") {
 				t.Error("missing healthy indicator")
 			}
 		})

@@ -7,26 +7,26 @@ import (
 	"strings"
 )
 
-// Only reviewed publisher endpoints are executable. The registry cannot set
-// a URL or network policy. New subscriptions start off, including on upgrades.
+// Parser profiles contain no request addresses. Only an explicitly configured
+// source row can supply an endpoint.
 var Publishers = []Feed{
-	{"knaben", "Knaben · browse", "https://api.knaben.org/v2/browse", 14400, false},
-	{"fossbt", "FOSS Torrents", "https://fosstorrents.com/feed/rss.xml", 7200, false},
-	{"openlib", "Open Library · subjects", "https://openlibrary.org/subjects/open_source_software.json?limit=50", 86400, false},
-	{"gitlab", "GitLab · public projects", "https://gitlab.com/api/v4/projects?visibility=public&simple=true&per_page=50&order_by=last_activity_at", 7200, false},
-	{"codeberg", "Codeberg · public projects", "https://codeberg.org/api/v1/repos/search?limit=30&sort=updated", 14400, false},
-	{"npm", "npm · CLI releases", "https://registry.npmjs.org/npm/latest", 21600, false},
-	{"crates", "crates.io · Rust releases", "https://crates.io/api/v1/crates?per_page=50&sort=recent-updates", 7200, false},
-	{"zen", "Zenodo · public deposits", "https://zenodo.org/api/records?size=25&sort=mostrecent&access_status=open", 14400, false},
-	{"commons", "Wikimedia Commons · files", "https://commons.wikimedia.org/w/api.php?action=query&list=allimages&aisort=timestamp&aidir=older&ailimit=50&format=json", 7200, false},
-	{"mods", "Modrinth · projects", "https://api.modrinth.com/v2/search?index=newest&limit=50", 7200, false},
-	{"librivox", "LibriVox · audiobooks", "https://librivox.org/api/feed/audiobooks/?format=json&limit=50", 21600, false},
-	{"ruby", "RubyGems · releases", "https://rubygems.org/api/v1/activity/latest.json", 7200, false},
-	{"pub", "pub.dev · packages", "https://pub.dev/api/packages", 14400, false},
-	{"winget", "WinGet · package changes", "https://api.github.com/repos/microsoft/winget-pkgs/commits?per_page=50", 14400, false},
-	{"fdroid", "F-Droid · official feed", "https://f-droid.org/feed.xml", 43200, false},
-	{"fig", "Figshare · public records", "https://api.figshare.com/v2/articles?page_size=50&order=published_date&order_direction=desc", 14400, false},
-	{"arxiv", "arXiv · computer science", "https://rss.arxiv.org/rss/cs.IR", 21600, false},
+	{"hashquery", "User feed", "", 14400, false},
+	{"fossbt", "User feed", "", 7200, false},
+	{"openlib", "User feed", "", 86400, false},
+	{"gitlab", "User feed", "", 7200, false},
+	{"codeberg", "User feed", "", 14400, false},
+	{"npm", "User feed", "", 21600, false},
+	{"crates", "User feed", "", 7200, false},
+	{"zen", "User feed", "", 14400, false},
+	{"commons", "User feed", "", 7200, false},
+	{"mods", "User feed", "", 7200, false},
+	{"librivox", "User feed", "", 21600, false},
+	{"ruby", "User feed", "", 7200, false},
+	{"pub", "User feed", "", 14400, false},
+	{"winget", "User feed", "", 14400, false},
+	{"fdroid", "User feed", "", 43200, false},
+	{"fig", "User feed", "", 14400, false},
+	{"arxiv", "User feed", "", 21600, false},
 }
 
 func (f Feed) Optional() bool {
@@ -82,7 +82,8 @@ func (f Feed) parsePublisher(body []byte, add func(Document)) error {
 		if rss.XMLName.Local != "rss" {
 			return errFormat
 		}
-		host := map[string]string{"fossbt": "fosstorrents.com", "fdroid": "f-droid.org", "arxiv": "arxiv.org"}[f.ID]
+		endpoint, _ := url.Parse(f.Endpoint)
+		host := map[string]string{"fossbt": endpoint.Hostname(), "fdroid": "f-droid.org", "arxiv": "arxiv.org"}[f.ID]
 		accepted := 0
 		for _, x := range rss.Items {
 			page := official(x.Link, host, "/")

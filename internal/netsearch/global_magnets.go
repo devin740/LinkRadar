@@ -37,20 +37,34 @@ func (a catalog) magnets(ctx context.Context, c *Client, kw string) ([]Hit, erro
 	if kw == "" {
 		return nil, nil
 	}
-	endpoint := a.Home()
+	return a.requestMagnets(ctx, c, kw, a.Home())
+}
+
+type endpointCatalog struct {
+	catalog
+	home string
+}
+
+func (e *endpointCatalog) Name() string { return e.home }
+func (e *endpointCatalog) Home() string { return e.home }
+func (e *endpointCatalog) Search(ctx context.Context, c *Client, kw string) ([]Hit, error) {
+	if c == nil || c.Background || strings.TrimSpace(kw) == "" || textsearch.SensitiveKeyword(kw) {
+		return nil, nil
+	}
+	return e.requestMagnets(ctx, c, strings.TrimSpace(kw), e.home)
+}
+func (a catalog) requestMagnets(ctx context.Context, c *Client, kw, endpoint string) ([]Hit, error) {
 	q := url.Values{"q": {kw}}
 	accept := "application/json"
 	headers := map[string]string{}
-	if a == "knaben" {
+	if a == "hashquery" {
 		endpoint += "/v2/search"
 		q.Set("s", "50")
 		q.Set("sf", "title")
-	} else if a == "bitsearch" {
+	} else if a == "hashindex" {
 		endpoint += "/api/v1/search"
 		q.Set("limit", "50")
-		if k := strings.TrimSpace(os.Getenv("LR_BITSEARCH_API_KEY")); k != "" {
-			headers["x-api-key"] = k
-		}
+
 	} else if a == "torznab" {
 		q.Set("t", "search")
 		q.Set("limit", strconv.Itoa(maxMagnets))
@@ -64,13 +78,13 @@ func (a catalog) magnets(ctx context.Context, c *Client, kw string) ([]Hit, erro
 	}
 	headers["Accept"] = accept
 	r, err := c.Do(ctx, http.MethodGet, endpoint+"?"+q.Encode(), nil, headers)
-	if a == "bitsearch" && r != nil && c.Pool != nil && r.Header.Get("X-RateLimit-Remaining") == "0" {
-		_, _ = c.Pool.Exec(ctx, `UPDATE discovery_quota SET used=1000 WHERE family='bitsearch' AND bucket=date_trunc('day',now())`)
+	if a == "hashindex" && r != nil && c.Pool != nil && r.Header.Get("X-RateLimit-Remaining") == "0" {
+		_, _ = c.Pool.Exec(ctx, `UPDATE discovery_quota SET used=1000 WHERE family='hashindex' AND bucket=date_trunc('day',now())`)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return parseMagnetResults(a, r.Body)
+	return parseMagnetResults(a, r.Body, endpoint)
 }
 
 type magnetRow struct {
@@ -84,9 +98,13 @@ type magnetRow struct {
 	} `json:"-" xml:"attr"`
 }
 
-func parseMagnetResults(a catalog, body []byte) ([]Hit, error) {
+func parseMagnetResults(a catalog, body []byte, origin ...string) ([]Hit, error) {
+	endpoint := a.Home()
+	if len(origin) > 0 && a != "torznab" {
+		endpoint = origin[0]
+	}
 	var rows []magnetRow
-	if a == "knaben" || a == "bitsearch" {
+	if a == "hashquery" || a == "hashindex" {
 		data, e := metadata.ParseObservations(a.ID(), body)
 		if e != nil {
 			return nil, errors.New("structure_changed")
@@ -97,7 +115,7 @@ func parseMagnetResults(a catalog, body []byte) ([]Hit, error) {
 				break
 			}
 			uri := "magnet:?xt=urn:btih:" + row.Hash + "&dn=" + url.QueryEscape(row.Title)
-			hits = append(hits, Hit{Key: "btih:" + row.Hash, Title: row.Title, PageURL: a.Home(), Meta: ingest.Meta{Size: row.Size, Upstream: a.ID(), UpstreamType: row.Origin}, Links: []ingest.CandidateLink{{URI: uri, Evidence: "search_" + a.ID()}}})
+			hits = append(hits, Hit{Key: "btih:" + row.Hash, Title: row.Title, PageURL: endpoint, Meta: ingest.Meta{Size: row.Size, Upstream: a.ID(), UpstreamType: row.Origin}, Links: []ingest.CandidateLink{{URI: uri, Evidence: "search_" + a.ID()}}})
 		}
 		return hits, nil
 	}
@@ -151,7 +169,7 @@ func parseMagnetResults(a catalog, body []byte) ([]Hit, error) {
 		}
 		seen[h] = true
 		uri := "magnet:?xt=urn:btih:" + h + "&dn=" + url.QueryEscape(title)
-		hits = append(hits, Hit{Key: "btih:" + h, Title: title, PageURL: a.Home(), Meta: ingest.Meta{Size: max(0, row.Size)}, Links: []ingest.CandidateLink{{URI: uri, Evidence: "search_" + a.ID()}}})
+		hits = append(hits, Hit{Key: "btih:" + h, Title: title, PageURL: endpoint, Meta: ingest.Meta{Size: max(0, row.Size)}, Links: []ingest.CandidateLink{{URI: uri, Evidence: "search_" + a.ID()}}})
 	}
 	return hits, nil
 }

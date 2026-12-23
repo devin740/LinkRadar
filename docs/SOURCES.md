@@ -1,70 +1,73 @@
-# 来源说明（SOURCES）
+# 采集来源与搜索范围
 
-2026-12-15 新增来源、抓取实测和接入说明见 [主动采集与分类](DISCOVERY.md)。下方旧来源的实测日期为 2026-12-14（UTC+8 凌晨）。测试环境：macOS arm64 + Docker Desktop 29.6.2，出口经本机 HTTP 代理（直连部分站点超时，见“环境限制”）。数字是这一次有界预算运行的真实结果，不代表来源的长期产量。
+新安装启用网站发现、资源采集和 GitHub 三个来源。资源采集包含 435 个资源采集入口，覆盖 52 个主机名。同一站点的不同架构、目录和分页各算一个入口。它们在后台更新本地索引，用户搜索默认只查本地。联网搜索、后台关键词采集、DHT 和数据共享默认关闭。
 
-## 已实现的来源
+| 项目 | 检查页面 | 允许收录的内容 | 官方说明 |
+| --- | --- | --- | --- |
+| Python | [源码发行页](https://www.python.org/downloads/source/) | 同域 `/ftp/python/` 下带版本号的源码包 | [授权与声明](https://docs.python.org/3/license.html) |
+| curl | [下载页](https://curl.se/download.html) | 同域 `/download/` 中的正式版本归档 | [许可文本](https://curl.se/docs/copyright.html) |
+| SQLite | [下载页](https://www.sqlite.org/download.html) | 同域按年份发布的源码、工具包 | [权利说明](https://www.sqlite.org/copyright.html) |
+| 系统镜像 | [Ubuntu](https://releases.ubuntu.com/)、[Debian](https://cdimage.debian.org/debian-cd/current/)、[Fedora](https://fedoraproject.org/releases.json)、[Alpine](https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/)、[Arch](https://geo.mirror.pkgbuild.com/iso/latest/)、[FreeBSD](https://download.freebsd.org/releases/ISO-IMAGES/)、[OpenBSD](https://cdn.openbsd.org/pub/OpenBSD/) | 发行目录中的 ISO | [Debian 软件包分区说明](https://www.debian.org/doc/debian-policy/ch-archive.html) |
+| 开发工具和源码 | [Go](https://go.dev/dl/)、[Linux](https://cdn.kernel.org/pub/linux/kernel/v6.x/)、[FFmpeg](https://ffmpeg.org/releases/)、[GNU](https://ftp.gnu.org/gnu/) | 稳定版工具链、版本化源码归档 | [GNU 软件](https://www.gnu.org/software/) |
+| R 包 | [CRAN](https://cran.r-project.org/src/contrib/) | 发布清单内符合许可、包名、版本规则的源码包 | [许可说明](https://cran.r-project.org/web/licenses/) |
+| 文档与教材 | [RFC Editor](https://www.rfc-editor.org/rfc-index.txt)、[OpenStax](https://openstax.org/) | 明确列有 PDF 的技术文档、已发布的教材 | [OpenStax 许可说明](https://openstax.org/license) |
+| 课程 | [MIT OpenCourseWare](https://ocw.mit.edu/) | 仅限课程下载区的整课压缩包，保留课程页链接 | [使用条款](https://ocw.mit.edu/pages/privacy-and-terms-of-use/) |
+| 地图数据 | [Natural Earth](https://www.naturalearthdata.com/downloads/) | 三档比例尺的文化和自然地理矢量数据 | [公有领域声明](https://www.naturalearthdata.com/about/terms-of-use/) |
+| 游戏与音乐 | [0 A.D.](https://releases.wildfiregames.com/) | 官方游戏发行包和项目音乐目录中的 Ogg 音轨 | [原声带许可](https://play0ad.com/media/music/) |
+| 电影 | [Blender Foundation](https://www.blender.org/about/projects/) | 指定目录下的 Elephants Dream、Sintel 和 Big Buck Bunny 发行文件 | [Elephants Dream](https://orange.blender.org/page/2/)、[Sintel](https://durian.blender.org/about/) |
+| 桌面软件 | [Edge](https://www.microsoft.com/edge/business/download)、[VS Code](https://code.visualstudio.com/download)、[Sysinternals](https://live.sysinternals.com/)、[7-Zip](https://www.7-zip.org/download.html)、[OBS](https://obsproject.com/download)、[PuTTY](https://www.chiark.greenend.org.uk/~sgtatham/putty/latest.html)、[SumatraPDF](https://www.sumatrapdfreader.org/download-free-pdf-viewer)、[VLC](https://www.videolan.org/vlc/) | 匹配官方产品和发布路径的公开下载链接，含免费闭源软件 | [VS Code 产品许可](https://code.visualstudio.com/license) |
+| 电子书 | [Project Gutenberg](https://www.gutenberg.org/ebooks/offline_catalogs.html) | 批量读取书目，链接到每本书的官方页面，由读者选择格式 | [链接要求](https://www.gutenberg.org/policy/linking.html) |
+| 离线知识库 | [Kiwix](https://browse.library.kiwix.org/) | 12 个指定目录中的 ZIM 包，含维基百科、维基文库、PhET、freeCodeCamp 和 TED。多语种合集标注为多语种，按原站条款使用 | [TED 使用条款](https://www.ted.com/about/our-organization/our-policies-terms/ted-talks-usage-policy) |
+| 影片 | [Prelinger Archives](https://archive.org/details/prelinger) | 目录前四页中带公有领域或 CC0 标记的影片条目，保留原站详情页 | [公有领域标记](https://creativecommons.org/publicdomain/mark/1.0/) |
+| 音乐 | [Incompetech](https://incompetech.com/music/royalty-free/) | 保留曲名、创作者与许可信息 | [署名要求](https://incompetech.com/music/royalty-free/licenses/) |
+| 游戏 | [ScummVM](https://www.scummvm.org/games/)、[Freeciv](https://www.freeciv.org/download.html)、[SuperTuxKart](https://supertuxkart.net/Download)、[Luanti](https://content.luanti.org/) | 项目官方发布包、授权免费游戏和符合许可条件的游戏条目 | [ScummVM 免费游戏及各自条款](https://www.scummvm.org/games/) |
+| 中文典籍与日文书籍 | [CBETA](https://cbdata.dila.edu.tw/stable/static_pages/download_ebooks)、[青空文庫](https://www.aozora.gr.jp/index_pages/list_person_all.html) | 汉文电子佛典 EPUB，日文书只取书目中著作权标志为「なし」的原站文本包 | 参见各站作品说明 |
+| 多语种读物与有声书 | [Storybooks Canada](https://www.storybookscanada.ca/downloads/)、[LibriVox](https://librivox.org/api/info/) | 分语种故事 PDF 和提供整本下载的有声书详情页 | 参见各作品署名和使用条款 |
+| 报告与技术文档 | [世界银行](https://documents.worldbank.org/en/publication/documents-reports/api)、[Python](https://docs.python.org/zh-cn/3/archives/) | 官方 PDF 与离线 HTML 文档，按发布语言标记 | 参见文档说明 |
+| 免费 PC 游戏 | [Steam 免费游玩目录](https://store.steampowered.com/genre/Free%20to%20Play/) | 按应用 ID 收录官方商店页，优先处理支持简体中文的游戏。过滤收费、试玩和附加内容，保留联机等标签 | 价格、区服及账号要求以商店当前说明为准 |
+| 安卓应用和游戏 | [F-Droid](https://f-droid.org/) | 官方仓库推荐版本的 APK，按应用类别区分游戏 | [仓库接口](https://fdroid.gitlab.io/jekyll-fdroid/docs/All_our_APIs/) |
+| 语料和离线资料 | [Tatoeba](https://downloads.tatoeba.org/exports/)、[ManyThings](https://www.manythings.org/anki/)、[Wikimedia](https://dumps.wikimedia.org/)、[Kiwix](https://browse.library.kiwix.org/) | 按语言选取例句、双语语料、条目归档，增加地图、维修手册和少儿百科等离线资料 | 参见各集合的许可和署名要求 |
+| 公共数据 | [香港](https://data.gov.hk/)、[澳大利亚](https://data.gov.au/)、[拉脱维亚](https://data.gov.lv/) | 通过官方目录索引含资源的公开数据集详情页，保留许可标记，界面语言不作为文件语言 | 参见各数据集的许可和门户条款 |
 
-| ID | 类型 | 站点 / 入口 | 能力 | 无关键词主动发现 | 历史回补 | 默认 |
-| --- | --- | --- | --- | --- | --- | --- |
-| `dygang` | site（`internal/sources/profiles.go`） | 电影港 https://www.dygang.tv/ 首页“最新”；回补入口 `/dsj/` `/ys/` `/zy/` `/dmq/` 的 `index_N.htm` 分页 | latest, category, backfill, detail | ✔ | ✔ 分类分页 | 启用，30 分钟 |
-| `xb6v` | site | 新版6v电影 https://www.xb6v.com/ 首页 + `/dianshiju/guoju/` + `/dianshiju/duanju/`；回补 `index_N.html` | latest, category, backfill, detail | ✔ | ✔ 分类分页 | 启用，30 分钟 |
-| `sm3` | site（列表内联链接） | 久久看剧 https://sm3.cc/new/ （列表行直接含夸克/百度链接与日期分组），回补 `?page=N` | latest, backfill | ✔ | ✔ 分页 | 启用，60 分钟 |
-| `488run` | sitemap（通用 sitemap 适配器 + 站点配置） | 488绿站 https://488.run/sitemap.xml（索引 → `sitemap-articles-N.xml`，含 lastmod）；详情 `#article-body, #article-down`，链接在 `data-source-url` 属性中 | sitemap, latest, backfill, detail | ✔ | ✔ 遍历全部子 sitemap | 启用，2 小时 |
-| `nyaa-rss` | rss（通用 RSS/Atom 适配器） | https://nyaa.si/?page=rss（`nyaa:infoHash` → 磁力） | rss, latest | ✔ | ✘（RSS 只有最近条目，不声称历史回补） | **关闭**，需管理员启用 |
-| `xcili` | site | [XCili 最新列表](https://xcili.net/listing) | latest, detail, backfill | ✔ | ✔ 分页 | 启用，15 分钟 |
-| `tokyotosho` / `animetosho` | site | [Tokyo Toshokan](https://www.tokyotosho.info/) / [Anime Tosho](https://animetosho.org/) | latest, backfill | ✔ | ✔ 分页 | 启用，15 分钟 |
-| `dmhy` | site | [动漫花园](https://share.dmhy.org/) | latest | ✔ | 仅首页 | 启用，15 分钟 |
-| `mikan-rss` / `academic-rss` | rss | [蜜柑计划](https://mikanani.me/RSS/Classic) / [Academic Torrents](https://academictorrents.com/rss.xml) | rss, latest | ✔ | 最近条目 | 启用，15 / 120 分钟 |
-| `melost-map` / `dyyjpro-map` | sitemap | [Melost](https://www.melost.cn/static/sitemap.xml) / [电影云集](https://dyyjpro.com/wp-sitemap.xml) | latest, sitemap, detail, backfill | ✔ | ✔ 分片 | 启用，60 分钟 |
-| `dht` | bitmagnet | 管理员指定的自建 GraphQL 服务 | sync, latest, backfill | ✔ | ✔ 按哈希 | 可选，3 分钟 |
-| `webcrawl` | 全网爬虫（`internal/crawler`） | 种子网址（网址导航站、资源博客等，后台可改）出发沿链接发现新网站 | crawl, discover, detail, directory | ✔ | ✔（持续扩展） | 启用，每分钟一轮 |
-| `netsearch` | 关键词采集 | 在全部搜索引擎上搜索热门词、新作品名、主题词 | search, detail | ✔（关键词轮询） | ✘ | 启用，15 分钟 |
-| `search-<引擎>` | 网盘与磁力搜索引擎（`internal/netsearch`） | 实时联网搜索的检索端点，在后台「采集设置」中逐个启停（列表见 `internal/netsearch`） | search | 按需（用户搜索与关键词采集） | ✘ | 启用，可逐个停用 |
+仅索引发布方公开提供的元数据和下载入口。免费访问的作品可能仍受版权保护，复制、再发布或商用前请查看原站具体条款。
 
-关键词引擎共 12 个，包括 `search-xcili`、`search-lemonto` 和 `search-nyaa`。Lemonto 实测遇到验证码，访问受限时自动冷却。后台可分别启停主动采集与关键词检索。
+### 更新和统计
 
-在“后台 → 来源”可以新增公开 RSS/Atom 或站点地图，支持 Torznab RSS 的 infohash、大小与同伴统计属性。管理员可在来源配置中调整站点地图的 `child_prefix`、`newest_last` 及详情页选择器。
+网站目录和资源采集共同遵守 robots.txt、排除域名和主机访问间隔。两者分开排队。内置资源目录优先处理所选资源语言的版本，同时给其他语言保留轮转机会。网络超时或服务端临时故障会让同一主机的联网分页一起退避，已缓存的清单可以继续处理。
 
-## 实测结果（每次运行都有请求预算）
+香港开放数据按发布者为有效文件标注的语言补全索引，中文标题本身不作为文件语言证据。古腾堡书目在本地预读首选语言条目，同时保留完整顺序扫描的进度。待入库队列清空后，缓存书目的普通批次从 240 条增至 480 条。
 
-| 来源 | 运行 | 请求数 | 候选 | 新增 | 合并到已有资源 | 耗时 | 备注 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| dygang | 增量 | 31（1 列表 + 30 详情） | 29 | 29 | 0 | 94 s | 详情页预算 30 用尽 → partial；百度/夸克/磁力 + 提取码 |
-| dygang | 回补 | 32 | 13 | 13 | 0 | 102 s | 预算用尽 → partial，游标保留，下次继续 |
-| xb6v | 增量 | 33 | 30 | 13 | 17 | 100 s | 17 条与 dygang 共用同一百度分享（同一运营方），按链接身份合并到同一资源，两条来源记录都保留 |
-| xb6v | 回补 | 33 | 30 | 22 | 8 | 102 s | |
-| sm3 | 增量 | 1 | 1309 | 1309 | 0 | 2 s | 列表页内联链接，无需详情请求 |
-| sm3 | 回补 | 1 | 2085 | 2085 | 0 | 1 s | `?page=2` |
-| 488run | 增量 | 27（7 sitemap + 20 详情） | 11 | 11 | 0 | 80 s | 20 个详情中 9 个无网盘链接（记为 no_links） |
-| 488run | 回补 | 27 | 7 | 7 | 0 | 80 s | |
-| nyaa-rss | 手动运行 1 次 | 1 | 75 | 45 | 30 | 1 s | 跨来源磁力去重 |
-| 实时联网搜索「庆余年」（2026-12-15） | 并行检索 | — | 143 | — | — | 首批 1 s，全部 8 s | 见 `linkradar search` |
+### 普通网站种子
 
-（来源证据：运行记录保存在 `crawl_runs`、`link_occurrences`；后台“任务中心 / 来源详情”可逐条查看。）
+`internal/crawler/directory_seeds.txt` 随程序嵌入。当前 397 个首页、397 个 HostKey。保留先前 65 个目录入口，从 26c0596 的 `domains.txt` 筛取 60 个政府、教育、统计和公共数据入口，从 `learning.txt` 选 3 个维基教育项目，其余 269 个按机构和官网补充，覆盖中英日韩、德法西葡俄等语言。原清单不参与构建。公开入口只用于发现网站，许可需按具体资源另行核对。
 
-## 探测过但未接入的搜索站
+维护清单时核对官方归属和首页，去掉跟踪参数、下载页和不明跳转，每行一个公开根地址。按 HostKey 去重，运行 `TestDefaultInventory` 和[真实采集测试](DISCOVERY.md)，再更新本页数量。管理员私有网址一律通过后台保存到本机。
 
-部分网站的搜索页返回 Cloudflare 人机验证、需要登录，或只对执行了 JavaScript 的浏览器给出结果（xzys.fun、tv.yydsys.top、leso.cc 等）。本项目**不实现任何验证绕过**，这些网站未作为搜索引擎接入；全网爬虫遇到同类页面也只记为“访问受限”。
+### 资源权限
 
-## 环境限制
+在 `/admin/collect#crawler` 设置自定义种子，可启用仅浏览、直链目录限制、入库前审核及共享许可。路径示例为 `https://example.org/download/`，跨主机须另行授权。开启路径限制时跳过无对应目录的分享链接。审核模式将新增资源送审，已有资源新增的链接先隐藏。实例共享还依赖全局共享开关。历史可见性另在资源管理中复核。RSS、联网搜索和 DHT 按各自来源配置管理。
 
-* 测试机直连 sm3.cc 等站点 TCP 超时，须经 `LR_FETCH_PROXY`（显式配置的出口代理）访问。爬虫默认**不会**使用 `HTTP(S)_PROXY` 环境变量。
-* 本网络无法访问 Telegram；不使用 Telegram 频道作为来源。
+以下规则适用于内置资源目录。每轮最多访问 15 个不同主机，每个主机最多处理一个目录，最多 5 个并发任务。内置目录使用指定 HTTPS 地址与路径规则，禁止跟随任意外链。目录访问失败会逐步延长重试间隔。一般页面每 12 小时刷新，部分大型清单每日刷新，单门课程每 14 天复查。大型清单按批次写入，进度随入库队列一同提交。缓存中的后续批次不重复计算页面请求。网站数量按站点去重，抓取队列包括待访问的网站首页、官方目录和管理员添加的页面。
 
-## 联网搜索与开源软件商店
+代码页和开源软件页采集公开仓库及其发行信息，不再要求许可证属于特定名单。项目如有声明则保留其许可信息，使用前请查看[许可说明](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository)。新安装默认启用，已安装实例保留管理员开关，停用后再次执行迁移不会自动打开。网站采集和 GitHub 采集可在后台分别关闭。
 
-首页和顶部搜索框把本机结果与本轮证据按资源 ID 合并，在分类栏下统一排序。参考资料单独标注不可下载，不计入资源数。选择“仅本轮”可核对这次搜索实际发现的链接。查询精确链接和长标识仍走本地。任务 API 原有的轮次、版本和访问控制保持不变。
+首页和运行状态的资源总数等于已发布资源数加上非 Fork 的代码仓库数。代码按首次收录时间计入新增，开源软件页展示同一项目时不重复计数。网站独立计数。统计中的语言是内容语言，编程语言不参与推断。
 
-在“采集设置 → 在线搜索来源”开启外部搜索后，可按来源开关控制关键词发送。以下来源只参与用户发起的联网搜索，每次最多一个请求，Modrinth 额外批量获取版本文件。来源失效或超时不会清空本机结果。
+软件页按平台展示安装包，含 Linux 软件。文件页单列系统镜像、源码包和其他二进制归档。扩展名需结合发布目录、文件名与平台标记判断，课程压缩包、游戏发行包按原用途归类。
 
-| 接口 | 用途 |
-| --- | --- |
-| [Gutendex](https://gutendex.com/) | Gutenberg 图书，同一版本合并 EPUB 和 ZIP，保留上游语种 |
-| [Zenodo](https://developers.zenodo.org/) | 公开数据集中带有可识别下载后缀的文件 |
-| [Wikimedia Commons](https://www.mediawiki.org/wiki/API:Imageinfo) | 原始音视频文件及说明页 |
-| [Openverse](https://docs.openverse.org/api/reference/usage.html) | 排除标记为敏感内容及预览路径的 CC0 音频 |
-| [Modrinth](https://docs.modrinth.com/api/operations/searchprojects/) | 校验项目、版本和 CDN 路径后提供正式版的主文件 |
+索引只保存元数据和链接。公开可访问并不代表可以任意转载、商用或分发。使用具体文件前应核对该版本的许可、署名要求和适用条款。部分课程和教材限制商业使用。链接检查只代表已检查部分的访问结果，未检查、重定向和受限的链接都不能由收录量推断可用性。
 
-商店使用随包公开元数据快照，浏览时不向 GitHub 发送查询。启用 GitHub 采集后，常规增量任务在现有预算内每轮最多检查三个候选仓库，使用 [GitHub Releases](https://docs.github.com/en/rest/releases/releases) 的最新正式版。优先检查有桌面或移动客户端主题的热门项目和内置项目，按支持的开源许可证、用途及安装包筛选。命中和未命中都写入 `shop_releases`，默认七天后再检查，上游有新提交时可缩短至一天。临时请求失败保留旧结果。网页目录缓存两分钟。
+## 按需添加
 
-下载会跳到对应项目的 GitHub 发行文件。详情页列出文件名、架构和 GitHub 返回的 SHA-256（若有）。项目没有明确标记架构时请核对文件名及发行说明。商店不托管安装包，也未对第三方软件做安全审计。
+在管理员的 **采集设置** 中分开管理以下选项。
+
+* **资源采集**。在 `/admin/collect#crawler` 逐行粘贴已获准抓取的网址。保存会替换现有自定义列表。保留内置来源时，官方目录仍按上述规则更新。自动识别的订阅需要单独启用。
+* **搜索来源**。在 `/admin/collect#engines` 添加 HTML 搜索模板，例如 `https://example.org/search?q={q}`。仅填域名时按 `?s={q}` 查询。保存后确认所选引擎并开启联网搜索。只有选择联网搜索才会外发查询，后台关键词采集另有开关。通用模板读取匹配的公开结果和少量同站详情，不保证兼容登录、验证码或专用接口。
+* **专用采集配置**。在 `/admin/collect#import-collectors` 导入受支持的逐行 JSON 配置，可先保持停用，再到站点来源逐个审核。已存在的 ID 保持现状。
+* **DHT 网络发现**。首次访问先选择语言，再在向导内直接切换 DHT。保持当前状态无需登录。修改实例开关时，未登录的管理员可在向导内验证身份。可用 `/?guide=welcome` 重看完整向导，或用 `/?guide=sources` 直达第二步，之后可在 `/admin/collect#sites` 更改。开启后会向网络节点暴露公网 IP。部署时可用 `LR_NATIVE_DHT=false` 禁止该功能。留空时由管理员控制。普通访问者切换语言不会改变服务端采集权限。
+
+## 从旧版本升级
+
+从迁移 0058 之前的版本升级时，先停止旧版采集进程，再执行迁移。旧索引、用户账号和历史记录保留，旧采集配置停用，原自定义种子从活动列表移出，联网搜索和 DHT 关闭。管理员需重新确认来源。旧数据仍可能显示在结果中，公开访问前请自行审核。
+
+新增内置项目时应同时检查授权、发布页、文件路径规则和测试样例。用户提供的来源清单不要提交到仓库或打包到镜像。

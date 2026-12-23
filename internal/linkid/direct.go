@@ -13,7 +13,46 @@ import (
 // (thunder://, base64 of "AA<url>ZZ") are decoded to the URL they carry.
 const Direct = "direct"
 
-func init() { ProviderNames[Direct] = "直链下载" }
+// A publisher detail page must never be probed or advertised as a direct file.
+// Only accept canonical, public catalogue identifiers, without query strings.
+const (
+	Gutenberg = "gutenberg"
+	Prelinger = "prelinger"
+	Luanti    = "luanti"
+	LibriVox  = "librivox"
+	OpenData  = "opendata"
+	Steam     = "steam"
+)
+
+var landingPages = []struct {
+	provider, prefix string
+	pattern          *regexp.Regexp
+}{
+	{Gutenberg, "pg", regexp.MustCompile(`^https://www\.gutenberg\.org/ebooks/([1-9][0-9]{0,6})$`)},
+	{Prelinger, "prelinger", regexp.MustCompile(`^https://archive\.org/details/([a-zA-Z0-9][a-zA-Z0-9_.-]{0,99})$`)},
+	{LibriVox, "lv", regexp.MustCompile(`^https://librivox\.org/([a-z0-9][a-z0-9_-]{1,200})/$`)},
+	{OpenData, "data", regexp.MustCompile(`^https://((?:data\.gov\.hk/tc-data/dataset/|data\.gov\.au/data/dataset/|data\.gov\.lv/dati/dataset/)[A-Za-z0-9_-]{2,160})$`)},
+	{Steam, "steam", regexp.MustCompile(`^https://store\.steampowered\.com/app/([1-9][0-9]{0,9})/$`)},
+	{Luanti, "luanti", regexp.MustCompile(`^https://content\.luanti\.org/packages/([A-Za-z0-9_-]+/[a-z0-9_]+)/$`)},
+}
+
+func IsLandingPage(provider string) bool {
+	for _, page := range landingPages {
+		if provider == page.provider {
+			return true
+		}
+	}
+	return false
+}
+func init() {
+	ProviderNames[Direct] = "直链下载"
+	ProviderNames[Gutenberg] = "Project Gutenberg"
+	ProviderNames[Prelinger] = "Internet Archive"
+	ProviderNames[Steam] = "Steam"
+	ProviderNames[Luanti] = "Luanti"
+	ProviderNames[LibriVox] = "LibriVox"
+	ProviderNames[OpenData] = "开放数据"
+}
 
 // DirectExts are file types whose links are downloads worth indexing. Documents such as PDF
 // or DOC are left out: sites link them for reading (manuals, notices), not as resources.
@@ -40,6 +79,14 @@ var gutenbergEPUB = regexp.MustCompile(`^https://www[.]gutenberg[.]org/ebooks/[0
 
 // The publisher exposes versioned PDFs without a file extension.
 var arxivPDF = regexp.MustCompile(`^https://arxiv[.]org/pdf/[0-9]{4}[.][0-9]{4,5}v[1-9][0-9]{0,2}$`)
+
+// Only public document endpoints of the supported catalogues. Do not
+// broaden ordinary page extraction to arbitrary PDF attachments.
+var publisherPDF = regexp.MustCompile(`^https://(?:assets\.openstax\.org/oscms-prodcms/media/documents/[a-zA-Z0-9_().-]+\.pdf|documents\.worldbank\.org/curated/en/[0-9]{12,22}/pdf/[a-zA-Z0-9_.-]+\.pdf|www\.storybookscanada\.ca/pdf/[a-z]{2}/[a-z]{2}-[0-9]{4}_read\.pdf|www\.rfc-editor\.org/rfc/rfc[1-9][0-9]{0,4}\.pdf)$`)
+
+func PublisherPDF(raw string) bool {
+	return !strings.Contains(raw, "..") && publisherPDF.MatchString(raw)
+}
 
 func ArxivPDF(raw string) bool { return arxivPDF.MatchString(raw) }
 
@@ -75,7 +122,7 @@ func ParseDirect(raw string) (Link, bool) {
 		p = u.Path
 	}
 	e := strings.ToLower(strings.TrimPrefix(path.Ext(p), "."))
-	if !DirectExts[e] && !KiwixMetalink(raw) && !gutenbergEPUB.MatchString(raw) && !ArxivPDF(raw) {
+	if !DirectExts[e] && !KiwixMetalink(raw) && !gutenbergEPUB.MatchString(raw) && !ArxivPDF(raw) && !PublisherPDF(raw) {
 		return Link{}, false
 	}
 	return directIdentity(u, raw)

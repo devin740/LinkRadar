@@ -48,7 +48,7 @@ docker compose run --rm migrate admin reset --username admin
   3. 命令行：`docker compose exec worker linkradar observe --hours 6`。
 * “立即运行 / 立即运行回补 / 暂停 / 恢复 / 解除冷却 / 重置回补”在来源详情页。
 * 失败任务在“任务中心”按状态筛选（dead = 重试耗尽），可单条重试；入库失败的暂存条目可“全部重新入库”。
-* 全网爬虫（来源 `webcrawl`）：每分钟调度一轮，每轮最长 8 分钟、默认 32 个并发、最多 3000 页；每个网站两次请求至少间隔 3 秒（robots.txt 的 Crawl-delay 更长时取其值，上限 60 秒），429/Retry-After 会暂停该网站。普通网站只抓首页附近少量页面用于描述和分类；标题像资源站的网站最多 150 页；发现过网盘/磁力链接的网站最多 20000 页、深度 8，首页与列表页每 6 小时回访。种子网址与排除域名在「管理后台 → 网址库」编辑，其余参数写在来源配置 JSON（`site_pages`、`candidate_pages`、`resource_site_pages`、`max_depth`、`resource_max_depth`、`new_hosts_per_page`、`recrawl_hours`、`resource_recrawl_hours`、`queue_cap`、`run_minutes`）。遇到验证码/人机验证页面只记录为“访问受限”，不做绕过。
+* 在 `/admin/collect` 分别管理网站发现、资源采集与 GitHub。先检查 `/api/status` 快照时间、`engines` 的最近一小时新增、成功轮次及队列。站点未增长时检查 `directory_frontier.reason`、`next_at` 和网站发现开关。项目未增长时检查配额、游标、来源冷却和 `repo_discoveries`，不要通过扩大资源权限解决。详见[发现规则](DISCOVERY.md)。
 * 网址库分类规则在表 `site_rules`（与资源分类同一套规则引擎）；后台可逐个修改网站分类或隐藏网站，人工修改会锁定，点「自动」解除。
 * 关键词采集（网盘聚合搜索）：每 15 分钟一轮，每轮 `topics_per_run`（默认 6）个关键词，来源与复查间隔：用户热词（需同时开启热搜与后台复用，6 小时）、近 3 天站点新采集影视作品的片名（7 天，用于在其他网盘找到同一作品）、内置主题词与人工关键词（24 小时）。人工关键词写在 `netsearch` 来源配置 `{"topics": ["关键词1", ...]}`，优先执行。记录在 `harvest_topics` 表（`runs`、`last_found`、`total_found`）。
 * 采集速度：站点来源的回补默认每 2 分钟一轮（每轮 5 个列表页、最多 60 个详情页，请求间隔 2 秒），回补完成后自动停止；可在来源详情页调整“回补间隔 / 请求间隔 / 页数 / 详情页预算”。

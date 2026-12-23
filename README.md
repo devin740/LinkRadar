@@ -44,7 +44,7 @@
     <th width="33%">🔍 Search</th>
   </tr>
   <tr valign="top">
-    <td>Crawls the open web around the clock from 870 fixed entry points and 36,700 rotating hostnames, discovers new sites on its own, reads sitemaps and feeds, renders JavaScript pages and harvests GitHub.</td>
+    <td>The built-in sources include official releases, operating system mirrors, open course materials, public datasets and public repositories. Administrators can add authorized sites.</td>
     <td>Extracts links for 35+ cloud drives, magnet, ed2k and direct downloads, deduplicates them by share ID, sorts them into 40+ categories (214 for code) and checks that they still work.</td>
     <td>Local index lookups can take just milliseconds. Live results appear in batches as sources respond. When LinkRadar confirms it’s offline, it switches to the local index. Includes a web UI in 12 languages, an MCP server and a JSON API.</td>
   </tr>
@@ -52,7 +52,7 @@
 
 <div align="center">
 
-**37,715** seed URLs · **35+** link providers · **40+** categories · **214** code categories · **12** languages · **1** command to install
+**435** seed URLs · **35+** link providers · **40+** categories · **214** code categories · **12** languages · **1** command to install
 
 </div>
 
@@ -60,25 +60,15 @@
 
 ## ✨ Features
 
-### 🕷️ A crawler that never sleeps
+### 🌐 Sources and permissions
 
-See the [collection report](docs/DISCOVERY.md) for tested listings, feeds and source limitations.
-
-- **Optional native DHT discovery.** Set `LR_NATIVE_DHT=true` in `.env`, run `docker compose run --rm --no-deps migrate` with the database running, then `docker compose up -d --no-deps worker`. The worker uses outbound IPv4 UDP and TCP. Public nodes and peers can see your egress IP. It checks v1 info hashes against the metadata, skips private torrents and indexes file names and sizes. It never downloads or serves content pieces. No published P2P port is needed. You can still sync a separate bitmagnet index with `LR_BITMAGNET_URL`.
-
-- **Not tied to any site.** The crawler rotates through [international directories](docs/DISCOVERY.md) hourly, follows public links and recognizes multilingual downloads, cloud shares, magnets, ed2k and direct files. Reach depends on connectivity, site policies and crawl budgets.
-- **Crawls like a professional.** It follows robots.txt, adapts its speed to each site (AutoThrottle), skips unchanged pages (ETag and Last-Modified), avoids trap URLs, and reads sitemaps and RSS/Atom feeds to find every detail page and new post.
-- **Gets smarter as it runs.** Sites that yield resources are crawled deeper and more often, and their feeds are subscribed automatically. Headless Chrome renders JavaScript-only pages.
-- **Local and online search** share a single results view. By default online results show only links returned by authorized sources in this round. Explicit hybrid mode and legacy mixed links label historical additions separately. Manage saved queries in Settings.
-- **Crawler performance** in Settings controls concurrent pages and admission rate. Low, medium (default) and high target 20%, 50% and 80% of CPU available to the worker. These are soft targets. Container quotas, host delays, robots rules and disk protection still apply. Discovered download sites and healthy sites with at least ten resource links join the recurring seed queue.
-- **Software → Open source** at `/apps` lets you find alternatives, filter by system and download client builds from GitHub Releases. Each app has a page with available architectures, file sizes and publisher-provided checksums.
-- **Collects every kind of link**: 35+ cloud drives (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox and more), magnet (BTIH v1, BTMH v2 and hybrid), ed2k, and direct downloads (archives, installers, ISOs, APKs, e-books, audio, video, `thunder://`).
-- **Harvests open source, too.** It continuously collects public GitHub repositories, slicing star and date windows to get past the 1,000-result search limit, and records stars every day.
-- **Shows its work.** A live console shows the pages being crawled right now, with pages per minute, new resources per hour, per-source health, and CPU, memory, disk, network and database usage.
+- The built-in sources include official releases, operating system mirrors, open course materials, public datasets and public repositories. Administrators can add authorized sites.
+- Search starts in the local index. Online search and DHT discovery are off by default. Administrators can enable them separately.
+- [Collection settings](docs/SOURCES.md) separate crawler URLs, search templates, feed subscriptions and DHT. Review sources again after upgrading. Custom crawls support same-host pages, sitemaps, robots rules and per-host limits.
 
 ### 🔍 A search engine that is always fresh
 
-- **Live search.** Each submission starts a fresh search. Only links observed in this round are shown. Paging and refresh are read-only. Positive keywords in `"Open Data" -preview` go to enabled providers. Title filters apply within the round. Exact links and hashes stay local. Only confirmed loss of connectivity enables fallback.
+- **Live search.** After opt-in, selecting online search starts a fresh request. Only links observed in this round are shown. Paging and refresh are read-only. Positive keywords in `"Open Data" -preview` go to enabled providers. Title filters apply within the round. Exact links and hashes stay local. Only confirmed loss of connectivity enables fallback.
 - **Private alerts.** Admins can save filters at `/admin/saved`. New public matches generate in-app alerts. Running the saved query again sends its keywords to enabled providers.
 - **Clean results.** Links are keyed by platform and share ID, magnets are normalised (hex and Base32), chapters with matching edition evidence can be expanded together, and copy suffixes, adverts and navigation junk are filtered out.
 - **Organised for browsing.** LinkRadar weighs titles, file extensions, file sizes and source labels to distinguish series, courses, music, software and datasets. Browse by genre, region and year. Uncertain matches stay unclassified. Enable adult categories in Settings to show them in Video and Sites.
@@ -162,7 +152,7 @@ Backups can also be made, downloaded and scheduled from **Admin → Backups**.
 ```mermaid
 flowchart LR
     subgraph Discover
-      A[Web crawler<br/>37570 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      A[Web crawler<br/>435 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
       DHT[Optional native DHT<br/>BEP 51 · BEP 9] --> S
       B[Live web search] --> S
       C[GitHub harvester] --> R[(Repos & stars)]

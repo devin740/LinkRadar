@@ -95,7 +95,7 @@ func languageCodes(title string, m Meta) []string {
 	project, export := classify.WikiExport(title)
 	catalogOnly := false
 	for _, e := range m.Languages {
-		if e.Aspect == "catalog" && e.Source == "opds_language" {
+		if e.Aspect == "catalog" && (e.Source == "opds_language" || e.Source == "dataset_catalogue") || e.Source == "publisher_filename" && e.Language == "mul" {
 			catalogOnly = true
 		}
 		if export && e.Source == "publisher_filename" {

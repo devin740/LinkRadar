@@ -42,6 +42,13 @@ func TestStoreFilteringAndReleases(t *testing.T) {
 	if _, err = db.Exec(t.Context(), `INSERT INTO shop_releases(repo_id,app) VALUES(1,$1)`, b); err != nil {
 		t.Fatal(err)
 	}
+	unknown, err := s.storeCatalog(t.Context())
+	if err != nil || len(unknown) != len(shop.Bundled) {
+		t.Fatal("stale release metadata cannot establish a license", err)
+	}
+	if _, err = db.Exec(t.Context(), `UPDATE repos SET license='MIT' WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
 	list, err := s.storeCatalog(t.Context())
 	if err != nil || len(list) != len(shop.Bundled)+1 || list[0].Repo != a.Repo || len(list[0].Packages) != 1 {
 		t.Fatal("invalid dynamic app", err)

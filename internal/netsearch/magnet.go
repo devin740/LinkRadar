@@ -52,16 +52,16 @@ func (m magnetSearch) Search(ctx context.Context, c *Client, kw string) ([]Hit, 
 	if err != nil {
 		return nil, err
 	}
-	if final == nil || final.Path == "/" && m.id != "nyaa" || strings.Contains(strings.ToLower(final.Path), "captcha") || doc.Find("form[action*='captcha'], .g-recaptcha").Length() > 0 {
+	if final == nil || final.Path == "/" && m.id != "hashrows" || strings.Contains(strings.ToLower(final.Path), "captcha") || doc.Find("form[action*='captcha'], .g-recaptcha").Length() > 0 {
 		return nil, &fetch.Error{Kind: fetch.KindRestricted, Err: errors.New("search redirected to home or challenge")}
 	}
 	var items []sources.ListItem
 	switch m.id {
-	case "nyaa":
-		items = sources.NyaaList(doc, final.String())
-	case "xcili":
-		items = sources.XCiliList(doc, final.String())
-	case "lemonto":
+	case "hashrows":
+		items = sources.HashrowsList(doc, final.String())
+	case "hashdetail":
+		items = sources.HashdetailList(doc, final.String())
+	case "hashcards":
 		items = lemonList(doc, final)
 	}
 	if len(items) == 0 {
@@ -100,8 +100,8 @@ func (m magnetSearch) Search(ctx context.Context, c *Client, kw string) ([]Hit, 
 				}
 				continue
 			}
-			if m.id == "xcili" {
-				d := sources.XCiliDetail(detail, it.URL)
+			if m.id == "hashdetail" {
+				d := sources.HashdetailDetail(detail, it.URL)
 				links, h.Meta, h.Category = d.Links, d.Meta, d.Category
 				if d.PublishedAt != nil {
 					h.Published = *d.PublishedAt
@@ -129,7 +129,7 @@ func (m magnetSearch) Search(ctx context.Context, c *Client, kw string) ([]Hit, 
 	return hits, firstErr
 }
 
-// Lemonto currently sometimes returns a challenge. Only parse ordinary public
+// Hashcards currently sometimes returns a challenge. Only parse ordinary public
 // result rows and same-origin detail links, never challenge or redirect URLs.
 func lemonList(doc *goquery.Document, base *url.URL) []sources.ListItem {
 	var out []sources.ListItem

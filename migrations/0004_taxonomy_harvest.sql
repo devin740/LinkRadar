@@ -46,8 +46,7 @@ UPDATE classification_rules SET category='variety'     WHERE category='video' AN
 UPDATE classification_rules SET category='anime'       WHERE category='video' AND kind='source_hint' AND pattern='动漫';
 UPDATE classification_rules SET category='documentary' WHERE category='video' AND kind='source_hint' AND pattern='纪录片';
 UPDATE classification_rules SET category='mobilegame'  WHERE category='game' AND kind='keyword' AND pattern='手游';
-UPDATE classification_rules SET category='consolegame' WHERE category='game' AND (kind='keyword' AND pattern IN ('switch','nsp','xci') OR kind='extension' AND pattern IN ('nsp','xci'));
-UPDATE classification_rules SET category='pcgame'      WHERE category='game' AND kind='keyword' AND pattern IN ('steam','fitgirl','gog');
+UPDATE classification_rules SET category='pcgame'      WHERE category='game' AND kind='keyword' AND pattern IN ('steam','gog');
 UPDATE classification_rules SET category='audiobook'   WHERE category='book' AND kind='keyword' AND pattern='有声书';
 UPDATE classification_rules SET category='audiobook'   WHERE category='book' AND kind='upstream_type' AND pattern='audiobook';
 UPDATE classification_rules SET category='novel'       WHERE category='book' AND kind='keyword' AND pattern='小说';
@@ -90,8 +89,8 @@ INSERT INTO classification_rules (category, kind, pattern, weight) VALUES
  ('novel','keyword','网文',0.7),('novel','keyword','全本',0.5),('novel','keyword','txt',0.4),('novel','keyword','完本',0.5),('novel','extension','txt',0.5),
  ('audiobook','keyword','有声小说',0.9),('audiobook','keyword','评书',0.7),('audiobook','keyword','广播剧',0.7),('audiobook','keyword','听书',0.6),
  ('lossless','keyword','hi-res',0.5),('lossless','keyword','dsd',0.5),('lossless','keyword','24bit',0.4),('lossless','extension','dsf',0.8),
- ('pcgame','keyword','pc游戏',0.8),('pcgame','keyword','单机游戏',0.8),('pcgame','keyword','豪华版',0.3),('pcgame','keyword','免安装',0.4),
- ('pcgame','keyword','学习版',0.3),('pcgame','keyword','中文版游戏',0.6),
+ ('pcgame','keyword','pc游戏',0.8),('pcgame','keyword','单机游戏',0.8),('pcgame','keyword','豪华版',0.3),
+ ('pcgame','keyword','中文版游戏',0.6),
  ('consolegame','keyword','ps4',0.6),('consolegame','keyword','ps5',0.6),('consolegame','keyword','xbox',0.5),('consolegame','keyword','ns游戏',0.8),
  ('consolegame','keyword','3ds',0.5),('consolegame','keyword','psv',0.5),
  ('mobilegame','keyword','手机游戏',0.8),('mobilegame','keyword','安卓游戏',0.8),('mobilegame','keyword','ios游戏',0.8),
@@ -114,9 +113,3 @@ CREATE TABLE harvest_topics (
     created_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX harvest_topics_due_idx ON harvest_topics (enabled, last_at NULLS FIRST);
-
--- ---------- faster defaults for built-in sources (only rows still at the old defaults) ----------
-UPDATE sources SET backfill_interval_seconds=120, request_interval_ms=2000, page_budget=5, item_budget=60
- WHERE id IN ('dygang','xb6v') AND backfill_interval_seconds=3600 AND request_interval_ms=3000;
-UPDATE sources SET backfill_interval_seconds=120, request_interval_ms=2000, page_budget=10, item_budget=60
- WHERE id='488run' AND backfill_interval_seconds=3600 AND request_interval_ms=3000;

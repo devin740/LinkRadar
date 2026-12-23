@@ -367,6 +367,28 @@ func (e *Engine) Classify(in Input) Result {
 		ev = append(ev, siteScores(title, desc, hints, scores)...)
 	} else {
 		ev = append(ev, workScores(in, scores)...)
+		format := distributionKind(in)
+		if format != "" {
+			// A specific artifact (e.g. an OS image) supersedes a generic
+			// software feed. Don't let extension guesses erase an explicit game or course.
+			const formatWeight = 12.0
+			scores[format] += formatWeight
+			ev = append(ev, Evidence{format, "file", "发行文件类型", formatWeight})
+		}
+		// Publisher manifest types disambiguate e.g. installation images from video.
+		if cat, ok := strings.CutPrefix(in.UpstreamType, "release:"); ok {
+			switch cat {
+			case "software", "book", "audiobook", "document", "sourcecode", "course", "game", "pcgame", "mobilegame", "video", "music", "dataset":
+				// Installer suffixes and OS names describe the platform of a game.
+				// They must not collectively outvote the game's release catalogue.
+				const releaseWeight = 5.0
+				if format != "" {
+					cat = format
+				}
+				scores[cat] += releaseWeight
+				ev = append(ev, Evidence{cat, "upstream_type", in.UpstreamType, releaseWeight})
+			}
+		}
 		structural := in
 		structural.Title = title
 		ev = append(ev, featureScores(structural, scores)...)
@@ -435,11 +457,6 @@ func (e *Engine) Classify(in Input) Result {
 			sort.Slice(children, func(i, j int) bool {
 				return children[i].v > children[j].v || (children[i].v == children[j].v && children[i].k < children[j].k)
 			})
-			// Linux has no platform subcategory. A mention of Windows
-			// or macOS in the landing page cannot change a distro ISO.
-			if !e.site && best.k == "software" && distributionImage.MatchString(title) {
-				children = nil
-			}
 			if len(children) > 0 {
 				c2 := 0.0
 				if len(children) > 1 {
@@ -531,7 +548,7 @@ var (
 	tagRule = []struct{ needle, tag string }{
 		{"hdr", "HDR"}, {"杜比视界", "杜比视界"}, {"dolby vision", "杜比视界"}, {"国语", "国语"}, {"中字", "中字"},
 		{"中文字幕", "中字"}, {"完结", "完结"}, {"合集", "合集"}, {"短剧", "短剧"}, {"无损", "无损"},
-		{"绿色版", "绿色版"}, {"便携", "便携版"}, {"中文版", "中文版"}, {"蓝光", "蓝光"}, {"remux", "REMUX"},
+		{"便携", "便携版"}, {"中文版", "中文版"}, {"蓝光", "蓝光"}, {"remux", "REMUX"},
 	}
 )
 

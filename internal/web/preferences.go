@@ -3,11 +3,13 @@ package web
 import (
 	"net/http"
 	"strings"
+	"time"
 
 	"golang.org/x/text/language"
 	"golang.org/x/text/language/display"
 
 	"github.com/devin740/LinkRadar/internal/i18n"
+	"github.com/devin740/LinkRadar/internal/sources"
 )
 
 type resourceLang struct{ Code, Name string }
@@ -111,6 +113,7 @@ func (s *Server) preferences(w http.ResponseWriter, r *http.Request) {
 		}
 		http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, MaxAge: age, SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil || s.secureCookies()})
 	}
+	only := r.PostFormValue("discovery_only") == "1"
 	if r.PostFormValue("skip") != "1" {
 		ui, lang := r.PostFormValue("ui"), r.PostFormValue("display")
 		if !validLanguage(lang) || (ui != "auto" && !i18n.Valid(ui)) {
@@ -125,22 +128,59 @@ func (s *Server) preferences(w http.ResponseWriter, r *http.Request) {
 			}
 			lang = collectionLanguage(choice)
 		}
-		_, admin := r.Context().Value(adminKey{}).(*adminCtx)
-		if admin {
-			st := s.st(r.Context())
-			st.UILanguage, st.ResourceLanguage, st.CollectionLanguage, st.Guided = ui, lang, lang, true
-			if ui == "auto" {
-				st.UILanguage = ""
+		a, admin := r.Context().Value(adminKey{}).(*adminCtx)
+		change := r.PostFormValue("guide_dht")
+		if change == "" && admin && r.PostFormValue("enable_dht") == "1" {
+			change = "on"
+		}
+		if change != "" {
+			if (change != "on" && change != "off") || s.Cfg.DemoMode || !sources.NativeDHTEnabled() || isNative(r.Context()) {
+				http.Error(w, "DHT unavailable", http.StatusForbidden)
+				return
 			}
-			if _, err := s.Settings.Save(r.Context(), st); err != nil {
-				s.fail(w, r, err)
+			if !admin {
+				if !s.allow(r.Context(), "login:"+s.clientIP(r), 10, 15*time.Minute) {
+					http.Error(w, "rate limited", http.StatusTooManyRequests)
+					return
+				}
+				a = s.verifyAdmin(r)
+			}
+			if a == nil || a.MustChange {
+				http.Error(w, "administrator required", http.StatusUnauthorized)
 				return
 			}
 		}
-		set("lr-display", lang, admin)
-		set("lr-lang", ui, false)
+		if admin {
+			if !only {
+				st := s.st(r.Context())
+				st.UILanguage, st.ResourceLanguage, st.CollectionLanguage, st.Guided = ui, lang, lang, true
+				if ui == "auto" {
+					st.UILanguage = ""
+				}
+				if _, err := s.Settings.Save(r.Context(), st); err != nil {
+					s.fail(w, r, err)
+					return
+				}
+			}
+		}
+		if change != "" {
+			tag, err := s.Pool.Exec(r.Context(), `UPDATE sources SET enabled=$1,updated_at=now(),next_run_at=now() WHERE id='native-dht' AND kind='native_dht'`, change == "on")
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			if tag.RowsAffected() != 1 {
+				http.Error(w, "DHT unavailable", http.StatusConflict)
+				return
+			}
+			s.event(r.Context(), "collect_settings", "", "管理员在向导中更改 DHT 网络发现", map[string]string{"by": a.Username, "enabled": change})
+		}
+		if !only {
+			set("lr-display", lang, admin)
+			set("lr-lang", ui, false)
+		}
 	}
-	set("lr-guided", "1", false)
+	set("lr-guided", "2", false)
 	if r.Header.Get("Accept") == "application/json" {
 		w.WriteHeader(204)
 		return

@@ -282,9 +282,9 @@ func selectEngines(pool []netsearch.Engine, scores map[string]float64, run int64
 		case 'g':
 			return netsearch.International(e.ID())
 		case 'm':
-			return slices.Contains([]string{"xcili", "lemonto", "nyaa", "webtorrent", "ubuntu"}, e.ID())
+			return slices.Contains([]string{"hashdetail", "hashcards", "hashrows", "webtorrent", "ubuntu"}, e.ID())
 		case 'c':
-			return slices.Contains([]string{"melost", "yunso", "1lou", "xykmovie", "meitizy", "dyyjpro", "hjzhencai", "kkv", "5266ys"}, e.ID())
+			return slices.Contains([]string{"diskjson", "sharejson", "threadjson", "pathcards", "mediajson", "postcards", "modulecards", "blogcards", "formlist"}, e.ID())
 		}
 		return true
 	}

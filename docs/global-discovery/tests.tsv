@@ -19,7 +19,7 @@ jp	2	meta-fossbt	ok	3	3	reference	—
 jp	2	meta-kiwix	ok	100	100	reference	—
 jp	2	meta-openalex	ok	100	100	reference	—
 jp	2	meta-pypi	ok	100	100	reference	—
-jp	2	meta-softportal	ok	30	30	reference	—
+jp	2	meta-updatesfeed	ok	30	30	reference	—
 jp	2	meta-tvmaze	ok	240	240	reference	—
 jp	3	meta-academic	ok	50	50	magnet	—
 jp	3	meta-mods	ok	50	50	reference	—
@@ -31,5 +31,5 @@ cn	1	meta-fossbt	ok	3	3	reference	—
 cn	1	meta-gitlab	ok	50	50	reference	—
 cn	1	meta-openlib	error	0	0	reference	network_error
 cn	1	meta-pypi	ok	100	100	reference	—
-cn	1	meta-softportal	ok	30	30	reference	—
+cn	1	meta-updatesfeed	ok	30	30	reference	—
 cn	1	meta-zen	error	0	0	reference	timeout

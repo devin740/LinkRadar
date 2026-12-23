@@ -3,12 +3,14 @@ package web
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
 
 	"github.com/devin740/LinkRadar/internal/crawler"
 	"github.com/devin740/LinkRadar/internal/netsearch"
+	"github.com/devin740/LinkRadar/internal/seed"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -41,9 +43,9 @@ func (s *Server) loadCollectSources(r *http.Request) (map[string]*collectSource,
 		if rows.Scan(&c.ID, &c.Name, &c.Kind, &c.Status, &c.BaseURL, &c.Enabled, &c.Backfill, &iv, &c.RequestMS, &c.PageBudget, &c.Concurrency, &raw, &c.LastError) != nil {
 			continue
 		}
-		c.IntervalMin = iv / 60
+		c.IntervalMin = max(1, iv/60)
 		_ = json.Unmarshal(raw, &c.Config)
-		if isNative(r.Context()) && c.ID == "webcrawl" {
+		if isNative(r.Context()) && (c.ID == "webcrawl" || c.ID == "directory") {
 			var limits crawler.DesktopLimits
 			_ = json.Unmarshal(raw, &limits)
 			limits = limits.Effective(c.PageBudget, c.Concurrency)
@@ -52,9 +54,12 @@ func (s *Server) loadCollectSources(r *http.Request) (map[string]*collectSource,
 		byID[c.ID] = c
 		switch c.Kind {
 		case "search":
+			if c.Config["removed"] == true {
+				continue
+			}
 			c.Name = strings.TrimPrefix(strings.TrimPrefix(c.Name, "网盘搜索 · "), "磁力搜索 · ")
 			engines = append(engines, c)
-		case "site", "sitemap", "rss", "bitmagnet", "native_dht":
+		case "site", "sitemap", "rss", "bitmagnet", "native_dht", "metadata":
 			sites = append(sites, c)
 		}
 	}
@@ -79,6 +84,25 @@ func (s *Server) adminCollect(w http.ResponseWriter, r *http.Request) {
 		b, _ := json.Marshal(c.Config)
 		_ = json.Unmarshal(b, &cc)
 	}
+	var dc crawler.Config
+	if c := byID["directory"]; c != nil {
+		b, _ := json.Marshal(c.Config)
+		_ = json.Unmarshal(b, &dc)
+	}
+	dc.Defaults()
+	reasons := map[string]int{}
+	if rows, e := s.Pool.Query(r.Context(), `SELECT reason,count(*) FROM directory_frontier WHERE checked_at>now()-interval '24 hours' AND reason<>'' GROUP BY 1`); e == nil {
+		for rows.Next() {
+			var key string
+			var n int
+			if rows.Scan(&key, &n) == nil {
+				reasons[key] = n
+			}
+		}
+		rows.Close()
+	}
+	var pending int
+	_ = s.Pool.QueryRow(r.Context(), "SELECT count(*) FROM repo_discoveries").Scan(&pending)
 	eff := cc
 	eff.Defaults()
 	topics := ""
@@ -95,21 +119,56 @@ func (s *Server) adminCollect(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, "admin_collect", "采集设置", map[string]any{
 		"Paging": paging, "MissingRenderer": isNative(r.Context()) && s.Cfg.BrowserURL == "", "Crawler": byID["webcrawl"], "CC": eff, "Seeds": strings.Join(cc.CustomSeeds(), "\n"), "Exclude": strings.Join(cc.ExcludeHosts, "\n"),
-		"SearxReady": netsearch.SearxReady(), "TorznabReady": netsearch.TorznabURL() != "", "Builtin": len(crawler.DefaultSeeds), "GitHub": byID["github"], "Harvest": byID["netsearch"], "Topics": topics, "Engines": engines, "Sites": sites,
+		"SearxReady": netsearch.SearxReady(), "TorznabReady": netsearch.TorznabURL() != "", "OnlineEnabled": s.st(r.Context()).OnlineSearchEnabled, "DC": dc, "Directory": byID["directory"], "PendingRepos": pending, "DirectoryReasons": reasons, "DirectoryExclude": strings.Join(dc.ExcludeHosts, "\n"), "DownloadPaths": strings.Join(cc.DownloadPaths, "\n"), "WebsiteSeeds": strings.Join(dc.DirectorySeeds, "\n"), "DirectoryCount": len(crawler.DirectorySeeds), "Builtin": len(crawler.DefaultSeeds), "GitHub": byID["github"], "Harvest": byID["netsearch"], "Topics": topics, "Engines": engines, "Sites": sites,
 	})
 }
 
 func (s *Server) adminCollectUpdate(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	_ = r.ParseForm()
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "无效表单或内容过长", 400)
+		return
+	}
 	num := func(k string, def, lo, hi int) int { return max(lo, min(hi, atoiDefault(r.FormValue(k), def))) }
 	on := func(k string) bool { return r.FormValue(k) == "on" }
 	var err error
 	msg := "已保存，下一轮运行生效"
 	switch r.FormValue("section") {
+	case "import-collectors":
+		var n int
+		n, err = seed.ImportCollectors(ctx, s.Pool, r.FormValue("collectors"), on("confirm_enable"))
+		msg = fmt.Sprintf("已添加 %d 个采集来源，已存在的来源保持原设置", n)
+	case "directory":
+		var bad []string
+		var directorySeeds []string
+		for _, l := range strings.Fields(r.FormValue("directory_seeds")) {
+			if !strings.Contains(l, "://") {
+				l = "https://" + l
+			}
+			u, e := url.Parse(crawler.Normalize(nil, l))
+			if e != nil || u.Host == "" || !crawler.Crawlable(u) || u.Port() != "" {
+				bad = append(bad, l)
+				continue
+			}
+			directorySeeds = append(directorySeeds, crawler.HomeURL(u))
+		}
+
+		if len(bad) > 0 {
+			http.Error(w, "网站种子含无效地址，请检查后重新保存", 400)
+			return
+		}
+		cfg := map[string]any{"directory_seeds": directorySeeds, "no_builtin_seeds": !on("builtin"), "no_cross": !on("cross"), "no_projects": !on("projects"), "site_pages": num("site_pages", 2, 1, 4), "max_depth": num("max_depth", 4, 1, 12), "min_quality": num("min_quality", 30, 1, 100), "new_hosts_per_page": num("breadth", 40, 1, 100), "queue_cap": num("queue_cap", 400000, 1000, 1000000), "recrawl_hours": num("recrawl_hours", 336, 6, 8760), "exclude_hosts": splitLines(strings.ToLower(r.FormValue("exclude")))}
+		workers, pages := num("concurrency", 16, 1, 24), num("pages_per_run", 400, 1, 1000)
+		if isNative(ctx) {
+			cfg["desktop_workers"] = workers
+			cfg["desktop_pages"] = pages
+		}
+		b, _ := json.Marshal(cfg)
+		_, err = s.Pool.Exec(ctx, `UPDATE sources SET enabled=$1,max_concurrency=$2,page_budget=$3,request_interval_ms=$4,interval_seconds=$5, config=config||$6::jsonb,next_run_at=now(),updated_at=now() WHERE id='directory' AND kind='directory'`, on("enabled"), workers, pages, num("host_interval_ms", 2000, 1000, 60000), num("run_interval", 60, 60, 3600), string(b))
 	case "crawler":
 		var seeds, bad []string
-		for _, l := range splitLines(r.FormValue("seeds")) {
+		seen := map[string]bool{}
+		for _, l := range strings.Fields(strings.ReplaceAll(r.FormValue("seeds"), ",http", "\nhttp")) {
 			if !strings.Contains(l, "://") {
 				l = "https://" + l
 			}
@@ -118,9 +177,22 @@ func (s *Server) adminCollectUpdate(w http.ResponseWriter, r *http.Request) {
 				bad = append(bad, l)
 				continue
 			}
-			seeds = append(seeds, u.String())
+			if !seen[u.String()] {
+				seeds = append(seeds, u.String())
+				seen[u.String()] = true
+			}
+		}
+		var paths []string
+		for _, raw := range strings.Fields(r.FormValue("download_paths")) {
+			u, e := url.Parse(raw)
+			if e != nil || u.User != nil || u.Host == "" || !crawler.Crawlable(u) || u.Port() != "" || (u.Scheme != "http" && u.Scheme != "https") || u.RawQuery != "" || u.Fragment != "" || !strings.HasSuffix(u.Path, "/") || strings.Contains(u.Path, "..") {
+				http.Error(w, "下载路径需填写以 / 结尾的完整网址", 400)
+				return
+			}
+			paths = append(paths, u.String())
 		}
 		cfg := map[string]any{
+			"download_paths": paths, "no_extract": on("no_extract"), "review_first": on("review_first"), "allow_sharing": on("allow_sharing"),
 			"seeds": seeds, "exclude_hosts": splitLines(strings.ToLower(r.FormValue("exclude"))),
 			"site_pages": num("site_pages", 8, 1, 500), "candidate_pages": num("candidate_pages", 150, 1, 5000),
 			"resource_site_pages": num("resource_site_pages", 20000, 10, 1000000), "max_depth": num("max_depth", 1, 0, 10),
@@ -136,11 +208,11 @@ func (s *Server) adminCollectUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 		b, _ := json.Marshal(cfg)
 		_, err = s.Pool.Exec(ctx, `UPDATE sources SET enabled=$1, max_concurrency=$2, page_budget=$3, request_interval_ms=$4, interval_seconds=$5,
-			config = (config - 'international') || $6::jsonb, updated_at=now() WHERE id='webcrawl'`,
+			config = (config - 'international') || $6::jsonb, next_run_at=now(),updated_at=now() WHERE id='webcrawl'`,
 			on("enabled"), concurrency, pages, num("host_interval_ms", 3000, 500, 60000),
 			num("run_interval", 60, 60, 3600), string(b))
 		if len(bad) > 0 {
-			msg += "；忽略无效种子：" + strings.Join(bad, " ")
+			msg += fmt.Sprintf("，已跳过 %d 条无效或受限网址", len(bad))
 		}
 	case "harvest":
 		lang := r.FormValue("topic_language")
@@ -153,7 +225,7 @@ func (s *Server) adminCollectUpdate(w http.ResponseWriter, r *http.Request) {
 		_, err = s.Pool.Exec(ctx, `UPDATE sources SET enabled=$1, interval_seconds=$2, config = config || $3::jsonb, updated_at=now() WHERE id='netsearch'`,
 			on("enabled"), num("interval_min", 15, 1, 1440)*60, string(b))
 	case "github":
-		cfg := map[string]any{"admin_set": true}
+		cfg := map[string]any{"admin_set": true, "no_web_repos": on("no_web_repos"), "no_release": on("no_release"), "request_budget": num("request_budget", 80, 8, 80)}
 		if tok := strings.TrimSpace(r.FormValue("token")); tok != "" {
 			cfg["token"] = tok
 		}
@@ -161,14 +233,45 @@ func (s *Server) adminCollectUpdate(w http.ResponseWriter, r *http.Request) {
 			cfg["token"] = ""
 		}
 		b, _ := json.Marshal(cfg)
-		_, err = s.Pool.Exec(ctx, `UPDATE sources SET enabled=$1, config = config || $2::jsonb, updated_at=now() WHERE id='github'`, on("enabled"), string(b))
+		_, err = s.Pool.Exec(ctx, `UPDATE sources SET enabled=$1, config = config || $2::jsonb, interval_seconds=$3,next_run_at=now(),updated_at=now() WHERE id='github'`, on("enabled"), string(b), num("github_interval", 2, 2, 1440)*60)
 	case "engines":
+		entries, parseErr := netsearch.ParseSources(r.FormValue("custom_search"))
+		if parseErr != nil {
+			err = parseErr
+			break
+		}
+		online := on("external_search")
 		_, engines, _ := s.loadCollectSources(r)
 		err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 			for _, e := range engines {
+				if !r.PostForm.Has("seen_" + e.ID) {
+					continue
+				}
+				if on("remove_" + e.ID) {
+					// Keep foreign keys pointing to this source intact, erase its endpoint.
+					if _, err := tx.Exec(ctx, `UPDATE sources SET enabled=false,base_url='',name='已移除',config='{"removed":true}'::jsonb,updated_at=now() WHERE id=$1 AND kind='search'`, e.ID); err != nil {
+						return err
+					}
+					continue
+				}
 				if _, err := tx.Exec(ctx, `UPDATE sources SET enabled=$2, updated_at=now() WHERE id=$1`, e.ID, on("engine_"+e.ID)); err != nil {
 					return err
 				}
+			}
+			for _, cfg := range entries {
+				engine := cfg.Engine()
+				raw, _ := json.Marshal(cfg)
+				if _, err := tx.Exec(ctx, `INSERT INTO sources(id,kind,name,base_url,config,enabled,capabilities)
+                    VALUES($1,'search',$2,$3,$4,true,ARRAY['search'])
+                    ON CONFLICT(id) DO UPDATE SET config=excluded.config,base_url=excluded.base_url,name=excluded.name,
+                      enabled=true,updated_at=now(),cooldown_until=NULL WHERE sources.kind='search'`,
+					netsearch.SourceID(engine.ID()), engine.Name(), cfg.URL, raw); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO settings(key,value) VALUES('app',jsonb_build_object('online_search_enabled',$1::boolean))
+                ON CONFLICT(key) DO UPDATE SET value=settings.value||excluded.value`, online); err != nil {
+				return err
 			}
 			if _, err := tx.Exec(ctx, `UPDATE sources SET config=config || jsonb_build_object('external_search',$1::boolean), updated_at=now() WHERE id='netsearch'`, on("external_search")); err != nil {
 				return err
@@ -180,6 +283,9 @@ func (s *Server) adminCollectUpdate(w http.ResponseWriter, r *http.Request) {
 			}
 			return nil
 		})
+		if err == nil && s.Settings != nil {
+			s.Settings.Invalidate()
+		}
 	case "sites":
 		_, _, sites := s.loadCollectSources(r)
 		// The interval input is submitted even when the checkboxes are off.
@@ -189,7 +295,7 @@ func (s *Server) adminCollectUpdate(w http.ResponseWriter, r *http.Request) {
 				if !r.PostForm.Has("interval_" + c.ID) {
 					continue
 				}
-				if _, e := tx.Exec(ctx, `UPDATE sources SET enabled=$2,interval_seconds=$3,backfill_enabled=$4,updated_at=now() WHERE id=$1`,
+				if _, e := tx.Exec(ctx, `UPDATE sources SET enabled=$2,interval_seconds=CASE WHEN interval_seconds<60 AND $3::int=60 THEN interval_seconds ELSE $3::int END,backfill_enabled=$4,updated_at=now() WHERE id=$1`,
 					c.ID, on("enabled_"+c.ID), num("interval_"+c.ID, c.IntervalMin, 1, 7*1440)*60, on("backfill_"+c.ID)); e != nil {
 					return e
 				}

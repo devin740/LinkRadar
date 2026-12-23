@@ -69,6 +69,17 @@ func TestWholeWebCrawler(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Log(out.Notes)
+	if count(t, pool, `SELECT count(*) FROM resources`) != 0 || count(t, pool, `SELECT count(*) FROM sites`) != 1 {
+		t.Fatal("portal granted download rights across origins")
+	}
+	// Grant the second origin explicitly, then verify all original harvesting and robots assertions.
+	c.Cfg.Seeds = append(c.Cfg.Seeds, res.URL+"/")
+	if _, err := pool.Exec(ctx, `UPDATE crawl_frontier SET fetched_at=now()-interval '2 days' WHERE url=$1`, portal.URL+"/"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.Discover(ctx, env, "incremental", nil); err != nil {
+		t.Fatal(err)
+	}
 	host := strings.TrimPrefix(res.URL, "http://")
 	var title, cat, status string
 	var inbound, resPages int

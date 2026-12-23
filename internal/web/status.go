@@ -47,6 +47,7 @@ func (s *Server) handleStatusPage(w http.ResponseWriter, r *http.Request) {
 	oc.LastRun = s.latestRun(o.LastRun)
 	oc.Sources = publicSources(o.Sources)
 	oc.SiteSources = nil
+	searchHosts := s.searchHosts(ctx)
 	for _, site := range o.SiteSources {
 		if !searchHosts[site.Key] {
 			oc.SiteSources = append(oc.SiteSources, site)
@@ -59,7 +60,9 @@ func (s *Server) handleStatusPage(w http.ResponseWriter, r *http.Request) {
 	if breakdown != nil {
 		// The overview is refreshed more often. Use one timestamp for all
 		// resource totals, the delta and the calendar sparkline on this page.
-		applyDistribution(&oc, breakdown)
+		if oc.Engines.Code.Total+oc.Engines.Resources.Total == 0 {
+			applyDistribution(&oc, breakdown)
+		}
 		seedCount = breakdown.All.Seeds
 	} else {
 		for _, n := range s.seedCounts() {
@@ -112,9 +115,10 @@ func (s *Server) handleStatusAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	last := s.latestRun(o.LastRun)
+	daily := o.New24h
 	body := map[string]any{
 		"generated_at": o.GeneratedAt, "level": o.Level, "level_text": i18n.T(lang, o.LevelText), "paused": o.Paused || o.DiskPaused, "disk_paused": o.DiskPaused,
-		"resources": o.Resources, "links": o.Links, "new_24h": o.New24h, "updated_24h": o.Updated24h,
+		"engines": o.Engines, "repositories": o.Repositories, "published_resources": o.Engines.Resources.Total, "resources": o.Resources, "links": o.Links, "updated_24h": o.Updated24h,
 		"last_run": last, "last_run_ago": func() string {
 			if last == nil {
 				return "—"
@@ -128,12 +132,16 @@ func (s *Server) handleStatusAPI(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("breakdown") == "1" {
 		if d := s.distribution(lang, false); d != nil {
 			body["breakdown"] = d
-			body["resources"], body["new_24h"] = d.All.Total, d.All.Day
+			if o.Engines.Code.Total+o.Engines.Resources.Total == 0 {
+				body["resources"], daily = d.All.Total, d.All.Day
+			}
 			// Refresh all four cards and their chart with the same generation as
 			// the language totals. The normal API remains JSON data only.
 			if r.Header.Get("X-LR-Partial") == "1" {
 				summary := *o
-				applyDistribution(&summary, d)
+				if o.Engines.Code.Total+o.Engines.Resources.Total == 0 {
+					applyDistribution(&summary, d)
+				}
 				var buf bytes.Buffer
 				if err := s.pages[lang]["status"].ExecuteTemplate(&buf, "status-summary", &summary); err == nil {
 					body["summary_html"] = buf.String()
@@ -141,6 +149,7 @@ func (s *Server) handleStatusAPI(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	body["new_24h"], body["new_24h_display"] = daily, compactIn(lang, daily)
 	writeJSON(w, 200, body)
 }
 

@@ -32,7 +32,7 @@ export type Plan = {
   provider: string;
 };
 const defaults: Plan = {
-  scope: "online",
+  scope: "library",
   language: "",
   category: "",
   provider: "",

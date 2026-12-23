@@ -654,7 +654,7 @@ func (a *rssAdapter) Discover(ctx context.Context, env *Env, mode string, raw js
 		if guid == "" {
 			continue
 		}
-		if a.id == "mikan-rss" && it["link"] != "" {
+		if a.id == "episode-rss" && it["link"] != "" {
 			guid = it["link"]
 		}
 		newGUIDs = append(newGUIDs, guid)
@@ -682,11 +682,11 @@ func (a *rssAdapter) Discover(ctx context.Context, env *Env, mode string, raw js
 				}
 			}
 		}
-		// Mikan's episode path and enclosure agree on the BTIH. Never
+		// Episode's episode path and enclosure agree on the BTIH. Never
 		// infer a magnet from an arbitrary 40-character URL on other hosts.
-		if a.id == "mikan-rss" {
-			if h, ok := linkid.NormalizeBTIH(strings.TrimPrefix(it["link"], "https://mikanani.me/Home/Episode/")); ok &&
-				strings.HasPrefix(it["enclosure"], "https://mikanani.me/Download/") && strings.HasSuffix(it["enclosure"], "/"+h+".torrent") {
+		if a.id == "episode-rss" {
+			if h, ok := linkid.NormalizeBTIH(strings.TrimPrefix(it["link"], base.Scheme+"://"+base.Host+"/Home/Episode/")); ok &&
+				strings.HasPrefix(it["enclosure"], base.Scheme+"://"+base.Host+"/Download/") && strings.HasSuffix(it["enclosure"], "/"+h+".torrent") {
 				it["infohash"] = h
 			}
 		}

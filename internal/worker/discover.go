@@ -81,6 +81,10 @@ func (rt *Runtime) BuildAdapter(src sources.Source, runID int64) (sources.Adapte
 		if err != nil {
 			return nil, err
 		}
+		if _, err := rt.Fetch.ValidateURL(src.BaseURL, nil); err != nil {
+			return nil, err
+		}
+		feed.Endpoint = src.BaseURL
 		return &catalogAdapter{feed: feed}, nil
 	case "native_dht":
 		if rt.Native != nil {
@@ -109,6 +113,12 @@ func (rt *Runtime) BuildAdapter(src sources.Source, runID int64) (sources.Adapte
 		return nil, errors.New("其他实例推送的数据由中心服务器接收，不单独调度")
 	case "search":
 		return nil, errors.New("搜索引擎按需调用（用户搜索与关键词采集），不单独调度")
+	case "directory":
+		var cfg crawler.Config
+		if err := json.Unmarshal(src.Config, &cfg); err != nil {
+			return nil, err
+		}
+		return &crawler.Directory{Crawler: &crawler.Crawler{Pool: rt.Pool, Fetch: rt.Fetch, Classify: rt.SiteRules, Cfg: cfg, CPUPercent: func(ctx context.Context) int { return rt.Settings.Get(ctx).CrawlerCPU }}}, nil
 	case "webcrawl":
 		var cfg crawler.Config
 		_ = json.Unmarshal(src.Config, &cfg)
@@ -159,7 +169,7 @@ func (rt *Runtime) handleDiscover(ctx context.Context, j *jobs.Job) (Outcome, er
 	if src.Kind == "native_dht" && !sources.NativeDHTEnabled() {
 		return Outcome{State: "succeeded", Result: map[string]string{"skipped": "native DHT disabled"}}, nil
 	}
-	if !src.Enabled && j.Priority < 50 { // manual "run now" uses priority 50 and may run paused sources
+	if !src.Enabled { // Queued and manual jobs must respect revoked consent.
 		return Outcome{State: "succeeded", Result: map[string]string{"skipped": "source disabled"}}, nil
 	}
 	if j.Priority < 50 && rt.Settings.Get(ctx).CollectionPaused {
@@ -214,7 +224,7 @@ func (rt *Runtime) handleDiscover(ctx context.Context, j *jobs.Job) (Outcome, er
 	}
 	// Leave headroom for the local DB and interactive searches. Never
 	// increase an operator's explicitly lower crawl budget.
-	if rt.Desktop && src.Kind == "webcrawl" {
+	if rt.Desktop && (src.Kind == "webcrawl" || src.Kind == "directory") {
 		var limits crawler.DesktopLimits
 		if err := json.Unmarshal(src.Config, &limits); err != nil {
 			return Outcome{}, &HandlerError{Err: err}
@@ -312,16 +322,36 @@ func (rt *Runtime) handleDiscover(ctx context.Context, j *jobs.Job) (Outcome, er
 		if err := fenceJob(ctx, tx, j); err != nil {
 			return err
 		}
-		for _, c := range res.Candidates {
-			if src.ID == "native-dht" && src.Kind == "native_dht" {
-				c.Meta.Profile = c.VerifiedProfile
-				c.Meta.ExtraNames = c.VerifiedNames
-			}
-			b, _ := json.Marshal(c)
-			if _, err := tx.Exec(ctx, `INSERT INTO staged_items (source_id, item_key, run_id, payload) VALUES ($1,$2,$3,$4)`, src.ID, c.ItemKey, runID, b); err != nil {
+		if spider, ok := adapter.(*crawler.Crawler); ok && derr == nil && spider.NextDiscovery.After(time.Now()) {
+			// A saved configuration change must still wake the crawler immediately.
+			if _, err := tx.Exec(ctx, `UPDATE sources SET next_run_at=greatest(next_run_at,$2)
+             WHERE id=$1 AND config=$3::jsonb AND next_run_at>now()`, src.ID, spider.NextDiscovery, src.Config); err != nil {
 				return err
 			}
-			staged++
+		}
+		if src.Kind == "webcrawl" && len(res.Candidates) > 0 {
+			n, err := tx.CopyFrom(ctx, pgx.Identifier{"staged_items"}, []string{"source_id", "item_key", "run_id", "payload"},
+				pgx.CopyFromSlice(len(res.Candidates), func(i int) ([]any, error) {
+					c := res.Candidates[i]
+					data, err := json.Marshal(c)
+					return []any{src.ID, c.ItemKey, runID, data}, err
+				}))
+			if err != nil {
+				return err
+			}
+			staged = int(n)
+		} else {
+			for _, c := range res.Candidates {
+				if src.ID == "native-dht" && src.Kind == "native_dht" {
+					c.Meta.Profile = c.VerifiedProfile
+					c.Meta.ExtraNames = c.VerifiedNames
+				}
+				b, _ := json.Marshal(c)
+				if _, err := tx.Exec(ctx, `INSERT INTO staged_items (source_id, item_key, run_id, payload) VALUES ($1,$2,$3,$4)`, src.ID, c.ItemKey, runID, b); err != nil {
+					return err
+				}
+				staged++
+			}
 		}
 		for _, it := range res.Items {
 			if _, err := tx.Exec(ctx, `INSERT INTO source_items (source_id, item_key, page_url, title, last_fetched_at, fetch_state, fetch_error)
@@ -432,8 +462,13 @@ func (rt *Runtime) finishRun(ctx context.Context, runID int64, src sources.Sourc
 			status = "partial"
 		}
 	}
-	sb, _ := json.Marshal(map[string]any{"list_pages": stats.ListPages, "list_items": stats.ListItems, "new_items": stats.NewItems, "detail_pages": stats.DetailPages,
-		"dht": stats.DHT, "web_yield": stats.WebYield, "detail_errors": stats.DetailErrors, "candidates": stats.Candidates, "links": stats.Links, "skipped_known": stats.Skipped, "requests": stats.Requests, "notes": notes})
+	fields := map[string]any{"list_pages": stats.ListPages, "list_items": stats.ListItems, "new_items": stats.NewItems, "detail_pages": stats.DetailPages,
+		"dht": stats.DHT, "web_yield": stats.WebYield, "detail_errors": stats.DetailErrors, "candidates": stats.Candidates, "links": stats.Links, "skipped_known": stats.Skipped, "requests": stats.Requests, "notes": notes}
+	if src.Kind == "github" || src.Kind == "directory" {
+		fields["created"] = stats.NewItems
+		fields["updated"] = max(0, stats.Candidates-stats.NewItems)
+	}
+	sb, _ := json.Marshal(fields)
 	_, _ = rt.Pool.Exec(ctx, `UPDATE crawl_runs SET status=$2, zero_reason=$3, stats = stats || $4::jsonb, error=$5, finished_at=now() WHERE id=$1`,
 		runID, status, zero, sb, errText)
 
@@ -442,6 +477,9 @@ func (rt *Runtime) finishRun(ctx context.Context, runID int64, src sources.Sourc
 	if src.ID != "netsearch" {
 		report := netsearch.EngineReport{Requests: stats.Requests, Pages: stats.ListPages + stats.DetailPages, Raw: stats.ListItems, Candidates: stats.Candidates}
 		_ = rt.Pool.QueryRow(ctx, `SELECT coalesce((stats->>'new_links')::int,0),greatest(0,extract(epoch from finished_at-started_at)*1000)::bigint FROM crawl_runs WHERE id=$1`, runID).Scan(&report.New, &report.Took)
+		if src.Kind == "github" || src.Kind == "directory" {
+			report.New = stats.NewItems
+		}
 		if status == "timeout" {
 			report.Error = "timeout"
 		} else if restricted {

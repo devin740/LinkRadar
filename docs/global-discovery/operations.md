@@ -1,5 +1,7 @@
 # 安装、试运行和回滚
 
+> 本文记录旧版测试与配置。当前默认来源见[采集设置](../SOURCES.md)。联网搜索与 DHT 默认关闭。
+
 以下命令在含本次改动的工作区根目录执行。新程序已在两台测试机启动。使用 `docker compose exec -T worker /usr/local/bin/linkradar` 可以运行同版 CLI。命令不输出已有秘密，备份与 .env 应放在受限目录。
 
 ## 新实例

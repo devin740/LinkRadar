@@ -173,7 +173,7 @@ func TestSectionTags(t *testing.T) {
 		}
 		return false
 	}
-	if tags := TagsFor(Input{Title: "Adobe Photoshop 2025 绿色便携版 动作插件"}, "software"); !has(tags, "图像") || !has(tags, "绿色版") || has(tags, "动作") {
+	if tags := TagsFor(Input{Title: "Adobe Photoshop 2025 便携版 动作插件"}, "software"); !has(tags, "图像") || !has(tags, "便携版") || has(tags, "动作") {
 		t.Errorf("software tags: %v", tags)
 	}
 	if tags := TagsFor(Input{Title: "艾尔登法环 官方中文版 全DLC 联机"}, "game"); !has(tags, "中文") || !has(tags, "DLC") || !has(tags, "联机") {
@@ -214,7 +214,7 @@ func TestFeaturesV3(t *testing.T) {
 		"【国番】虹猫蓝兔七侠传":                              "anime",
 		"机动战士高达SEED FREEDOM (2024)":                "anime",
 		"《公路救赎》中文版":                                "pcgame",
-		"刀剑封魔录＋外传【合集】 简体中文完美版.torrent":             "pcgame",
+		"刀剑封魔录＋外传【合集】 电脑游戏.torrent":                "pcgame",
 		"闯关格斗游戏 忍者冒险传奇":                            "game",
 		"最终幻想6":                                    "game",
 		"21天健身轻食计划 每天8分钟见证改变":                      "skill",
@@ -223,9 +223,9 @@ func TestFeaturesV3(t *testing.T) {
 		"Ron Gelinas Chill Beats It Is What It Is": "instrumental",
 		"KaOS":                        "software",
 		"CapivaraOS Pup 2.0.1 x86 64": "software",
-		"中望CAD建筑版2024简体中文版下载":                    "windows",
-		"VMware Workstation Lite v16.2.5 精简免安装版": "windows",
-		"蘑菇识别v2.9.17高级版 手机识别神器":                  "android",
+		"中望CAD建筑版2024简体中文版下载":                       "windows",
+		"VMware Workstation Lite v16.2.5 Windows 版": "windows",
+		"蘑菇识别v2.9.17高级版 手机识别神器":                     "android",
 	} {
 		r := e.Classify(Input{Title: title})
 		if r.Category != want {
@@ -241,5 +241,17 @@ func TestRoyaltyFreeMusicBeatsLibraryMatch(t *testing.T) {
 		if r.Category != "music" && r.Category != "instrumental" {
 			t.Errorf("%s: got %q (%v)", desc, r.Category, r.Scores)
 		}
+	}
+}
+
+func TestPublisherGameInstaller(t *testing.T) {
+	e := NewEngineWithTree([]Rule{{Category: "macos", Kind: "keyword", Pattern: "macos", Weight: 0.4}, {Category: "macos", Kind: "extension", Pattern: "dmg", Weight: 0.7}}, map[string]string{"macos": "software"})
+	in := Input{Title: "0 A.D. · 0ad-0.28.0-macos-aarch64.dmg", Files: []File{{Path: "0ad-0.28.0-macos-aarch64.dmg"}}, UpstreamType: "release:game"}
+	if r := e.Classify(in); r.Category != "game" {
+		t.Fatalf("%+v", r)
+	}
+	in.Title = "explicit adult video"
+	if r := e.Classify(in); !r.Adult {
+		t.Fatal("publisher type suppressed adult classification")
 	}
 }
