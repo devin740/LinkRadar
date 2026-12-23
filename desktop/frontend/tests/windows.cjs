@@ -614,12 +614,11 @@ async function test() {
       await expect(target).toHaveValue("20");
       console.log("PASS adaptive crawler CPU settings");
     }
-    await workspaceVisit("/admin/federation", "sharing");
-    await expect(wb.locator('[name="hub_enabled"]')).toHaveCount(0);
+    await expect(wb.locator('[href="/admin/federation"]')).toHaveCount(0);
     await click("首页");
     await expect(wb).toHaveCount(0);
     console.log(
-      "PASS native workbench, bulk selections, rules, collection, settings menu, sharing",
+      "PASS native workbench, bulk selections, rules, collection, settings menu",
     );
     if (process.env.LR_UI_LIVE === "1") {
       await click("网站");

@@ -163,17 +163,8 @@ func (s *Server) preferences(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		if change != "" {
-			tag, err := s.Pool.Exec(r.Context(), `UPDATE sources SET enabled=$1,updated_at=now(),next_run_at=now() WHERE id='native-dht' AND kind='native_dht'`, change == "on")
-			if err != nil {
-				s.fail(w, r, err)
-				return
-			}
-			if tag.RowsAffected() != 1 {
-				http.Error(w, "DHT unavailable", http.StatusConflict)
-				return
-			}
-			s.event(r.Context(), "collect_settings", "", "管理员在向导中更改 DHT 网络发现", map[string]string{"by": a.Username, "enabled": change})
+		if change != "" && !s.setDiscoveryDHT(w, r, change, a.Username) {
+			return
 		}
 		if !only {
 			set("lr-display", lang, admin)
@@ -192,4 +183,19 @@ func (s *Server) preferences(w http.ResponseWriter, r *http.Request) {
 		next = "/"
 	}
 	http.Redirect(w, r, next, http.StatusSeeOther)
+}
+
+// Both callers authorize their administrator or paired device before saving.
+func (s *Server) setDiscoveryDHT(w http.ResponseWriter, r *http.Request, change, by string) bool {
+	tag, err := s.Pool.Exec(r.Context(), `UPDATE sources SET enabled=$1,updated_at=now(),next_run_at=now() WHERE id='native-dht' AND kind='native_dht'`, change == "on")
+	if err != nil {
+		s.fail(w, r, err)
+		return false
+	}
+	if tag.RowsAffected() != 1 {
+		http.Error(w, "DHT unavailable", http.StatusConflict)
+		return false
+	}
+	s.event(r.Context(), "collect_settings", "", "管理员更改 DHT 网络发现", map[string]string{"by": by, "enabled": change})
+	return true
 }

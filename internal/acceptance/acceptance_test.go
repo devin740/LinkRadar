@@ -37,6 +37,7 @@ func testConfig(t *testing.T) *config.Config {
 	if err != nil {
 		t.Fatal(err)
 	}
+	cfg.PrivateMode = false // Exercise public browsing unless a fixture opts into owner-only mode.
 	cfg.AllowPrivateFetch = true
 	cfg.LeaseDuration = 30 * time.Second
 	cfg.InternalToken = "test-token"

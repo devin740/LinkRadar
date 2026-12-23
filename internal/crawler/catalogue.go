@@ -166,6 +166,10 @@ func readCatalogue(u *url.URL, body []byte) (catalogue, error) { return readCata
 func readCatalogueBatch(u *url.URL, body []byte, offset int) (catalogue, error) {
 	l := catalogue{seen: make(map[string]bool)}
 	raw := u.String()
+	if raw == twIndex {
+		err := l.taiwan(body, offset)
+		return l, err
+	}
 	if read := worldIndexes[raw]; read != nil {
 		err := read(&l, body)
 		return l, err

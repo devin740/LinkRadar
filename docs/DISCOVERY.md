@@ -1,6 +1,6 @@
 # 网站发现与采集
 
-三个默认来源分别为 `directory`、`webcrawl`、`github`。后台统一入口为 `/admin/collect`。停用任一个来源都保留现有索引。新安装默认仅查本地，联网搜索、DHT 和共享关闭。[来源说明](SOURCES.md)列出资源入口及其适用范围。
+三个默认来源分别为 `directory`、`webcrawl`、`github`。后台统一入口为 `/admin/collect`。停用任一个来源都保留现有索引。新安装默认仅查本地，联网搜索与 DHT 默认关闭。[来源说明](SOURCES.md)列出资源入口及其适用范围。
 
 ## 种子网站
 

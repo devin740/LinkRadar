@@ -196,6 +196,10 @@ func (l *catalogue) flatApps(body []byte) error {
 			Summaries  []flatText `xml:"summary"`
 			License    string     `xml:"project_license"`
 			Categories []string   `xml:"categories>category"`
+			Languages  []struct {
+				Code     string `xml:",chardata"`
+				Coverage string `xml:"percentage,attr"`
+			} `xml:"languages>lang"`
 		}
 		if err := d.DecodeElement(&app, &s); err != nil {
 			return err
@@ -214,7 +218,25 @@ func (l *catalogue) flatApps(body []byte) error {
 			continue
 		}
 		description := "Flathub · " + strings.Join(app.Categories, " ") + " · " + localText(app.Summaries) + " · " + app.License
+		before := len(l.items)
 		l.add("https://flathub.org/apps/"+app.ID, "https://dl.flathub.org/repo/appstream/"+app.ID+".flatpakref", title, description, kind)
+		if len(l.items) == before {
+			continue
+		}
+		// Use publisher-reported UI coverage, never the translated store listing.
+		seen := map[string]bool{}
+		for _, language := range app.Languages {
+			coverage, err := strconv.Atoi(language.Coverage)
+			code, _, _ := strings.Cut(strings.ReplaceAll(strings.ToLower(language.Code), "_", "-"), "-")
+			if err != nil || coverage < 80 || coverage > 100 || seen[code] {
+				continue
+			}
+			switch code {
+			case "zh", "en", "ko", "ja", "de", "fr", "es", "ru", "pt", "it", "th":
+				seen[code] = true
+				l.language(code, "publisher_catalogue")
+			}
+		}
 	}
 }
 

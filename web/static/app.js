@@ -765,6 +765,10 @@
       const pane = target && prefs.contains(target) && target.closest(".pref-pane");
       const active = pane || Array.from(panes).find(el => el.querySelector(".panel"));
       panes.forEach(el => { el.hidden = el !== active; });
+      if (pane) {
+        const details = target.closest('details') || target.querySelector(':scope > details.pref-more');
+        if (details) details.open = true;
+      }
       tabs.forEach(a => {
         if (active && active.contains(document.getElementById(a.hash.slice(1)))) {
           a.setAttribute("aria-current", "location");
@@ -782,8 +786,7 @@
     }));
     // Native validation must be able to focus a field in a closed disclosure.
     prefs.addEventListener("invalid", event => {
-      const fold = event.target.closest("details");
-      if (fold) fold.open = true;
+      for (let fold=event.target.closest("details"); fold; fold=fold.parentElement.closest("details")) fold.open = true;
     }, true);
     const filter = prefs.querySelector("#sites form[method=get]");
     if (filter) filter.action = location.pathname + "#sites";
@@ -908,4 +911,31 @@
     dialog.showModal();
   }));
   dialog.querySelector('[data-dismiss]').addEventListener('click', () => dialog.close());
+})();
+
+// Save just this switch. A page reload would discard unsaved language edits.
+(() => {
+  const form = document.querySelector('[data-dht-form]');
+  if (!form) return;
+  const toggle = form.querySelector('[role=switch]');
+  const result = form.querySelector('[data-dht-result]');
+  toggle.addEventListener('change', async () => {
+    const data = new FormData(form);
+    data.set('guide_dht', toggle.checked ? 'on' : 'off');
+    toggle.disabled = true;
+    result.textContent = '';
+    try {
+      const res = await fetch(form.action, {method:'POST', body:new URLSearchParams(data), headers:{Accept:'application/json'}});
+      if (res.status !== 204) throw Error('save');
+      toggle.defaultChecked = toggle.checked;
+      result.classList.add('saved');
+      result.textContent = result.dataset.saved;
+    } catch {
+      toggle.checked = toggle.defaultChecked;
+      result.classList.remove('saved');
+      result.textContent = result.dataset.failed;
+    } finally {
+      toggle.disabled = false;
+    }
+  });
 })();

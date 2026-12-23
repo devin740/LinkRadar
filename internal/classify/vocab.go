@@ -32,9 +32,27 @@ func terms(pairs ...string) []Term {
 	return out
 }
 
+// Titles and publisher service categories supply topics independently of
+// language detection. A Traditional Chinese title alone is not file evidence.
+var datasetTopics = terms(
+	"交通", `交通|運輸|运输|旅客|航班|航運|渡輪|渡轮|港口|航线|船舶|航線|行車|巴士站|駕駛|客運量|空運|航空|貨運|貨櫃|客運|車輛|車站|铁路|鐵路|停車|巴士|空港|道路|항공|교통|\b(?:transports?|traffic|transit|railways?|airports?|vehicles?|parking|buses|verkehr|transporte)\b`,
+	"环境", `環境|环境|能源|電力|電力|降雨|溫度|潮汐|濕度|海面|廢物|風速|波浪|回收|海水|污水|水位|廢棄物|氣象|氣溫|天氣|气象|氣候|氣質素|空氣|空气|水質|雨量|污染|排放|気象|環保|환경|\b(?:environment|climate|weather|air quality|pollution|emissions|rainfall|umwelt|environnement|clima)\b`,
+	"医学健康", `醫療|医疗|醫院|医院|衛生|卫生|健康|疾[病患]|疫苗|診所|保健|薬局|의료|\b(?:health|healthcare|hospitals?|clinics?|disease|mortality|santé|gesundheit|salud)\b`,
+	"教育", `教育|學校|学校|獎學金|奖学金|學位|學費|學科|學[生院]|課程|课程|大学|大學|教師|幼稚園|幼兒園|교육|\b(?:education|schools?|universities|students?|éducation|bildung|educación)\b`,
+	"经济", `經濟|经济|工資|工时|工時|僱員|雇员|薪酬|薪金|失业|就业|勞工|貧窮|財經|企業|公司註冊|商業登記|行業|業務表現|業務展望|信貸|工業生產|統計處物價|零售|商品進口|商品出口|物業價格|物業租金|生產總值|本地生產|收支平衡|通脹|貨幣|銀行|財務|金融|貿易|贸易|物價|物价|消費|進出口|稅收|財政|預算|勞動|就業|失業|経済|경제|\b(?:economy|economic|employment|unemployment|trade|finance|budget|economía|économie|wirtschaft)\b`,
+	"人口", `人口|戶籍|户籍|出生人數|婚姻|普查|인구|\b(?:populations?|demographics?|census|households?|población|bevölkerung)\b`,
+	"公共安全", `公共安全|治安|犯罪|火警|消防|救援|災害|刑事|警察|범죄|\b(?:public safety|crime|emergency services|police)\b`,
+	"文化", `文化|藝術|艺术|音樂|器樂|戲劇|古物|文化遺產|圖書館|图书馆|博物館|博物馆|古蹟|文物|문화|\b(?:culture|cultural|heritage|museums?|libraries)\b`,
+	"城市规划", `城市規劃|城市规划|市區重建|都市計畫|都市計劃|法定圖則|規劃申請|土地利用|土地使用|樓宇|房屋|租住房|房地產|建築物|住宅|樓面面積|\b(?:urban planning|land use|zoning|housing)\b`,
+	"旅游休闲", `旅遊|旅游|遊客|觀光|观光|公園|风景区|旅館|酒店|體育|游泳池|運動場|戶外康樂|\b(?:tourism|visitors|national parks?|recreation|hotels?)\b`,
+	"地理", `地理|地圖|地图|地形|地籍|空間數據|空間資料|地址搜尋|地標|測繪|坐標|座標|地質|地政|지도|\b(?:geospatial|topographic|geological|gis|maps?|cartography)\b`,
+)
+
 // These are filename signals, not MIME assertions. Keep the underlying
 // format visible alongside the compression format on the combined Files page.
 var datasetFormat = Dimension{Key: "fmt", Label: "格式", Terms: terms(
+	"XLSX", `\.xlsx\b`, "XLS", `\.xls\b`, "ODS", `\.ods\b`, "PDF", `\.pdf\b`, "ZIP", `\.zip\b`,
+	"KML", `\.kml\b`, "SHP", `\.shp\b`,
 	"SQL", `\.sql\b`, "SQLite", `\.sqlite3?\b`, "DuckDB", `\.duckdb\b`,
 	"JSONL", `\.(?:jsonl|ndjson)\b`, "JSON", `\.json\b`,
 	"XML", `\.xml\b`, "TXT", `\.txt\b`, "CSV", `\.csv\b`, "TSV", `\.tsv\b`,
@@ -42,6 +60,12 @@ var datasetFormat = Dimension{Key: "fmt", Label: "格式", Terms: terms(
 	"GeoJSON", `\.geojson\b`, "GeoPackage", `\.gpkg\b`, "ZIM", `\.zim\b`,
 	"GZIP", `\.gz\b`, "BZIP2", `\.bz2\b`, "Zstandard", `\.zst\b`, "XZ", `\.xz\b`, "7z", `\.7z\b`,
 )}
+
+var materialGenres = terms(
+	"壁纸", `壁纸|wallpaper`, "头像", `头像|avatar`, "表情包", `表情包`, "字体", `字体|font`, "PR模板", `pr\s*模板|premiere`,
+	"AE模板", `ae\s*模板|after\s*effects|\.aep\b`, "PPT模板", `ppt\s*模板`, "LUT调色", `\blut\b|调色预设`, "音效", `音效|sfx|sound effect`,
+	"图标", `图标|icon`, "插画", `插画|illustration`, "3D模型", `3d模型|c4d|模型|blender|\.(?:blend|glb|gltf|fbx|stl)\b`, "PSD", `psd|ps素材`, "免抠", `免抠|png`,
+)
 
 // Sections maps a top-level category slug to its facet dimensions. Video's 题材/地区 come
 // from videoTags (stated ◎类别/◎产地 lines first), so only their vocabulary is listed here.
@@ -52,14 +76,14 @@ var Sections = map[string][]Dimension{
 	"software": {
 		{Key: "genre", Label: "用途", Terms: terms(
 			"办公", `\b(?:office|wps|word|excel|libreoffice|onlyoffice|productivity|spreadsheet|draw[.]io)\b|ppt|pdf|办公|文档|表格|思维导图|xmind`,
-			"图像", `\b(?:graphics|gimp|inkscape|krita|image editor|photo editor|image viewer|screenshot)\b|photoshop|\bps\b|lightroom|图片|图像|修图|抠图|看图|截图|画图|illustrator|\bai\b绘图|coreldraw|cad|3d\s*max|blender|maya`,
-			"视频", `\b(?:video editor|video editing|shotcut|kdenlive|handbrake|screen recorder)\b|premiere|\bpr\b|after\s*effects|\bae\b|剪辑|剪映|视频编辑|davinci|达芬奇|会声会影|录屏|格式工厂|转码|camtasia|obs`,
-			"音频", `\b(?:audacity|audio editor|music production|sound recorder|musescore)\b|audition|音频|音乐制作|录音|变声|fl\s*studio|cubase|goldwave|音效|调音`,
+			"图像", `\b(?:graphics|gimp|inkscape|krita|image editor|photo editor|image viewer|screenshot)\b|photoshop|\bps\b|lightroom|图片|图像|影像編輯|画像編集|修图|抠图|看图|截图|画图|illustrator|\bai\b绘图|coreldraw|cad|3d\s*max|blender|maya`,
+			"视频", `\b(?:webcam|video thumbnails?|video converter|video capture|videobearbeitung|video editor|video editing|shotcut|kdenlive|handbrake|screen recorder)\b|premiere|\bpr\b|after\s*effects|\bae\b|剪辑|剪映|视频编辑|视频缩略图|摄像头|攝影機|視訊攝影|影片剪輯|影片編輯|動画編集|動画変換|ウェブカメラ|동영상 편집|montage vidéo|edición de v[íi]deo|davinci|达芬奇|会声会影|录屏|格式工厂|转码|camtasia|\bobs\b`,
+			"音频", `\b(?:audacity|audio editor|music production|audio recorder|audio converter|sound recorder|musescore)\b|audition|音频|音乐制作|录音|音訊編輯|録音|錄音|音声編集|变声|fl\s*studio|cubase|goldwave|音效|调音`,
 			"影音播放", `media player|music player|播放器|potplayer|vlc|iina|影视盒|tvbox|影视仓|直播|听歌|音乐(软件|app)|酷狗|网易云|qq音乐`,
-			"系统工具", `系统|优化|\b(?:utility|system tools|system monitor|backup|disk utility|powertoys|rufus|ventoy|file manager|syncthing)\b|清理|卸载|驱动|重装|pe\b|winpe|分区|磁盘|备份|还原|任务栏|右键|启动|ghost|dism`,
+			"系统工具", `系统|优化|\b(?:utility|system tools|system monitor|backup|disk utility|powertoys|rufus|ventoy|file manager|syncthing)\b|清理|卸载|驱动|重装|\bpe\b|winpe|分区|磁盘|备份|还原|任务栏|右键|启动|ghost|dism`,
 			"网络工具", `\b(?:firefox|chromium|microsoft edge|thunderbird|localsend|network|web browser|download manager)\b|浏览器|下载器|下载工具|idm|迅雷|\bbt\b|种子|aria2|代理|加速器|远程|ftp|ssh|网盘客户端|抓包`,
 			"安全", `\b(?:security|password manager|encryption|privacy|keepassxc|authenticator)\b|杀毒|安全|防火墙|加密|解密|密码|隐私|360|火绒|卡巴斯基|eset`,
-			"开发", `\b(?:ide|sdk|gcc|cmake|vscodium|neovim|nodejs|sqlite|rustup|golang|dbeaver|development|programming|compiler|python|notepad\+\+|android studio)\b|开发环境|開發工具|開発環境|개발 도구|entwicklungsumgebung|vscode|visual studio|jetbrains|idea|pycharm|android studio|xcode|git|数据库|navicat|postman|编程|开发工具|源码`,
+			"开发", `\b(?:ide|sdk|gcc|cmake|vscodium|neovim|nodejs|sqlite|rustup|golang|dbeaver|development|programming|compiler|python|notepad\+\+|android studio)\b|开发环境|開發工具|開発環境|개발 도구|entwicklungsumgebung|vscode|visual studio|jetbrains|idea|pycharm|android studio|xcode|\bgit\b|数据库|navicat|postman|编程|开发工具|源码`,
 			"阅读学习", `\b(?:education|learning|dictionary|reader|ebook|joplin|notes|anki|translation)\b|阅读|小说|电子书|词典|翻译|学习|背单词|笔记|知识库|kindle|epub`,
 			"社交通讯", `\b(?:chat|instant messaging|messenger|signal|telegram)\b|微信|qq|聊天|通讯|多开|分身|社交`,
 			"输入法", `输入法|键盘|\bime\b|input method|入力方式|입력기`,
@@ -118,10 +142,10 @@ var Sections = map[string][]Dimension{
 	},
 	"book": {
 		{Key: "genre", Label: "题材", Terms: terms(
-			"文学", `literature|essays|poetry|文学|散文|诗|名著|文集`, "传记", `自传|回忆录|人物传记|biograph(?:y|ie)|memoirs|biografía|自伝`, "诗歌", `诗歌|诗词|诗集|詩集|poems|poetry|poésie|poesía|gedichte`, "小说", `小说|小说集|长篇|小說|小説|소설|\b(?:novels?|fiction|romanzo|novela|roman|romance|short stories)\b|роман|นวนิยาย`, "玄幻仙侠", `玄幻|仙侠|修仙|修真`, "言情", `言情|甜宠|总裁|霸道`,
+			"文学", `literature|essays|poetry|文学|文學|散文|诗|名著|文集`, "传记", `自传|回忆录|人物传记|biograph(?:y|ie)|memoirs|biografía|自伝`, "诗歌", `诗歌|诗词|诗集|詩集|詩詞|唐詩|宋詞|poems|poetry|poésie|poesía|gedichte`, "小说", `小说|小说集|长篇|[阿a]q[正别別][传傳]|[初二]刻拍案[惊驚]奇|[红紅青][楼樓][梦夢]|平妖[传傳]|老[残殘][游遊][记記]|三[国國]演[义義]|西[游遊][记記]|水[浒滸][传傳]|[长長]篇|小說|小説|소설|\b(?:novels?|fiction|romanzo|novela|roman|romance|short stories)\b|роман|นวนิยาย`, "玄幻仙侠", `玄幻|仙侠|修仙|修真`, "言情", `言情|甜宠|总裁|霸道`,
 			"科幻", `科幻|三体|science fiction|science-fiction|ciencia ficción|サイエンスフィクション|공상 과학|научная фантастика`, "悬疑推理", `悬疑|推理|侦探|detective|mystery|krimi|mystère|misterio|探偵|추리|детектив|东野圭吾|阿加莎`, "武侠", `武侠|金庸|古龙`, "历史", `历史|史记|歷史|歴史|역사|史料|\bhistory\b|histoire|geschichte|historia|storia|история|história|帝国|传记`,
 			"哲学", `哲学|思想|哲學|철학|philosoph|filosof|философ`, "心理", `心理`, "经管", `经济|管理|商业|营销|投资|理财|金融`, "科普", `科普|科学|宇宙|物理|生物`,
-			"计算机", `编程|计算机|python|java|算法|数据库|linux|人工智能|深度学习|演算法|計算機|プログラミング|프로그래밍|computer science|programming|deep learning|pro git|algorithms|programmation|programación|programmierung|программирование`, "儿童", `儿童|绘本|童话|兒童|童話|동화|juvenile|children.s|fairy tales|fables|märchen|contes|cuentos|сказки|少儿`, "漫画", `漫画|comic|manga`,
+			"计算机", `编程|计算机|python|java|算法|数据库|linux|人工智能|深度学习|演算法|計算機|プログラミング|프로그래밍|computer science|programming|deep learning|pro git|algorithms|programmation|programación|programmierung|программирование`, "儿童", `儿童|绘本|童话|兒童|繪本|故事新[读讀]本|童[谣謠]|少[儿兒][读讀]物|童話|동화|juvenile|children.s|fairy tales|fables|märchen|contes|cuentos|сказки|少儿`, "漫画", `漫画|comic|manga`,
 			"宗教", `宗教|佛典|佛教|聖經|圣经|buddhism|religion|theology|christianity`, "有声", `有声|广播剧|评书`,
 		)},
 		{Key: "fmt", Label: "格式", Terms: terms("EPUB", `epub`, "MOBI", `mobi`, "AZW3", `azw3`, "PDF", `pdf`, "TXT", `txt`)},
@@ -138,21 +162,16 @@ var Sections = map[string][]Dimension{
 	"document": {
 		{Key: "genre", Label: "类型", Terms: terms(
 			"PPT", `ppt|演示|幻灯片|keynote`, "Word", `word|docx?\b`, "Excel", `excel|xlsx?\b|表格`, "PDF", `pdf`,
-			"论文", `thesis|research paper|dissertation|論文|논문|论文|毕业设计|开题|文献`, "报告", `report|world bank ·|world bank group|white paper|rapport annuel|报告|白皮书|研报|研究`, "简历", `简历`, "合同", `合同|协议`,
+			"参考手册", `手[册冊]|[辞辭][典書]|字典|成語典|マニュアル|매뉴얼|handbuch|manuel de blender|руководство blender|manuale? (?:do |de )?blender|blender manual`, "论文", `thesis|research paper|dissertation|論文|논문|论文|毕业设计|开题|文献`, "报告", `report|world bank ·|world bank group|white paper|rapport annuel|报告|白皮书|研报|研究`, "简历", `简历`, "合同", `合同|协议`,
 			"试卷题库", `exam papers?|question bank|试卷|真题|题库|习题|答案`, "教案课件", `教案|课件|讲义`, "标准规范", `标准|规范|\brfc [0-9]|国标|gb/?t`, "模板", `模板`,
 		)},
 	},
-	"dataset":        {datasetFormat},
+	"dataset":        {{Key: "genre", Label: "主题", Terms: datasetTopics}, datasetFormat},
 	"source-archive": {datasetFormat, {Key: "genre", Label: "用途", Terms: terms("开发", `^cran ·|^go[0-9]+[.]`)}},
 	"binary-archive": {datasetFormat, {Key: "genre", Label: "用途", Terms: terms("开发", `^go[0-9]+[.]`)}},
-	"material": {
-		datasetFormat,
-		{Key: "genre", Label: "类型", Terms: terms(
-			"壁纸", `壁纸|wallpaper`, "头像", `头像|avatar`, "表情包", `表情包`, "字体", `字体|font`, "PR模板", `pr\s*模板|premiere`,
-			"AE模板", `ae\s*模板|after\s*effects|\.aep\b`, "PPT模板", `ppt\s*模板`, "LUT调色", `\blut\b|调色预设`, "音效", `音效|sfx|sound effect`,
-			"图标", `图标|icon`, "插画", `插画|illustration`, "3D模型", `3d模型|c4d|模型|blender|\.(?:blend|glb|gltf|fbx|stl)\b`, "PSD", `psd|ps素材`, "免抠", `免抠|png`,
-		)},
-	},
+	"material":       {datasetFormat, {Key: "genre", Label: "类型", Terms: materialGenres}},
+	// Files is a virtual section spanning datasets, materials and archives.
+	"files": {datasetFormat, {Key: "genre", Label: "类型", Terms: append(materialGenres, datasetTopics...)}},
 }
 
 // SectionOf maps any category to its section (top-level) using the built-in tree.
@@ -191,6 +210,20 @@ func TagsFor(in Input, section string) []string {
 			add("安装版")
 		}
 		return out
+	}
+	// Publisher lists provide formats separately from the title. Only match
+	// allowlisted extensions in that field, never prose or arbitrary URLs.
+	if section == "dataset" && in.UpstreamType == "release:dataset" {
+		if _, formats, ok := strings.Cut(in.Description, " · Formats: "); ok {
+			for _, format := range strings.Fields(formats) {
+				for _, t := range datasetFormat.Terms {
+					if strings.EqualFold(t.Tag, format) {
+						add(t.Tag)
+						break
+					}
+				}
+			}
+		}
 	}
 	if section == "course" {
 		if in.UpstreamType == "release:course" && strings.HasPrefix(in.Description, "Kiwix · ") {

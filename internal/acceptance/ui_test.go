@@ -184,7 +184,7 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 		t.Fatalf("login: %v", err)
 	}
 	for _, path := range []string{"/admin", "/admin/sources", "/admin/sources/s1", "/admin/jobs", "/admin/events", "/admin/resources",
-		fmt.Sprintf("/admin/resources/%d", r.ResourceID), "/admin/categories", "/admin/integrations", "/admin/settings", "/admin/api/overview", "/admin/sites", "/admin/sites?status=pending&resource=1", "/admin/collect", "/admin/federation", "/admin/backups"} {
+		fmt.Sprintf("/admin/resources/%d", r.ResourceID), "/admin/categories", "/admin/integrations", "/admin/settings", "/admin/api/overview", "/admin/sites", "/admin/sites?status=pending&resource=1", "/admin/collect", "/admin/backups"} {
 		get(path)
 	}
 	dash := get("/admin")
@@ -274,20 +274,6 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 	dir, err := rt.LoadSource(ctx, "directory")
 	if err != nil || strings.Count(seeds, "https://example.org/") != 1 || !strings.Contains(seeds, "docs.example.net/help") || !strings.Contains(string(dir.Config), "docs.example.net/help") || count(t, pool, `SELECT count(*) FROM sources WHERE id='directory' AND enabled AND config->>'no_cross'='false' AND NOT config?'directory_seeds'`) != 1 {
 		t.Fatalf("shared seeds: %s, %s, %v", seeds, dir.Config, err)
-	}
-	// data sharing: issue an instance token (hash stored only), enable sharing as a participant
-	post("/admin/federation", url.Values{"section": {"new_peer"}, "name": {"NAS"}, "can_push": {"on"}})
-	var hash, hint string
-	pool.QueryRow(ctx, `SELECT token_hash, token_hint FROM federation_peers WHERE name='NAS'`).Scan(&hash, &hint)
-	if len(hash) != 64 || len(hint) != 4 || count(t, pool, `SELECT count(*) FROM sources WHERE kind='peer'`) != 1 {
-		t.Fatal("instance token not created")
-	}
-	post("/admin/federation", url.Values{"section": {"participant"}, "hub_url": {"https://hub.example.com"}, "token": {"lrf_abc"}, "share": {"on"}, "interval": {"30"}})
-	var pushOn, pullOn bool
-	pool.QueryRow(ctx, `SELECT enabled FROM sources WHERE id='fed-push'`).Scan(&pushOn)
-	pool.QueryRow(ctx, `SELECT enabled FROM sources WHERE id='fed-pull'`).Scan(&pullOn)
-	if !pushOn || pullOn || !strings.Contains(get("/admin/federation"), "已保存（留空则不修改）") {
-		t.Fatal("participant settings not saved")
 	}
 	post("/admin/collect", url.Values{"section": {"sites"}})
 	var enabled bool

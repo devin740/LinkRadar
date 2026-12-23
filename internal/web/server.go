@@ -598,8 +598,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /settings", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/admin/settings", http.StatusSeeOther) // settings are an administrator's
 	})
-	mux.HandleFunc("POST /api/federation/v1/push", s.fedPush)
-	mux.HandleFunc("GET /api/federation/v1/export", s.fedExport)
 	mux.HandleFunc("GET /feed.xml", s.handleFeed)
 	mux.HandleFunc("GET /sitemap.xml", s.handleSitemap)
 	mux.HandleFunc("GET /robots.txt", s.handleRobots)

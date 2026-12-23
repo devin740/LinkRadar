@@ -68,7 +68,7 @@ var downloadCatalogues = map[string]downloadRule{
 }
 
 func additionalPages() []string {
-	pages := []string{flatIndex, yale, standard, "https://api.github.com/repos/krahets/hello-algo/releases/latest", "https://api.github.com/repos/d2l-ai/d2l-zh/releases/latest", cbeta, stories + "zh/", aozora, fdroid, pgBooks, pieces, zimRoot + "ted/"}
+	pages := []string{twIndex, flatIndex, yale, standard, "https://api.github.com/repos/krahets/hello-algo/releases/latest", "https://api.github.com/repos/d2l-ai/d2l-zh/releases/latest", cbeta, stories + "zh/", aozora, fdroid, pgBooks, pieces, zimRoot + "ted/"}
 	priority := len(pages)
 	for raw := range zimCatalogues {
 		if raw != zimRoot+"ted/" {

@@ -46,7 +46,7 @@ var BuiltinParents = map[string]string{
 }
 
 // FeaturesVersion changes whenever features change, so stored classifications are redone.
-const FeaturesVersion = "features-v34"
+const FeaturesVersion = "features-v35"
 
 // A title can describe the packaged work directly. These signals should not
 // fire on a footer or a recommendation list copied into the description.

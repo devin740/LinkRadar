@@ -35,7 +35,7 @@ var landingPages = []struct {
 	{Gutenberg, "pg", regexp.MustCompile(`^https://www\.gutenberg\.org/ebooks/([1-9][0-9]{0,6})$`)},
 	{Prelinger, "prelinger", regexp.MustCompile(`^https://archive\.org/details/([a-zA-Z0-9][a-zA-Z0-9_.-]{0,99})$`)},
 	{LibriVox, "lv", regexp.MustCompile(`^https://librivox\.org/([a-z0-9][a-z0-9_-]{1,200})/$`)},
-	{OpenData, "data", regexp.MustCompile(`^https://((?:data\.gov\.hk/tc-data/dataset/|data\.gov\.au/data/dataset/|data\.gov\.lv/dati/dataset/)[A-Za-z0-9_-]{2,160})$`)},
+	{OpenData, "data", regexp.MustCompile(`^https://(data\.gov\.tw/dataset/[1-9][0-9]{0,9}|(?:data\.gov\.hk/tc-data/dataset/|data\.gov\.au/data/dataset/|data\.gov\.lv/dati/dataset/)[A-Za-z0-9_-]{2,160})$`)},
 	{Steam, "steam", regexp.MustCompile(`^https://store\.steampowered\.com/app/([1-9][0-9]{0,9})/$`)},
 	{Luanti, "luanti", regexp.MustCompile(`^https://content\.luanti\.org/packages/([A-Za-z0-9_-]+/[a-z0-9_]+)/$`)},
 }

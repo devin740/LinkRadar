@@ -291,7 +291,7 @@ func TestClientRounds(t *testing.T) {
 			}
 		}
 	}
-	if _, e := f.pool.Exec(t.Context(), `INSERT INTO sources(id,name,kind) VALUES('webcrawl','Web','webcrawl'),('netsearch','Search','netsearch') ON CONFLICT DO NOTHING`); e != nil {
+	if _, e := f.pool.Exec(t.Context(), `INSERT INTO sources(id,name,kind) VALUES('webcrawl','Web','webcrawl'),('directory','Directory','directory'),('netsearch','Search','netsearch') ON CONFLICT DO NOTHING`); e != nil {
 		t.Fatal(e)
 	}
 	var cfg wire.Page
@@ -310,6 +310,9 @@ func TestClientRounds(t *testing.T) {
 	patch := fmt.Sprintf(`{"revision":%q,"interval":120,"q":"docs.example.org","enabled":false,"name":"excluded.example.org"}`, rev)
 	call("PUT", "/sources/webcrawl/settings", patch, admin.Token, 200, nil)
 	call("PUT", "/sources/webcrawl/settings", patch, admin.Token, 409, nil)
+	if count(t, f.pool, "SELECT count(*) FROM sources WHERE id IN ('directory','webcrawl') AND config->>'no_builtin_seeds'='true'") != 2 {
+		t.Fatal("desktop left the directory and resource seed switches out of sync")
+	}
 	call("GET", "/origins?category=custom", "", admin.Token, 200, &inventory)
 	if inventory.Total != 1 || inventory.Inventory.Configured != 1 || inventory.Inventory.DefaultSeeds {
 		t.Fatal("custom seeds not effective")
@@ -543,7 +546,7 @@ func TestClientRounds(t *testing.T) {
 		}
 		return result
 	}
-	for _, route := range []string{"/admin", "/admin/categories", "/admin/registry", "/admin/resources", "/admin/resources/" + id, "/admin/collect", "/admin/sources", "/admin/sources/netsearch", "/admin/integrations", "/admin/settings", "/admin/sites", "/admin/federation", "/admin/events", "/admin/jobs", "/admin/backups"} {
+	for _, route := range []string{"/admin", "/admin/categories", "/admin/registry", "/admin/resources", "/admin/resources/" + id, "/admin/collect", "/admin/add-site", "/admin/sources", "/admin/sources/netsearch", "/admin/integrations", "/admin/settings", "/admin/sites", "/admin/events", "/admin/jobs", "/admin/backups"} {
 		t.Log("workbench", route)
 		work("read", route, token, 403)
 		work("read", route, admin.Token, 200)
@@ -604,6 +607,11 @@ func TestClientRounds(t *testing.T) {
 		call("GET", route, "", admin.Token, 200, nil)
 	}
 	call("GET", "/downloads/backup/unrelated.txt", "", admin.Token, 404, nil)
+	work("apply", "/admin/add-site", token, 403, "url", "notallowed.example.org")
+	work("apply", "/admin/add-site", admin.Token, 200, "url", "desk.example.org\nDESK.example.org/\nother.example.org")
+	if count(t, f.pool, `SELECT count(*) FROM sources WHERE id='webcrawl' AND config->'seeds' @> '["https://desk.example.org/","https://other.example.org/"]'::jsonb`) != 1 {
+		t.Fatal("missing desktop sites")
+	}
 	work("apply", "/admin/collect", admin.Token, 200, "section", "harvest", "enabled", "on", "topics", "Test fixture", "topic_language", "ja", "topics_per_run", "3")
 	work("apply", "/admin/sources/netsearch", admin.Token, 200, "name", "Fixture", "config", `{"topics_per_run":4}`)
 	var valid bool

@@ -62,7 +62,6 @@
     <div class="side-group">{{t "采集"}}</div>
     <a class="side-link" href="/admin/sources" {{if hasPrefix .Path "/admin/sources"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/></svg>{{t "来源"}}</a>
     <a class="side-link" href="/admin/collect" {{if hasPrefix .Path "/admin/collect"}}aria-current="page"{{end}}>{{template "icon-gear"}}{{t "采集设置"}}</a>
-    <a class="side-link" href="/admin/federation" {{if hasPrefix .Path "/admin/federation"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="m8.6 10.6 6.8-3.2M8.6 13.4l6.8 3.2"/></svg>{{t "数据共享"}}</a>
     <a class="side-link" href="/admin/backups" {{if hasPrefix .Path "/admin/backups"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>{{t "数据备份"}}</a>
     <a class="side-link" href="/admin/jobs" {{if or (hasPrefix .Path "/admin/jobs") (hasPrefix .Path "/admin/runs")}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h10M4 18h7"/><circle cx="18" cy="17" r="3"/></svg>{{t "任务中心"}}</a>
     <a class="side-link" href="/admin/events" {{if hasPrefix .Path "/admin/events"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 8v5l3 2"/><circle cx="12" cy="12" r="9"/></svg>{{t "事件日志"}}</a>
@@ -188,7 +187,7 @@
       <nav class="footer-col" aria-label="{{t "发现"}}"><h4>{{t "发现"}}</h4>
         <a href="/search?sort=new">{{t "最近新增"}}</a>{{if not .Demo}}<a href="/sites">{{t "网站"}}</a><a href="/code">{{t "代码"}}</a><a href="/feed.xml">{{t "RSS 订阅"}}</a>{{end}}</nav>
       <nav class="footer-col" aria-label="{{t "开发者"}}"><h4>{{t "开发者"}}</h4>
-        {{if not .Demo}}<a href="/ai">{{t "AI 接入"}}</a><a href="/ai#api">JSON API</a><a href="/admin/federation">{{t "数据共享"}}</a>{{end}}<a href="{{.Repo}}" target="_blank" rel="noopener">GitHub</a></nav>
+        {{if not .Demo}}<a href="/ai">{{t "AI 接入"}}</a><a href="/ai#api">JSON API</a>{{end}}<a href="{{.Repo}}" target="_blank" rel="noopener">GitHub</a></nav>
       <nav class="footer-col" aria-label="{{t "帮助"}}"><h4>{{t "帮助"}}</h4>
         {{if .Site.PublicStatus}}<a href="/status">{{t "运行状态"}}</a>{{end}}{{if not .Demo}}<a href="/admin/settings">{{t "设置"}}</a><a href="/admin">{{t "管理后台"}}</a>{{end}}</nav>
     </div>

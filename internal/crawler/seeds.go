@@ -64,6 +64,11 @@ func seedLanguage(u *url.URL) string {
 		if u.Query().Get("supportedlang") == "schinese" {
 			return "zh"
 		}
+	case "docs.blender.org":
+		if parts := strings.Split(u.Path, "/"); len(parts) > 2 {
+			lang, _, _ := strings.Cut(parts[2], "-")
+			return lang
+		}
 	case "docs.python.org", "www.storybookscanada.ca":
 		parts := strings.Split(strings.Trim(u.Path, "/"), "/")
 		if len(parts) > 1 {
@@ -115,10 +120,13 @@ func (c Config) SeedLanguageCounts(observed map[string]string) map[string]int {
 }
 
 const RotationHours = 7 * 24
+const ManagedSeedLimit = 2000
 
 func (c Config) seedsAt(now time.Time) []string {
 	seeds := c.CustomSeeds()
-	if len(seeds) > 1000 {
+	// Every administrator-managed list fits the admission query. Only
+	// oversized legacy inventories need the weekly rotation.
+	if len(seeds) > ManagedSeedLimit {
 		i := int(now.UTC().Unix() / 3600 % RotationHours)
 		seeds = seeds[i*len(seeds)/RotationHours : (i+1)*len(seeds)/RotationHours]
 	}

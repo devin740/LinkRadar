@@ -56,12 +56,12 @@ map("桌面原生入口", [
   "GET /api/search/tasks/{id}",
   "GET /api/activity",
   "GET /admin/api/overview",
-
   "GET /admin/backups/{name}",
   "GET /admin/samples/{id}",
 ]);
 map("Web 私人订阅（桌面已移除）", ["GET /admin/saved","POST /admin/saved"]);
 map("Web 身份与会话", [
+  "GET /admin/guide",
   "GET /setup",
   "POST /setup",
   "GET /admin/login",
@@ -71,8 +71,6 @@ map("Web 身份与会话", [
   "POST /admin/password",
 ]);
 map("服务端专用", [
-  "POST /api/federation/v1/push",
-  "GET /api/federation/v1/export",
   "POST /internal/v1/ingest",
 ]);
 map("站点与部署", [

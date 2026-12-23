@@ -81,7 +81,7 @@
 
 - **AI-native**: an MCP server for Claude, Cursor and other agents, plus a read-only JSON API.
 - **Fast and lean**: one Go binary, PostgreSQL as the only store, SWR page cache, gzip, and hashed static assets.
-- **Operable**: settings apply without a restart, HTTP/SOCKS5 egress proxy, one-click and scheduled backups, federation between instances, and administrator setup on first use.
+- **Operable**: settings apply without a restart, HTTP/SOCKS5 egress proxy, one-click and scheduled backups, and administrator setup on first use.
 - **For everyone**: 12 languages with automatic detection, dark and light themes, and a responsive layout for every screen size.
 
 ## 📸 Screenshots
@@ -130,7 +130,7 @@ docker compose up -d     # add --build to build from source
 
 Open `http://<server>:7373` on a trusted network. Enter `LR_SETUP_TOKEN` from the server’s `.env`, choose your language and create the first administrator. There is no default login. Sign in at `/admin`. Existing accounts are preserved. Anyone who can reach the service can browse and search by default. Enable private mode to restrict access.
 
-For a browser-free install use `docker compose -f compose.yaml -f compose.light.yaml up -d`. Set `LR_PRIVATE_MODE=true` for session-only access (default off). Stop old workers and web processes and verify a backup before migration. See [operations](docs/OPERATIONS.md) and [validation](docs/CORE_ACCEPTANCE.md).
+For a browser-free install use `docker compose -f compose.yaml -f compose.light.yaml up -d`. Self-hosted installations require an administrator session by default. An explicit `LR_PRIVATE_MODE=false` retains guest access. Remove that override to require login. Stop old workers and web processes and verify a backup before migration. See [operations](docs/OPERATIONS.md) and [validation](docs/CORE_ACCEPTANCE.md).
 
 <details>
 <summary><b>Upgrade, back up, uninstall</b></summary>

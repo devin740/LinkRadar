@@ -20,7 +20,7 @@ import (
 func (a *API) origins(ctx context.Context, f search.Filter, hide bool) (out wire.Page, err error) {
 	i := &wire.Inventory{Builtin: len(crawler.DefaultSeeds), Rotation: crawler.RotationHours}
 	var cfg crawler.Config
-	err = a.Pool.QueryRow(ctx, `WITH src AS (SELECT id,kind FROM sources WHERE enabled AND kind NOT IN ('directory','peer','federation_push','federation_pull'))
+	err = a.Pool.QueryRow(ctx, `WITH src AS (SELECT id,kind FROM sources WHERE enabled AND kind NOT IN ('directory','peer'))
  SELECT (SELECT count(*) FROM enabled_search_sources WHERE (cooldown_until IS NULL OR cooldown_until<=now()) AND ($1 OR id<>'search-searxng')),
  (SELECT count(*) FROM sources WHERE kind='search'),EXISTS(SELECT FROM sources WHERE id='netsearch' AND config @> '{"external_search":true}'),count(*),count(*) FILTER(WHERE kind='search'),count(*) FILTER(WHERE kind='rss'),count(*) FILTER(WHERE kind='rss' AND id LIKE 'feed-%'),
  EXISTS(SELECT FROM src WHERE id='webcrawl'),
@@ -229,15 +229,23 @@ func (a *API) setDiscovery(ctx context.Context, c wire.Command) (out wire.Page, 
 			patch["desktop_workers"] = c.Concurrency
 		}
 		var seeds, hosts []string
+		seen := map[string]bool{}
 		for _, s := range lines(c.Q) {
 			if !strings.Contains(s, "://") {
 				s = "https://" + s
 			}
 			u, e := (&fetch.Fetcher{}).ValidateURL(s, nil)
-			if e != nil || !crawler.Crawlable(u) || u.RawQuery != "" || u.Fragment != "" || len(s) > 2048 || crawler.Normalize(nil, s) == "" {
+			normalized := crawler.Normalize(nil, s)
+			if e != nil || !crawler.Crawlable(u) || u.Port() != "" || strings.ContainsAny(u.Path, "\\%") || len(strings.Fields(s)) != 1 || u.RawQuery != "" || u.Fragment != "" || len(s) > 2048 || normalized == "" {
 				return out, problem{400, "种子须为公开网站，不含账号、查询参数或片段"}
 			}
-			seeds = append(seeds, crawler.Normalize(nil, s))
+			if !seen[normalized] {
+				seen[normalized] = true
+				seeds = append(seeds, normalized)
+				if len(seeds) > crawler.ManagedSeedLimit {
+					return out, problem{400, "种子网址最多 2000 个"}
+				}
+			}
 		}
 		for _, h := range lines(strings.ToLower(c.Name)) {
 			u, e := url.Parse("https://" + h)
@@ -274,7 +282,16 @@ func (a *API) setDiscovery(ctx context.Context, c wire.Command) (out wire.Page, 
 	tag, e := a.Pool.Exec(ctx, `WITH changed AS (UPDATE sources SET config=config||$1::jsonb,interval_seconds=$2,
  page_budget=coalesce(($1::jsonb->>'desktop_pages')::int,page_budget),
  max_concurrency=coalesce(($1::jsonb->>'desktop_workers')::int,max_concurrency),
- updated_at=now() WHERE id=$3 AND xmin::text=$4 RETURNING id)
+ next_run_at=CASE WHEN id='webcrawl' THEN now() ELSE next_run_at END,
+ updated_at=now() WHERE id=$3 AND xmin::text=$4 RETURNING id),
+ -- All CTEs see the same pre-update snapshot. Preserve legacy mixed
+ -- switches on unrelated edits. A stale revision wakes neither task.
+ directory_update AS (
+ UPDATE sources SET next_run_at=now(),updated_at=now(),
+ config=CASE WHEN (SELECT coalesce((config->>'no_builtin_seeds')::boolean,false) FROM sources WHERE id='webcrawl')
+                  IS DISTINCT FROM ($1::jsonb->>'no_builtin_seeds')::boolean
+             THEN jsonb_set(config,'{no_builtin_seeds}',$1::jsonb->'no_builtin_seeds') ELSE config END
+ WHERE id='directory' AND EXISTS (SELECT FROM changed WHERE id='webcrawl'))
  INSERT INTO events(kind,source_id,message) SELECT 'collect_settings',id,'桌面端修改采集设置' FROM changed`, data, c.Interval, c.ID, c.Revision)
 	if e != nil {
 		return out, e

@@ -1147,13 +1147,17 @@ a.add-site {
   align-items: center; justify-content: center; white-space: nowrap; flex: none;
 }
 a.add-site:hover { background: #ff803f; color: #160a04; text-decoration: none; }
-.add-site-panel { max-width: 34rem; margin-inline: auto }
-dialog.add-site-panel { width: min(30rem, 94vw); margin: auto; padding: 1.4rem; border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 16px }
+.add-site-panel { max-width: 42rem; margin-inline: auto }
+dialog.add-site-panel { width: min(42rem, 94vw); margin: auto; padding: 1.4rem; border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 16px }
 dialog.add-site-panel::backdrop { background: rgba(0,0,0,.58) }
 .add-site-panel h1,.add-site-panel h2 { margin: 0; font-size: 1.3rem; }
 .add-site-panel .row { justify-content: space-between; margin-bottom: 1rem }
-.add-site-panel .settings-form { display: grid; gap: .9rem }
-.add-site-panel input { width: 100%; margin-top: .4rem }
+.add-site-panel .settings-form { display:grid; grid-template-columns:minmax(0,1fr); gap:14px }
+.add-site-panel label { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; margin:0 }
+.add-site-panel textarea { width:100%; min-height:9rem; line-height:1.65; padding:12px; resize:vertical; margin:0; max-height:50dvh }
+.add-site-panel textarea::placeholder {color:var(--text-3)}
+dialog.add-site-panel { max-height:92dvh; overflow:auto }
+@media(max-width:550px) { dialog.add-site-panel {padding:16px} .add-site-panel button.primary {width:100%} }
 .add-site-panel button.primary { justify-self: end }
 .add-site-panel p { margin: 0; line-height: 1.55 }
 @media(max-width: 720px) {
@@ -1175,4 +1179,35 @@ dialog.add-site-panel::backdrop { background: rgba(0,0,0,.58) }
   .topbar-tools:has(.add-site) .quick-search:focus-within { z-index: 2; justify-content: flex-end }
   .topbar-tools:has(.add-site) .quick-search input:focus { flex: none; width: 240px }
   .topbar-tools:has(.add-site) .quick-search:focus-within svg { left: auto; right: 214px }
+}
+
+/* Settings share one reading order on narrow and wide screens. */
+.pref-pane .dht-form { padding-block:0 }
+.pref-pane .dht-form .switch-row,.pref-pane .dht-form + form .switch-row:first-child {padding-block:14px}
+.pref-pane .dht-form + form {padding-top:0}
+.dht-form .sw-title {display:block;color:var(--text);margin:0;cursor:pointer}
+.dht-form [data-dht-result]:empty,.dht-form [data-dht-result].saved {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.dht-form [data-dht-result] {display:inline-block;color:var(--text-2)}
+.switch input:focus-visible + span {outline:2px solid var(--accent);outline-offset:4px}
+.switch input:disabled + span {opacity:.65;cursor:wait}
+.pref-more > summary {list-style:none;cursor:pointer;align-items:center}
+.pref-more > summary::-webkit-details-marker {display:none}
+.pref-more:not([open]) > summary {border-bottom:0}
+.pref-more > summary::after {content:"";width:8px;height:8px;flex:none;margin:0 6px 4px auto;border:solid var(--text-3);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.pref-more[open] > summary::after {transform:rotate(225deg);margin-block:4px 0}
+.pref-more > summary:hover h2 {color:var(--accent)}
+.pref-state {font-size:.86rem;color:var(--text-3);margin-right:4px}
+.pref-state.on {color:var(--ok, #23ae78)}
+.seed-label {display:block;margin:16px 0 6px}
+.seed-label span {font-weight:400;margin-left:6px}
+.seed-label textarea {display:block;width:100%;margin-top:8px;line-height:1.6;min-height:8rem;resize:vertical}
+.seed-tools {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-top:18px}
+.seed-tools .row {flex-wrap:wrap;min-width:0}
+.seed-tools label,.seed-tools input {min-width:0;max-width:100%}
+.seed-tools input {width:14rem}
+@media(max-width:760px) {
+  .pref-tabs {display:grid; grid-template-columns:repeat(2,minmax(0,1fr));white-space:normal}
+  .pref-tabs a {white-space:normal;overflow-wrap:anywhere}
+  .pref-more > summary .sub {order:4;flex-basis:100%}
+  .seed-tools button.primary {width:100%}
 }

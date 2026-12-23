@@ -14,6 +14,7 @@ import (
 	"github.com/devin740/LinkRadar/internal/clientapi"
 	"github.com/devin740/LinkRadar/internal/clientapi/wire"
 	"github.com/devin740/LinkRadar/internal/i18n"
+	"github.com/devin740/LinkRadar/internal/sources"
 )
 
 // A private dispatcher, not an HTTP listener. Each controller is explicitly
@@ -73,10 +74,10 @@ func (s *Server) Workbench(local bool) clientapi.Workbench {
 		"/icon/{kind}/{id}": s.handleIcon, "/sites": s.handleSites, "/sites/{id}": s.handleSite, "/code": s.handleCode, "/code/rank": s.handleCode, "/code/{owner}/{repo}": s.handleRepo,
 		"/r/{id}": s.handleResource, "/c/{slug}": s.handleCategory, "/status": s.handleStatusPage,
 		"/admin": s.adminDashboard, "/admin/resources": s.adminResources, "/admin/resources/{id}": s.adminResource,
-		"/admin/categories": s.adminCategories, "/admin/sites": s.adminSites, "/admin/collect": s.adminCollect,
+		"/admin/categories": s.adminCategories, "/admin/sites": s.adminSites, "/admin/collect": s.adminCollect, "/admin/add-site": s.addSite,
 		"/admin/registry": s.adminRegistry, "/admin/sources": s.adminSources, "/admin/sources/{id}": s.adminSource, "/admin/jobs": s.adminJobs,
 		"/admin/runs/{id}": s.adminRun, "/admin/integrations": s.adminIntegrations, "/admin/events": s.adminEvents,
-		"/admin/settings": s.adminSettings, "/admin/federation": s.adminFederation, "/admin/backups": s.adminBackups,
+		"/admin/settings": s.adminSettings, "/admin/backups": s.adminBackups,
 	}
 	if !local {
 		views["/ai"] = s.handleAIPage
@@ -88,11 +89,11 @@ func (s *Server) Workbench(local bool) clientapi.Workbench {
 		"/admin/resources/{id}": s.adminResourceUpdate, "/admin/resources/{id}/split": s.adminResourceSplit,
 		"/admin/resources/bulk": s.adminResourcesBulk, "/admin/links/{id}": s.adminLinkUpdate,
 		"/admin/categories": s.adminCategoriesUpdate, "/admin/sites": s.adminSitesUpdate,
-		"/admin/collect": s.adminCollectUpdate, "/admin/sources": s.adminSourceCreate,
+		"/admin/collect": s.adminCollectUpdate, "/admin/add-site": s.addSite, "/admin/sources": s.adminSourceCreate,
 		"/admin/sources/{id}": s.workspaceSourceUpdate, "/admin/sources/{id}/action": s.adminSourceAction,
 		"/admin/jobs/{id}/action": s.adminJobAction, "/admin/staged/retry": s.adminStagedRetry,
-		"/admin/settings": s.adminSettingsUpdate, "/admin/federation": s.adminFederationUpdate,
-		"/admin/backups": s.adminBackupsUpdate, "/admin/preferences": s.workspacePreference,
+		"/admin/settings": s.adminSettingsUpdate,
+		"/admin/backups":  s.adminBackupsUpdate, "/admin/preferences": s.workspacePreference,
 	}
 	for p, h := range writes {
 		mux.HandleFunc("POST "+p, h)
@@ -116,7 +117,7 @@ func (s *Server) Workbench(local bool) clientapi.Workbench {
 		ctx = context.WithValue(ctx, nativeInstance{}, local)
 		ctx = context.WithValue(ctx, workbenchDevice{}, device)
 		section := values.Get("section")
-		if local && apply && (target.Path == "/admin/federation" && section != "participant" || target.Path == "/admin/settings" && section == "ai") {
+		if local && apply && target.Path == "/admin/settings" && section == "ai" {
 			return fail(403, "本机模式不提供对外服务")
 		}
 		if apply && target.Path == "/admin/registry" {
@@ -217,6 +218,17 @@ func (s *Server) Workbench(local bool) clientapi.Workbench {
 }
 
 func (s *Server) workspacePreference(w http.ResponseWriter, r *http.Request) {
+	if r.PostFormValue("discovery_only") == "1" {
+		change := r.PostFormValue("guide_dht")
+		if isNative(r.Context()) || s.Cfg.DemoMode || !sources.NativeDHTEnabled() || (change != "on" && change != "off") {
+			http.Error(w, "DHT unavailable", http.StatusForbidden)
+			return
+		}
+		if s.setDiscoveryDHT(w, r, change, adminName(r)) {
+			redirectFlash(w, r, "/admin/settings#collection", "已保存")
+		}
+		return
+	}
 	display := r.FormValue("display")
 	if !validLanguage(display) {
 		http.Error(w, "invalid language", 400)
@@ -246,7 +258,7 @@ var adapterKeys = map[string]bool{
 	"max_depth": true, "site_pages": true, "queue_cap": true, "run_minutes": true,
 	"resource_site_pages": true, "resource_max_depth": true, "candidate_pages": true, "candidate_max_depth": true,
 	"recrawl_hours": true, "resource_recrawl_hours": true, "new_hosts_per_page": true,
-	"no_render": true, "no_builtin_seeds": true, "directory_enabled": true, "directory_seeds": true, "topics_per_run": true, "topic_language": true,
+	"no_render": true, "topics_per_run": true, "topic_language": true,
 	"max_pages": true, "max_items": true, "language": true, "category": true, "host": true,
 }
 

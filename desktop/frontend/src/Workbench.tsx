@@ -15,7 +15,6 @@ import {
   Check,
   ChevronRight,
   CircleAlert,
-  Cloud,
   Database,
   FolderTree,
   Globe2,
@@ -47,6 +46,7 @@ const destinations = [
   ["/admin/resources", "资源管理", Layers],
   ["/admin/categories", "分类与规则", FolderTree],
   ["/admin/sites", "网站管理", Globe2],
+  ["/admin/add-site", "添加网站", Link2],
   ["/admin/collect", "采集配置", Settings2],
   ["/admin/sources", "来源管理", Radio],
   ["/admin/registry", "来源登记", BookOpen],
@@ -54,7 +54,6 @@ const destinations = [
   ["/admin/events", "事件日志", ScrollText],
   ["/admin/integrations", "集成状态", Boxes],
   ["/admin/backups", "数据备份", Database],
-  ["/admin/federation", "数据共享", Cloud],
   ["/admin/settings", "系统设置", Settings2],
   ["/code/rank", "开源排行", ChartNoAxesCombined],
   ["/code", "开源项目", BookOpen],
@@ -951,11 +950,6 @@ export function Workbench({
                 />
               )}
             <div className="wb-fields" key={render}>
-              {activePath === "/admin/federation" && instance.local && (
-                <div className="wb-note">
-                  {t("本机可连接共享中心，接收其他实例推送需使用服务器。")}
-                </div>
-              )}
               {activePath.startsWith("/admin/sources/") && (
                 <div className="wb-note">
                   {t("高级配置只展示可编辑的非敏感字段，保存时保留其他字段。")}

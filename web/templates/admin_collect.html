@@ -2,41 +2,43 @@
 {{with .Data}}
 <div class="pref-page">
 <div class="pref-head">
-  <div><h1>采集设置</h1><p class="sub">各项独立保存，下一轮采集生效。</p></div>
+  <div><h1>{{t "采集设置"}}</h1><p class="sub">保存后从下一轮开始使用新设置。</p></div>
   <div class="row"><a href="/admin/registry">来源登记</a><a href="/admin/settings#collection">系统设置</a></div>
 </div>
 <nav class="tabs pref-tabs" aria-label="设置分区">
-  {{if .Crawler}}<a href="#seeds">{{t "种子网站"}}</a>{{end}}
-  {{if .Directory}}<a href="#directory">网站发现</a>{{end}}
-  {{if .Crawler}}<a href="#crawler">资源采集</a>{{end}}
+  {{if .Crawler}}<a href="#seeds">{{t "网站与资源"}}</a>{{else if .Directory}}<a href="#directory">{{t "网站与资源"}}</a>{{end}}
   {{if .GitHub}}<a href="#github">代码项目</a>{{end}}
   <a href="#engines">搜索与关键词</a>
-  <a href="#sites">站点与导入</a>
+  <a href="#sites">其他来源</a>
 </nav>
-{{if .Crawler}}
 <div class="pref-pane">
+{{if .Crawler}}
 <section class="panel section" id="seeds">
-  <div class="panel-head"><h2>{{t "种子网站"}}</h2><span class="sub">内置 {{.Builtin}} 个入口 · 网站发现与资源采集共用</span></div>
+  <div class="panel-head"><h2>{{t "种子网站"}}</h2><span class="sub">添加一次，同时发现网站和公开资源链接。</span></div>
   <form method="post" action="/admin/collect" class="panel-body settings-form">{{template "csrf" $}}
     <input type="hidden" name="section" value="seeds"><input type="hidden" name="revision" value="{{.Revision}}">
-    <label>自定义种子网址（每行一个）<textarea name="seeds" rows="7" spellcheck="false">{{.Seeds}}</textarea></label>
-    <p class="hint">网站发现读取首页，资源采集从所填页面开始。只添加允许采集的正规来源，两个任务的开关与排除规则分别生效。</p>
-    <div class="row"><label>导入 TXT <input type="file" accept=".txt,text/plain" data-dir-import></label><button type="button" data-dir-export>导出自定义种子</button></div>
-    <button type="submit" class="primary">保存种子网站</button>
+    <div class="switch-row">
+      <div class="sw-text"><div class="sw-title">{{t "内置种子网站"}}</div><div class="hint">{{.Builtin}} 个入口 · 与下方{{t "自定义网址"}}一起使用</div></div>
+      <input type="hidden" name="builtin_revision" value="{{.BuiltinRev}}">
+      {{if .MixedBuiltin}}<select name="builtin_mode" aria-label="{{t "内置种子网站"}}"><option value="keep">保留原有分项设置</option><option value="on">全部开启</option><option value="off">全部关闭</option></select>
+      {{else}}<label class="switch"><input type="checkbox" name="builtin_mode" {{if not .CC.NoBuiltinSeeds}}checked{{end}} aria-label="{{t "内置种子网站"}}"><span></span></label>{{end}}
+    </div>
+    <label class="seed-label">{{t "自定义网址"}} <span class="hint">{{t "每行一个网址，自动去重"}}</span><textarea name="seeds" rows="5" placeholder="https://example.org/downloads/&#10;https://example.net/" spellcheck="false">{{.Seeds}}</textarea></label>
+    <p class="hint">网站目录从首页发现新站，资源链接从填写的页面开始采集。请只添加允许采集的公开网站。</p>
+    <div class="seed-tools"><div class="row"><label>导入 TXT <input type="file" accept=".txt,text/plain" data-dir-import></label><button type="button" data-dir-export>导出 TXT</button></div>
+    <button type="submit" class="primary">{{t "保存种子网站"}}</button></div>
   </form>
 </section>
-</div>
 {{end}}
-<div class="pref-pane">
 {{with .Directory}}{{$dc := $.Data.DC}}
 <section class="panel section" id="directory">
-  <div class="panel-head"><h2>网站发现</h2><span class="sub">从<a href="#seeds">种子网站</a>发现并分类网站，下载链接由资源采集任务处理。</span></div>
+  <details class="pref-more">
+  <summary class="panel-head"><h2>网站发现</h2><span class="sub">跨域发现、排除域名与质量标准</span><span class="pref-state {{if .Enabled}}on{{end}}">{{if .Enabled}}已启用{{else}}已关闭{{end}}</span></summary>
   <div class="panel-body">
   <form method="post" action="/admin/collect" class="settings-form">{{template "csrf" $}}<input type="hidden" name="section" value="directory">
     <div class="switch-row"><div class="sw-text"><div class="sw-title">网站目录自动发现</div><div class="hint">关闭后保留历史网站和待处理队列。</div></div>
     <label class="switch"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}} aria-label="网站目录自动发现"><span></span></label></div>
     <div class="form-grid">
-      <label class="check-inline"><input type="checkbox" name="builtin" {{if not $dc.NoBuiltinSeeds}}checked{{end}}> 使用内置种子网站（{{$.Data.Builtin}}）</label>
       <label class="check-inline"><input type="checkbox" name="projects" {{if not $dc.NoProjects}}checked{{end}}> 从公开项目官网发现网站</label>
       <label class="check-inline"><input type="checkbox" name="cross" {{if not $dc.NoCross}}checked{{end}}> 跨域发现</label>
     </div>
@@ -46,7 +48,7 @@
     <div class="form-grid two">
       <label>排除的域名（每行一个，含子域名）<textarea name="exclude" rows="6" spellcheck="false">{{$.Data.DirectoryExclude}}</textarea></label>
     </div>
-    <a href="#seeds">管理种子网站</a>
+
       </div>
     </details>
     <details class="pref-fold">
@@ -75,21 +77,19 @@
     <button type="submit" class="primary">保存网站发现设置</button>
   </form>
   </div>
+  </details>
 </section>
 {{end}}
-</div>
-<div class="pref-pane">
 {{with .Crawler}}{{$cc := $.Data.CC}}
 <section class="panel section" id="crawler">
-  <div class="panel-head"><h2>资源采集</h2><span class="sub">内置来源按规则检查官方镜像、发布目录和开放资源清单。自定义网站仅在指定域名内抓取。</span></div>
+  <details class="pref-more">
+  <summary class="panel-head"><h2>资源采集</h2><span class="sub">下载路径、入库审核与抓取速度</span><span class="pref-state {{if .Enabled}}on{{end}}">{{if .Enabled}}已启用{{else}}已关闭{{end}}</span></summary>
   <div class="panel-body">
   <form method="post" action="/admin/collect" class="settings-form">{{template "csrf" $}}<input type="hidden" name="section" value="crawler">
     <div class="switch-row"><div class="sw-text"><div class="sw-title">启用资源爬虫</div><div class="hint">关闭后不再抓取新页面；已收录的网址与资源保留。</div></div>
       <label class="switch"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}} aria-label="启用资源爬虫"><span></span></label></div>
-    <div class="switch-row"><div class="sw-text"><div class="sw-title">使用内置种子网站（{{$.Data.Builtin}} 个）</div><div class="hint">从<a href="#seeds">种子网站</a>收录符合来源和路径规则的公开下载链接。</div></div>
-      <label class="switch"><input type="checkbox" name="builtin_seeds" {{if not $cc.NoBuiltinSeeds}}checked{{end}} aria-label="使用内置种子"><span></span></label></div>
     <details class="pref-fold">
-      <summary><strong>自定义来源与权限</strong><span>排除域名、下载路径、审核与共享</span></summary>
+      <summary><strong>自定义来源与权限</strong><span>排除域名、下载路径、入库审核</span></summary>
       <div class="pref-fields">
     <div class="form-grid two">
       <label>排除的域名（每行一个，含子域名） <textarea name="exclude" rows="10" spellcheck="false">{{$.Data.Exclude}}</textarea></label>
@@ -97,7 +97,6 @@
     <label>自定义直链路径（每行一个）<textarea name="download_paths" rows="3" placeholder="https://example.org/download/">{{$.Data.DownloadPaths}}</textarea><span class="hint">仅接受种子主机的直链。填写后仅保留指定目录内的直链，跳过其他分享链接。</span></label>
     <label class="check-inline"><input type="checkbox" name="no_extract" {{if $cc.NoExtract}}checked{{end}}> 自定义网站仅浏览页面，不提取资源</label>
     <label class="check-inline"><input type="checkbox" name="review_first" {{if index .Config "review_first"}}checked{{end}}> 资源爬虫新增资源先审核，已有资源的新链接先隐藏</label>
-    <label class="check-inline"><input type="checkbox" name="allow_sharing" {{if index .Config "allow_sharing"}}checked{{end}}> 允许资源爬虫的结果参与实例共享（仍需启用全局共享）</label>
       </div>
     </details>
     <details class="pref-fold">
@@ -134,6 +133,7 @@
     <button type="submit" class="primary">保存资源采集设置</button>
   </form>
   </div>
+  </details>
 </section>
 {{end}}
 </div>

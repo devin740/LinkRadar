@@ -139,13 +139,10 @@ type FacetGroup struct {
 	Values     []Facet
 }
 
-// sectionFor is the vocabulary section of a category page (virtual 文件 uses 素材's).
+// sectionFor is the vocabulary section of a category page (including the virtual Files page).
 func sectionFor(slug string) string {
 	if slug == "adult" {
 		return "video"
-	}
-	if slug == "files" {
-		return "material"
 	}
 	if p := classify.BuiltinParents[slug]; p != "" {
 		return p

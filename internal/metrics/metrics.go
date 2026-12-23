@@ -436,7 +436,7 @@ func (c *Collector) sources(ctx context.Context) ([]SourceHealth, error) {
 		count(r.id) FILTER (WHERE r.started_at > now() - interval '24 hours' AND r.status IN ('failed','timeout')),
 		coalesce(sum(coalesce((r.stats->>'created')::int,CASE WHEN s.kind='github' THEN (r.stats->>'new_items')::int END)) FILTER (WHERE r.started_at > now() - interval '24 hours'),0)
 		FROM sources s LEFT JOIN crawl_runs r ON r.source_id=s.id AND r.started_at>now()-interval '24 hours' GROUP BY s.id ORDER BY s.enabled DESC,
-			CASE s.kind WHEN 'webcrawl' THEN 0 WHEN 'netsearch' THEN 1 WHEN 'github' THEN 2 WHEN 'federation_pull' THEN 3 WHEN 'federation_push' THEN 4 WHEN 'search' THEN 5 WHEN 'site' THEN 6 ELSE 7 END, s.id`)
+			CASE s.kind WHEN 'webcrawl' THEN 0 WHEN 'netsearch' THEN 1 WHEN 'github' THEN 2 WHEN 'search' THEN 5 WHEN 'site' THEN 6 ELSE 7 END, s.id`)
 	if err != nil {
 		return nil, err
 	}

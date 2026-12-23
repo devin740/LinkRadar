@@ -16,6 +16,7 @@ import (
 
 func TestNativeWorkerDiscovery(t *testing.T) {
 	t.Setenv("LR_NATIVE_DHT", "true")
+	t.Setenv("LR_PRIVATE_MODE", "false") // This fixture also exercises the optional guest search API.
 	t.Setenv("DATABASE_URL", "unused")
 	ctx := t.Context()
 	pool := testdb.New(t)

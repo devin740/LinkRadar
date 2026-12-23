@@ -7,30 +7,52 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/devin740/LinkRadar/internal/crawler"
+	"github.com/devin740/LinkRadar/internal/i18n"
 	"github.com/jackc/pgx/v5"
 )
+
+func builtinRevision(resources, directory bool) string {
+	return fmt.Sprintf("%t-%t", resources, directory)
+}
 
 func seedRevision(seeds []string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(seeds, "\n"))))
 }
 
+type invalidSeed int
+
+func (line invalidSeed) Error() string {
+	return fmt.Sprintf("第 %d 行的网址无效，请每行填写一个公开网址", line)
+}
+
 func parseSeeds(value string) ([]string, error) {
 	out := []string{}
 	seen := map[string]bool{}
-	for _, raw := range strings.Fields(strings.ReplaceAll(value, ",http", "\nhttp")) {
+	for i, line := range strings.Split(value, "\n") {
+		raw := strings.TrimSpace(line)
+		if raw == "" {
+			continue
+		}
+		if len(strings.Fields(raw)) != 1 || strings.Contains(raw, ",http") || strings.Count(raw, "://") > 1 {
+			return nil, invalidSeed(i + 1)
+		}
 		if !strings.Contains(raw, "://") {
 			raw = "https://" + raw
 		}
 		u, err := url.Parse(crawler.Normalize(nil, raw))
-		if err != nil || u.Host == "" || u.Port() != "" || !crawler.Crawlable(u) || len(raw) > 2048 || strings.ContainsAny(u.Path, "\\%") {
-			return nil, errors.New("请输入有效的公开网站地址")
+		if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || strings.ContainsAny(u.Host, ",，") || strings.Contains(u.Host, "..") || u.Port() != "" || !crawler.Crawlable(u) || len(raw) > 2048 || strings.ContainsAny(u.Path, "\\%") {
+			return nil, invalidSeed(i + 1)
 		}
 		if !seen[u.String()] {
 			seen[u.String()] = true
 			out = append(out, u.String())
+			if len(out) > crawler.ManagedSeedLimit {
+				return nil, errSeedLimit
+			}
 		}
 	}
 	return out, nil
@@ -41,25 +63,58 @@ var errSeedLimit = errors.New("种子网址最多 2000 个")
 
 // Lock the canonical row before appending. A stale bulk editor must never
 // overwrite a concurrent quick add. Do not resume paused or disabled jobs.
-func (s *Server) saveSeeds(r *http.Request, seeds []string, appendOne bool) (bool, error) {
+func (s *Server) saveSeeds(r *http.Request, seeds []string, appendOnly bool) (int, error) {
 	ctx := r.Context()
-	changed := false
+	added := 0
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		var prev []string
 		if err := tx.QueryRow(ctx, "SELECT config->'seeds' FROM sources WHERE id='webcrawl' FOR UPDATE").Scan(&prev); err != nil {
 			return err
 		}
-		if appendOne {
-			for _, v := range prev {
-				if v == seeds[0] {
-					return nil
+		if appendOnly {
+			seen := make(map[string]bool, len(prev))
+			for _, u := range prev {
+				seen[u] = true
+			}
+			for _, u := range seeds {
+				if !seen[u] {
+					prev = append(prev, u)
+					seen[u] = true
+					added++
 				}
 			}
-			seeds = append(prev, seeds[0])
+			if added == 0 {
+				return nil
+			}
+			seeds = prev
 		} else if r.PostFormValue("revision") != seedRevision(prev) {
 			return errStaleSeeds
 		}
-		if len(seeds) > 2000 {
+		if revision := r.PostFormValue("builtin_revision"); !appendOnly && revision != "" {
+			var resources, directory bool
+			if err := tx.QueryRow(ctx, "SELECT coalesce((config->>'no_builtin_seeds')::bool,false) FROM sources WHERE id='webcrawl'").Scan(&resources); err != nil {
+				return err
+			}
+			if err := tx.QueryRow(ctx, "SELECT coalesce((config->>'no_builtin_seeds')::bool,false) FROM sources WHERE id='directory' FOR UPDATE").Scan(&directory); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			if revision != builtinRevision(resources, directory) {
+				return errStaleSeeds
+			}
+			mode := r.PostFormValue("builtin_mode")
+			if mode != "keep" {
+				if mode != "on" && mode != "off" && (mode != "" || resources != directory) {
+					return errStaleSeeds
+				}
+				if _, err := tx.Exec(ctx, "UPDATE sources SET config=jsonb_set(config,'{no_builtin_seeds}',to_jsonb($1::boolean)),next_run_at=now(),updated_at=now() WHERE id IN ('webcrawl','directory') AND coalesce((config->>'no_builtin_seeds')::bool,false)<>$1", mode != "on"); err != nil {
+					return err
+				}
+			}
+		}
+		if !appendOnly && slices.Equal(prev, seeds) {
+			return nil
+		}
+		if len(seeds) > crawler.ManagedSeedLimit {
 			return errSeedLimit
 		}
 		b, err := json.Marshal(seeds)
@@ -68,10 +123,10 @@ func (s *Server) saveSeeds(r *http.Request, seeds []string, appendOne bool) (boo
 		}
 		_, err = tx.Exec(ctx, `UPDATE sources SET config=CASE WHEN id='webcrawl' THEN jsonb_set(config,'{seeds}',$1::jsonb) ELSE config END,
     next_run_at=now(),updated_at=now() WHERE id IN ('webcrawl','directory')`, string(b))
-		changed = err == nil
+
 		return err
 	})
-	return changed, err
+	return added, err
 }
 
 func (s *Server) addSite(w http.ResponseWriter, r *http.Request) {
@@ -79,25 +134,39 @@ func (s *Server) addSite(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, "add_site", "添加网站", nil)
 		return
 	}
-	raw := strings.TrimSpace(r.PostFormValue("url"))
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", 400)
+		return
+	}
+	raw := r.PostFormValue("url")
+	lang, _ := s.uiLanguage(r)
+	showError := func(msg string) {
+		s.render(w, r, "add_site", "添加网站", map[string]string{"Raw": raw, "Error": msg})
+	}
 	seeds, err := parseSeeds(raw)
-	if err != nil || len(seeds) != 1 || len(strings.Fields(raw)) != 1 {
-		rejectFlash(w, r, "/admin/add-site", "请输入有效的公开网站地址")
+	if err != nil || len(seeds) == 0 {
+		if line, ok := err.(invalidSeed); ok {
+			showError(i18n.Tf(lang, "第 %d 行的网址无效，请每行填写一个公开网址", line))
+		} else if err != nil {
+			showError(i18n.T(lang, err.Error()))
+		} else {
+			showError(i18n.T(lang, "请输入有效的公开网站地址"))
+		}
 		return
 	}
 	added, err := s.saveSeeds(r, seeds, true)
 	if err != nil {
 		if errors.Is(err, errSeedLimit) {
-			rejectFlash(w, r, "/admin/add-site", err.Error())
+			showError(i18n.T(lang, err.Error()))
 			return
 		}
 		s.fail(w, r, err)
 		return
 	}
-	msg := "该网站已在种子列表中"
-	if added {
-		msg = "已添加网站，已启用的采集任务将在下一轮处理"
-		s.event(r.Context(), "collect_settings", "", "管理员添加网站", map[string]string{"by": adminName(r)})
+	total := len(strings.Fields(raw))
+	msg := i18n.Tf(lang, "已添加 %d 个网址，跳过 %d 个重复项", added, total-added)
+	if added > 0 {
+		s.event(r.Context(), "collect_settings", "", "管理员添加网站", map[string]any{"by": adminName(r), "count": added})
 	}
 	redirectFlash(w, r, "/admin/add-site", msg)
 }

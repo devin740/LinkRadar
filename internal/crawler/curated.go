@@ -340,7 +340,7 @@ func (c *Crawler) readPublisher(ctx context.Context, out *publisherResult, iv ti
 		}
 	}
 	refresh := 12 * time.Hour
-	if worldIndexes[raw] != nil || raw == aozora || raw == fdroid || raw == pgBooks || raw == cran || raw == goDL || raw == rfcs || strings.HasPrefix(raw, gnu) {
+	if raw == twIndex || worldIndexes[raw] != nil || raw == aozora || raw == fdroid || raw == pgBooks || raw == cran || raw == goDL || raw == rfcs || strings.HasPrefix(raw, gnu) {
 		refresh = 24 * time.Hour
 	}
 	if strings.HasPrefix(raw, ocwBase) {
@@ -361,10 +361,16 @@ func (c *Crawler) readPublisher(ctx context.Context, out *publisherResult, iv ti
 		}
 		out.requested = true
 		maxBytes := int64(6 << 20)
+		timeout := 20 * time.Second
+		if raw == twIndex {
+			h.Set("Accept-Encoding", "gzip")
+			maxBytes = 24 << 20
+			timeout = 55 * time.Second
+		}
 		if raw == flatIndex {
 			maxBytes = 16 << 20
 		}
-		resp, err := c.Fetch.Do(ctx, raw, fetch.Options{AllowedHosts: []string{u.Host}, NoRedirect: true, RequestInterval: interval, MaxWait: 12 * time.Second, Timeout: 20 * time.Second, MaxBytes: maxBytes, Header: h})
+		resp, err := c.Fetch.Do(ctx, raw, fetch.Options{AllowedHosts: []string{u.Host}, NoRedirect: true, RequestInterval: interval, MaxWait: 12 * time.Second, Timeout: timeout, MaxBytes: maxBytes, Header: h})
 		if resp != nil {
 			out.status = resp.Status
 		}
@@ -379,6 +385,12 @@ func (c *Crawler) readPublisher(ctx context.Context, out *publisherResult, iv ti
 			return fmt.Errorf("unexpected response %d", resp.Status)
 		}
 		body = resp.Body
+		if raw == twIndex {
+			body, err = compactTW(body)
+			if err != nil {
+				return err
+			}
+		}
 		sum := fmt.Sprintf("%x", sha256.Sum256(body))
 		state.ETag = resp.Header.Get("ETag")
 		state.Modified = resp.Header.Get("Last-Modified")
@@ -431,7 +443,7 @@ func (c *Crawler) readPublisher(ctx context.Context, out *publisherResult, iv ti
 		size = 65
 	}
 	start := state.Offset
-	if raw == pgBooks || raw == aozora || raw == fdroid || raw == flatIndex {
+	if raw == twIndex || raw == pgBooks || raw == aozora || raw == fdroid || raw == flatIndex {
 		start = 0
 		size = out.count
 	}
@@ -474,7 +486,7 @@ func (c *Crawler) skipIndexed(ctx context.Context, r *sources.Result) error {
 			keep[dl.Identity] = true
 			// A later, language-filtered edition can document support for
 			// a resource already indexed from an unfiltered listing.
-			if dl.Provider == linkid.OpenData || dl.Provider == linkid.Steam {
+			if dl.Provider == linkid.OpenData || dl.Provider == linkid.Steam || (u.Hostname() == "dl.flathub.org" && strings.HasSuffix(u.Path, ".flatpakref")) {
 				for _, e := range it.Meta.Languages {
 					if e.Aspect == "resource" && e.Source == "publisher_catalogue" {
 						enrich[dl.Identity] = append(enrich[dl.Identity], e.Language)
