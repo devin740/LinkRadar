@@ -82,7 +82,9 @@ func Run(ctx context.Context, root, bin string, start platform.Launch) error {
 			os.Unsetenv(k)
 		}
 	}
-	access := &localAccess{marker: filepath.Join(p.Dir, "dht.opt-in")}
+	// Migration 0058 requires fresh consent. Reading the old dht.opt-in here
+	// would undo the migration before the first worker even starts.
+	access := &localAccess{marker: filepath.Join(p.Dir, "dht-0058.opt-in")}
 	access.dnsMarker = filepath.Join(p.Dir, "dns.opt-in")
 	access.dns.enabled.Store(markerEnabled(access.dnsMarker))
 	access.configFile = filepath.Join(p.Dir, "integrations.json")

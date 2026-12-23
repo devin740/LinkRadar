@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"fmt"
 	"github.com/devin740/LinkRadar/desktop/internal/platform"
 	"github.com/devin740/LinkRadar/internal/clientapi/wire"
+	"github.com/devin740/LinkRadar/internal/crawler"
 	"github.com/google/uuid"
 	"io"
 	"net/http"
@@ -61,6 +63,7 @@ func TestAgentRestart(t *testing.T) {
 			}
 			t.Log("agent ready", i, time.Since(start))
 			if i == 0 {
+				testBundledSeeds(t, ctx, c, true)
 				testLocalReader(t, ctx, c)
 			}
 			gen := c.generation
@@ -256,12 +259,20 @@ func TestPausedUpgrade(t *testing.T) {
 			}
 			if i == 0 {
 				page("POST", "/saved/create", wire.Command{Q: "Upgrade fixture"})
+				if oldDHT := page("POST", "/local-access", wire.Command{Name: "dht-on"}); len(oldDHT.Items) == 0 || !oldDHT.Items[0].Enabled {
+					t.Fatal("unable to create legacy DHT consent fixture")
+				}
 				seeds := page("GET", "/sources/webcrawl/settings", nil)
 				page("PUT", "/sources/webcrawl/settings", wire.Command{Revision: seeds.Items[0].Revision, Enabled: true, Interval: 120, Q: "https://docs.example.org/"})
 				if page("GET", "/origins?category=custom", nil).Total != 1 {
 					t.Fatal("legacy seed missing")
 				}
 			} else {
+				testBundledSeeds(t, ctx, c, false)
+				access := page("POST", "/local-access", wire.Command{Name: "status"})
+				if len(access.Items) == 0 || access.Items[0].ID != "dht" || access.Items[0].Enabled || access.Items[0].Current {
+					t.Fatal("legacy DHT consent survived migration")
+				}
 				inv := page("GET", "/origins", nil).Inventory
 				if !s.IndependentSources || s.OnlineSearch || s.HybridDefault || inv == nil || inv.External || inv.Custom != 0 || inv.PriorSeeds != 1 || !inv.Directory || !inv.Crawler || inv.Github {
 					t.Fatalf("migration mismatch: %+v", inv)
@@ -277,5 +288,39 @@ func TestPausedUpgrade(t *testing.T) {
 			}
 			receipt = saved.Items[0].ID
 		}()
+	}
+}
+
+// Compare the installed agent's full inventory (including subsequent pages)
+// against the publisher list used by the Web build in this checkout.
+func testBundledSeeds(t *testing.T, ctx context.Context, c *Client, fresh bool) {
+	t.Helper()
+	wantSources := 2
+	if fresh {
+		wantSources++
+	}
+	seen := 0
+	for n := 1; ; n++ {
+		page, err := c.Page(ctx, "GET", fmt.Sprintf("/origins?category=inventory&page=%d&per_page=100", n), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inv := page.Inventory
+		if inv == nil || inv.Builtin != len(crawler.DefaultSeeds) || page.Total != len(crawler.DefaultSeeds) || inv.Custom != 0 || !inv.DefaultSeeds || !inv.Crawler || !inv.Directory || inv.DirectorySeeds != len(crawler.DirectorySeeds) || inv.RSS != 0 || inv.Engines != 0 || inv.External || inv.Github != fresh || inv.Sources != wantSources {
+			t.Fatalf("unexpected source inventory: %+v", inv)
+		}
+		if len(page.Items) == 0 {
+			t.Fatal("incomplete publisher inventory")
+		}
+		for _, item := range page.Items {
+			if seen >= len(crawler.DefaultSeeds) || item.URL != crawler.DefaultSeeds[seen] || !item.Enabled {
+				t.Fatalf("publisher entry %d differs from Web", seen)
+			}
+			seen++
+		}
+		if seen == page.Total {
+			t.Logf("Web inventory matched: %d resource URLs, %d directory entries, %d active sources", seen, inv.DirectorySeeds, inv.Sources)
+			return
+		}
 	}
 }
