@@ -29,7 +29,15 @@ export const sections = [
   ["music", "音乐", Music2],
   ["files", "文件", Files],
 ] as const;
-const fileCats = ["material", "dataset", "other", "uncategorized"];
+const fileCats = [
+  "material",
+  "dataset",
+  "os-image",
+  "source-archive",
+  "binary-archive",
+  "other",
+  "uncategorized",
+];
 export function parentOf(v: Facet) {
   const p = v.parent || v.value;
   return fileCats.includes(p) ? "files" : p;

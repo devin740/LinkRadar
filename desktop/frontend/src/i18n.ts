@@ -826,6 +826,25 @@ const extras: Record<string, [string, string]> = {
     "Add custom search templates and enable online search as needed.",
     "検索テンプレートを追加してオンライン検索を有効にできます。",
   ],
+  系统镜像: ["System images", "システムイメージ"],
+  源码包: ["Source archives", "ソースアーカイブ"],
+  二进制压缩包: ["Binary archives", "バイナリアーカイブ"],
+  "Linux 软件": ["Linux apps", "Linux アプリ"],
+  网络兼容性: ["Network compatibility", "ネットワーク互換性"],
+  "允许备用 DNS 解析": ["Allow fallback DNS", "予備 DNS を許可"],
+  "仅当本机返回 198.18 或 198.19 段的虚拟地址时，向阿里公共 DNS 发送域名进行 HTTPS 解析。不会发送完整网址或搜索词。":
+    [
+      "Only when system DNS returns synthetic addresses in 198.18/15, send the domain name to AliDNS over HTTPS. Full URLs and search terms are excluded.",
+      "198.18 または 198.19 の仮想アドレスのみが返る場合、HTTPS で AliDNS にドメイン名を問い合わせます。URL 全体と検索語は送信しません。",
+    ],
+  "将在下一次采集请求中生效。": [
+    "Applies to the next collection request.",
+    "次回の収集リクエストから適用されます。",
+  ],
+  "检测到虚拟 DNS 地址，部分来源无法访问。": [
+    "Synthetic DNS responses are blocking some sources.",
+    "仮想 DNS アドレスにより一部のソースに接続できません。",
+  ],
   查看旧版种子: ["Review previous seeds", "旧シードの確認"],
   "点击网址填入上方列表，保存后才会生效。": [
     "Select URLs to add above. Only saved entries take effect.",

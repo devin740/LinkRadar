@@ -362,6 +362,31 @@ export function Workspace({
     home = search && !task && !pending,
     directory = tab === "sites" || tab === "code",
     resources = search || tab === "catalog";
+  const diagnostics = useQuery({
+    queryKey: ["local-access", epoch],
+    queryFn: () => api.LocalAccess(epoch, "status", []),
+    enabled: !!(
+      instance.local &&
+      instance.independent_sources &&
+      (tab === "sources" || (home && activity.data?.activity?.failed))
+    ),
+    refetchInterval: 30000,
+    retry: false,
+  });
+  const dnsBlocked = diagnostics.data?.items?.some(
+    (d) => d.id === "dns" && d.current && !d.enabled,
+  );
+  function showLocalAccess(id?: string) {
+    requestAnimationFrame(() => {
+      const area = document.querySelector<HTMLDetailsElement>("#local-access");
+      if (area) {
+        area.open = true;
+        (id ? document.getElementById(id) || area : area).scrollIntoView({
+          block: "center",
+        });
+      }
+    });
+  }
   const section = sections.find((s) => s[0] === tab)!,
     allowed = can(section[3]);
   const RowIcon = section[2];
@@ -1205,15 +1230,7 @@ export function Workspace({
           goNative={(dest, category) => {
             tools("");
             navigate(dest, category);
-            if (dest === "settings")
-              requestAnimationFrame(() => {
-                const area =
-                  document.querySelector<HTMLDetailsElement>("#local-access");
-                if (area) {
-                  area.open = true;
-                  area.scrollIntoView({ block: "nearest" });
-                }
-              });
+            if (dest === "settings") showLocalAccess();
           }}
         />
       )}
@@ -1435,6 +1452,19 @@ export function Workspace({
           </div>
         )}
         <Message error={error} dismiss={() => fail("")} t={t} />
+        {instance.local && (home || tab === "sources") && dnsBlocked && (
+          <div role="status" className="dnsNotice">
+            <span>{t("检测到虚拟 DNS 地址，部分来源无法访问。")}</span>
+            <button
+              onClick={() => {
+                navigate("settings");
+                showLocalAccess("dns-option");
+              }}
+            >
+              {t("网络兼容性")} ↗
+            </button>
+          </div>
+        )}
         {note && (
           <div role="status" className="toast">
             {note}

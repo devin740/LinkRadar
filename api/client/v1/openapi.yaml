@@ -138,7 +138,7 @@
     },
     "/local-access": {
       "post": {
-        "summary": "Private IPC only. Session read-only access and optional DHT consent. Never available to remote devices.",
+        "summary": "Private IPC only. Session read-only access and separate DHT and synthetic DNS opt-ins. Never available to remote devices.",
         "parameters": [],
         "responses": {
           "200": {

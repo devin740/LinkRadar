@@ -14,6 +14,8 @@ import (
 )
 
 type localAccess struct {
+	dns         dnsFallback
+	dnsMarker   string
 	configFile  string
 	config      services
 	mu          sync.Mutex
@@ -24,11 +26,14 @@ type localAccess struct {
 }
 
 func (a *localAccess) enabled() bool {
-	info, err := os.Lstat(a.marker)
+	return markerEnabled(a.marker)
+}
+func markerEnabled(path string) bool {
+	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() != 7 {
 		return false
 	}
-	b, err := os.ReadFile(a.marker)
+	b, err := os.ReadFile(path)
 	return err == nil && string(b) == "enabled"
 }
 
@@ -90,9 +95,15 @@ func (a *localAccess) control(name, token string, fields []wire.Field) (out wire
 		if err := updated.save(a.configFile); err != nil {
 			return out, err
 		}
-	case "dht-on":
-		if !a.enabled() {
-			f, e := os.OpenFile(a.marker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	case "dht-on", "dht-off", "dns-on", "dns-off":
+		path := a.marker
+		dns := name == "dns-on" || name == "dns-off"
+		if dns {
+			path = a.dnsMarker
+		}
+		enable := name == "dht-on" || name == "dns-on"
+		if enable && !markerEnabled(path) {
+			f, e := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 			if e != nil {
 				return out, e
 			}
@@ -101,13 +112,16 @@ func (a *localAccess) control(name, token string, fields []wire.Field) (out wire
 				err = e
 			}
 			if err != nil {
-				os.Remove(a.marker)
+				os.Remove(path)
 				return out, err
 			}
+		} else if !enable {
+			if e := os.Remove(path); e != nil && !os.IsNotExist(e) {
+				return out, e
+			}
 		}
-	case "dht-off":
-		if e := os.Remove(a.marker); e != nil && !os.IsNotExist(e) {
-			return out, e
+		if dns {
+			a.dns.enabled.Store(enable)
 		}
 	default:
 		return out, errors.New("无效操作")
@@ -117,7 +131,7 @@ func (a *localAccess) control(name, token string, fields []wire.Field) (out wire
 		out.Status = "running"
 		out.Message = "http://" + a.server.Addr
 	}
-	out.Items = []wire.Item{{ID: "dht", Enabled: a.enabled(), Current: a.dht}}
+	out.Items = []wire.Item{{ID: "dht", Enabled: a.enabled(), Current: a.dht}, {ID: "dns", Enabled: a.dns.enabled.Load(), Current: a.dns.detected()}}
 	saved := readServices(a.configFile)
 	out.References = saved.items()
 	out.RestartRequired = saved != a.config

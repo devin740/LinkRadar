@@ -151,6 +151,12 @@ func testLocalReader(t *testing.T, ctx context.Context, c *Client) {
 	if v := do("status"); v.Status != "stopped" || v.Items[0].Current || v.Items[0].Enabled {
 		t.Fatal("unexpected defaults")
 	}
+	if v := do("status"); len(v.Items) != 2 || v.Items[1].ID != "dns" || v.Items[1].Enabled {
+		t.Fatal("DNS fallback must be opt-in")
+	}
+	if !do("dns-on").Items[1].Enabled || do("dns-off").Items[1].Enabled {
+		t.Fatal("DNS choice not applied")
+	}
 	if v := do("dht-on"); v.Items[0].Current || !v.Items[0].Enabled {
 		t.Fatal("DHT must require restart")
 	}

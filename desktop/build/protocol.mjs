@@ -103,7 +103,7 @@ route(
 route(
   "post",
   "/local-access",
-  "Private IPC only. Session read-only access and optional DHT consent. Never available to remote devices.",
+  "Private IPC only. Session read-only access and separate DHT and synthetic DNS opt-ins. Never available to remote devices.",
 );
 route("post", "/searches", "search:execute");
 for (const suffix of ["", "/results", "/index"])

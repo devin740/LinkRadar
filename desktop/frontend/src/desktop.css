@@ -578,6 +578,21 @@
   grid-column: 1/-1;
   color: var(--signal);
 }
+.dnsNotice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  background: var(--rail);
+  border-radius: 9px;
+  font-size: 13px;
+}
+.dnsNotice button {
+  color: var(--signal);
+  font-size: inherit;
+}
 .previousSeeds > div {
   display: grid;
   gap: 4px;

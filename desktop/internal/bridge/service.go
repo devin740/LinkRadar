@@ -126,7 +126,7 @@ func (s *Service) LocalAccess(ctx context.Context, epoch, action string, fields 
 		cmd.Through = rand.Text() + rand.Text()
 	case "integrations", "probe":
 		cmd.Fields = fields
-	case "stop", "status", "dht-on", "dht-off":
+	case "stop", "status", "dht-on", "dht-off", "dns-on", "dns-off":
 	default:
 		return wire.Page{}, errors.New("无效操作")
 	}

@@ -89,6 +89,12 @@ func TestLiveCollection(t *testing.T) {
 	}
 	defer c.Close()
 	t.Log("version", s.Version, "paused", s.Paused)
+	if os.Getenv("LR_LIVE_DNS") == "1" {
+		page, err := c.Page(ctx, "POST", "/local-access", wire.Command{Name: "dns-on"})
+		if err != nil || len(page.Items) < 2 || !page.Items[1].Enabled {
+			t.Fatal("DNS fallback not enabled", err)
+		}
+	}
 	if s.Paused || s.Instance != p.ID {
 		t.Fatal("lost collection preference or instance identity")
 	}

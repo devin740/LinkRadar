@@ -17,7 +17,8 @@ export function LocalAccess({ epoch, t }: { epoch: string; t: Translate }) {
     refetchInterval: 15000,
   });
   const online = state.data?.status === "running",
-    dht = state.data?.items?.[0];
+    dht = state.data?.items?.[0],
+    dns = state.data?.items?.find((x) => x.id === "dns");
   const [saved, setSaved] = useState(false);
   const [probes, showProbes] = useState<Item[]>([]);
   const [testing, setTesting] = useState(false);
@@ -71,7 +72,7 @@ export function LocalAccess({ epoch, t }: { epoch: string; t: Translate }) {
   }
   return (
     <details className="local-access" id="local-access">
-      <summary>{t("本机接入")} · MCP / API / RSS / DHT</summary>
+      <summary>{t("本机接入")} · MCP / API / RSS / DHT / DNS</summary>
       <div>
         <strong>
           {t("本机只读服务")} ·{" "}
@@ -115,6 +116,30 @@ export function LocalAccess({ epoch, t }: { epoch: string; t: Translate }) {
           {online && copied && <span role="status">{t("已复制密钥")}</span>}
         </div>
         <hr />
+        {dns && (
+          <>
+            <strong id="dns-option">{t("网络兼容性")}</strong>
+            <p>
+              {t(
+                "仅当本机返回 198.18 或 198.19 段的虚拟地址时，向阿里公共 DNS 发送域名进行 HTTPS 解析。不会发送完整网址或搜索词。",
+              )}
+            </p>
+            <label>
+              <input
+                name="dns"
+                type="checkbox"
+                disabled={busy}
+                checked={dns.enabled}
+                onChange={(e) =>
+                  void change(e.target.checked ? "dns-on" : "dns-off")
+                }
+              />
+              {t("允许备用 DNS 解析")}
+            </label>
+            {dns.enabled && <small>{t("将在下一次采集请求中生效。")}</small>}
+            <hr />
+          </>
+        )}
         <strong>{t("DHT 公网采样")}</strong>
         <p>
           {t(

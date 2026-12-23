@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { Result, SectionStrip } from "../src/Catalog";
+import { Result, SectionStrip, parentOf } from "../src/Catalog";
 import type { Filter, Item } from "../src/bridge";
 afterEach(cleanup);
 const base: Filter = {
@@ -34,6 +34,22 @@ const props = {
     },
   ],
 };
+it("includes publisher archives and system media in Files", () => {
+  for (const value of [
+    "material",
+    "dataset",
+    "os-image",
+    "source-archive",
+    "binary-archive",
+    "other",
+    "uncategorized",
+  ]) {
+    expect(parentOf({ ...props.options[0], value, parent: "" })).toBe("files");
+  }
+  expect(
+    parentOf({ ...props.options[0], value: "linux", parent: "software" }),
+  ).toBe("software");
+});
 it("distinguishes online evidence and DHT metadata from a verified mirror", () => {
   const now = Date.parse("2026-12-20T01:00:00Z");
   const card = (patch: Partial<Item>) => (

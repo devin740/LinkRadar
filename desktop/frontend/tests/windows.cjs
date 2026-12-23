@@ -926,7 +926,10 @@ async function test() {
       "已关闭",
     );
     await expect(
-      page.locator(".local-access input[type=checkbox]"),
+      page.locator(".local-access input[type=checkbox]:not([name=dns])"),
+    ).not.toBeChecked();
+    await expect(
+      page.locator(".local-access input[name=dns]"),
     ).not.toBeChecked();
     const browserAddress = page.locator(".local-access input[name=browser]");
     await click("测试连接");

@@ -83,6 +83,8 @@ func Run(ctx context.Context, root, bin string, start platform.Launch) error {
 		}
 	}
 	access := &localAccess{marker: filepath.Join(p.Dir, "dht.opt-in")}
+	access.dnsMarker = filepath.Join(p.Dir, "dns.opt-in")
+	access.dns.enabled.Store(markerEnabled(access.dnsMarker))
 	access.configFile = filepath.Join(p.Dir, "integrations.json")
 	access.config = readServices(access.configFile)
 	if err := access.config.apply(); err != nil {
@@ -118,6 +120,7 @@ func Run(ctx context.Context, root, bin string, start platform.Launch) error {
 	cfg.BrowserSlots = 2
 	rt := worker.New(cluster.Pool, cfg)
 	rt.Desktop = true
+	rt.Fetch.SyntheticDNS = access.dns.resolve
 	if configureTest != nil {
 		if e = configureTest(ctx, rt); e != nil {
 			return e

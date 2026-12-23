@@ -79,6 +79,9 @@ func Retryable(err error) bool {
 }
 
 type Fetcher struct {
+	// SyntheticDNS is an optional desktop resolver, configured before first use.
+	// Its answers still pass the ordinary public-address checks and IP pinning.
+	SyntheticDNS func(context.Context, string, []netip.Addr) ([]netip.Addr, error)
 	pool         *pgxpool.Pool
 	client       *http.Client
 	maxBytes     int64
@@ -162,6 +165,12 @@ func New(pool *pgxpool.Pool, maxBytes int64, userAgent string, allowPrivate bool
 			ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 			if err != nil {
 				return nil, err
+			}
+			if f.SyntheticDNS != nil && !f.allowPrivate {
+				ips, err = f.SyntheticDNS(ctx, host, ips)
+				if err != nil {
+					return nil, err
+				}
 			}
 			var lastErr error = &Error{Kind: KindBlocked, Err: fmt.Errorf("no allowed address for %s", host)}
 			for _, ip := range ips {
@@ -655,5 +664,6 @@ func (f *Fetcher) PublicOnly() *Fetcher {
 	}
 	other := New(f.pool, f.maxBytes, f.userAgent, false)
 	other.proxy.Store(f.proxy.Load())
+	other.SyntheticDNS = f.SyntheticDNS
 	return other
 }
