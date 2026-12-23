@@ -881,9 +881,9 @@
   });
 })();
 
-// Keep custom directory roots local until the administrator submits the form.
+// Keep shared seeds local until the administrator submits the form.
 (() => {
-  const roots = document.querySelector('#directory textarea[name="directory_seeds"]');
+  const roots = document.querySelector('#seeds textarea[name="seeds"]');
   if (!roots) return;
   document.querySelector('[data-dir-import]').addEventListener('change', async event => {
     const file = event.target.files[0];
@@ -897,4 +897,15 @@
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
+})();
+
+(() => {
+  const dialog = document.querySelector('#add-site-dialog');
+  if (!dialog || !dialog.showModal) return;
+  document.querySelectorAll('[data-add-site]').forEach(link => link.addEventListener('click', e => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    dialog.showModal();
+  }));
+  dialog.querySelector('[data-dismiss]').addEventListener('click', () => dialog.close());
 })();

@@ -389,6 +389,10 @@ func (e *Engine) Classify(in Input) Result {
 				ev = append(ev, Evidence{cat, "upstream_type", in.UpstreamType, releaseWeight})
 			}
 		}
+		if sub := publisherSubject(in); sub != "" && e.parent[sub] != "" {
+			scores[sub] += 2.5
+			ev = append(ev, Evidence{sub, "catalogue", "发布目录与主题", 2.5})
+		}
 		structural := in
 		structural.Title = title
 		ev = append(ev, featureScores(structural, scores)...)
@@ -497,7 +501,7 @@ func (e *Engine) Classify(in Input) Result {
 		sec = p
 	}
 	tags := in
-	if files.Representative != "" {
+	if files.Representative != "" && !goKit.MatchString(in.Title) {
 		tags.Title += " " + files.Representative
 	}
 	res.Tags = TagsFor(tags, sec)

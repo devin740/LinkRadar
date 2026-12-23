@@ -86,9 +86,10 @@
       <div class="right">
         <span>{{.Admin.Username}}</span>
         {{template "theme-choice"}}
+        {{if and .PrefCSRF (ne .Path "/admin/add-site")}}{{template "add-site-trigger" .}}{{end}}
       </div>
     </header>
-    {{if .Flash}}<div class="admin-content" style="padding-bottom:0"><div class="flash" role="status">{{.Flash}}</div></div>{{end}}
+    {{if .Flash}}<div class="admin-content" style="padding-bottom:0"><div class="flash" role="status">{{t .Flash}}</div></div>{{end}}
     <main id="main" class="admin-content">
 {{else}}
 <body class="site">
@@ -136,6 +137,7 @@
       <a class="icon-btn" href="{{.Repo}}" target="_blank" rel="noopener" title="{{t "开源项目 · GitHub"}}" aria-label="GitHub">{{template "icon-github"}}</a>
       {{if not .Demo}}<a class="icon-btn" href="/admin/settings" title="{{t "设置"}}" aria-label="{{t "设置"}}">{{template "icon-gear"}}</a>{{end}}
       <button class="icon-btn nav-toggle" type="button" aria-controls="main-nav" aria-expanded="false" data-nav-toggle aria-label="{{t "菜单"}}">{{template "icon-menu"}}</button>
+      {{if not .Demo}}{{template "add-site-trigger" .}}{{end}}
     </div>
   </div>
 </header>
@@ -146,7 +148,7 @@
     <span class="item"><span class="pulse {{.Level}}" data-live="pulse" aria-hidden="true"></span><strong data-live="level_text">{{t .Text}}</strong></span>
     <span class="item">{{t "上次采集"}} <strong data-live="last_run_ago">{{since .LastRun}}</strong></span>
     <span class="item">{{t "24 小时新增"}} <strong data-live="new_24h" title="{{.New24h}}">{{compact .New24h}}</strong></span>
-    <a class="item hide-sm" href="/status#collect">{{t "收录来源"}} <strong>{{.Collect}}</strong></a>
+    <a class="item hide-sm" href="/status#collect">{{t "收录来源"}} <strong title="{{.Collect}}">{{compact .Collect}}</strong></a>
   </div>
 </div>
 {{end}}
@@ -161,6 +163,12 @@
 
 {{define "bottom"}}
 </main>
+{{if and .PrefCSRF (not .Demo) (ne .Path "/admin/add-site")}}
+<dialog id="add-site-dialog" class="add-site-panel" aria-labelledby="add-site-title">
+  <div class="row"><h2 id="add-site-title">{{t "添加网站"}}</h2><button type="button" class="icon-btn" data-dismiss aria-label="{{t "关闭"}}">×</button></div>
+  {{template "add-site-form" .}}
+</dialog>
+{{end}}
 {{if and .Admin (hasPrefix .Path "/admin")}}
   </div>
 </div>

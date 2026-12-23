@@ -33,7 +33,12 @@ func TestPublisherParsers(t *testing.T) {
 		{soundtrack, `[{"type":"file","name":"Alba.ogg","download_url":"` + musicFiles + `Alba.ogg"},{"type":"file","name":"Tune.ogg","download_url":"https://example.org/Tune.ogg"}]`, "Alba.ogg", "music"},
 		{ubuntu + "24.04/", `<a href="ubuntu-24.04.2-desktop-amd64.iso"></a><a href="../ubuntu-26.04-desktop-amd64.iso"></a><a href="https://elsewhere.org/ubuntu-24.04-server-amd64.iso"></a><a href="ubuntu-24.04-server-amd64.iso?next=http://evil"></a><a href="ubuntu-24.04.2-desktop-amd64.iso"></a>`, "ubuntu-24.04.2-desktop-amd64.iso", "software"},
 		{gnu + "make/", `<a href="make-4.4.tar.gz"></a><a href="make-4.4.tar.gz.sig"></a><a href="bad.zip"></a>`, "make-4.4.tar.gz", "sourcecode"},
-		{goDL, `[{"stable":true,"files":[{"filename":"go1.24.1.linux-amd64.tar.gz"},{"filename":"../tool.zip"}]},{"stable":false,"files":[{"filename":"go1.25.linux-amd64.tar.gz"}]}]`, "go1.24.1.linux-amd64.tar.gz", "software"},
+		{flatIndex, gz(`<components><component type="desktop-application"><id>org.kde.krita</id><name>Krita</name><project_license>GPL-3.0-only</project_license><bundle>app/org.kde.krita/x86_64/stable</bundle></component><component type="desktop-application"><id>org.example.test</id><name>Test</name><project_license>Proprietary</project_license><bundle>app/org.example.test/x86_64/stable</bundle></component></components>`), "org.kde.krita.flatpakref", "software"},
+		{yale, `<table><tr><td class="views-field-title-1"><a href="/economics/econ-252">Financial Markets</a><a href=".bad.test/a.zip">Bad</a></td></tr></table>`, "econ-252", "course"},
+		{standard, `<li typeof="schema:Book" about="/ebooks/author/novel"><a property="schema:url"><span property="schema:name">Classic</span></a></li>`, "author/novel", "book"},
+		{"https://api.github.com/repos/localsend/localsend/releases/latest", `{"assets":[{"browser_download_url":"https://github.com/localsend/localsend/releases/download/v1/LocalSend.apk","state":"uploaded","size":32000},{"browser_download_url":"https://github.com/fork/localsend/releases/download/v1/LocalSend.apk","state":"uploaded","size":32000},{"browser_download_url":"https://github.com/localsend/localsend/releases/download/v1/debug.zip","state":"uploaded","size":32000}]}`, "LocalSend.apk", "software"},
+		{siteRoots[0], `<a href="/app.apk">免费下载</a><a href="https://other.test/file.apk">Free download</a><a href="/crack.exe">Free download</a><a href="/trial.exe">免费试用</a>`, "app.apk", "software"},
+		{goDL, `[{"stable":true,"files":[{"filename":"go1.24.1.linux-amd64.tar.gz"},{"filename":"../tool.zip"}]},{"stable":true,"files":[{"filename":"go1.23.linux-amd64.tar.gz"}]}]`, "go1.24.1.linux-amd64.tar.gz", "software"},
 		{fedora, `[{"link":"https://download.fedoraproject.org/pub/fedora/linux/releases/42/Workstation/x86_64/iso/Fedora-Desktop.iso"},{"link":"https://ftp.example.org/Fedora-Desktop.iso"}]`, "Fedora-Desktop.iso", "software"},
 		{cran, gz("Package: aaa\nVersion: 1.1\nLicense: MIT + file LICENSE\n\nPackage: bbb\nVersion: 2.1\nLicense: restricted\n\nPackage: ../ccc\nVersion: 3.1\nLicense: GPL-3\n"), "aaa_1.1.tar.gz", "sourcecode"},
 		{rfcs, "9200 Some standard. J. Smith. (Format: TXT, PDF, XML)\n\n9201 Not published. (Format: TXT)\n", "rfc9200.pdf", "document"},
@@ -128,5 +133,30 @@ func TestPublisherThrottle(t *testing.T) {
 	out.err = &fetch.Error{Kind: fetch.KindRateLimited, Status: 429}
 	if out.deferThrottle(now) {
 		t.Fatal("server response must still count")
+	}
+}
+
+func TestBookSubjectUpgrade(t *testing.T) {
+	ctx := t.Context()
+	pool := testdb.New(t)
+	var buf bytes.Buffer
+	z := gzip.NewWriter(&buf)
+	z.Write([]byte("Text#,Type,Issued,Title,Language,Authors,Subjects,LoCC,Bookshelves\n7,Text,1890,Title,en,Author,Detective fiction,,\n"))
+	z.Close()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, "INSERT INTO publisher_manifests(url,digest,body) VALUES($1,$2,$3)", pgBooks, "test", buf.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	var cache BookSubjects
+	const key = "https://www.gutenberg.org/ebooks/7"
+	const old = "Project Gutenberg #7 · Author"
+	for _, tc := range []struct{ key, desc, want string }{{key, old, old + " · Detective fiction"}, {key + "1", old, old}, {key, "Edited", "Edited"}, {key, old + " · Existing", old + " · Existing"}} {
+		if got, err := cache.Enrich(ctx, tx, tc.key, tc.desc); err != nil || got != tc.want {
+			t.Fatal(got, err)
+		}
 	}
 }

@@ -610,7 +610,16 @@ func List(ctx context.Context, pool *pgxpool.Pool, hideAdult bool, f Filter) (*L
 	// Keep unbounded category and update streams individually pageable.
 	project := f.Group && res.Total > 0 && res.Total <= capN && (f.Sort != "language" || f.BrowseCategory) && f.Sort != "updated" && !exactPart(f.Query)
 	home := f.Group && f.Sort == "language" && !f.BrowseCategory && f.TaskID == "" && f.Query == "" && f.Page == 1
-	if home || project {
+	if softwareBrowse(f) {
+		localized := order
+		if f.ResourceLanguage == "" {
+			localized = languageOrder("", f.Language, arg) + order
+		}
+		// Reuse the same where clause for the count and the round-robin listing.
+		// Fetch link summaries only after reducing to one page.
+		sql := softwareRank + w + softwareEditions + "SELECT r.id,row_number() OVER (ORDER BY edition," + localized + ") pos FROM editions JOIN resources r USING(id) ORDER BY pos" + fmt.Sprintf(" LIMIT %d OFFSET %d", f.PerPage, (res.Page-1)*f.PerPage)
+		cardsSQL += "JOIN (" + sql + ") p ON p.id=r.id ORDER BY p.pos"
+	} else if home || project {
 		if home {
 			// Rank the same bounded recent window as language browsing. Page by
 			// work before fetching card summaries so a chapter burst cannot

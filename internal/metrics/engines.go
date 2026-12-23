@@ -56,7 +56,7 @@ func engines(ctx context.Context, p inventoryReader, o *Overview) error {
 	e.Sites.Total = o.WebSites
 	e.Sites.Pending = o.PendingSites
 	e.Resources.Pending += max(0, o.CrawlQueue-e.DueSites)
-	rows, err := p.Query(ctx, `SELECT id,config FROM sources WHERE id IN ('directory','webcrawl') AND enabled`)
+	rows, err := p.Query(ctx, `SELECT id,config || jsonb_build_object('seeds',(SELECT config->'seeds' FROM sources WHERE id='webcrawl')) FROM sources WHERE id IN ('directory','webcrawl') AND enabled`)
 	if err != nil {
 		return err
 	}
@@ -75,10 +75,7 @@ func engines(ctx context.Context, p inventoryReader, o *Overview) error {
 			e.ResourceSeeds = len(cfg.AllSeeds())
 			continue
 		}
-		seeds := cfg.DirectorySeeds
-		if !cfg.NoBuiltinSeeds {
-			seeds = append(seeds, crawler.DirectorySeeds...)
-		}
+		seeds := cfg.AllSeeds()
 		urls, domains := map[string]bool{}, map[string]bool{}
 		for _, seed := range seeds {
 			if u, err := url.Parse(seed); err == nil && u.Host != "" {

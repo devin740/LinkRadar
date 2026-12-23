@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Only explicitly selected project release pages are included in a new instance.
+// Both engines use the same roots and publisher feeds. Each applies its own extraction rules.
 var DefaultSeeds = append([]string(nil), publisherPages...)
 var seedLanguages = map[string]string{"curl.se": "en", "python.org": "en", "sqlite.org": "en"}
 
@@ -54,6 +54,10 @@ func seedLanguage(u *url.URL) string {
 	// Classify an edition for scheduling only. Never infer the language
 	// of a downloadable resource from the domain or translated interface.
 	switch u.Hostname() {
+	case "api.github.com":
+		if strings.Contains(u.Path, "/hello-algo/") || strings.Contains(u.Path, "-zh/") {
+			return "zh"
+		}
 	case "search.worldbank.org":
 		return spoken[u.Query().Get("lang_exact")]
 	case "store.steampowered.com":

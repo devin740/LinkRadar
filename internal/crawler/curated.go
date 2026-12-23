@@ -195,6 +195,9 @@ func (c *Crawler) curated(ctx context.Context, env *sources.Env, cursor json.Raw
 	if c.CPUPercent != nil {
 		r.Stats.WebYield.CPUPercent = c.CPUPercent(ctx)
 	}
+	if c.Cfg.NoExtract {
+		return r, nil
+	}
 	if c.Cfg.NoBuiltinSeeds {
 		if len(c.Cfg.CustomSeeds()) == 0 {
 			c.NextDiscovery = time.Now().Add(6 * time.Hour)
@@ -268,7 +271,7 @@ func (c *Crawler) curated(ctx context.Context, env *sources.Env, cursor json.Raw
 			}
 			r.Candidates = append(r.Candidates, out.candidates...)
 		}
-		if out.requested {
+		if out.requested && (!isSiteRoot[out.u.String()] || out.count > 0) {
 			if err := c.observePublisher(ctx, out); err != nil {
 				return nil, err
 			}
@@ -357,7 +360,11 @@ func (c *Crawler) readPublisher(ctx context.Context, out *publisherResult, iv ti
 			h.Set("If-Modified-Since", state.Modified)
 		}
 		out.requested = true
-		resp, err := c.Fetch.Do(ctx, raw, fetch.Options{AllowedHosts: []string{u.Host}, NoRedirect: true, RequestInterval: interval, MaxWait: 12 * time.Second, Timeout: 20 * time.Second, MaxBytes: 6 << 20, Header: h})
+		maxBytes := int64(6 << 20)
+		if raw == flatIndex {
+			maxBytes = 16 << 20
+		}
+		resp, err := c.Fetch.Do(ctx, raw, fetch.Options{AllowedHosts: []string{u.Host}, NoRedirect: true, RequestInterval: interval, MaxWait: 12 * time.Second, Timeout: 20 * time.Second, MaxBytes: maxBytes, Header: h})
 		if resp != nil {
 			out.status = resp.Status
 		}
@@ -411,7 +418,7 @@ func (c *Crawler) readPublisher(ctx context.Context, out *publisherResult, iv ti
 	}
 	out.count = len(list.items)
 	if len(list.dirs) == 0 && out.count == 0 {
-		if !strings.HasPrefix(raw, gnu) && !strings.HasPrefix(raw, ocwBase) {
+		if !isSiteRoot[raw] && !strings.HasPrefix(raw, gnu) && !strings.HasPrefix(raw, ocwBase) {
 			return fmt.Errorf("no matching release entries")
 		}
 	}
@@ -424,7 +431,7 @@ func (c *Crawler) readPublisher(ctx context.Context, out *publisherResult, iv ti
 		size = 65
 	}
 	start := state.Offset
-	if raw == pgBooks || raw == aozora || raw == fdroid {
+	if raw == pgBooks || raw == aozora || raw == fdroid || raw == flatIndex {
 		start = 0
 		size = out.count
 	}

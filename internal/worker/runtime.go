@@ -35,6 +35,7 @@ import (
 const Version = version.Version
 
 type Runtime struct {
+	bookSubjects  crawler.BookSubjects
 	rotation      atomic.Uint64
 	network       networkScope
 	wake          chan struct{}
@@ -145,10 +146,16 @@ func (rt *Runtime) reclassifyOnRuleChange(ctx context.Context) {
 		// Prioritize the newest releases once per rule change. Keep the
 		// full-pass cursor untouched so recovery can never skip old rows.
 		if change.RowsAffected() > 0 {
-			rows, err := tx.Query(ctx, `SELECT id FROM (
-                SELECT id,category,manual_locks,status FROM resources ORDER BY id DESC LIMIT 500
-            ) latest WHERE status='published' AND category<>'adult'
-            AND NOT ('category'=ANY(manual_locks)) ORDER BY id DESC`)
+			rows, err := tx.Query(ctx, `WITH recent AS (
+                SELECT id FROM resources ORDER BY id DESC LIMIT 500
+            ), catalogues AS (
+                SELECT id FROM resources WHERE category IN ('course','windows','linux','macos')
+                  AND status='published' AND meta->>'upstream_type' IN ('release:software','release:course')
+                ORDER BY (category='course') DESC, id DESC LIMIT 8000
+            )
+            SELECT id FROM resources JOIN (SELECT id FROM recent UNION SELECT id FROM catalogues) batch USING(id)
+            WHERE status='published' AND category<>'adult' AND NOT ('category'=ANY(manual_locks))
+            ORDER BY (category='course') DESC,id DESC`)
 			if err != nil {
 				return err
 			}

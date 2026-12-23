@@ -508,7 +508,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, tit
 			p.PrefCSRF = a.CSRF
 		}
 	}
-	if p.FirstVisit && !p.Demo && sources.NativeDHTEnabled() && !isNative(r.Context()) {
+	if (p.FirstVisit || name == "admin_settings" || name == "admin_collect") && !p.Demo && sources.NativeDHTEnabled() && !isNative(r.Context()) {
 		if err := s.Pool.QueryRow(r.Context(), `SELECT enabled FROM sources WHERE id='native-dht' AND kind='native_dht'`).Scan(&p.DHTActive); err == nil {
 			p.OfferDHT = !p.DHTActive
 		}

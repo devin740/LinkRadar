@@ -141,3 +141,42 @@ func TestHomePreviewVisibility(t *testing.T) {
 		}
 	}
 }
+
+func TestSoftwareVersionDiversity(t *testing.T) {
+	ctx := t.Context()
+	pool := testdb.New(t)
+	s, err := New(pool, &config.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = pool.Exec(ctx, `INSERT INTO resources(title,category,created_at) SELECT 'App '||i,'linux',now()-'1 day'::interval FROM generate_series(1,47) i;
+ INSERT INTO resources(title,category) SELECT 'go1.'||(i/100)||'.'||(i%100)||'.linux-amd64.tar.gz','linux' FROM generate_series(2100,1,-1) i;
+ INSERT INTO resource_links(resource_id,provider,identity,canonical_url,raw_uri) SELECT id,'direct',id::text,'example','example' FROM resources`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := Filter{Category: "software", Group: true, Public: true, PerPage: 24, BrowseCategory: true, Sort: "language", Language: "zh"}
+	seen := map[int64]bool{}
+	var goTitles []string
+	for f.Page = 1; f.Page <= 2; f.Page++ {
+		got, e := s.list(ctx, f)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if got.Total != 2147 || len(got.Cards) != 24 {
+			t.Fatalf("total %d cards %d", got.Total, len(got.Cards))
+		}
+		for _, c := range got.Cards {
+			if seen[c.ID] {
+				t.Fatal("repeated", c.ID)
+			}
+			seen[c.ID] = true
+			if strings.HasPrefix(c.Title, "go1.") {
+				goTitles = append(goTitles, c.Title)
+			}
+		}
+	}
+	if len(goTitles) != 1 || goTitles[0] != "go1.21.0.linux-amd64.tar.gz" {
+		t.Fatal(goTitles)
+	}
+}

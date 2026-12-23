@@ -25,7 +25,9 @@ import (
 // LoadSource reads a source row.
 func (rt *Runtime) LoadSource(ctx context.Context, id string) (sources.Source, error) {
 	var s sources.Source
-	err := rt.Pool.QueryRow(ctx, `SELECT id, kind, name, base_url, entry_urls, capabilities, config, enabled, interval_seconds, backfill_enabled,
+	err := rt.Pool.QueryRow(ctx, `SELECT id, kind, name, base_url, entry_urls, capabilities,
+    CASE WHEN id='directory' THEN config || jsonb_build_object('directory_seeds',(SELECT config->'seeds' FROM sources WHERE id='webcrawl'))
+    ELSE config END, enabled, interval_seconds, backfill_enabled,
 		request_interval_ms, max_concurrency, page_budget, item_budget, timeout_seconds, max_retries, cooldown_seconds FROM sources WHERE id=$1`, id).
 		Scan(&s.ID, &s.Kind, &s.Name, &s.BaseURL, &s.EntryURLs, &s.Capabilities, &s.Config, &s.Enabled, &s.IntervalSeconds, &s.BackfillEnabled,
 			&s.RequestIntervalMS, &s.MaxConcurrency, &s.PageBudget, &s.ItemBudget, &s.TimeoutSeconds, &s.MaxRetries, &s.CooldownSeconds)

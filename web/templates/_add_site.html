@@ -1,0 +1,10 @@
+{{define "add-site-form"}}
+<form method="post" action="/admin/add-site" class="settings-form">
+  <input type="hidden" name="csrf" value="{{.PrefCSRF}}">
+  <label>{{t "网站地址"}}<input autofocus name="url" inputmode="url" autocomplete="url" autocapitalize="none" spellcheck="false" required maxlength="2048" placeholder="https://example.org/downloads/"></label>
+  <p class="hint">{{t "网站发现与资源采集共用此地址。请只添加允许采集的公开网站。"}}</p>
+  <button class="primary" type="submit">{{t "添加网站"}}</button>
+</form>
+{{end}}
+
+{{define "add-site-trigger"}}<a href="/admin/add-site" class="add-site" data-add-site>{{t "添加网站"}}</a>{{end}}

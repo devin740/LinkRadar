@@ -33,6 +33,8 @@ func (ft feature) unless(pattern string) feature {
 // BuiltinParents is the category tree the features rely on (the database tree, when loaded,
 // takes precedence).
 var BuiltinParents = map[string]string{
+	"course-self": "course", "course-university": "course", "course-business": "course", "course-math": "course", "course-science": "course", "course-engineering": "course", "course-humanities": "course", "course-health": "course", "course-design": "course",
+
 	"talk": "video", "movie": "video", "tv": "video", "anime": "video", "variety": "video", "documentary": "video", "shortdrama": "video",
 	"linux": "software", "windows": "software", "macos": "software", "android": "software", "ios": "software", "sourcecode": "software",
 	"exam": "course", "programming": "course", "language": "course", "k12": "course", "skill": "course", "hobby": "course",
@@ -44,7 +46,7 @@ var BuiltinParents = map[string]string{
 }
 
 // FeaturesVersion changes whenever features change, so stored classifications are redone.
-const FeaturesVersion = "features-v33"
+const FeaturesVersion = "features-v34"
 
 // A title can describe the packaged work directly. These signals should not
 // fire on a footer or a recommendation list copied into the description.

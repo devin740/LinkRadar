@@ -1139,3 +1139,40 @@ body:has(.welcome[open]) {overflow:hidden}
   .pref-fold > summary::after { grid-column:2; grid-row:1 / 3; }
   .pref-pane .form-grid.two { grid-template-columns:minmax(0,1fr); }
 }
+
+/* Shared seed entry, including compact headers and long translations. */
+a.add-site {
+  background: #ff601b; color: #160a04; border-radius: 9px; font-weight: 700;
+  font-size: .9rem; padding: 0 14px; min-height: 36px; display: inline-flex;
+  align-items: center; justify-content: center; white-space: nowrap; flex: none;
+}
+a.add-site:hover { background: #ff803f; color: #160a04; text-decoration: none; }
+.add-site-panel { max-width: 34rem; margin-inline: auto }
+dialog.add-site-panel { width: min(30rem, 94vw); margin: auto; padding: 1.4rem; border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 16px }
+dialog.add-site-panel::backdrop { background: rgba(0,0,0,.58) }
+.add-site-panel h1,.add-site-panel h2 { margin: 0; font-size: 1.3rem; }
+.add-site-panel .row { justify-content: space-between; margin-bottom: 1rem }
+.add-site-panel .settings-form { display: grid; gap: .9rem }
+.add-site-panel input { width: 100%; margin-top: .4rem }
+.add-site-panel button.primary { justify-self: end }
+.add-site-panel p { margin: 0; line-height: 1.55 }
+@media(max-width: 720px) {
+  a.add-site { padding: 0 9px; font-size: .8rem; min-height: 34px }
+  .topbar-row:has(.add-site) .brand { min-width: 0; overflow: hidden; }
+  .topbar-row:has(.add-site) .brand svg { flex: none }
+  .topbar-row:has(.add-site) .brand span { text-overflow: ellipsis; overflow:hidden }
+  .admin-top:has(.add-site) .right > span { display: none }
+}
+@media(max-width: 425px) {
+  .topbar-row:has(.add-site) .brand span { display: none }
+}
+@media(max-width: 360px) {
+  .topbar-row:has(.add-site) { gap: 3px }
+  .topbar-row:has(.add-site) .icon-btn { width: 36px }
+  .topbar-row:has(.add-site) .brand { flex: none }
+}
+@media (min-width: 1221px) and (max-width: 1520px) {
+  .topbar-tools:has(.add-site) .quick-search:focus-within { z-index: 2; justify-content: flex-end }
+  .topbar-tools:has(.add-site) .quick-search input:focus { flex: none; width: 240px }
+  .topbar-tools:has(.add-site) .quick-search:focus-within svg { left: auto; right: 214px }
+}

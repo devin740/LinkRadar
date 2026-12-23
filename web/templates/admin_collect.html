@@ -6,33 +6,47 @@
   <div class="row"><a href="/admin/registry">来源登记</a><a href="/admin/settings#collection">系统设置</a></div>
 </div>
 <nav class="tabs pref-tabs" aria-label="设置分区">
+  {{if .Crawler}}<a href="#seeds">{{t "种子网站"}}</a>{{end}}
   {{if .Directory}}<a href="#directory">网站发现</a>{{end}}
   {{if .Crawler}}<a href="#crawler">资源采集</a>{{end}}
   {{if .GitHub}}<a href="#github">代码项目</a>{{end}}
   <a href="#engines">搜索与关键词</a>
   <a href="#sites">站点与导入</a>
 </nav>
+{{if .Crawler}}
+<div class="pref-pane">
+<section class="panel section" id="seeds">
+  <div class="panel-head"><h2>{{t "种子网站"}}</h2><span class="sub">内置 {{.Builtin}} 个入口 · 网站发现与资源采集共用</span></div>
+  <form method="post" action="/admin/collect" class="panel-body settings-form">{{template "csrf" $}}
+    <input type="hidden" name="section" value="seeds"><input type="hidden" name="revision" value="{{.Revision}}">
+    <label>自定义种子网址（每行一个）<textarea name="seeds" rows="7" spellcheck="false">{{.Seeds}}</textarea></label>
+    <p class="hint">网站发现读取首页，资源采集从所填页面开始。只添加允许采集的正规来源，两个任务的开关与排除规则分别生效。</p>
+    <div class="row"><label>导入 TXT <input type="file" accept=".txt,text/plain" data-dir-import></label><button type="button" data-dir-export>导出自定义种子</button></div>
+    <button type="submit" class="primary">保存种子网站</button>
+  </form>
+</section>
+</div>
+{{end}}
 <div class="pref-pane">
 {{with .Directory}}{{$dc := $.Data.DC}}
 <section class="panel section" id="directory">
-  <div class="panel-head"><h2>网站发现</h2><span class="sub">收录网站简介和分类，不提取下载链接。代码线索由 GitHub 单独核验。</span></div>
+  <div class="panel-head"><h2>网站发现</h2><span class="sub">从<a href="#seeds">种子网站</a>发现并分类网站，下载链接由资源采集任务处理。</span></div>
   <div class="panel-body">
   <form method="post" action="/admin/collect" class="settings-form">{{template "csrf" $}}<input type="hidden" name="section" value="directory">
     <div class="switch-row"><div class="sw-text"><div class="sw-title">网站目录自动发现</div><div class="hint">关闭后保留历史网站和待处理队列。</div></div>
     <label class="switch"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}} aria-label="网站目录自动发现"><span></span></label></div>
     <div class="form-grid">
-      <label class="check-inline"><input type="checkbox" name="builtin" {{if not $dc.NoBuiltinSeeds}}checked{{end}}> 使用全球网站种子（{{$.Data.DirectoryCount}}）</label>
+      <label class="check-inline"><input type="checkbox" name="builtin" {{if not $dc.NoBuiltinSeeds}}checked{{end}}> 使用内置种子网站（{{$.Data.Builtin}}）</label>
       <label class="check-inline"><input type="checkbox" name="projects" {{if not $dc.NoProjects}}checked{{end}}> 从公开项目官网发现网站</label>
       <label class="check-inline"><input type="checkbox" name="cross" {{if not $dc.NoCross}}checked{{end}}> 跨域发现</label>
     </div>
     <details class="pref-fold">
-      <summary><strong>网站种子与排除规则</strong><span>自定义网址、域名排除、TXT 导入导出</span></summary>
+      <summary><strong>网站排除规则</strong><span>按域名排除网站</span></summary>
       <div class="pref-fields">
     <div class="form-grid two">
-      <label>自定义网站种子（每行一个）<textarea name="directory_seeds" rows="6" spellcheck="false">{{$.Data.WebsiteSeeds}}</textarea></label>
       <label>排除的域名（每行一个，含子域名）<textarea name="exclude" rows="6" spellcheck="false">{{$.Data.DirectoryExclude}}</textarea></label>
     </div>
-    <div class="row"><label>导入 TXT <input type="file" accept=".txt,text/plain" data-dir-import></label><button type="button" data-dir-export>导出自定义种子</button></div>
+    <a href="#seeds">管理种子网站</a>
       </div>
     </details>
     <details class="pref-fold">
@@ -72,13 +86,12 @@
   <form method="post" action="/admin/collect" class="settings-form">{{template "csrf" $}}<input type="hidden" name="section" value="crawler">
     <div class="switch-row"><div class="sw-text"><div class="sw-title">启用资源爬虫</div><div class="hint">关闭后不再抓取新页面；已收录的网址与资源保留。</div></div>
       <label class="switch"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}} aria-label="启用资源爬虫"><span></span></label></div>
-    <div class="switch-row"><div class="sw-text"><div class="sw-title">内置资源种子（{{$.Data.Builtin}} 个）</div><div class="hint">仅收录符合来源和路径规则的公开下载链接。自定义网址由你管理。</div></div>
+    <div class="switch-row"><div class="sw-text"><div class="sw-title">使用内置种子网站（{{$.Data.Builtin}} 个）</div><div class="hint">从<a href="#seeds">种子网站</a>收录符合来源和路径规则的公开下载链接。</div></div>
       <label class="switch"><input type="checkbox" name="builtin_seeds" {{if not $cc.NoBuiltinSeeds}}checked{{end}} aria-label="使用内置种子"><span></span></label></div>
     <details class="pref-fold">
-      <summary><strong>自定义来源与权限</strong><span>种子网址、排除域名、下载路径、审核与共享</span></summary>
+      <summary><strong>自定义来源与权限</strong><span>排除域名、下载路径、审核与共享</span></summary>
       <div class="pref-fields">
     <div class="form-grid two">
-      <label>自定义种子网址（每行一个） <textarea name="seeds" rows="10" spellcheck="false">{{$.Data.Seeds}}</textarea><span class="hint">资源采集种子。仅添加获准采集的公开网站。可粘贴网址清单，系统按域名限制范围。</span></label>
       <label>排除的域名（每行一个，含子域名） <textarea name="exclude" rows="10" spellcheck="false">{{$.Data.Exclude}}</textarea></label>
     </div>
     <label>自定义直链路径（每行一个）<textarea name="download_paths" rows="3" placeholder="https://example.org/download/">{{$.Data.DownloadPaths}}</textarea><span class="hint">仅接受种子主机的直链。填写后仅保留指定目录内的直链，跳过其他分享链接。</span></label>

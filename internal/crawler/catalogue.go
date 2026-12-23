@@ -35,7 +35,7 @@ const (
 	gnu        = "https://ftp.gnu.org/gnu/"
 	cran       = "https://cran.r-project.org/src/contrib/PACKAGES.gz"
 	rfcs       = "https://www.rfc-editor.org/rfc-index.txt"
-	goDL       = "https://go.dev/dl/?mode=json&include=all"
+	goDL       = "https://go.dev/dl/?mode=json"
 	fedora     = "https://fedoraproject.org/releases.json"
 	openStax   = "https://openstax.org/apps/cms/api/v2/pages/?type=books.Book&fields=title,book_state,high_resolution_pdf_url,license_text&limit=200"
 	freeBSD    = "https://download.freebsd.org/releases/ISO-IMAGES/"
@@ -71,7 +71,7 @@ func officialPages() []string {
 	for _, arch := range []string{"x86", "aarch64", "armv7", "ppc64le", "s390x", "riscv64"} {
 		pages = append(pages, "https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/"+arch+"/")
 	}
-	return append(additionalPages(), pages...)
+	return concat(additionalPages(), pages, siteRoots)
 }
 
 // Only index entries meeting the exact parent-specific grammar become work.
@@ -284,8 +284,12 @@ func readCatalogueBatch(u *url.URL, body []byte, offset int) (catalogue, error) 
 			}
 			for _, f := range r.Files {
 				if goArchive.MatchString(f.Filename) {
-					l.add(raw, "https://dl.google.com/go/"+f.Filename, "", "Go", "software")
+					l.add(raw, "https://dl.google.com/go/"+f.Filename, "", "Go SDK", "software")
 				}
+			}
+			// Keep all platforms of the newest stable release.
+			if len(l.items) > 0 {
+				break
 			}
 		}
 	case fedora:
@@ -350,12 +354,23 @@ func readCatalogueBatch(u *url.URL, body []byte, offset int) (catalogue, error) 
 			if len(name) >= 3 {
 				title = name[1]
 			}
+			info := "MIT OpenCourseWare · " + path.Base(base)
+			// Use declared levels; department or difficulty alone cannot distinguish a graduate class.
+			for _, level := range []string{"Undergraduate", "Graduate"} {
+				if doc.Find("a[href='/search/?l="+level+"']").Length() > 0 {
+					info += " · " + level
+				}
+			}
 			doc.Find(".download-course-container a.download-file[href]").Each(func(_ int, a *goquery.Selection) {
 				link := a.AttrOr("href", "")
 				if file, ok := strings.CutPrefix(link, base); ok && courseArchive.MatchString(file) {
-					l.add(raw, link, "MIT OpenCourseWare · "+title, "MIT OpenCourseWare · "+path.Base(base), "course")
+					l.add(raw, link, "MIT OpenCourseWare · "+title, info, "course")
 				}
 			})
+			break
+		}
+		if isSiteRoot[raw] {
+			l.rootDownloads(u, doc)
 			break
 		}
 		rule := directoryFiles[u.Host]

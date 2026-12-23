@@ -3,16 +3,23 @@
 <div class="pref-page">
 <div class="pref-head">
   <div><h1>{{t "系统设置"}}</h1><p class="sub">保存后 10 秒内生效，无需重启。</p></div>
-  <a href="/admin/collect">{{t "采集设置"}}</a>
+  <div class="row"><a href="/admin/collect#seeds">{{t "种子网站"}}</a><a href="/admin/collect">{{t "采集设置"}}</a></div>
 </div>
 <nav class="tabs pref-tabs" aria-label="设置分区">
-  <a href="#preferences">常规</a>
+  <a href="#preferences">{{t "语言偏好"}} · 常规</a>
   <a href="#search">搜索与网络</a>
   <a href="#statistics">运行与数据</a>
   <a href="#deployment">部署与重置</a>
 </nav>
 <div class="pref-pane">
 <section class="panel" id="preferences">
+  {{if or $.OfferDHT $.DHTActive}}
+  <form class="panel-body switch-row" method="post" action="/admin/preferences">
+    {{template "csrf" $}}<input type="hidden" name="ui" value="auto"><input type="hidden" name="discovery_only" value="1"><input type="hidden" name="next" value="/admin/settings">
+    <div class="sw-text"><a class="sw-title" href="/admin/sources/native-dht">{{t "DHT 网络发现"}}</a><div class="hint">{{t "从 DHT 网络自动发现磁力资源。开启后，其他节点可看到服务器的公网 IP。"}}</div></div>
+    <button type="submit" name="guide_dht" value="{{if $.DHTActive}}off{{else}}on{{end}}">{{if $.DHTActive}}{{t "关闭"}}{{else}}{{t "开启"}}{{end}} DHT</button>
+  </form>
+  {{end}}
   <div class="panel-head"><h2>{{t "语言偏好"}}</h2><a href="/?guide=sources">{{t "搜索与采集"}}</a></div>
   <form method="post" action="/admin/preferences" class="panel-body">
     {{template "csrf" $}}<input type="hidden" name="next" value="/admin/settings">
@@ -48,7 +55,7 @@
     {{template "csrf" $}}<input type="hidden" name="section" value="search">
     <input type="hidden" name="hybrid_default_present" value="1">
     <label class="check wide"><input type="checkbox" name="hybrid_default" {{if $s.HybridDefault}}checked{{end}}> 联网搜索时额外显示本地收录（默认关闭，可切回仅看本轮）</label>
-    <p class="wide"><a href="/admin/collect#engines">配置联网搜索来源</a> · <a href="/admin/collect#crawler">添加采集网站</a> · <a href="/admin/collect#sites">DHT 网络发现</a></p>
+    <p class="wide"><a href="/admin/collect#engines">配置联网搜索来源</a> · <a href="/admin/add-site" data-add-site>添加网站</a> · <a href="/admin/collect#sites">DHT 网络发现</a></p>
     <label class="check wide"><input type="checkbox" name="online_search_enabled" {{if $s.OnlineSearchEnabled}}checked{{end}}> 允许用户选择联网搜索，默认搜索本机收录库</label>
     <div class="wide"><a class="btn" href="/admin/saved">{{t "保存的搜索"}} →</a></div>
     <label>每 IP 每分钟在线搜索 <input name="online_search_per_minute" type="number" min="1" max="60" value="{{$s.OnlineSearchPerMinute}}"></label>
