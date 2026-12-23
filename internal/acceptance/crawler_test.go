@@ -214,6 +214,12 @@ func TestCatalogFrontier(t *testing.T) {
 		}
 	}))
 	defer site.Close()
+	// An older build could have queued other hosts. Even a stale job with
+	// higher priority than the current custom seed must never be claimed.
+	if _, err := pool.Exec(ctx, `INSERT INTO crawl_frontier(url,host,priority)
+        VALUES ('https://retired.invalid/','retired.invalid',999)`); err != nil {
+		t.Fatal(err)
+	}
 	p := ingest.New(pool, ingest.Options{AutoPublish: true, HideAdult: true})
 	if e := p.ReloadRules(ctx); e != nil {
 		t.Fatal(e)
@@ -224,6 +230,9 @@ func TestCatalogFrontier(t *testing.T) {
 	out, err := c.Discover(ctx, &sources.Env{Source: sources.Source{ID: "webcrawl", MaxConcurrency: 1, PageBudget: 6, RequestIntervalMS: 250}}, "incremental", nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if count(t, pool, `SELECT count(*) FROM crawl_frontier WHERE host='retired.invalid' AND attempts=0 AND state='queued'`) != 1 {
+		t.Fatal("legacy job outside the current seed scope was claimed")
 	}
 	n := count(t, pool, `select count(*) from resources where status='published' and search_tsv @@ 'geoarchive'::tsquery`)
 	t.Log("published searchable", n, out.Notes)
