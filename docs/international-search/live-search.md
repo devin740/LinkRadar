@@ -1,5 +1,7 @@
 # 在线检索与运行保护
 
+> 本文记录旧版测试与配置。当前默认来源见[采集设置](../SOURCES.md)。联网搜索与 DHT 默认关闭。
+
 2026-12-17。基于 `c84180a` 和工作区现有的 0035 增量，保留原有管理员、审核、过滤、来源及语言设置。迁移 0036 增加已发布分类时间索引、爬取队列站点索引和搜索时间索引。0037 扩展可用来源视图。0038 为有效状态下已知失效的链接增加按资源 ID 查询的部分索引。0039 引入独立元数据表和全文索引，普通查询可同时预览已收录资源与参考资料，详见[自建元数据索引与实时搜索](metadata-index.md)。旧来源开关与外发许可分开判断。
 
 ## 搜索行为
@@ -16,10 +18,10 @@
 | 路径 | 本机选择方式 | 本轮新增证据 |
 | --- | --- | --- |
 | 原站复查 | 全文索引和已收录链接反查，前台最多 18 页、每站最多 2 页 | 在允许的 HTTPS 原页上重新提取，忽略旧标题和旧链接。站点、RSS、站点地图路径须同源，遵守冷却、禁用、排除域、robots 与限速 |
-| 发行目录 | 本地匹配固定的[发布目录](../../internal/crawler/release_pages.go)，最多 7 页，不传关键词 | 解析当前文件名或磁力元数据，按文件匹配版本、架构和平台。含 [FOSS Torrents 订阅](https://fosstorrents.com/feed/)、[LinuxTracker](https://linuxtracker.org/)、[清华 Ubuntu 镜像](https://mirrors.tuna.tsinghua.edu.cn/ubuntu-releases/24.04/)和 [Clarkson 开放影片镜像](https://mirror.clarkson.edu/blender/demo/movies/) |
+| 发行目录 | 本地匹配固定的[发布目录](../../internal/crawler/release_pages.go)，最多 7 页，不传关键词 | 解析当前文件名或磁力元数据，按文件匹配版本、架构和平台。含 用户配置的接口、[Linuxfeed](https://linuxfeed.org/)、[清华 Ubuntu 镜像](https://mirrors.tuna.tsinghua.edu.cn/ubuntu-releases/24.04/)和 [Clarkson 开放影片镜像](https://mirror.clarkson.edu/blender/demo/movies/) |
 | 原生 DHT | 已启用原生 DHT、无代理、近期有有效路由时，从已收录且已发布的 DHT 元数据匹配最多 8 个种子 | [BEP 5](https://www.bittorrent.org/beps/bep_0005.html) 按既有哈希找节点，[BEP 9](https://www.bittorrent.org/beps/bep_0009.html) 重取并校验元数据，验证失败不展示。节点看到哈希和实例出口，不收关键词，不下载内容 |
 
-后台采集独立运行。[Academic Torrents](https://dev.academictorrents.com/docs/searching.html) 等订阅提供候选记录。分享识别、元数据验证、链接可用性是不同指标。检索命中不保证链接可下载。国内实例未观察到稳定的 DHT 回包，东京已在实测普通查询中获得新的 DHT 元数据。本轮按测试机所有者的授权，在两台测试机开启了外部关键词检索，并启用新增的 Torrents-CSV。其他实例仍须单独授权。
+后台采集独立运行。用户配置的接口 等订阅提供候选记录。分享识别、元数据验证、链接可用性是不同指标。检索命中不保证链接可下载。国内实例未观察到稳定的 DHT 回包，东京已在实测普通查询中获得新的 DHT 元数据。本轮按测试机所有者的授权，在两台测试机开启了外部关键词检索，并启用新增的 Hashcsv。其他实例仍须单独授权。
 
 ## 资源保护
 
@@ -99,7 +101,7 @@ git diff --check
 
 - 参考 PanSou 的批量调度，任务启动时同时安排符合语言、分类、平台和授权条件的来源。取消先查 4 个、已达 5 条就不再扩展的规则。单来源不超过 18 秒，任务最多 72 个请求，仍受全局、单站限速和冷却约束。当前任务有一部分路径失败时保留已取得的结果。带数字的名称同时考虑连写和空格。原站提取排除侧栏噪声，入库归并后再核对资源标题，避免共享下载地址把无关网页带入结果。
 - 开启外部检索后，已选的搜索引擎可收到普通查询词及其变体、必要的语言或分页参数和实例出口 IP。敏感词、完整分享链接和哈希不经新增聚合路径外发。两台测试机没有开启搜索记录再利用。关闭外部检索可在管理后台取消外部检索授权。前台不展示来源数量，后台保留逐来源诊断。
-- 两个出口均验证 [Torrents-CSV 的查询方式](https://github.com/qbittorrent/search-plugins/blob/master/nova3/engines/torrentscsv.py)。[Jackett](https://github.com/Jackett/Jackett) 等服务可通过环境变量 `LR_TORZNAB_URL` 配置固定的公网 HTTPS 端点，路径以 `/api` 结束，不含查询或用户信息，密钥单独填入 `LR_TORZNAB_API_KEY`。重建 Web 和 Worker 容器并在采集设置中启用该来源。只保留通过格式检查的哈希和标题等元数据，舍弃原始跟踪器与鉴权下载地址。Torznab 已测 XML 样本，两台实例都没有配置真实端点。
+- 旧版的第三方搜索地址已移出默认配置。Torznab 需由管理员指定端点和密钥，并单独确认是否允许外发搜索词。
 - [dedigger](https://www.dedigger.com/) 和 [DocJax](https://docjax.com/google-drive-search/) 可检索公开 Google Drive 文件，尚未确认适合本项目的稳定接口，未接入。站点公开文件和磁力索引的覆盖范围不同。[BEP 51](https://www.bittorrent.org/beps/bep_0051.html) 提供哈希抽样，[BEP 5](https://www.bittorrent.org/beps/bep_0005.html) 按哈希找对端，两者均无法直接按标题遍历全球种子。原生索引、在线复验和外部关键词查询分别计数。
 
 ### 语言与采集

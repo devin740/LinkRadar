@@ -190,30 +190,30 @@ func LoadDemo(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config, dir s
 		}
 		cands = append(cands, c)
 	}
-	if prof, ok := sources.Profile("dygang"); ok {
-		if doc, err := read("dygang_detail.html", true); err == nil {
-			add("dygang", "60931", "https://www.dygang.tv/bd/20261111/60931.htm", prof.ParseDetail(doc, "https://www.dygang.tv/bd/20261111/60931.htm"))
+	if prof, ok := sources.Profile("datedlist"); ok {
+		if doc, err := read("datedlist_detail.html", true); err == nil {
+			add("datedlist", "60931", "https://www.datedlist.example/bd/20261111/60931.htm", prof.ParseDetail(doc, "https://www.datedlist.example/bd/20261111/60931.htm"))
 		}
 	}
-	if prof, ok := sources.Profile("xb6v"); ok {
-		if doc, err := read("xb6v_detail.html", false); err == nil {
-			add("xb6v", "30166", "https://www.xb6v.com/dianshiju/guoju/30166.html", prof.ParseDetail(doc, "https://www.xb6v.com/dianshiju/guoju/30166.html"))
+	if prof, ok := sources.Profile("categorylist"); ok {
+		if doc, err := read("categorylist_detail.html", false); err == nil {
+			add("categorylist", "30166", "https://www.categorylist.example/dianshiju/guoju/30166.html", prof.ParseDetail(doc, "https://www.categorylist.example/dianshiju/guoju/30166.html"))
 		}
 	}
-	if prof, ok := sources.Profile("sm3"); ok {
-		if doc, err := read("sm3_new.html", false); err == nil {
-			for i, it := range prof.ParseList(doc, "https://sm3.cc/new/") {
+	if prof, ok := sources.Profile("inlineepisodes"); ok {
+		if doc, err := read("inlineepisodes_new.html", false); err == nil {
+			for i, it := range prof.ParseList(doc, "https://inlineepisodes.example/new/") {
 				if i >= 30 {
 					break
 				}
-				add("sm3", it.Key, it.URL, sources.Detail{Title: it.Title, Links: it.InlineLinks, Category: "短剧"})
+				add("inlineepisodes", it.Key, it.URL, sources.Detail{Title: it.Title, Links: it.InlineLinks, Category: "短剧"})
 			}
 		}
 	}
-	if doc, err := read("488_article.html", false); err == nil {
-		d := sources.ParseGenericDetail(doc, "h1.tit", "#article-body, #article-down", []string{" - 488绿站"})
+	if doc, err := read("article_page.html", false); err == nil {
+		d := sources.ParseGenericDetail(doc, "h1.tit", "#article-body, #article-down", []string{" - 文章目录"})
 		d.Category = "软件"
-		add("488run", "f79edce32586e6fac2242c09", "https://488.run/safe/f79edce32586e6fac2242c09.html", d)
+		add("articlesitemap", "f79edce32586e6fac2242c09", "https://articles.example/safe/f79edce32586e6fac2242c09.html", d)
 	}
 	n := 0
 	for _, r := range p.IngestBatch(ctx, cands) {

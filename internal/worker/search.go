@@ -87,7 +87,7 @@ func (rt *Runtime) handleOnlineSearch(ctx context.Context, j *jobs.Job) (Outcome
 	if query.Version == 0 {
 		query = netsearch.NewPlan(kw, p.Language, "", "", "")
 	}
-	selected := rt.enabledEngines(ctx)
+	selected := rt.EnabledEngines(ctx)
 	if !st.OnlineSearchEnabled {
 		selected = nil
 	}

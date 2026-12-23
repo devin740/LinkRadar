@@ -33,31 +33,53 @@ func niceMax(v int) int {
 
 func compact(n int) string { return compactIn("zh-CN", n) }
 
-// compactIn shortens large counts the way readers of lang expect: 万/만 groups of 10⁴ in
-// Chinese, Japanese and Korean, K/M elsewhere.
+// Use the same precision and scale for HTML and live API updates. Keep
+// four-digit counts exact, including rates such as 5420 pages/hour.
 func compactIn(lang string, n int) string {
+	if n < 10_000 {
+		return fmt.Sprint(n)
+	}
+	scale := 1000
+	units := [3]string{"K", "M", "B"}
 	switch lang {
 	case "zh-CN", "zh-TW", "ja", "ko":
-		unit := map[string]string{"ko": "만"}[lang]
-		if unit == "" {
-			unit = "万"
+		scale = 10000
+		units = [3]string{"万", "億", "兆"}
+		switch lang {
+		case "zh-CN":
+			units[1] = "亿"
+		case "zh-TW":
+			units[0] = "萬"
+		case "ko":
+			units = [3]string{"만", "억", "조"}
 		}
-		switch {
-		case n >= 100_000_000:
-			largeUnit := map[string]string{"zh-CN": "亿", "zh-TW": "億", "ja": "億", "ko": "억"}[lang]
-			return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/1e8), ".0") + largeUnit
-		case n >= 10_000:
-			return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/1e4), ".0") + unit
-		}
-	default:
-		switch {
-		case n >= 1_000_000:
-			return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/1e6), ".0") + "M"
-		case n >= 10_000:
-			return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/1e3), ".0") + "K"
-		}
+	case "de":
+		units = [3]string{" Tsd.", " Mio.", " Mrd."}
+	case "fr":
+		units = [3]string{" k", " M", " Md"}
+	case "es":
+		units = [3]string{" mil", " M", " mil M"}
+	case "it":
+		units = [3]string{" mila", " Mln", " Mld"}
+	case "pt-BR":
+		units = [3]string{" mil", " mi", " bi"}
+	case "ru":
+		units = [3]string{" тыс.", " млн", " млрд"}
+	case "th":
+		units = [3]string{" พัน", " ล้าน", " พันล้าน"}
 	}
-	return fmt.Sprintf("%d", n)
+	value := float64(n) / float64(scale)
+	i := 0
+	for i < len(units)-1 && math.Round(value*10) >= float64(scale)*10 {
+		value /= float64(scale)
+		i++
+	}
+	num := strings.TrimSuffix(fmt.Sprintf("%.1f", math.Round(value*10)/10), ".0")
+	switch lang {
+	case "fr", "de", "es", "it", "pt-BR", "ru":
+		num = strings.Replace(num, ".", ",", 1)
+	}
+	return num + units[i]
 }
 
 // roundTopBar draws a bar anchored to the baseline with 4px rounded data-end (top).

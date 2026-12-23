@@ -56,7 +56,7 @@ type catalogReply struct {
 	BatchComplete *string
 }
 
-func (a catalog) open(ctx context.Context, c *Client, kw string) ([]Hit, error) {
+func (a catalog) open(ctx context.Context, c *Client, kw, home string) ([]Hit, error) {
 	q := url.QueryEscape(kw)
 	var endpoint string
 	switch a {
@@ -72,7 +72,7 @@ func (a catalog) open(ctx context.Context, c *Client, kw string) ([]Hit, error) 
 	var data catalogReply
 	short, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	if err := c.json(short, a.Home()+endpoint, &data); err != nil {
+	if err := c.json(short, home+endpoint, &data); err != nil {
 		return nil, err
 	}
 	return a.openHits(data)

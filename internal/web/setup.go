@@ -85,5 +85,5 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	for name, value := range map[string]string{"lr-lang": ui, "lr-guided": "1"} {
 		http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, MaxAge: 365 * 86400, SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil || s.secureCookies()})
 	}
-	http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+	http.Redirect(w, r, "/admin/login?next=/admin/guide", http.StatusSeeOther)
 }

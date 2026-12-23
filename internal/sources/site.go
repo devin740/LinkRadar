@@ -100,6 +100,9 @@ func NewSiteAdapter(src Source) (Adapter, error) {
 	}
 	p, ok := profiles[cfg.Profile]
 	if !ok {
+		p, ok = siteTemplate(cfg.Profile, src.BaseURL)
+	}
+	if !ok {
 		return nil, fmt.Errorf("unknown site profile %q", cfg.Profile)
 	}
 	if cfg.RefreshHours <= 0 {

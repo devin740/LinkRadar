@@ -33,10 +33,8 @@ func TestDiscoveryDefaults(t *testing.T) {
 			t.Fatalf("%s: %v", s.ID, err)
 		}
 	}
-	for _, id := range []string{"xcili", "dmhy", "animetosho", "tokyotosho", "academic-rss", "mikan-rss", "melost-map", "dyyjpro-map", "search-origin"} {
-		if !seen[id].Enabled {
-			t.Errorf("missing %s", id)
-		}
+	if len(seen) != 4 || !seen["directory"].Enabled || !seen["webcrawl"].Enabled || seen["netsearch"].Enabled || seen["native-dht"].Enabled {
+		t.Fatal(seen)
 	}
 	if seeds := seen["webcrawl"].Config.(map[string]any)["seeds"].([]string); len(seeds) != 0 || len((crawler.Config{}).AllSeeds()) == 0 {
 		t.Fatal("default seeds belong in the built-in list, not user configuration")
@@ -50,15 +48,15 @@ func TestOptInAndOperatorSwitches(t *testing.T) {
 	if _, err := Sources(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, "UPDATE sources SET enabled=false WHERE id='xcili'"); err != nil {
+	if _, err := pool.Exec(ctx, "UPDATE sources SET enabled=false WHERE id='webcrawl'"); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := Sources(ctx, pool); n != 0 || err != nil {
 		t.Fatalf("%d %v", n, err)
 	}
-	var dht, xcili bool
-	if err := pool.QueryRow(ctx, `SELECT (SELECT enabled FROM sources WHERE id='dht'),(SELECT enabled FROM sources WHERE id='xcili')`).Scan(&dht, &xcili); err != nil || !dht || xcili {
-		t.Fatalf("%v %v %v", dht, xcili, err)
+	var dht, webcrawl bool
+	if err := pool.QueryRow(ctx, `SELECT (SELECT enabled FROM sources WHERE id='dht'),(SELECT enabled FROM sources WHERE id='webcrawl')`).Scan(&dht, &webcrawl); err != nil || dht || webcrawl {
+		t.Fatalf("%v %v %v", dht, webcrawl, err)
 	}
 }
 
@@ -103,24 +101,24 @@ func TestIndependentDispatchOnUpgrade(t *testing.T) {
 			t.Fatalf("%q != %q, %v", actual, want, err)
 		}
 	}
-	check("search-origin,search-publishers")
+	check("")
 	exec := func(sql string) {
 		t.Helper()
 		if _, err := pool.Exec(ctx, sql); err != nil {
 			t.Fatal(err)
 		}
 	}
-	exec(`UPDATE sources SET enabled=true WHERE id='search-lemonto'`)
+	exec(`INSERT INTO sources(id,kind,name,enabled) VALUES('search-custom','search','custom',true)`)
 	if _, err := Sources(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	check("search-origin,search-publishers")
+	check("")
 	exec(`UPDATE sources SET config=config||'{"external_search":true}' WHERE id='netsearch'`)
-	check("search-arxiv,search-commons,search-gutendex,search-kiwix,search-lemonto,search-librivox,search-modrinth,search-openverse,search-origin,search-publishers,search-zenodo")
-	exec(`UPDATE sources SET cooldown_until=now()+interval '1 hour' WHERE id='search-lemonto'`)
-	check("search-arxiv,search-commons,search-gutendex,search-kiwix,search-librivox,search-modrinth,search-openverse,search-origin,search-publishers,search-zenodo")
+	check("search-custom")
+	exec(`UPDATE sources SET cooldown_until=now()+interval '1 hour' WHERE id='search-custom'`)
+	check("")
 	exec(`UPDATE sources SET enabled=false WHERE id='webcrawl'`)
-	check("search-arxiv,search-commons,search-gutendex,search-kiwix,search-librivox,search-modrinth,search-openverse,search-zenodo")
+	check("")
 }
 
 func TestDefaultInventory(t *testing.T) {
@@ -151,4 +149,27 @@ func TestDefaultInventory(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestPublicRepositoriesOnFirstInstall(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := t.Context()
+	if _, err := Sources(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	var enabled, licensed bool
+	const query = `SELECT enabled,config @> '{"licensed_only":true}' FROM sources WHERE id='github'`
+	if err := pool.QueryRow(ctx, query).Scan(&enabled, &licensed); err != nil || !enabled || licensed {
+		t.Fatal(err, enabled, licensed)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE sources SET enabled=false WHERE id='github'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Sources(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, query).Scan(&enabled, &licensed); err != nil || enabled || licensed {
+		t.Fatal(err, enabled, licensed)
+	}
+	t.Logf("built-in entry points %d", len(crawler.DefaultSeeds))
 }

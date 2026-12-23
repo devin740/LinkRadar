@@ -22,24 +22,25 @@ func TestPrivateRepoExcludedAndRestrictedEngineRests(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT full_name FROM repos").Scan(&name); err != nil || name != "example/open" {
 		t.Fatalf("%s %v", name, err)
 	}
-	e := netsearch.ByID(netsearch.All())["lemonto"]
+	e := netsearch.ByID(configuredFixtures())["hashcards"]
+	rt.Engines = []netsearch.Engine{e}
 	_, err = pool.Exec(ctx, `INSERT INTO sources(id,kind,name,enabled,interval_seconds,cooldown_seconds) VALUES($1,'search','fixture',true,900,1800)`, netsearch.SourceID(e.ID()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rt.enabledEngines(ctx)) != 0 {
+	if len(rt.EnabledEngines(ctx)) != 0 {
 		t.Fatal("external dispatch without consent")
 	}
 	if _, err = pool.Exec(ctx, `INSERT INTO sources(id,kind,name,config) VALUES ('netsearch','netsearch','test consent','{"external_search":true}')`); err != nil {
 		t.Fatal(err)
 	}
-	if len(rt.enabledEngines(ctx)) != 1 {
+	if len(rt.EnabledEngines(ctx)) != 1 {
 		t.Fatal("engine disabled before test")
 	}
 	if err := recordEngineRun(ctx, pool, time.Now(), netsearch.EngineReport{Engine: e.ID(), Error: "access_restricted (200)"}, 0, 0, nil, 0); err != nil {
 		t.Fatal(err)
 	}
-	if len(rt.enabledEngines(ctx)) != 0 {
+	if len(rt.EnabledEngines(ctx)) != 0 {
 		t.Fatal("challenge did not trigger cooldown")
 	}
 }

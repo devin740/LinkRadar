@@ -1,8 +1,8 @@
 {{define "status-summary"}}<div class="kpis section" data-status-summary style="margin-top:16px">
-  <div class="kpi"><div class="k-label">{{t "已收录资源"}}</div><div class="k-value">{{compact .Resources}}</div><div class="k-foot"><span class="small">{{t "30 天每日新增"}}</span>{{sparkline .Daily30 (t "近 30 天每日新增资源")}}</div></div>
-  <div class="kpi"><div class="k-label">{{t "24 小时新增"}}</div><div class="k-value">{{.New24h}}</div><div class="k-foot">{{deltaText .New24h .NewPrev24h}}</div></div>
-  <div class="kpi"><div class="k-label">{{t "24 小时更新"}}</div><div class="k-value">{{.Updated24h}}</div><div class="k-foot"><span class="small">{{t "已有资源出现新链接或元数据"}}</span></div></div>
-  <div class="kpi"><div class="k-label">{{t "24 小时采集运行"}}</div><div class="k-value">{{.Runs24h}}</div><div class="k-foot"><span class="small">{{tf "其中失败 %d 次" .RunsFailed24h}}</span></div></div>
+  <div class="kpi"><div class="k-label">{{t "已收录资源"}}</div><div class="k-value" title="{{.Resources}}">{{compact .Resources}}</div><div class="k-foot"><span class="small">{{t "30 天每日新增"}}</span>{{sparkline .Daily30 (t "近 30 天每日新增资源")}}</div></div>
+  <div class="kpi"><div class="k-label">{{t "24 小时新增"}}</div><div class="k-value" title="{{.New24h}}">{{compact .New24h}}</div><div class="k-foot">{{deltaText .New24h .NewPrev24h}}</div></div>
+  <div class="kpi"><div class="k-label">{{t "24 小时更新"}}</div><div class="k-value" title="{{.Updated24h}}">{{compact .Updated24h}}</div><div class="k-foot"><span class="small">{{t "已有资源出现新链接或元数据"}}</span></div></div>
+  <div class="kpi"><div class="k-label">{{t "24 小时采集运行"}}</div><div class="k-value" title="{{.Runs24h}}">{{compact .Runs24h}}</div><div class="k-foot"><span class="small">{{tf "其中失败 %d 次" .RunsFailed24h}}</span></div></div>
 </div>{{end}}
 {{define "language-count-row"}}
 <tr><th scope="row">{{.Name}}</th><td data-label="{{t "总计"}}">{{.Total}}</td><td data-label="{{t "1 小时"}}">{{.One}}</td><td data-label="{{t "24 小时"}}">{{.Day}}</td><td data-label="{{t "7 天"}}">{{.Week}}</td><td data-label="{{t "30 天"}}">{{.Month}}</td><td data-label="{{t "种子网址"}}">{{.Seeds}}</td></tr>
@@ -29,6 +29,19 @@
 
 
 {{template "status-summary" .}}
+{{with .Engines}}
+<section class="panel section">
+  <div class="panel-head"><h2>{{t "采集统计"}}</h2><span class="sub">{{t "种子网址"}} {{.SeedURLs}} · {{t "域名"}} {{.SeedDomains}} · {{t "资源链接"}} {{$.Data.Links}} (+{{.LinksDay}} / 24h)</span></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>{{t "分类"}}</th><th>{{t "总计"}}</th><th>+ 1h</th><th>+ 24h</th><th>{{t "待处理"}}</th><th>{{t "来源"}}</th><th>{{t "成功"}} / {{t "24 小时运行"}}</th></tr></thead>
+    <tbody>
+      <tr><th>{{t "网站"}}</th>{{template "engine-row" .Sites}}</tr>
+      <tr><th>{{t "资源"}}</th>{{template "engine-row" .Resources}}</tr>
+      <tr><th>{{t "代码"}}</th>{{template "engine-row" .Code}}</tr>
+    </tbody>
+  </table></div>
+</section>
+{{end}}
 
 {{with .Distribution}}
 <div class="lr-breakdown section" id="breakdown">
@@ -109,3 +122,4 @@
 {{template "sysdetail" .Detail}}
 {{end}}
 {{template "bottom" .}}{{end}}
+{{define "engine-row"}}<td>{{.Total}}</td><td>{{.Hour}}</td><td>{{.Day}}</td><td>{{.Pending}}</td><td>{{.Sources}}</td><td>{{.Success}} / {{.Runs}}</td>{{end}}

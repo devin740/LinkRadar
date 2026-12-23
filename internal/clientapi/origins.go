@@ -20,7 +20,7 @@ import (
 func (a *API) origins(ctx context.Context, f search.Filter, hide bool) (out wire.Page, err error) {
 	i := &wire.Inventory{Builtin: len(crawler.DefaultSeeds), Rotation: crawler.RotationHours}
 	var cfg crawler.Config
-	err = a.Pool.QueryRow(ctx, `WITH src AS (SELECT id,kind FROM sources WHERE enabled AND kind NOT IN ('peer','federation_push','federation_pull'))
+	err = a.Pool.QueryRow(ctx, `WITH src AS (SELECT id,kind FROM sources WHERE enabled AND kind NOT IN ('directory','peer','federation_push','federation_pull'))
  SELECT (SELECT count(*) FROM enabled_search_sources WHERE (cooldown_until IS NULL OR cooldown_until<=now()) AND ($1 OR id<>'search-searxng')),
  (SELECT count(*) FROM sources WHERE kind='search'),EXISTS(SELECT FROM sources WHERE id='netsearch' AND config @> '{"external_search":true}'),count(*),count(*) FILTER(WHERE kind='search'),count(*) FILTER(WHERE kind='rss'),count(*) FILTER(WHERE kind='rss' AND id LIKE 'feed-%'),
  EXISTS(SELECT FROM src WHERE id='webcrawl'),

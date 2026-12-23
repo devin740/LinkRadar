@@ -19,7 +19,7 @@ func (a *githubAdapter) refreshStore(ctx context.Context, opts fetch.Options, li
 		names = append(names, app.Repo)
 	}
 	rows, err := a.rt.Pool.Query(ctx, `WITH candidates AS MATERIALIZED (
-  (SELECT id FROM repos WHERE NOT is_fork AND NOT archived AND license ~ '^(MIT|ISC|BSD-[23]-Clause|Apache-2.0|MPL-2.0|EPL-2.0|Unlicense|Zlib|(A|L)?GPL-[23][.][01](-only|-or-later)?)$'
+  (SELECT id FROM repos WHERE NOT is_fork AND NOT archived
    AND topics && ARRAY['desktop-app','desktop-application','electron-app','tauri-app','gui-application','android-app','macos-app','qt-app','desktop-client','windows-app','linux-app','desktop','electron','electronjs','tauri','qt5','qt6','swiftui','macos-utility','android-application','android-client','flutter-app','cross-platform-gui','windows-desktop','winui3','gtk4','appimage','desktop-gui','menubar-app','music-player','video-player','rss-reader','pdf-reader','file-manager','markdown-editor']
    ORDER BY stars DESC,id LIMIT 12000)
   UNION SELECT id FROM repos WHERE full_name=ANY($1::text[])
@@ -65,7 +65,7 @@ func (a *githubAdapter) refreshStore(ctx context.Context, opts fetch.Options, li
 	calls := 0
 	for _, c := range batch {
 		name := c.app.Repo
-		if !validRepoPath.MatchString(name) || strings.Contains(name, "..") || strings.HasSuffix(name, "/.") {
+		if !shop.OpenLicense(c.app.License) || !validRepoPath.MatchString(name) || strings.Contains(name, "..") || strings.HasSuffix(name, "/.") {
 			continue
 		}
 		if len(opts.Header["Authorization"]) == 0 {

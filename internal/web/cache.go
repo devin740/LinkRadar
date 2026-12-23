@@ -29,6 +29,7 @@ type swrEntry struct {
 	v          any
 	at         time.Time
 	refreshing bool
+	updated    chan struct{} // one shared completion signal per stale refresh
 	ready      chan struct{} // closed once the first value is stored
 }
 
@@ -95,6 +96,7 @@ func cachedValue[T any](s *Server, key string, ttl time.Duration, wait, waitRefr
 	stale := time.Since(e.at) > ttl
 	if stale && !e.refreshing {
 		e.refreshing = true
+		e.updated = make(chan struct{})
 		go func() {
 			c.staleScan.Lock()
 			defer c.staleScan.Unlock()
@@ -135,6 +137,10 @@ func refreshEntry[T any](c *swrCache, e *swrEntry, key string, f func(ctx contex
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	e.refreshing = false
+	if e.updated != nil {
+		close(e.updated)
+		e.updated = nil
+	}
 	if err != nil {
 		slog.Warn("cached query failed", "cache", strings.SplitN(key, ":", 2)[0], "err", err)
 		if e.at.IsZero() {
@@ -226,6 +232,25 @@ func (s *Server) directoryStats(ctx context.Context) DirectoryStats {
 // overview is the dashboard data; pages get it instantly (refreshed in the background).
 func (s *Server) overview(ctx context.Context, paused bool) (*metrics.Overview, error) {
 	o := s.loadOverview(paused, true)
+	// A cold request after a long idle period must not present the last
+	// visitor's snapshot as current. Reuse the in-flight refresh if possible.
+	if o != nil && time.Since(o.GeneratedAt) > 90*time.Second {
+		key := "overview:" + strconv.FormatBool(paused)
+		s.cache.mu.Lock()
+		var done chan struct{}
+		if e := s.cache.m[key]; e != nil {
+			done = e.updated
+		}
+		s.cache.mu.Unlock()
+		if done != nil {
+			select {
+			case <-done:
+				o = s.loadOverview(paused, false)
+			case <-ctx.Done():
+			case <-time.After(3 * time.Second):
+			}
+		}
+	}
 	if o == nil {
 		return nil, errors.New("overview unavailable")
 	}
@@ -240,6 +265,40 @@ func (s *Server) loadOverview(paused, wait bool) *metrics.Overview {
 		return o, err
 	})
 
+}
+
+// A visitor arriving after an idle spell should see newly ingested data.
+// Give a background refresh a short head start, never wait for a full scan.
+func (s *Server) homeOverview(ctx context.Context, paused bool) *metrics.Overview {
+	old := s.loadOverview(paused, false)
+	key := "overview:" + strconv.FormatBool(paused)
+	s.cache.mu.Lock()
+	entry := s.cache.m[key]
+	var done chan struct{}
+	if entry != nil && entry.refreshing {
+		done = entry.updated
+		if done == nil {
+			done = entry.ready
+		}
+	}
+	s.cache.mu.Unlock()
+	if done != nil {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return old
+		case <-time.After(140 * time.Millisecond):
+			return old
+		}
+	}
+	s.cache.mu.Lock()
+	defer s.cache.mu.Unlock()
+	if e := s.cache.m[key]; e != nil {
+		if o, ok := e.v.(*metrics.Overview); ok {
+			return o
+		}
+	}
+	return old
 }
 
 func (s *Server) detail(ctx context.Context) *metrics.Detail {

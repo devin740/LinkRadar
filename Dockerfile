@@ -6,7 +6,8 @@ WORKDIR /src
 ARG GOPROXY=https://proxy.golang.org,direct
 ENV CGO_ENABLED=0 GOFLAGS=-trimpath GOPROXY=${GOPROXY}
 # cross-compiled on the build machine for every target platform (amd64, arm64)
-ARG TARGETOS=linux TARGETARCH=amd64
+ARG TARGETOS
+ARG TARGETARCH
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .

@@ -15,7 +15,7 @@ ref|meta-gutenberg|79769|79769
 ref|meta-kiwix|300|300
 ref|meta-openalex|100|100
 ref|meta-pypi|300|300
-ref|meta-softportal|30|30
+ref|meta-updatesfeed|30|30
 ref|meta-tvmaze|727|727
 workers|webcrawl|308|212369|40654|55816|86861
 workers|native-dht|1818|226006|3800|3800|3833

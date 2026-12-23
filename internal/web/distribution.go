@@ -80,7 +80,9 @@ func (s *Server) countLanguages(ctx context.Context, at time.Time) (*resourceDis
 	}
 	// Only recent hours need a bucket. Collapse older history in PostgreSQL,
 	// and combine equal language sets before expanding multilingual rows.
-	rows, err := s.Pool.Query(ctx, `SELECT coalesce(l.codes,'{}'::text[]),
+	// Keep the same inventory as the home page. A repository's programming
+	// language is not a content language, so leave those codes unspecified.
+	rows, err := s.Pool.Query(ctx, `SELECT coalesce(r.codes,'{}'::text[]),
 		CASE WHEN r.created_at>$1::timestamptz-interval '720 hours'
 		THEN date_trunc('hour',r.created_at,'UTC') END,
 		count(*),count(*) FILTER(WHERE r.created_at>$1-interval '1 hour'),
@@ -88,8 +90,10 @@ func (s *Server) countLanguages(ctx context.Context, at time.Time) (*resourceDis
 		count(*) FILTER(WHERE r.created_at>$1-interval '168 hours'),
 		count(*) FILTER(WHERE r.created_at>$1-interval '720 hours'),
         count(*) FILTER(WHERE r.created_at>$1-interval '48 hours' AND r.created_at<=$1-interval '24 hours')
-		FROM resources r LEFT JOIN resource_languages l ON l.resource_id=r.id
-		WHERE r.status='published' AND r.created_at<=$1 GROUP BY 1,2`, at)
+		FROM (SELECT p.created_at, l.codes FROM resources p
+		      LEFT JOIN resource_languages l ON l.resource_id=p.id WHERE p.status='published'
+		      UNION ALL SELECT first_seen_at, NULL::text[] FROM repos WHERE NOT is_fork) r
+		WHERE r.created_at<=$1 GROUP BY 1,2`, at)
 	if err != nil {
 		return nil, err
 	}

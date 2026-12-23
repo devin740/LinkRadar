@@ -3,7 +3,7 @@ package crawler
 import (
 	"net/url"
 	"regexp"
-	"slices"
+
 	"strings"
 
 	"github.com/devin740/LinkRadar/internal/ingest"
@@ -21,44 +21,7 @@ var editions = []struct{ code, iso3, name string }{
 	{"th", "tha", "Thai"}, {"zh", "cmn", "Chinese"},
 }
 
-var publisherPages = func() []string {
-	pages := []string{
-		"https://archlinux.org/download/",
-		"https://cdimage.debian.org/debian-cd/current/amd64/bt-cd/",
-		"https://cdimage.debian.org/debian-cd/current/arm64/bt-cd/",
-		"https://cdimage.ubuntu.com/kubuntu/releases/24.04/release/",
-		"https://cdimage.ubuntu.com/releases/24.04/release/",
-		"https://releases.ubuntu.com/24.04/",
-		"https://www.manythings.org/anki/",
-		"https://github.com/naver/bergen/blob/main/scripts/xprovence/readme.md",
-		"https://github.com/longshangbang/UnrealText/blob/master/ReleaseNote.md",
-		"https://github.com/indobenchmark/indonlu",
-		"https://github.com/ai4bharat/IndicTrans2",
-		"https://github.com/EleanorJiang/BlonDe",
-		"https://github.com/esdurmus/Wikilingua",
-		"https://github.com/xu1998hz/SEScore2",
-		"https://github.com/MarvNC/yomitan-dictionaries",
-		"https://www.openslr.org/12/", "https://www.openslr.org/94/",
-		"https://data.statmt.org/cc-100/",
-	}
-	for _, e := range editions {
-		pages = append(pages, "https://dumps.wikimedia.org/"+e.code+"wiki/latest/", "https://downloads.tatoeba.org/exports/per_language/"+e.iso3+"/")
-	}
-	for _, project := range strings.Fields("wikisource wikibooks wikiquote wiktionary wikivoyage wikiversity") {
-		for _, e := range editions {
-			pages = append(pages, "https://dumps.wikimedia.org/"+e.code+project+"/latest/")
-		}
-	}
-	for _, project := range strings.Fields("wikipedia wikisource wikibooks wiktionary wikiquote wikivoyage wikiversity ted khanacademy gutenberg") {
-		pages = append(pages, "https://lb.download.kiwix.org/zim/"+project+"/")
-	}
-	for _, r := range releasePages {
-		if !slices.Contains(pages, r.page) {
-			pages = append(pages, r.page)
-		}
-	}
-	return pages
-}()
+var publisherPages = officialPages()
 
 var wikiArticle = regexp.MustCompile(`^([a-z]{2})(?:wiki(?:books|source|quote|voyage|versity)?|wiktionary)-latest-(?:pages-articles(?:-multistream)?\.xml\.bz2|pages-meta-current\.xml\.bz2)$`)
 var kiwixEdition = regexp.MustCompile(`^[a-z0-9-]+_([a-z]{2})_.+\.zim$`)

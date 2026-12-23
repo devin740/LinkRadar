@@ -42,7 +42,7 @@
     <th width="33%">🔍 Buscar</th>
   </tr>
   <tr valign="top">
-    <td>Rastreia a web aberta sem parar a partir de 37570 URLs semente, descobre novos sites sozinho, lê sitemaps e feeds, renderiza páginas JavaScript e coleta o GitHub.</td>
+    <td>As fontes padrão incluem lançamentos oficiais, imagens de sistemas, cursos abertos, dados públicos e repositórios públicos. Os administradores podem adicionar sites autorizados.</td>
     <td>Extrai links de mais de 35 nuvens, magnet, ed2k e downloads diretos, deduplica por ID de compartilhamento, organiza em mais de 40 categorias (214 para código) e verifica se ainda funcionam.</td>
     <td>O índice local pode responder em milissegundos. Na busca online, os resultados aparecem à medida que as fontes respondem. Se a falta de conexão for confirmada, o LinkRadar passa a usar o índice local. Inclui interface web em 12 idiomas, servidor MCP e API JSON.</td>
   </tr>
@@ -50,7 +50,7 @@
 
 <div align="center">
 
-**37570** URLs semente · **35+** provedores de links · **40+** categorias · **214** categorias de código · **12** idiomas · **1** comando para instalar
+**435** URLs semente · **35+** provedores de links · **40+** categorias · **214** categorias de código · **12** idiomas · **1** comando para instalar
 
 </div>
 
@@ -60,15 +60,15 @@
 
 ### 🕷️ Um rastreador que nunca dorme
 
-- [**DHT**](docs/DISCOVERY.md) · `LR_NATIVE_DHT=true` · A coleta DHT opcional verifica o hash e indexa nomes e tamanhos dos arquivos sem transferir seu conteúdo. Os pares veem o IP público do servidor.
-- **Um rastreador web incansável**, sem depender de nenhum site específico. A partir de 37570 sementes embutidas, descobre novos sites sozinho, respeita o robots.txt e o intervalo de acesso de cada site, lê sitemaps e feeds RSS/Atom, e rastreia com mais profundidade e frequência os sites produtivos.
+- A busca usa o índice local. A busca online e a descoberta DHT vêm desativadas e podem ser ativadas separadamente.
+- As fontes padrão incluem lançamentos oficiais, imagens de sistemas, cursos abertos, dados públicos e repositórios públicos. Os administradores podem adicionar sites autorizados.
 - **Todos os tipos de link**: mais de 35 nuvens (Baidu, Quark, Aliyun, 115, 123, PikPak, OneDrive, Google Drive, MEGA, Dropbox e outras), magnet (BTIH v1 e v2), ed2k e downloads diretos comuns (arquivos compactados, instaladores, ISOs, APKs, e-books, áudio e vídeo, `thunder://`).
 - **Radar de código aberto**: coleta continuamente repositórios públicos do GitHub (em janelas de estrelas e datas para superar o limite de 1.000 resultados), organiza-os em uma taxonomia de 3 níveis com 214 categorias e acompanha as estrelas diariamente para mostrar as tendências da semana.
 - **Operação em tempo real**: console de rastreamento ao vivo, atividade de 48 horas, saúde de cada fonte e uso de CPU, memória, disco, rede e banco de dados, em uma página de status pública que pode ser desativada.
 
 ### 🔍 Um buscador sempre atualizado
 
-- **Busca em tempo real.** Cada envio de palavras-chave inicia uma nova busca online e exibe apenas os links encontrados nessa consulta. Atualizar a página ou navegar entre páginas não repete a busca. Links de compartilhamento e hashes são consultados apenas localmente. A busca por palavras-chave só usa o índice local quando a falta de conexão é confirmada.
+- A busca usa o índice local. A busca online e a descoberta DHT vêm desativadas e podem ser ativadas separadamente.
 - **Deduplicação precisa**: links identificados por plataforma e ID de compartilhamento, hashes magnet (hex e Base32) normalizados, e a mesma obra vinda de sites diferentes é mesclada.
 - **Classificação inteligente**: regras no banco de dados, características estruturais dos títulos (ano, especificações do release, temporadas, versões, séries escolares, formatos) e indícios do site de origem organizam tudo em 10 seções e mais de 40 subcategorias, com filtros por gênero, região e ano. Mudanças nas regras reclassificam automaticamente.
 - **Diretório de sites**: cada site alcançado pelo rastreador é descrito e classificado (mais de 20 categorias); um diretório web curado, de brinde.
@@ -146,7 +146,7 @@ Backups também podem ser criados, baixados e agendados em **Admin → Backups**
 ```mermaid
 flowchart LR
     subgraph Discover
-      A[Web crawler<br/>37570 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
+      A[Web crawler<br/>435 seeds · sitemaps · feeds] --> Q[(Crawl frontier)]
       DHT[Optional native DHT<br/>BEP 51 · BEP 9] --> S
       B[Live web search] --> S
       C[GitHub harvester] --> R[(Repos & stars)]

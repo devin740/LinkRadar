@@ -11,6 +11,9 @@ import (
 
 func TestIndexIndependentOfLiveHits(t *testing.T) {
 	f := setup(t)
+	if _, e := f.pool.Exec(t.Context(), `INSERT INTO sources(id,kind,name,enabled) VALUES('meta-gutenberg','metadata','fixture',true),('meta-crossref','metadata','crossref',true)`); e != nil {
+		t.Fatal(e)
+	}
 	if _, err := seed.Sources(t.Context(), f.pool); err != nil {
 		t.Fatal(err)
 	}
@@ -60,6 +63,9 @@ func TestIndexIndependentOfLiveHits(t *testing.T) {
 
 func TestReferencePagingDoesNotResubmit(t *testing.T) {
 	f := setup(t)
+	if _, e := f.pool.Exec(t.Context(), `INSERT INTO sources(id,kind,name,enabled) VALUES('meta-gutenberg','metadata','fixture',true),('meta-crossref','metadata','crossref',true)`); e != nil {
+		t.Fatal(e)
+	}
 	if _, err := seed.Sources(t.Context(), f.pool); err != nil {
 		t.Fatal(err)
 	}

@@ -8,6 +8,7 @@
   <form class="dir-search" action="/sites" method="get" role="search">
     <label class="sr" for="sq">{{t "搜索网站"}}</label>
     <input id="sq" type="search" name="q" value="{{.Filter.Query}}" placeholder="{{t "搜索网站名称、域名、简介…"}}" maxlength="60">
+    {{if .Filter.Resource}}<input type="hidden" name="resource" value="1">{{end}}
     {{if .Filter.Category}}<input type="hidden" name="cat" value="{{.Filter.Category}}">{{end}}
     <button class="primary" type="submit">{{t "搜索"}}</button>
   </form>
@@ -16,6 +17,7 @@
 <div class="dir-layout">
   <aside class="dir-side panel" aria-label="{{t "网站分类"}}">
     <a href="/sites" class="dir-cat{{if not .Filter.Category}}{{if not .Filter.Resource}} active{{end}}{{end}}">{{t "全部网站"}} <small>{{.Stats.Sites}}</small></a>
+    <a href="/sites?resource=1" class="dir-cat{{if .Filter.Resource}} active{{end}}">{{t "有资源链接的网站"}} <small>{{.Stats.ResourceSites}}</small></a>
     {{range .Categories}}{{if ne .Slug "resource"}}{{if or .Count (eq .Slug "adult") (eq .Slug $.Data.Filter.Category)}}
     <a href="/sites?cat={{.Slug}}" class="dir-cat{{if eq .Slug $.Data.Filter.Category}} active{{end}}"><span aria-hidden="true">{{.Icon}}</span> {{t .Name}} <small>{{.Count}}</small></a>
     {{end}}{{end}}{{end}}

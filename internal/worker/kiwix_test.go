@@ -12,6 +12,7 @@ import (
 
 func TestOPDSRotation(t *testing.T) {
 	f, _ := metadata.Find("meta-kiwix")
+	f.Endpoint = "https://catalog.example/api"
 	c := metadata.Cursor{Offset: 300}
 	for i, want := range []string{"count=20&lang=eng&start=0", "count=20&lang=eng&start=20", "count=20&start=300", "count=20&lang=jpn&start=0"} {
 		pref := "en"
@@ -37,6 +38,7 @@ func TestOPDSOnlyPublisherDeclaredDistributions(t *testing.T) {
 	<link href="https://browse.library.kiwix.org/content/orbit_2026-10"/>
 	<link rel="http://opds-spec.org/acquisition/open-access" type="application/x-zim" href="https://lb.download.kiwix.org/zim/books/orbit_2026-10.zim.meta4"/></entry>`
 	f, _ := metadata.Find("meta-kiwix")
+	f.Endpoint = "https://catalog.example/api"
 	a := &catalogAdapter{feed: f}
 	read := func(body string) *sources.Result {
 		t.Helper()
@@ -84,6 +86,7 @@ func TestOPDSOnlyPublisherDeclaredDistributions(t *testing.T) {
 
 func TestEnglishAndWorldwideRotation(t *testing.T) {
 	f, _ := metadata.Find("meta-kiwix")
+	f.Endpoint = "https://catalog.example/api"
 	c := metadata.Cursor{Offset: 40}
 	for i, want := range []string{"lang=jpn&start=0", "lang=jpn&start=10", "lang=eng&start=0", "count=10&start=40", "lang=jpn&start=20", "lang=jpn&start=30", "lang=eng&start=10"} {
 		u, next, _, err := f.DistributionRequest(c, "ja", 10)

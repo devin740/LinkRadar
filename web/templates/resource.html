@@ -45,7 +45,7 @@
             {{if .TorrentState.peers_observed_at}} · {{tf "做种 %v / 下载 %v" .TorrentState.seeders .TorrentState.leechers}} ({{datetime .TorrentState.peers_observed_at}}){{end}}</p>
           {{else}}
             <div class="actions">
-              <a class="btn primary" href="{{.URL}}" target="_blank" rel="noopener noreferrer nofollow">{{t "打开分享页"}}</a>
+              <a class="btn primary" href="{{.URL}}" target="_blank" rel="noopener noreferrer nofollow">{{if eq .Provider "steam"}}{{t "访问网站"}} · Steam{{else}}{{t "打开分享页"}}{{end}}</a>
               <button type="button" data-copy="{{.URL}}">{{t "复制链接"}}</button>
               {{if .Code}}<span class="code-pill">{{t "提取码"}} <strong>{{.Code}}</strong> <button type="button" class="sm" data-copy="{{.Code}}">{{t "复制"}}</button></span>{{end}}
             </div>

@@ -29,13 +29,13 @@
 
 ## 2. 哪些来源接通了
 
-[首批 150 条](priority-150.tsv) · [完整 3,572 条](sources.tsv) · [两地 58 个相关适配器的独立状态](adapters.tsv) · [各次真实拉取和可搜数](tests.tsv) · [接口、格式与条件](publishers.md)
+旧版清单已移出仓库。当前默认来源见[采集设置](../SOURCES.md)。[各次真实拉取和可搜数](tests.tsv) · [接口、格式与条件](publishers.md)
 
 两库分别执行 dry-run、apply、apply。批次 1 各新增 3,572 条，第二次 3,572 条不变，更新与新增均为 0。登记不调用外部 URL。分组为 core 34、curated 116、tracker 534、api_list 175、registry 2,713。模式 F 28、B 41、I 8、Q 30、O 2,713、P 496、V 253、X 3。4,603 组映射中 OpenAlex 2,470 组、DataCite 2,133 组。映射未逐机构联网核验。
 
 * 有 32 个外部 ID 绑定适配器。24 个有固定网页入口，其中 8 个同时绑定适配器。按清单主机去掉 www 后，国内 393 个条目匹配站点表、25 个匹配现有来源主机、26 个匹配到有可搜网页资源的主机。东京分别为 390、30、45。国内有 3 条、东京有 5 条各自指向多个同主机配置。同主机不能证明产品身份，镜像、历史域与子域仍需复核。没有把 2,713 个聚合映射或待授权来源计为直连。
-* 东京独立 PostgreSQL 16 容器三批实测，按适配器最后一次结果计，22 路共 1,593 条标题复查通过。其中 21 路共 1,543 条是目录参考，Academic Torrents 的 50 条是带公开哈希的磁力记录。首次 FOSS Torrents 与 F-Droid 解析失败，修复后分别 3 和 20 条通过。Open Library 重测 50 条只计一次。新加的 17 个目录入口有 14 个在东京做过实网入库，Codeberg、LibriVox 和 Knaben 浏览仍待核验。
-* 国内独立容器 9 路中 5 路通过，233 条参考。arXiv、Commons、Zenodo 超时，Open Library 网络错误。长期库中的 Academic Torrents、Nyaa 在国内也处于网络冷却。东京长期库中 meta-academic 有 3,691 条可搜资源，search-nyaa 有 2,235 条。两地均已有 79,769 条 Gutenberg 参考。各通道可能共享资源。
+* 东京独立 PostgreSQL 16 容器三批实测，按适配器最后一次结果计，22 路共 1,593 条标题复查通过。其中 21 路共 1,543 条是目录参考，Dataset feed 的 50 条是带公开哈希的磁力记录。首次 Release feed 与 F-Droid 解析失败，修复后分别 3 和 20 条通过。Open Library 重测 50 条只计一次。新加的 17 个目录入口有 14 个在东京做过实网入库，Codeberg、LibriVox 和 Hashquery 浏览仍待核验。
+* 国内独立容器 9 路中 5 路通过，233 条参考。arXiv、Commons、Zenodo 超时，Open Library 网络错误。长期库中的 Dataset feed、Hashrows 在国内也处于网络冷却。东京长期库中 meta-academic 有 3,691 条可搜资源，search-hashrows 有 2,235 条。两地均已有 79,769 条 Gutenberg 参考。各通道可能共享资源。
 * “隔离验证”要求真实请求、解析、Worker 写入、在 PostgreSQL 里用该标题词项找回。该测试独立于日常库，未将隔离样本复制到服务器。按来源相加可能含同名或同作品记录。长期库的“可搜”使用发布、非成人、非空词项、至少一条活动且未判无效的链接作为统计条件，独立参考要求来源启用。它不证明每个文件可下载，也未逐条用浏览器打开。
 
 ## 3. 网页和原生 DHT 的贡献

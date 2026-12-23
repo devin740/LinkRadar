@@ -26,7 +26,7 @@ INSERT INTO classification_rules (category, kind, pattern, weight) VALUES
  ('pcgame','keyword','移植版',0.6),('pcgame','keyword','pc版本',0.5),('pcgame','keyword','steam版',0.7),('pcgame','keyword','免steam',0.7),
  ('mobilegame','keyword','手机版游戏',0.7),
  -- software
- ('software','keyword','破解',0.4),('software','keyword','激活码',0.4),('software','keyword','re:\bv?[0-9]+\.[0-9]+(\.[0-9]+)?版',0.3),
+ ('software','keyword','re:\bv?[0-9]+\.[0-9]+(\.[0-9]+)?版',0.3),
  ('windows','keyword','电脑版',0.4),
  -- courses
  ('course','keyword','讲解',0.4),('course','keyword','实战',0.4),('course','keyword','零基础',0.6),('course','keyword','全套课程',0.9)

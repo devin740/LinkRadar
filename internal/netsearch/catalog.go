@@ -21,32 +21,32 @@ import (
 )
 
 type Capability struct {
-	Name, Home, Language, Category string
-	Limit                          int
+	Name, Language, Category string
+	Limit                    int
 }
 
 var capabilities = map[string]Capability{
-	"arxiv":       {"arXiv", "https://export.arxiv.org", "", "document", 1},
-	"kiwix":       {"Kiwix · OPDS", "https://opds.library.kiwix.org", "", "book", 1},
-	"librivox":    {"LibriVox", "https://librivox.org", "", "book", 1},
-	"modrinth":    {"Modrinth", "https://api.modrinth.com", "", "game", 2},
-	"gutendex":    {"Project Gutenberg · Gutendex", "https://gutendex.com", "", "book", 1},
-	"zenodo":      {"Zenodo", "https://zenodo.org", "", "dataset", 1},
-	"commons":     {"Wikimedia Commons", "https://commons.wikimedia.org", "", "all", 1},
-	"openverse":   {"Openverse", "https://api.openverse.org", "", "music", 1},
-	"knaben":      {"Knaben", "https://api.knaben.org", "", "all", 1},
-	"bitsearch":   {"BitSearch", "https://bitsearch.eu", "", "all", 1},
-	"torrentscsv": {"Torrents-CSV", "https://torrents-csv.com", "", "all", 2},
-	"torznab":     {"Torznab", "", "", "all", 2},
-	"origin":      {"LinkRadar · 原站复查", "", "", "all", 24},
-	"publishers":  {"LinkRadar · 发行目录", "", "", "all", 14},
-	"swarm":       {"LinkRadar · DHT 元数据复查", "", "", "all", 8},
-	"archive":     {"Internet Archive", "https://archive.org", "", "all", 6},
-	"japan":       {"Japan Search", "https://jpsearch.go.jp", "ja", "book", 3},
-	"releases":    {"GitHub Releases", "https://api.github.com", "", "software", 4},
-	"webtorrent":  {"WebTorrent", "https://webtorrent.io/free-torrents", "", "video", 1},
-	"ubuntu":      {"Ubuntu", "https://ubuntu.com/download/alternative-downloads", "", "software", 2},
-	"searxng":     {"SearXNG", "", "", "all", 3},
+	"arxiv":      {"User source", "", "document", 1},
+	"kiwix":      {"User source", "", "book", 1},
+	"librivox":   {"User source", "", "book", 1},
+	"modrinth":   {"User source", "", "game", 2},
+	"gutendex":   {"User source", "", "book", 1},
+	"zenodo":     {"User source", "", "dataset", 1},
+	"commons":    {"User source", "", "all", 1},
+	"openverse":  {"User source", "", "music", 1},
+	"hashquery":  {"Custom API", "", "all", 1},
+	"hashindex":  {"Custom API", "", "all", 1},
+	"hashcsv":    {"Custom API", "", "all", 2},
+	"torznab":    {"Torznab", "", "all", 2},
+	"origin":     {"LinkRadar · 原站复查", "", "all", 24},
+	"publishers": {"LinkRadar · 发行目录", "", "all", 14},
+	"swarm":      {"LinkRadar · DHT 元数据复查", "", "all", 8},
+	"archive":    {"User source", "", "all", 6},
+	"japan":      {"User source", "ja", "book", 3},
+	"releases":   {"User source", "", "software", 4},
+	"webtorrent": {"User source", "", "video", 1},
+	"ubuntu":     {"User source", "", "software", 2},
+	"searxng":    {"SearXNG", "", "all", 3},
 }
 
 func International(id string) bool { _, ok := capabilities[id]; return ok }
@@ -62,7 +62,7 @@ func (a catalog) Home() string {
 	if a == "searxng" {
 		return SearxURL()
 	}
-	return capabilities[a.ID()].Home
+	return ""
 }
 func SearxURL() string {
 	u, e := url.Parse(os.Getenv("LR_SEARXNG_URL"))
@@ -72,32 +72,47 @@ func SearxURL() string {
 	return u.String()
 }
 func (a catalog) Search(ctx context.Context, c *Client, kw string) ([]Hit, error) {
-	if a.Home() == "" {
+	return a.searchAt(ctx, c, kw, a.Home())
+}
+
+type userCatalog struct {
+	catalog
+	url string
+}
+
+func (a userCatalog) Home() string { return a.url }
+func (a userCatalog) Name() string { return a.url }
+func (a userCatalog) Search(ctx context.Context, c *Client, kw string) ([]Hit, error) {
+	return a.searchAt(ctx, c, kw, a.url)
+}
+
+func (a catalog) searchAt(ctx context.Context, c *Client, kw, home string) ([]Hit, error) {
+	if home == "" {
 		return nil, errors.New("not_configured")
 	}
 	if a == "kiwix" {
-		return kiwix(ctx, c, kw)
+		return kiwix(ctx, c, kw, home)
 	}
 	if a == "arxiv" {
-		return papers(ctx, c, kw)
+		return papers(ctx, c, kw, home)
 	}
 	if a == "librivox" {
-		return audiobooks(ctx, c, kw)
+		return audiobooks(ctx, c, kw, home)
 	}
 	if a == "modrinth" {
-		return mods(ctx, c, kw)
+		return mods(ctx, c, kw, home)
 	}
 	if OpenCatalog(a.ID()) {
-		return a.open(ctx, c, kw)
+		return a.open(ctx, c, kw, home)
 	}
 	switch a {
-	case "torrentscsv", "torznab", "knaben", "bitsearch":
+	case "torznab":
 		return a.magnets(ctx, c, kw)
 	case "releases":
-		return releases(ctx, c, kw)
+		return releases(ctx, c, kw, home)
 	case "japan":
 		var data struct{ List []japanItem }
-		err := c.json(ctx, a.Home()+"/api/item/search/jps-cross?size=8&keyword="+url.QueryEscape(kw), &data)
+		err := c.json(ctx, home+"/api/item/search/jps-cross?size=8&keyword="+url.QueryEscape(kw), &data)
 		if err != nil {
 			return nil, err
 		}
@@ -106,10 +121,10 @@ func (a catalog) Search(ctx context.Context, c *Client, kw string) ([]Hit, error
 		}
 		return japanHits(data.List), nil
 	case "searxng":
-		return searx(ctx, c, a.Home(), kw)
+		return searx(ctx, c, home, kw)
 	}
-	u, _ := url.Parse(a.Home())
-	if a == "ubuntu" {
+	u, _ := url.Parse(home)
+	if a == "ubuntu" && u.Hostname() == "ubuntu.com" {
 		if v := qualifier(version, kw); v != "" {
 			m := regexp.MustCompile(`^[0-9]{2}\.(?:04|10)`).FindString(v)
 			if m == "" {
@@ -279,7 +294,7 @@ func releaseHits(repo, kw string, r release) []Hit {
 	}
 	return hits
 }
-func releases(ctx context.Context, c *Client, kw string) ([]Hit, error) {
+func releases(ctx context.Context, c *Client, kw, home string) ([]Hit, error) {
 	words := entityTerms(kw)
 	if len(words) == 0 {
 		return nil, nil
@@ -289,7 +304,7 @@ func releases(ctx context.Context, c *Client, kw string) ([]Hit, error) {
 			FullName string `json:"full_name"`
 		}
 	}
-	if err := c.json(ctx, "https://api.github.com/search/repositories?per_page=2&q="+url.QueryEscape(strings.Join(words, " ")+" in:name"), &repos); err != nil {
+	if err := c.json(ctx, home+"/search/repositories?per_page=2&q="+url.QueryEscape(strings.Join(words, " ")+" in:name"), &repos); err != nil {
 		return nil, err
 	}
 	if repos.Items == nil {
@@ -303,7 +318,7 @@ func releases(ctx context.Context, c *Client, kw string) ([]Hit, error) {
 		}
 		hits = append(hits, Hit{Title: name, PageURL: "https://github.com/" + name, Reference: true, Content: strings.Join(words, " ")})
 		var rel []release
-		if err := c.json(ctx, "https://api.github.com/repos/"+name+"/releases?per_page=5", &rel); err != nil {
+		if err := c.json(ctx, home+"/repos/"+name+"/releases?per_page=5", &rel); err != nil {
 			return hits, err
 		}
 		for _, r := range rel {

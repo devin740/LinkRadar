@@ -70,13 +70,13 @@ func (f Feed) Parse(ctx context.Context, body []byte) ([]Document, error) {
 		docs = append(docs, d)
 	}
 	switch f.ID {
-	case "knaben":
+	case "hashquery":
 		observations, e := ParseObservations(f.ID, body)
 		if e != nil {
 			return nil, e
 		}
 		for _, m := range observations {
-			add(Document{m.Hash, m.Title, m.Origin, "https://knaben.org/", ""})
+			add(Document{m.Hash, m.Title, m.Origin, f.Endpoint, ""})
 		}
 	case "gutenberg":
 		r := csv.NewReader(bytes.NewReader(body))
@@ -224,7 +224,7 @@ func (f Feed) Parse(ctx context.Context, body []byte) ([]Document, error) {
 		for _, record := range records {
 			add(record.Document)
 		}
-	case "academic", "pypi", "softportal":
+	case "academic", "pypi", "updatesfeed":
 		var feed struct {
 			XMLName xml.Name `xml:"rss"`
 			Items   []struct {
@@ -240,15 +240,16 @@ func (f Feed) Parse(ctx context.Context, body []byte) ([]Document, error) {
 		for _, x := range feed.Items {
 			if f.ID == "academic" {
 				h, ok := linkid.NormalizeBTIH(x.Hash)
-				if ok && h != strings.Repeat("0", 40) && x.Link == "https://academictorrents.com/details/"+h {
+				if ok && h != strings.Repeat("0", 40) && x.Link == feedOrigin(f.Endpoint)+"/details/"+h {
 					add(Document{h, x.Title, x.Category, x.Link, ""})
 				}
 				continue
 			}
 			page := official(x.Link, "pypi.org", "/project/")
 			lang := "en"
-			if f.ID == "softportal" {
-				page = official(x.Link, "www.softportal.com", "/")
+			if f.ID == "updatesfeed" {
+				u, _ := url.Parse(f.Endpoint)
+				page = official(x.Link, u.Hostname(), "/")
 				lang = "ru"
 			}
 			add(Document{page, x.Title, x.Category, page, lang})
@@ -262,4 +263,12 @@ func (f Feed) Parse(ctx context.Context, body []byte) ([]Document, error) {
 		return nil, errFormat
 	}
 	return docs, nil
+}
+
+func feedOrigin(raw string) string {
+	u, e := url.Parse(raw)
+	if e != nil || u.Host == "" {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
 }

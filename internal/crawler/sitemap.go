@@ -105,7 +105,7 @@ func (c *Crawler) sitemapPages(ctx context.Context, home *url.URL, rb *Robots, i
 			continue
 		}
 		pages, children := ParseSitemap(resp.Body)
-		if home.Host == "www.digitalbook.io" {
+		if strings.HasPrefix(su.Path, "/sitemap_audiobook_") || strings.HasPrefix(su.Path, "/sitemap_ebook_") || len(children) > 0 && strings.Contains(children[0], "/sitemap_audiobook_") {
 			turn := bookSitemapTurn()
 			children = bookSitemapOrder(children, turn)
 			// A bounded window moves through each shard, even if the

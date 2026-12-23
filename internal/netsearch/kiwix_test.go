@@ -22,14 +22,14 @@ func TestKiwixEditions(t *testing.T) {
 	for _, q := range []string{"Wikipedia", "维基百科", "ウィキペディア", "Википедия"} {
 		p := NewPlan(q, "zh", "", "", "")
 		p.Sources = []string{"kiwix"}
-		first, _ := p.Route(All())
+		first, _ := p.Route(configuredFixtures())
 		if len(first) != 1 || len(p.ForEngine("kiwix")) != 1 || p.ForEngine("kiwix")[0].Text != "Wikipedia" {
 			t.Fatal(q, p)
 		}
 	}
 	p := NewPlan("unrelated", "en", "", "", "")
 	p.Sources = []string{"kiwix"}
-	if a, _ := p.Route(All()); len(a) != 0 {
+	if a, _ := p.Route(configuredFixtures()); len(a) != 0 {
 		t.Fatal("unrelated query routed to OPDS")
 	}
 }

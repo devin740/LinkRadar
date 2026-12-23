@@ -15,12 +15,12 @@ import (
 )
 
 // The scheduled listings and keyword searches use the same row parsers.
-func init() {
+func rowTemplate(id, base string) (*SiteProfile, bool) {
 	for _, p := range []*SiteProfile{
-		{ID: "xcili", Name: "ØMagnet · xcili.net", BaseURL: "https://xcili.net", LatestURLs: []string{"https://xcili.net/listing"}, ParseList: XCiliList, ParseDetail: XCiliDetail},
-		{ID: "tokyotosho", Name: "Tokyo Toshokan", BaseURL: "https://www.tokyotosho.info", ParseList: tokyoList, PageURL: func(entry string, n int) string { return fmt.Sprintf("%s?page=%d&cat=0", entry, n-1) }},
-		{ID: "animetosho", Name: "Anime Tosho", BaseURL: "https://animetosho.org", ParseList: animeList, DefaultHint: "动漫"},
-		{ID: "dmhy", Name: "动漫花园 · 最新发布", BaseURL: "https://share.dmhy.org", ParseList: dmhyList},
+		{ID: "hashdetail", Name: base, BaseURL: base, LatestURLs: []string{base + "/listing"}, ParseList: HashdetailList, ParseDetail: HashdetailDetail},
+		{ID: "sizelist", Name: base, BaseURL: base, ParseList: tokyoList, PageURL: func(entry string, n int) string { return fmt.Sprintf("%s?page=%d&cat=0", entry, n-1) }},
+		{ID: "releaselist", Name: base, BaseURL: base, ParseList: animeList, DefaultHint: "动漫"},
+		{ID: "calendarlist", Name: base, BaseURL: base, ParseList: calendarlistList},
 	} {
 		u, _ := url.Parse(p.BaseURL)
 		p.Hosts = []string{u.Hostname()}
@@ -31,8 +31,8 @@ func init() {
 		if p.ParseDetail != nil {
 			p.Caps = append(p.Caps, CapDetail)
 		}
-		// DMHY allows the front page but disallows list pagination.
-		if p.ID != "dmhy" {
+		// CALENDARLIST allows the front page but disallows list pagination.
+		if p.ID != "calendarlist" {
 			p.Caps = append(p.Caps, CapBackfill)
 			p.CatchUp = true
 			p.BackfillEntries = p.LatestURLs
@@ -40,19 +40,22 @@ func init() {
 				p.PageURL = func(entry string, n int) string { return fmt.Sprintf("%s?page=%d", entry, n) }
 			}
 		}
-		registerProfile(p)
+		if id == p.ID {
+			return p, true
+		}
 	}
+	return nil, false
 }
 
-var xciliID = regexp.MustCompile("^/![A-Za-z0-9_-]{2,32}$")
+var hashdetailID = regexp.MustCompile("^/![A-Za-z0-9_-]{2,32}$")
 
-func XCiliList(doc *goquery.Document, pageURL string) []ListItem {
+func HashdetailList(doc *goquery.Document, pageURL string) []ListItem {
 	var out []ListItem
 	seen := map[string]bool{}
 	doc.Find("table.file-list tbody a[href], td.result-title a[href]").Each(func(_ int, a *goquery.Selection) {
 		href := a.AttrOr("href", "")
 		title := cleanText(a.Text())
-		if !xciliID.MatchString(href) || seen[href] || title == "" {
+		if !hashdetailID.MatchString(href) || seen[href] || title == "" {
 			return
 		}
 		seen[href] = true
@@ -61,7 +64,7 @@ func XCiliList(doc *goquery.Document, pageURL string) []ListItem {
 	return out
 }
 
-func XCiliDetail(doc *goquery.Document, _ string) Detail {
+func HashdetailDetail(doc *goquery.Document, _ string) Detail {
 	d := Detail{Title: cleanText(doc.Find(".magnet-title, h1").First().Text())}
 	// Stay within the work's own box. Related releases are separate items.
 	box := doc.Find(".magnet-box").First()
@@ -182,7 +185,7 @@ func animeList(doc *goquery.Document, pageURL string) []ListItem {
 	return items
 }
 
-func dmhyList(doc *goquery.Document, pageURL string) []ListItem {
+func calendarlistList(doc *goquery.Document, pageURL string) []ListItem {
 	var items []ListItem
 	labels := map[string]string{"動畫": "动漫", "動漫": "动漫", "漫畫": "漫画", "音樂": "音乐", "遊戲": "游戏", "日劇": "电视剧", "特攝": "电视剧"}
 	doc.Find("td.title a[href^='/topics/view/']").Each(func(_ int, a *goquery.Selection) {
@@ -198,8 +201,8 @@ func dmhyList(doc *goquery.Document, pageURL string) []ListItem {
 	return items
 }
 
-// NyaaList also serves keyword searches, without downloading any .torrent file.
-func NyaaList(doc *goquery.Document, pageURL string) []ListItem {
+// HashrowsList also serves keyword searches, without downloading any .torrent file.
+func HashrowsList(doc *goquery.Document, pageURL string) []ListItem {
 	var items []ListItem
 	labels := map[string]string{"Anime": "动漫", "Audio": "音乐", "Literature": "书籍", "Software": "软件"}
 	doc.Find("table.torrent-list tbody tr").Each(func(_ int, row *goquery.Selection) {

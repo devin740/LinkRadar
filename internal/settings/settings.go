@@ -77,7 +77,7 @@ func Defaults(c *config.Config) Settings {
 		SiteName: "LinkRadar", Tagline: "资源雷达，一搜即达", Theme: "auto", PageSize: 24,
 		PublicStatus: true, ShowHotSearches: true,
 		AutoPublish: c.AutoPublish, HideAdult: c.HideAdult,
-		OnlineSearchEnabled: true, OnlineSearchPerMinute: c.OnlineSearchPerMinute, LocalSearchPerMinute: c.LocalSearchPerMinute,
+		OnlineSearchEnabled: false, OnlineSearchPerMinute: c.OnlineSearchPerMinute, LocalSearchPerMinute: c.LocalSearchPerMinute,
 		SearchBudgetSeconds: int(c.SearchTaskBudget.Seconds()),
 		LinkCheckEnabled:    true, CheckIntervalDays: int(c.CheckInterval.Hours() / 24), CheckBatch: c.CheckBatch,
 		BackupAuto: true, BackupIntervalHours: 24, BackupKeep: 7, AIEnabled: true,

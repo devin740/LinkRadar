@@ -206,6 +206,16 @@ func (p *Pipeline) IngestTx(ctx context.Context, tx pgx.Tx, c Candidate) (ItemRe
 const lookupOrigin = `SELECT id FROM resources WHERE origin_source=$1 AND origin_key=$2 AND origin_key<>''`
 
 func (p *Pipeline) ingestTx(ctx context.Context, tx pgx.Tx, eng *classify.Engine, opt Options, c Candidate, links []parsedLink, res *ItemResult) (bool, error) {
+	// Apply current moderation even to work staged before a settings change.
+	review := false
+	if c.SourceID == "webcrawl" || strings.HasPrefix(c.SourceID, "web:") {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sources WHERE id='webcrawl' AND config @> '{"review_first":true}')`).Scan(&review); err != nil {
+			return false, err
+		}
+		if review {
+			opt.AutoPublish = false
+		}
+	}
 	// Serialise concurrent writers touching the same page or the same links. Locks are taken
 	// in a deterministic order to avoid deadlocks.
 	keys := []string{"origin|" + c.SourceID + "|" + c.ItemKey}
@@ -414,12 +424,12 @@ func (p *Pipeline) ingestTx(ctx context.Context, tx pgx.Tx, eng *classify.Engine
 				magnetJSON, _ = json.Marshal(pl.l.Magnet)
 			}
 			linkStatus := "active"
-			if suppressed[k] {
+			if suppressed[k] || (review && !created) {
 				linkStatus = "hidden"
 			}
 			checkState := "unchecked"
-			if pl.l.Provider == linkid.Magnet {
-				checkState = "unsupported" // HTTP share checks never apply to magnets
+			if pl.l.Provider == linkid.Magnet || linkid.IsLandingPage(pl.l.Provider) {
+				checkState = "unsupported" // Never crawl individual ebook pages or check magnets over HTTP.
 			}
 			var inserted bool
 			err := tx.QueryRow(ctx, `INSERT INTO resource_links (resource_id, provider, identity, canonical_url, raw_uri, magnet, status, check_state,harvest_engine,harvest_lang)

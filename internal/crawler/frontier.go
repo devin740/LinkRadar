@@ -24,7 +24,7 @@ func (c *Crawler) claim(ctx context.Context, turn int64) (item, bool, error) {
 	const start = `UPDATE crawl_frontier SET state='running', lease_until=now() + interval '5 minutes', attempts=attempts+1
         WHERE url=(SELECT url FROM crawl_frontier WHERE state='queued' AND next_at<=now()
         AND host NOT IN (SELECT host FROM crawl_frontier WHERE state='running')
-        AND host NOT IN (SELECT unnest($1::text[])) `
+        AND host NOT IN (SELECT unnest($1::text[])) AND ($2::text[] IS NULL OR host=ANY($2)) `
 	const end = ` LIMIT 1 FOR UPDATE SKIP LOCKED)
         RETURNING url,host,coalesce(site_id,0),depth,priority,is_home,attempts`
 	const normal = " ORDER BY priority DESC,next_at"
@@ -71,7 +71,7 @@ func (c *Crawler) claim(ctx context.Context, turn int64) (item, bool, error) {
 			if raw == "" {
 				break
 			}
-			err := c.Pool.QueryRow(ctx, start+` AND host=$2 AND url=$3 `+condition+end, exclude, host, raw).Scan(&it.URL, &it.Host, &it.SiteID, &it.Depth, &it.Priority, &it.IsHome, &it.Attempts)
+			err := c.Pool.QueryRow(ctx, start+` AND host=$3 AND url=$4 `+condition+end, exclude, c.allowedDomains, host, raw).Scan(&it.URL, &it.Host, &it.SiteID, &it.Depth, &it.Priority, &it.IsHome, &it.Attempts)
 			if err == nil {
 				it.GlobalTurn = lane == &c.global
 				it.Productive, it.Localized = !local, local && !it.GlobalTurn
@@ -86,7 +86,7 @@ func (c *Crawler) claim(ctx context.Context, turn int64) (item, bool, error) {
 		}
 	}
 	for _, lane := range lanes {
-		err := c.Pool.QueryRow(ctx, start+lane+end, exclude).Scan(&it.URL, &it.Host, &it.SiteID, &it.Depth, &it.Priority, &it.IsHome, &it.Attempts)
+		err := c.Pool.QueryRow(ctx, start+lane+end, exclude, c.allowedDomains).Scan(&it.URL, &it.Host, &it.SiteID, &it.Depth, &it.Priority, &it.IsHome, &it.Attempts)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}

@@ -97,7 +97,7 @@ func (rt *Runtime) MonitorExit(ctx context.Context) {
 			proxy, _ := rt.Fetch.ProxyInfo()
 			pctx = fetch.Observe(pctx, func(h string, err error) { state = d.observe(time.Now(), h, err, proxy != "") })
 			i := 0
-			for _, e := range rt.enabledEngines(pctx) {
+			for _, e := range rt.EnabledEngines(pctx) {
 				home := e.Home()
 				if e.ID() == "origin" {
 					for _, page := range netsearch.OriginProbes(pctx, rt.Pool) {

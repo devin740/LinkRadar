@@ -161,6 +161,24 @@ func (s *Server) handleLoginForm(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "login", "管理员登录", map[string]any{"NoAdmin": n == 0, "Next": r.URL.Query().Get("next")})
 }
 
+// Callers share the login rate limit. Verifying a single action does not
+// grant a browser session or change the instance language.
+func (s *Server) verifyAdmin(r *http.Request) *adminCtx {
+	ctx := r.Context()
+	user := strings.TrimSpace(r.PostFormValue("username"))
+	pass := r.PostFormValue("password")
+	var a adminCtx
+	var hash string
+	err := s.Pool.QueryRow(ctx, `SELECT id, password_hash,username,must_change_password FROM admin_users WHERE username=$1`, user).Scan(&a.UserID, &hash, &a.Username, &a.MustChange)
+	if errors.Is(err, pgx.ErrNoRows) {
+		hash = "$2a$12$C6UzMDM.H6dfI/f/IKcEeO9W2NeVhWZ1yYjZGtE1d4cFpZmbOO8Hy" // constant-time-ish dummy
+	}
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(pass)) != nil || err != nil || a.UserID == 0 {
+		return nil
+	}
+	return &a
+}
+
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if !sameOrigin(r) {
@@ -173,19 +191,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, "login", "管理员登录", map[string]any{"Error": "尝试次数过多，请 15 分钟后再试", "Next": r.PostFormValue("next")})
 		return
 	}
-	user := strings.TrimSpace(r.FormValue("username"))
-	pass := r.FormValue("password")
-	var id int
-	var hash string
-	err := s.Pool.QueryRow(ctx, `SELECT id, password_hash FROM admin_users WHERE username=$1`, user).Scan(&id, &hash)
-	if errors.Is(err, pgx.ErrNoRows) {
-		hash = "$2a$12$C6UzMDM.H6dfI/f/IKcEeO9W2NeVhWZ1yYjZGtE1d4cFpZmbOO8Hy" // constant-time-ish dummy
-	}
-	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(pass)) != nil || id == 0 {
+	a := s.verifyAdmin(r)
+	if a == nil {
 		w.WriteHeader(401)
 		s.render(w, r, "login", "管理员登录", map[string]any{"Error": "用户名或密码错误", "Next": r.PostFormValue("next")})
 		return
 	}
+	id := a.UserID
 	token := randomHex(32)
 	if _, err := s.Pool.Exec(ctx, `INSERT INTO sessions (token_hash, user_id, csrf_token, expires_at) VALUES ($1,$2,$3, now() + interval '12 hours')`,
 		hashToken(token), id, randomHex(16)); err != nil {

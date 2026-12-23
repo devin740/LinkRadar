@@ -1,4 +1,12 @@
 // LinkRadar progressive enhancement. All dynamic text is inserted with textContent.
+{
+  function showDaily(data) {
+    document.querySelectorAll('[data-live="new_24h"]').forEach(function (el) {
+      el.title = String(data.new_24h);
+      el.textContent = data.new_24h_display || el.title;
+    });
+  }
+
 (function () {
   "use strict";
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
@@ -30,30 +38,70 @@
   var welcome = $("#lr-welcome");
   if (welcome && welcome.showModal) {
     var prefForm = $("form", welcome);
+    var languageStep = $("[data-language-step]", welcome);
+    var sourceStep = $("[data-source-step]", welcome);
+    var toggle = $("[data-dht-switch]", welcome);
+    var auth = $("[data-guide-auth]", welcome);
+    var note = $(".pref-note", welcome);
+    var finish = $("[data-finish]", welcome);
+    var back = $("[data-back]", welcome);
+    var busy = false;
+    prefForm.reset();
+    function authState() {
+      note.textContent = "";
+      if (!auth) return;
+      auth.hidden = auth.disabled = !languageStep.hidden || toggle.checked === toggle.defaultChecked;
+      if (auth.disabled) $("input[type=password]", auth).value = "";
+    }
+    function step(sources) {
+      languageStep.hidden = sources;
+      sourceStep.hidden = !sources;
+      welcome.setAttribute("aria-labelledby", sources ? "sources-title" : "welcome-title");
+      welcome.setAttribute("aria-describedby", sources ? "sources-text" : "welcome-text");
+      authState();
+      (sources ? $("#sources-title", welcome) : $("input:checked", languageStep)).focus({preventScroll:true});
+      welcome.scrollTop = 0;
+    }
+    if (toggle) toggle.addEventListener("change", authState);
+    if (back) back.addEventListener("click", function () { if (!busy) step(false); });
+    welcome.showModal();
+    step(languageStep.hidden);
     welcome.addEventListener("cancel", function (e) {
       e.preventDefault();
-      prefForm.requestSubmit($("[name=skip]", welcome));
+      save(true);
     });
-    prefForm.reset();
-    welcome.showModal();
-    $("input:checked", welcome).focus();
-    prefForm.addEventListener("submit", async function (e) {
+    prefForm.addEventListener("submit", function (e) {
       e.preventDefault();
-      var data = new FormData(prefForm);
-      if (e.submitter && e.submitter.name === "skip") data.set("skip", "1");
-      var submit = $(".primary", welcome);
-      submit.disabled = true;
+      if (!languageStep.hidden) step(true);
+      else save(false);
+    });
+    async function save(skip) {
+      if (busy) return;
+      var data = skip ? new FormData() : new FormData(prefForm);
+      if (skip) data.set("skip", "1");
+      else if (toggle && toggle.checked !== toggle.defaultChecked) data.set("guide_dht", toggle.checked ? "on" : "off");
+      if (skip && prefForm.elements.csrf) data.set("csrf", prefForm.elements.csrf.value);
+      busy = finish.disabled = true;
+      if (toggle) toggle.disabled = true;
       try {
         var response = await fetch(prefForm.action, {
-          method: "POST", body: new URLSearchParams(data), headers: {"Accept": "application/json"}
+          method: "POST", body: new URLSearchParams(data), headers: {"Accept": "application/json"}, redirect:"error"
         });
-        if (response.status !== 204) throw new Error("preferences");
-        location.reload();
+        if (response.status !== 204) {
+          var lang = $(".welcome-body", welcome).lang || document.documentElement.lang;
+          var error = response.status === 401 ? note.dataset.authError : response.status === 429 ? note.dataset.rateError : "";
+          throw new Error(error && JSON.parse(error)[lang]);
+        }
+        if (new URLSearchParams(location.search).has("guide")) location.replace("/");
+        else location.reload();
       } catch (err) {
-        $(".pref-note", welcome).textContent = T("保存失败，请刷新后重试");
-        submit.disabled = false;
+        note.textContent = err.message && err.message !== "Failed to fetch" ? err.message : T("保存失败，请刷新后重试");
+        busy = finish.disabled = false;
+        if (toggle) toggle.disabled = false;
+        if (auth && !auth.disabled) $("input[type=password]", auth).select();
+        note.scrollIntoView({block:"nearest"});
       }
-    });
+    }
   }
 
   function revealIcon(img) {
@@ -412,7 +460,7 @@
         var badge = $("[data-worker-badge]");
         if (badge) {
           badge.className = "live-badge " + d.level;
-          set("worker_state", d.level === "good" ? T("正在工作") : d.level_text);
+          set("worker_state", d.level_text);
         }
         var overall = $("[data-overall]");
         if (overall) {
@@ -421,7 +469,7 @@
           set("workers", T("Worker %d 个在线", d.workers_alive));
           $("[data-paused]", overall).hidden = !d.paused;
         }
-        if (!document.getElementById("breakdown")) set("new_24h", d.new_24h);
+        if (!document.getElementById("breakdown")) showDaily(d);
       }).catch(function () {}).finally(function () { stripBusy = false; });
     };
     setInterval(refreshStrip, 30000);
@@ -611,11 +659,6 @@
   // breakdown on the same snapshot, including when a suspended tab resumes.
   var stamp = root.querySelector(".panel-head time");
   if (!stamp) return;
-  function alignStrip() {
-    var count = document.querySelector('[data-live="new_24h"]');
-    if (count) count.textContent = root.querySelector("tbody tr").cells[3].textContent;
-  }
-  alignStrip();
   var fetching = false;
   function refreshDistribution() {
     if (document.hidden || fetching || Date.now() - Date.parse(stamp.dateTime) < 180000) return;
@@ -648,7 +691,7 @@
           if (cards && next) cards.replaceWith(next);
         }
         body.replaceChildren(rows);
-        alignStrip();
+        showDaily(data);
         select.replaceChildren(options);
         select.value = code;
         if (select.selectedIndex < 0) select.selectedIndex = 0;
@@ -670,6 +713,7 @@
   setInterval(refreshDistribution, 30000);
   document.addEventListener("visibilitychange", refreshDistribution);
 })();
+}
 
 (function () {
   var pages = document.querySelector(".health-pages");
@@ -697,22 +741,53 @@
       show(range.value);
     }
   }
-  var sections = document.querySelectorAll(".section-link");
-  if (sections.length && location.pathname === "/admin/settings") {
-    function current() {
-      sections.forEach(function (a) {
-        if (a.hash === (location.hash || "#preferences")) {
+  const adminMenu = document.querySelector(".admin-menu-toggle");
+  if (adminMenu) {
+    adminMenu.hidden = false;
+    adminMenu.addEventListener("click", () => {
+      adminMenu.setAttribute("aria-expanded", String(adminMenu.getAttribute("aria-expanded") !== "true"));
+    });
+    adminMenu.closest(".sidebar").addEventListener("keydown", event => {
+      if (event.key === "Escape" && adminMenu.getAttribute("aria-expanded") === "true") {
+        adminMenu.setAttribute("aria-expanded", "false");
+        adminMenu.focus();
+      }
+    });
+  }
+
+  // Keep every form mounted. Switching groups must preserve pending edits.
+  const prefs = document.querySelector(".pref-page");
+  if (prefs) {
+    const tabs = prefs.querySelectorAll(".pref-tabs a");
+    const panes = prefs.querySelectorAll(".pref-pane");
+    function showGroup() {
+      const target = document.getElementById(location.hash.slice(1));
+      const pane = target && prefs.contains(target) && target.closest(".pref-pane");
+      const active = pane || Array.from(panes).find(el => el.querySelector(".panel"));
+      panes.forEach(el => { el.hidden = el !== active; });
+      tabs.forEach(a => {
+        if (active && active.contains(document.getElementById(a.hash.slice(1)))) {
           a.setAttribute("aria-current", "location");
-          var sidebar = a.closest(".sidebar");
-          if (sidebar && sidebar.scrollHeight > sidebar.clientHeight) {
-            sidebar.scrollTop = Math.max(0, a.offsetTop - sidebar.clientHeight / 2);
-          }
-        }
-        else a.removeAttribute("aria-current");
+        } else a.removeAttribute("aria-current");
       });
+      if (pane && target !== pane.firstElementChild) target.scrollIntoView({block:"start"});
     }
-    window.addEventListener("hashchange", current);
-    current();
+    showGroup();
+    window.addEventListener("hashchange", showGroup);
+    tabs.forEach(a => a.addEventListener("click", event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      if (location.hash !== a.hash) history.pushState(null, "", a.hash);
+      showGroup();
+    }));
+    // Native validation must be able to focus a field in a closed disclosure.
+    prefs.addEventListener("invalid", event => {
+      const fold = event.target.closest("details");
+      if (fold) fold.open = true;
+    }, true);
+    const filter = prefs.querySelector("#sites form[method=get]");
+    if (filter) filter.action = location.pathname + "#sites";
+    prefs.querySelectorAll("#sites .pager a").forEach(a => { a.hash = "sites"; });
   }
 })();
 
@@ -803,5 +878,23 @@
         document.querySelector("dialog[open]")) return;
     const field = primary || compact;
     if (field.getClientRects().length) { e.preventDefault(); field.focus(); }
+  });
+})();
+
+// Keep custom directory roots local until the administrator submits the form.
+(() => {
+  const roots = document.querySelector('#directory textarea[name="directory_seeds"]');
+  if (!roots) return;
+  document.querySelector('[data-dir-import]').addEventListener('change', async event => {
+    const file = event.target.files[0];
+    if (file) roots.value = [...new Set((roots.value + '\n' + await file.text()).split(/\s+/).filter(Boolean))].join('\n');
+    event.target.value = '';
+  });
+  document.querySelector('[data-dir-export]').addEventListener('click', () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([roots.value], {type:'text/plain;charset=utf-8'}));
+    a.download = 'directory-seeds.txt';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
 })();

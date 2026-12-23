@@ -1,12 +1,12 @@
 package web
 
 import (
+	"context"
 	"net/url"
 	"strings"
 
 	"github.com/devin740/LinkRadar/internal/crawler"
 	"github.com/devin740/LinkRadar/internal/metrics"
-	"github.com/devin740/LinkRadar/internal/netsearch"
 )
 
 // The status page and its JSON API share this projection. Never mutate the
@@ -23,8 +23,10 @@ func publicSources(sources []metrics.SourceHealth) []metrics.SourceHealth {
 		case "search", "netsearch":
 			name = "联网搜索"
 			src.Kind = "netsearch"
+		case "directory":
+			name = "网站发现"
 		case "webcrawl":
-			name = "全网爬虫"
+			name = "资源采集"
 		case "native_dht":
 			name = "DHT"
 		case "github":
@@ -58,15 +60,24 @@ func publicSources(sources []metrics.SourceHealth) []metrics.SourceHealth {
 	return out
 }
 
-var searchHosts = func() map[string]bool {
+func (s *Server) searchHosts(ctx context.Context) map[string]bool {
 	hosts := map[string]bool{}
-	for _, e := range netsearch.All() {
-		if u, err := url.Parse(e.Home()); err == nil {
+	rows, err := s.Pool.Query(ctx, `SELECT base_url FROM sources WHERE kind='search' AND base_url<>''`)
+	if err != nil {
+		return hosts
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var base string
+		if rows.Scan(&base) != nil {
+			continue
+		}
+		if u, err := url.Parse(base); err == nil && u.Host != "" {
 			hosts[crawler.HostKey(u)] = true
 		}
 	}
 	return hosts
-}()
+}
 
 func (v *ResourceView) publicOccurrences() {
 	for i, o := range v.Occurrences {

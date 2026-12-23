@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -66,11 +67,13 @@ type Worker struct {
 }
 
 type Overview struct {
+	Engines       Engines `json:"engines"`
 	frontier      *frontierTotals
 	GeneratedAt   time.Time      `json:"generated_at"`
 	Level         string         `json:"level"`
 	LevelText     string         `json:"level_text"`
 	Resources     int            `json:"resources"`
+	Repositories  int            `json:"repositories"`
 	Links         int            `json:"links"`
 	New24h        int            `json:"new_24h"`
 	Updated24h    int            `json:"updated_24h"`
@@ -153,10 +156,62 @@ func (c *Collector) Overview(ctx context.Context, paused bool) (*Overview, error
 	return o, nil
 }
 
+type inventoryReader interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+// Keep the public inventories on a single MVCC snapshot during imports.
+// Do not hold the transaction open for worker or system telemetry.
+func (c *Collector) inventory(ctx context.Context, o *Overview) error {
+	return pgx.BeginTxFunc(ctx, c.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(p pgx.Tx) error {
+		if err := resourceTotals(ctx, p, o); err != nil {
+			return err
+		}
+		o.Links = 0
+		rows, err := p.Query(ctx, `SELECT l.provider, count(*),count(*) FILTER(WHERE l.created_at>$1::timestamptz-interval '24 hours') FROM resource_links l JOIN resources r ON r.id=l.resource_id
+		WHERE r.status='published' AND l.status='active' GROUP BY 1 ORDER BY 2 DESC`, o.GeneratedAt)
+		if err != nil {
+			return err
+		}
+		{
+			for rows.Next() {
+				var n NamedCount
+				var recent int
+				if err = rows.Scan(&n.Key, &n.Count, &recent); err != nil {
+					rows.Close()
+					return err
+				}
+				o.Engines.LinksDay += recent
+				n.Name = linkid.ProviderNames[n.Key]
+				if n.Name == "" {
+					n.Name = n.Key
+				}
+				o.Links += n.Count
+				o.Providers = append(o.Providers, n)
+			}
+			rows.Close()
+		}
+
+		if err = rows.Err(); err != nil {
+			return err
+		}
+		if err := p.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE status='pending'), count(*) FILTER (WHERE status='ok'), count(*) FILTER (WHERE status='ok' AND resource_pages > 0) FROM sites`).Scan(&o.DiscoveredSites, &o.PendingSites, &o.WebSites, &o.ResourceSites); err != nil {
+			return err
+		}
+		if f, err := frontier(ctx, p); err == nil {
+			o.frontier = f
+			o.PagesHour, o.PagesDay, o.CrawlQueue = f.hour, f.day, f.queued
+		}
+		return engines(ctx, p, o)
+
+	})
+}
+
 func (c *Collector) compute(ctx context.Context, paused bool) (*Overview, error) {
 	o := &Overview{GeneratedAt: time.Now().UTC(), Queue: map[string]int{}, Paused: paused}
 	p := c.pool
-	if err := c.resourceTotals(ctx, o); err != nil {
+	if err := c.inventory(ctx, o); err != nil {
 		return nil, err
 	}
 	_ = p.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE status IN ('failed','timeout')), max(finished_at)
@@ -181,36 +236,7 @@ func (c *Collector) compute(ctx context.Context, paused bool) (*Overview, error)
 		}
 		rows.Close()
 	}
-	o.Links = 0
-	rows, err = p.Query(ctx, `SELECT l.provider, count(*) FROM resource_links l JOIN resources r ON r.id=l.resource_id
-		WHERE r.status='published' AND l.status='active' GROUP BY 1 ORDER BY 2 DESC`)
-	if err == nil {
-		for rows.Next() {
-			var n NamedCount
-			_ = rows.Scan(&n.Key, &n.Count)
-			n.Name = linkid.ProviderNames[n.Key]
-			if n.Name == "" {
-				n.Name = n.Key
-			}
-			o.Links += n.Count
-			o.Providers = append(o.Providers, n)
-		}
-		rows.Close()
-	}
-	// grouped by top-level category (subcategories count toward their parent)
-	rows, err = p.Query(ctx, `SELECT t.slug, t.name, coalesce(sum(r.n),0)::bigint FROM categories t
-		LEFT JOIN categories c ON c.slug=t.slug OR c.parent=t.slug
-		LEFT JOIN (SELECT category,count(*) n FROM resources WHERE status='published' GROUP BY category) r ON r.category=c.slug
-		WHERE t.parent IS NULL GROUP BY t.slug, t.name, t.sort ORDER BY 3 DESC, t.sort`)
-	if err == nil {
-		for rows.Next() {
-			var n NamedCount
-			_ = rows.Scan(&n.Key, &n.Name, &n.Count)
-			o.Categories = append(o.Categories, n)
-		}
-		rows.Close()
-	}
-	rows, err = p.Query(ctx, `SELECT check_state, count(*),max(checked_at) FROM resource_links WHERE status='active' AND provider <> 'magnet' GROUP BY 1 ORDER BY 2 DESC`)
+	rows, err = p.Query(ctx, `SELECT check_state, count(*),max(checked_at) FROM resource_links WHERE status='active' AND provider <> 'magnet' AND check_state <> 'unsupported' GROUP BY 1 ORDER BY 2 DESC`)
 	if err == nil {
 		for rows.Next() {
 			var n NamedCount
@@ -254,11 +280,6 @@ func (c *Collector) compute(ctx context.Context, paused bool) (*Overview, error)
 			o.Workers = append(o.Workers, w)
 		}
 		rows.Close()
-	}
-	_ = p.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE status='pending'), count(*) FILTER (WHERE status='ok'), count(*) FILTER (WHERE status='ok' AND resource_pages > 0) FROM sites`).Scan(&o.DiscoveredSites, &o.PendingSites, &o.WebSites, &o.ResourceSites)
-	if f, err := c.frontier(ctx); err == nil {
-		o.frontier = f
-		o.PagesHour, o.PagesDay, o.CrawlQueue = f.hour, f.day, f.queued
 	}
 	o.LinkValidPct = -1
 	{
@@ -334,6 +355,9 @@ func dashboardDay(at time.Time) time.Time {
 // Group once for lifetime totals and rolling windows.
 // Older months form one bucket regardless of archive age.
 func (c *Collector) resourceTotals(ctx context.Context, o *Overview) error {
+	return resourceTotals(ctx, c.pool, o)
+}
+func resourceTotals(ctx context.Context, p inventoryReader, o *Overview) error {
 	now := o.GeneratedAt
 	hour, day := now.Truncate(time.Hour), dashboardDay(now)
 	o.Hourly = make([]HourPoint, 48)
@@ -341,37 +365,65 @@ func (c *Collector) resourceTotals(ctx context.Context, o *Overview) error {
 	for i := range o.Hourly {
 		o.Hourly[i].Start = hour.Add(time.Duration(i-47) * time.Hour)
 	}
-	rows, err := c.pool.Query(ctx, `SELECT CASE WHEN created_at >= $1::timestamptz-interval '720 hours'
-		THEN date_trunc('hour',created_at,'UTC') END, count(*),
-		count(*) FILTER (WHERE created_at>$1-interval '24 hours'),
-		count(*) FILTER (WHERE created_at>$1-interval '48 hours' AND created_at<=$1-interval '24 hours'),
-		count(*) FILTER (WHERE content_updated_at>$1-interval '24 hours' AND created_at<=$1-interval '24 hours'),
-		count(*) FILTER (WHERE category='uncategorized')
-		FROM resources WHERE status='published' GROUP BY 1`, now)
+	// Aggregate both inventories in one statement so totals, category tiles
+	// and time windows describe the same snapshot, even during bulk imports.
+	// The app store is a view of repositories. Sites are a separate inventory.
+	rows, err := p.Query(ctx, `WITH buckets AS (
+ SELECT CASE WHEN created_at >= $1::timestamptz-interval '720 hours'
+ THEN date_trunc('hour',created_at,'UTC') END AS hour, category, is_repo,
+ count(*) n, count(*) FILTER (WHERE created_at>$1-interval '24 hours') recent,
+ count(*) FILTER (WHERE created_at>$1-interval '48 hours' AND created_at<=$1-interval '24 hours') prev,
+ count(*) FILTER (WHERE content_updated_at>$1-interval '24 hours' AND created_at<=$1-interval '24 hours') updated
+ FROM (SELECT created_at,content_updated_at,category,false AS is_repo FROM resources WHERE status='published'
+ UNION ALL SELECT first_seen_at,NULL,'code',true FROM repos WHERE NOT is_fork) items
+ GROUP BY 1,2,3)
+ SELECT b.is_repo,b.hour,coalesce(p.slug,c.slug,b.category),coalesce(p.name,c.name,'代码'),n,recent,prev,updated
+ FROM buckets b LEFT JOIN categories c ON c.slug=b.category
+ LEFT JOIN categories p ON p.slug=c.parent`, now)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
+	counts := map[string]NamedCount{}
 	for rows.Next() {
+		var cat, name string
 		var bucket *time.Time
-		var total, new24, prev, updated, uncat int
-		if err := rows.Scan(&bucket, &total, &new24, &prev, &updated, &uncat); err != nil {
+		var total, new24, prev, updated int
+		var isRepo bool
+		if err := rows.Scan(&isRepo, &bucket, &cat, &name, &total, &new24, &prev, &updated); err != nil {
 			return err
 		}
 		o.Resources += total
 		o.New24h += new24
 		o.NewPrev24h += prev
 		o.Updated24h += updated
-		o.Uncategorized += uncat
+		counts[cat] = NamedCount{Key: cat, Name: name, Count: counts[cat].Count + total}
+		if isRepo {
+			o.Repositories += total
+			o.Engines.Code.Day += new24
+		}
+		if cat == "uncategorized" {
+			o.Uncategorized += total
+		}
 		if bucket != nil {
 			if i := 47 - int(hour.Sub(*bucket)/time.Hour); i >= 0 && i < 48 {
-				o.Hourly[i].Created = total
+				o.Hourly[i].Created += total
 			}
 			if i := 29 - int(day.Sub(dashboardDay(*bucket))/(24*time.Hour)); i >= 0 && i < 30 {
 				o.Daily30[i] += total
 			}
 		}
 	}
+	for _, n := range counts {
+		o.Categories = append(o.Categories, n)
+	}
+	sort.Slice(o.Categories, func(i, j int) bool {
+		a, b := o.Categories[i], o.Categories[j]
+		if a.Count == b.Count {
+			return a.Key < b.Key
+		}
+		return a.Count > b.Count
+	})
 	return rows.Err()
 }
 
@@ -382,7 +434,7 @@ func (c *Collector) sources(ctx context.Context) ([]SourceHealth, error) {
 		count(r.id) FILTER (WHERE r.started_at > now() - interval '24 hours' AND r.status IN ('completed','no_updates')),
 		count(r.id) FILTER (WHERE r.started_at > now() - interval '24 hours' AND r.status='partial'),
 		count(r.id) FILTER (WHERE r.started_at > now() - interval '24 hours' AND r.status IN ('failed','timeout')),
-		coalesce(sum((r.stats->>'created')::int) FILTER (WHERE r.started_at > now() - interval '24 hours'),0)
+		coalesce(sum(coalesce((r.stats->>'created')::int,CASE WHEN s.kind='github' THEN (r.stats->>'new_items')::int END)) FILTER (WHERE r.started_at > now() - interval '24 hours'),0)
 		FROM sources s LEFT JOIN crawl_runs r ON r.source_id=s.id AND r.started_at>now()-interval '24 hours' GROUP BY s.id ORDER BY s.enabled DESC,
 			CASE s.kind WHEN 'webcrawl' THEN 0 WHEN 'netsearch' THEN 1 WHEN 'github' THEN 2 WHEN 'federation_pull' THEN 3 WHEN 'federation_push' THEN 4 WHEN 'search' THEN 5 WHEN 'site' THEN 6 ELSE 7 END, s.id`)
 	if err != nil {
@@ -412,7 +464,7 @@ func (c *Collector) sources(ctx context.Context) ([]SourceHealth, error) {
 		out[i].Daily7d = make([]int, 7)
 	}
 	start := dashboardDay(time.Now()).AddDate(0, 0, -6)
-	if rows, err := c.pool.Query(ctx, `SELECT source_id, date_trunc('day', started_at, 'Asia/Shanghai') d, coalesce(sum((stats->>'created')::int),0) FROM crawl_runs
+	if rows, err := c.pool.Query(ctx, `SELECT source_id, date_trunc('day', started_at, 'Asia/Shanghai') d, coalesce(sum(coalesce((stats->>'created')::int,CASE WHEN source_id='github' THEN (stats->>'new_items')::int END)),0) FROM crawl_runs
 		WHERE started_at >= $1 GROUP BY 1, 2`, start); err == nil {
 		for rows.Next() {
 			var id string
@@ -452,7 +504,7 @@ func sourceLevel(s SourceHealth) string {
 	// No success within three intervals (min 2h) counts as degraded.
 	window := time.Duration(max(s.Interval*3, 7200)) * time.Second
 	if s.LastSuccess == nil {
-		if s.LastRun == nil {
+		if s.LastRun == nil || (s.Status == "idle" && time.Since(*s.LastRun) < window) {
 			return Good // not run yet
 		}
 		return Serious

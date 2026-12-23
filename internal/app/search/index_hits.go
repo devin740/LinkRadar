@@ -88,7 +88,7 @@ func indexQuery(q, lang string) string {
 }
 
 func Indexed(ctx context.Context, pool *pgxpool.Pool, f Filter, before time.Time, refPage int, hideAdult, autoPublish, resources bool) *IndexHits {
-	if f.Page > 1 || f.Category != "" || f.ResourceLanguage != "" || f.Provider != "" || f.Check != "" || f.Days != 0 || f.Tag != "" || f.Format != "" || f.Year != "" || f.Region != "" || f.Genre != "" || f.Level != "" || !SafeKeyword(f.Query) || textsearch.ParseFilters(f.Query).Advanced() {
+	if !canExpand(f) {
 		return nil
 	}
 	query := indexQuery(f.Query, f.Language)
@@ -191,4 +191,65 @@ func Indexed(ctx context.Context, pool *pgxpool.Pool, f Filter, before time.Time
 		return nil
 	}
 	return out
+}
+
+func canExpand(f Filter) bool {
+	return !(f.Page > 1 || f.Category != "" || f.ResourceLanguage != "" || f.Provider != "" || f.Check != "" || f.Days != 0 || f.Tag != "" || f.Format != "" || f.Year != "" || f.Region != "" || f.Genre != "" || f.Level != "" || !SafeKeyword(f.Query) || textsearch.ParseFilters(f.Query).Advanced())
+}
+
+// LocalMatches is a preview outside the resource list. Never merge these
+// rows into downloads, online evidence, or the resource pagination count.
+type LocalMatches struct {
+	Sites []IndexHit `json:"sites,omitempty"`
+	Code  []IndexHit `json:"code,omitempty"`
+}
+
+func LocalCatalog(ctx context.Context, pool *pgxpool.Pool, f Filter, hideAdult bool) *LocalMatches {
+	if !canExpand(f) || f.NativeDHT || f.TaskID != "" || f.OriginSource != "" || f.Engine != "" {
+		return nil
+	}
+	query := indexQuery(f.Query, f.Language)
+	if query == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 750*time.Millisecond)
+	defer cancel()
+	rows, err := pool.Query(ctx, `
+ -- Limit on the indexed sort key before reranking. Common language names
+ -- can match hundreds of thousands of descriptions on a small server.
+ WITH candidates AS MATERIALIZED (
+ SELECT full_name, language, stars FROM repos
+ WHERE NOT is_fork AND NOT archived AND search_tsv @@ $1::tsquery
+ ORDER BY stars DESC LIMIT 80)
+ (SELECT 'site', coalesce(nullif(title,''),host),host,'/sites/'||id
+ FROM sites WHERE status='ok' AND NOT ($2 AND category='adult')
+ AND search_tsv @@ $1::tsquery
+ ORDER BY (host=lower($3)) DESC, ts_rank(search_tsv,$1::tsquery) DESC,inbound DESC,id LIMIT 2)
+ UNION ALL
+ (SELECT 'code',full_name,language,'/code/'||full_name
+ FROM candidates WHERE full_name ~ '^[a-zA-Z0-9_-]+/[a-zA-Z0-9_][a-zA-Z0-9_.-]*$'
+ ORDER BY (lower(full_name)=lower($3)) DESC, (lower(split_part(full_name,'/',2))=lower($3)) DESC,
+ (strpos(lower(full_name),lower($3))>0) DESC,stars DESC,full_name LIMIT 2)`, query, hideAdult, f.Query)
+	if err != nil {
+		slog.WarnContext(ctx, "local catalog preview unavailable")
+		return nil
+	}
+	defer rows.Close()
+	var result LocalMatches
+	for rows.Next() {
+		var kind string
+		var hit IndexHit
+		if rows.Scan(&kind, &hit.Title, &hit.Label, &hit.Page) != nil {
+			return nil
+		}
+		if kind == "site" {
+			result.Sites = append(result.Sites, hit)
+		} else {
+			result.Code = append(result.Code, hit)
+		}
+	}
+	if rows.Err() != nil || len(result.Sites)+len(result.Code) == 0 {
+		return nil
+	}
+	return &result
 }

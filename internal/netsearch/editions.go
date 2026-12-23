@@ -16,14 +16,14 @@ import (
 	"github.com/devin740/LinkRadar/internal/linkid"
 )
 
-func papers(ctx context.Context, c *Client, kw string) ([]Hit, error) {
+func papers(ctx context.Context, c *Client, kw, home string) ([]Hit, error) {
 	// Search the title as one literal phrase. Use the PDF listed in this
 	// response, never a URL guessed from a title or a bare abstract.
 	client := *c
 	client.Interval = max(3*time.Second, c.Interval)
 	term := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(kw)
 	q := url.Values{"search_query": {`ti:"` + term + `"`}, "max_results": {"12"}}
-	r, err := client.Do(ctx, "GET", "https://export.arxiv.org/api/query?"+q.Encode(), nil, map[string]string{"Accept": "application/atom+xml"})
+	r, err := client.Do(ctx, "GET", home+"/api/query?"+q.Encode(), nil, map[string]string{"Accept": "application/atom+xml"})
 	if err != nil {
 		return nil, err
 	}
@@ -73,11 +73,11 @@ type audioFeed struct {
 	}
 }
 
-func audiobooks(ctx context.Context, c *Client, kw string) ([]Hit, error) {
+func audiobooks(ctx context.Context, c *Client, kw, home string) ([]Hit, error) {
 	// Exact titles miss editions with subtitles, e.g. Frankenstein, or
 	// The Modern Prometheus. Only the prefix operator is ours.
 	q := url.Values{"title": {"^" + regexp.QuoteMeta(kw)}, "format": {"json"}, "limit": {"16"}}
-	r, err := c.Do(ctx, http.MethodGet, "https://librivox.org/api/feed/audiobooks?"+q.Encode(), nil, map[string]string{"Accept": "application/json"})
+	r, err := c.Do(ctx, http.MethodGet, home+"/api/feed/audiobooks?"+q.Encode(), nil, map[string]string{"Accept": "application/json"})
 	return audioResponse(r, err)
 }
 

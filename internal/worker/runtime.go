@@ -35,6 +35,7 @@ import (
 const Version = version.Version
 
 type Runtime struct {
+	rotation      atomic.Uint64
 	network       networkScope
 	wake          chan struct{}
 	Desktop       bool // local agent reserves capacity for separate collection workloads
@@ -195,7 +196,7 @@ func (rt *Runtime) lanes() map[string]int {
 	if rt.Desktop && rt.Cfg.WorkersBackground > 0 {
 		delete(lanes, jobs.LaneBackground)
 		lanes["other"] = rt.Cfg.WorkersBackground
-		for _, group := range []string{"rss", "ingest", "github", "webcrawl", "netsearch"} {
+		for _, group := range []string{"rss", "ingest", "github", "directory", "webcrawl", "netsearch"} {
 			lanes[group] = 1
 		}
 	}
@@ -277,7 +278,15 @@ func (rt *Runtime) laneLoop(ctx context.Context, lane string) {
 		var j *jobs.Job
 		var err error
 		switch lane {
-		case "other", "rss", "ingest", "github", "webcrawl", "netsearch":
+		case jobs.LaneBackground:
+			// With even a single server worker, rotate the first claim among all
+			// engines and general work. Fall back to the existing priority queue.
+			groups := [...]string{"directory", "webcrawl", "github", "general"}
+			j, err = rt.Queue.ClaimBackground(work, groups[(rt.rotation.Add(1)-1)%uint64(len(groups))])
+			if err == nil && j == nil {
+				j, err = rt.Queue.Claim(work, lane)
+			}
+		case "other", "rss", "ingest", "github", "directory", "webcrawl", "netsearch":
 			j, err = rt.Queue.ClaimBackground(work, lane)
 		default:
 			j, err = rt.Queue.Claim(work, lane)

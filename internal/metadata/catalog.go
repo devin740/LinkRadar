@@ -26,16 +26,7 @@ var WebSeeds []string
 
 func init() {
 	Feeds = append(Feeds, Publishers...)
-	pages := map[string]string{
-		"sourceforge": "/directory/", "flathub": "/apps/collection/popular",
-		"foss": "/packages/", "debian": "/", "cran": "/web/packages/",
-		"tf": "/datasets", "gitlab": "/explore/projects", "hackage": "/packages/",
-		"pub": "/packages", "itch": "/games/free", "datav": "/", "doab": "/",
-		"fig": "/", "zen": "/communities/", "worldbank": "/", "dataeu": "/en",
-		"commons": "/wiki/Main_Page", "arxiv": "/list/cs/recent",
-		"loc": "/collections/", "linuxtracker": "/", "fossbt": "/",
-		"europe": "/en/collections", "pmc": "/", "openair": "/",
-	}
+	pages := map[string]string{"python": "/downloads/source/", "curl": "/download.html", "sqlite": "/download.html"}
 	for _, line := range strings.Split(strings.TrimSpace(inventory), "\n") {
 		v := strings.Split(strings.TrimSuffix(line, "\r"), "\t")
 		if len(v) != 5 {
@@ -63,17 +54,17 @@ type Feed struct {
 // An endpoint is independent from the site crawler. Poll only one page
 // per scheduled run, never use a next URL returned by an upstream.
 var Feeds = []Feed{
-	{"academic", "Academic Torrents", "https://academictorrents.com/database.xml", 86400, true},
-	{"gutenberg", "Project Gutenberg", "https://www.gutenberg.org/cache/epub/feeds/pg_catalog.csv", 86400, true},
-	{"formula", "Homebrew Formulae", "https://formulae.brew.sh/api/formula.json", 86400, true},
-	{"cask", "Homebrew Casks", "https://formulae.brew.sh/api/cask.json", 86400, true},
-	{"pypi", "PyPI", "https://pypi.org/rss/updates.xml", 1800, false},
-	{"softportal", "SoftPortal", "https://www.softportal.com/rss/rss-soft-update.xml", 7200, false},
-	{"kiwix", "Kiwix", "https://opds.library.kiwix.org/catalog/v2/entries", 1800, false},
-	{"tvmaze", "TVmaze", "https://api.tvmaze.com/shows", 1800, false},
-	{"crossref", "Crossref", "https://api.crossref.org/works", 900, false},
-	{"datacite", "DataCite", "https://api.datacite.org/dois", 600, false},
-	{"openalex", "OpenAlex", "https://api.openalex.org/works", 7200, false},
+	{"academic", "User feed", "", 86400, true},
+	{"gutenberg", "User feed", "", 86400, true},
+	{"formula", "User feed", "", 86400, true},
+	{"cask", "User feed", "", 86400, true},
+	{"pypi", "User feed", "", 1800, false},
+	{"updatesfeed", "User feed", "", 7200, false},
+	{"kiwix", "User feed", "", 1800, false},
+	{"tvmaze", "User feed", "", 1800, false},
+	{"crossref", "User feed", "", 900, false},
+	{"datacite", "User feed", "", 600, false},
+	{"openalex", "User feed", "", 7200, false},
 }
 
 func Find(source string) (Feed, error) {
@@ -98,7 +89,8 @@ type Cursor struct {
 
 var repoID = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
 
-func (f Feed) Request(c Cursor) (string, Cursor, error) {
+func (f Feed) Request(c Cursor) (string, Cursor, error) { return f.RequestFor(c, repositories[f.ID]) }
+func (f Feed) RequestFor(c Cursor, ids []string) (string, Cursor, error) {
 	next := Cursor{}
 	if c.Offset < 0 || c.Offset > 10000000 || c.Page < 0 || c.Page > 1000000 {
 		return "", next, errors.New("invalid metadata cursor")
@@ -106,7 +98,9 @@ func (f Feed) Request(c Cursor) (string, Cursor, error) {
 	q := url.Values{}
 	switch f.ID {
 	case "datacite", "openalex":
-		ids := repositories[f.ID]
+		if len(ids) == 0 {
+			return "", next, errors.New("repository IDs required")
+		}
 		if c.Offset >= len(ids) {
 			c.Offset = 0
 		}
@@ -147,7 +141,7 @@ func (f Feed) Request(c Cursor) (string, Cursor, error) {
 		q.Set("start", strconv.Itoa(c.Offset))
 		q.Set("count", "100")
 		next.Offset = c.Offset + 100
-	case "knaben":
+	case "hashquery":
 		q.Set("s", "50")
 		q.Set("o", "date")
 		q.Set("d", "desc")
@@ -160,7 +154,7 @@ func (f Feed) Request(c Cursor) (string, Cursor, error) {
 		if next.Offset == 0 {
 			next.Page = (c.Page + 1) % 20
 		}
-		return "https://openlibrary.org/subjects/" + subjects[c.Offset%len(subjects)] + ".json?limit=50&offset=" + strconv.Itoa(50*(c.Page%20)), next, nil
+		return feedOrigin(f.Endpoint) + "/subjects/" + subjects[c.Offset%len(subjects)] + ".json?limit=50&offset=" + strconv.Itoa(50*(c.Page%20)), next, nil
 	case "fig", "gitlab", "crates", "zen", "pub", "winget":
 		u, e := url.Parse(f.Endpoint)
 		if e != nil {

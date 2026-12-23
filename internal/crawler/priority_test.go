@@ -11,7 +11,7 @@ import (
 func TestPreferredSchedulingPreservesInventory(t *testing.T) {
 	now := time.Now()
 	c := Config{PreferredLanguage: "en"}
-	if !c.preferred("archive.org", "") || c.preferred("archive.org", "de") || !c.preferred("anything.test", "en-GB") || c.preferred("anything.com", "") {
+	if !c.preferred("python.org", "") || c.preferred("python.org", "de") || !c.preferred("anything.test", "en-GB") || c.preferred("anything.com", "") {
 		t.Fatal("wrong classification")
 	}
 	got, want := c.seedsAt(now), (Config{}).seedsAt(now)
@@ -24,7 +24,7 @@ func TestPreferredSchedulingPreservesInventory(t *testing.T) {
 
 func TestLanguageAndYieldClaims(t *testing.T) {
 	ctx := t.Context()
-	c := &Crawler{Pool: testdb.New(t), Cfg: Config{PreferredLanguage: "ja", NoBuiltinSeeds: true, Seeds: []string{"https://example.jp/", "https://archive.org/", "https://dumps.wikimedia.org/jawiki/", "https://unknown.test/"}}}
+	c := &Crawler{Pool: testdb.New(t), Cfg: Config{PreferredLanguage: "ja", NoBuiltinSeeds: true, Seeds: []string{"https://example.jp/", "https://python.org/", "https://example2.jp/", "https://unknown.test/"}}}
 	m := c.Cfg.SeedLanguageCounts(nil)
 	if m["ja"] != 2 || m["en"] != 1 || m["und"] != 1 {
 		t.Fatal(m)

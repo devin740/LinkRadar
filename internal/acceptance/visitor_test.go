@@ -12,6 +12,7 @@ import (
 
 	"github.com/devin740/LinkRadar/internal/db"
 	"github.com/devin740/LinkRadar/internal/jobs"
+	"github.com/devin740/LinkRadar/internal/seed"
 	"github.com/devin740/LinkRadar/internal/testdb"
 	"github.com/devin740/LinkRadar/internal/textsearch"
 	"github.com/devin740/LinkRadar/internal/web"
@@ -23,6 +24,9 @@ func TestVisitorForms(t *testing.T) {
 		t.Skip("set LR_CORE_BROWSER with Playwright and Chrome")
 	}
 	f := setup(t)
+	if _, err := seed.Sources(t.Context(), f.pool); err != nil {
+		t.Fatal(err)
+	}
 	if err := web.SetAdminPassword(t.Context(), f.pool, "admin", "visitor-fixture", false); err != nil {
 		t.Fatal(err)
 	}
@@ -39,6 +43,13 @@ func TestVisitorForms(t *testing.T) {
 	}
 	const title = "Orbit Atlas 2.1 Linux x64"
 	if _, err := f.pool.Exec(t.Context(), "update resources set search_tsv=array_to_tsvector($1::text[]) where title=$2", textsearch.DocTokens(title), title); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(t.Context(), `INSERT INTO sites(host,url,title,status,search_tsv)
+ SELECT host,'https://'||host,'Orbit Atlas',state,array_to_tsvector($1::text[]) FROM (VALUES ('atlas.example','ok'),('private.example','hidden')) s(host,state)`, textsearch.DocTokens(title)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(t.Context(), `INSERT INTO repos(id,full_name,is_fork,search_tsv) VALUES (991011,'orbit/atlas',false,array_to_tsvector($1::text[])),(991012,'orbit/fork',true,array_to_tsvector($1::text[]))`, textsearch.DocTokens(title)); err != nil {
 		t.Fatal(err)
 	}
 	// Start with a warm, initialized library, including a healthy synthetic heartbeat.

@@ -7,7 +7,6 @@ import (
 	"github.com/devin740/LinkRadar/internal/clientapi/wire"
 	"github.com/devin740/LinkRadar/internal/crawler"
 	"github.com/devin740/LinkRadar/internal/jobs"
-	"github.com/devin740/LinkRadar/internal/netsearch"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -85,7 +84,7 @@ func TestClientRounds(t *testing.T) {
 		body := fmt.Sprintf(`{"request_id":"round-%d","q":%q,"scope":"online","filter":{"language":"en","prefer":"ja"}}`, i, term)
 		call(http.MethodPost, "/searches", body, token, 202, &sub)
 		call(http.MethodPost, "/searches", body, token, 202, &again)
-		call("POST", "/searches", fmt.Sprintf(`{"request_id":"round-%d","q":%q,"filter":{"category":"game","language":"ja"}}`, i, term), token, 409, nil)
+		call("POST", "/searches", fmt.Sprintf(`{"request_id":"round-%d","q":%q,"scope":"online","filter":{"category":"game","language":"ja"}}`, i, term), token, 409, nil)
 		if again.ID != sub.ID {
 			t.Fatal("duplicate submission")
 		}
@@ -279,10 +278,18 @@ func TestClientRounds(t *testing.T) {
 	call("GET", "/origins", "", token, 403, nil)
 	call("GET", "/sources/webcrawl/settings", "", token, 403, nil)
 	var inventory wire.Page
-	call("GET", "/origins?category=inventory&per_page=50&page=2", "", admin.Token, 200, &inventory)
-	t.Logf("builtin=%d, search adapters=%d", len(crawler.DefaultSeeds), len(netsearch.All()))
-	if inventory.Inventory == nil || inventory.Total != len(crawler.DefaultSeeds) || len(inventory.Items) != 50 || inventory.Items[0].Title != crawler.DefaultSeeds[50] {
-		t.Fatal("missing seed inventory")
+	// The builtin inventory spans multiple pages. Check every entry in order.
+	for offset := 0; offset < len(crawler.DefaultSeeds); offset += 50 {
+		inventory = wire.Page{}
+		call("GET", fmt.Sprintf("/origins?category=inventory&per_page=50&page=%d", offset/50+1), "", admin.Token, 200, &inventory)
+		if inventory.Inventory == nil || inventory.Total != len(crawler.DefaultSeeds) || len(inventory.Items) != min(50, len(crawler.DefaultSeeds)-offset) {
+			t.Fatalf("incomplete seed inventory at %d", offset)
+		}
+		for j, item := range inventory.Items {
+			if item.Title != crawler.DefaultSeeds[offset+j] {
+				t.Fatalf("unexpected seed at %d", offset+j)
+			}
+		}
 	}
 	if _, e := f.pool.Exec(t.Context(), `INSERT INTO sources(id,name,kind) VALUES('webcrawl','Web','webcrawl'),('netsearch','Search','netsearch') ON CONFLICT DO NOTHING`); e != nil {
 		t.Fatal(e)

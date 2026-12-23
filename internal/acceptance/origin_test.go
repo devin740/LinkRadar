@@ -35,7 +35,7 @@ func TestLivePublisherOrigin(t *testing.T) {
 	}
 	_, err = pool.Exec(ctx, `INSERT INTO sources (id,kind,name,enabled) VALUES
 	('webcrawl','webcrawl','crawler',true),('search-origin','search','origin',true),
-	('search-lemonto','search','external disabled by policy',true)`)
+	('search-hashcards','search','external disabled by policy',true)`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestOriginEmptyIndexDoesNotBorrowHistory(t *testing.T) {
 	ctx := t.Context()
 	f.rt.Engines = nil
 	if _, err := f.pool.Exec(ctx, `UPDATE sources SET config='{}' WHERE id='netsearch';
-	INSERT INTO sources(id,kind,name,enabled) VALUES('webcrawl','webcrawl','web',true),('search-origin','search','origin',true)`); err != nil {
+	INSERT INTO sources(id,kind,name,enabled,config) VALUES('webcrawl','webcrawl','web',true,'{}'),('search-origin','search','origin',true,'{"profile":"origin"}')`); err != nil {
 		t.Fatal(err)
 	}
 	id := f.submit(t, "origin-empty")

@@ -31,9 +31,9 @@ type modVersion struct {
 
 // Resolve several matching projects with a single batched second request.
 // Accept only the primary release file for the exact project and version.
-func mods(ctx context.Context, c *Client, kw string) ([]Hit, error) {
+func mods(ctx context.Context, c *Client, kw, home string) ([]Hit, error) {
 	var search struct{ Hits []modProject }
-	const root = "https://api.modrinth.com/v2/"
+	root := home + "/v2/"
 	if err := c.json(ctx, root+"search?limit=10&query="+url.QueryEscape(kw), &search); err != nil {
 		return nil, err
 	}

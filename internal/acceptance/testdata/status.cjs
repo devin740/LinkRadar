@@ -10,7 +10,7 @@ const base = process.argv[2];
       const page = await browser.newPage({locale:lang,viewport:{width,height:width<600?1320:930}});
       const errors=[];
       page.on("pageerror",e => errors.push(e.message));
-      await page.context().addCookies([{url:base,name:"lr-guided",value:"1"},{url:base,name:"lr-lang",value:lang}]);
+      await page.context().addCookies([{url:base,name:"lr-guided",value:"2"},{url:base,name:"lr-lang",value:lang}]);
       const response = await page.goto(base+"/status");
       assert.equal(response.status(),200);
       const panel = page.locator("#breakdown");

@@ -92,6 +92,7 @@ type Fetcher struct {
 
 type Options struct {
 	NoRedirect      bool
+	RedirectAllowed func(*url.URL) bool
 	Timeout         time.Duration
 	RequestInterval time.Duration // min spacing between requests to the same host
 	MaxWait         time.Duration // longest we wait for a politeness slot before giving up (KindThrottled)
@@ -544,7 +545,7 @@ func (f *Fetcher) Do(ctx context.Context, raw string, opt Options) (*Response, e
 	redirects := 0
 	client.CheckRedirect = func(r *http.Request, via []*http.Request) error {
 		redirects++
-		if opt.NoRedirect || redirects > 5 {
+		if opt.NoRedirect || redirects > 5 || (opt.RedirectAllowed != nil && !opt.RedirectAllowed(r.URL)) {
 			return &Error{Kind: KindBlocked, Err: errors.New("too many redirects")}
 		}
 		if _, err := f.ValidateURL(r.URL.String(), opt.AllowedHosts); err != nil {

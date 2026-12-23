@@ -99,7 +99,9 @@ func Export(ctx context.Context, pool *pgxpool.Pool, after string, limit int, on
 	rows, err := pool.Query(ctx, `
 		SELECT r.id, r.title, r.description, coalesce((SELECT c.name FROM categories c WHERE c.slug = r.category AND r.category <> 'uncategorized'), ''), r.meta, r.source_published_at, r.content_updated_at
 		FROM resources r
-		WHERE r.status = 'published' AND NOT r.is_test_data AND (r.content_updated_at, r.id) > ($1, $2)
+		WHERE r.status = 'published' AND NOT r.is_test_data
+ AND (EXISTS (SELECT FROM sources WHERE id='webcrawl' AND config @> '{"allow_sharing":true}')
+ OR (r.origin_source<>'webcrawl' AND r.origin_source NOT LIKE 'web:%' AND NOT EXISTS (SELECT FROM resource_links lx JOIN link_occurrences ox ON ox.link_id=lx.id WHERE lx.resource_id=r.id AND (ox.source_id='webcrawl' OR ox.source_id LIKE 'web:%')))) AND (r.content_updated_at, r.id) > ($1, $2)
 		  AND (NOT $4 OR EXISTS (
 			SELECT 1 FROM resource_links l JOIN link_occurrences o ON o.link_id = l.id JOIN sources s ON s.id = o.source_id
 			WHERE l.resource_id = r.id AND s.kind NOT IN ('federation_pull', 'peer')))

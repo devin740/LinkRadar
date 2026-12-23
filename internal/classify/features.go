@@ -33,8 +33,8 @@ func (ft feature) unless(pattern string) feature {
 // BuiltinParents is the category tree the features rely on (the database tree, when loaded,
 // takes precedence).
 var BuiltinParents = map[string]string{
-	"movie": "video", "tv": "video", "anime": "video", "variety": "video", "documentary": "video", "shortdrama": "video",
-	"windows": "software", "macos": "software", "android": "software", "ios": "software", "sourcecode": "software",
+	"talk": "video", "movie": "video", "tv": "video", "anime": "video", "variety": "video", "documentary": "video", "shortdrama": "video",
+	"linux": "software", "windows": "software", "macos": "software", "android": "software", "ios": "software", "sourcecode": "software",
 	"exam": "course", "programming": "course", "language": "course", "k12": "course", "skill": "course", "hobby": "course",
 	"novel": "book", "audiobook": "book", "lossless": "music",
 	"pcgame": "game", "consolegame": "game", "mobilegame": "game",
@@ -44,7 +44,7 @@ var BuiltinParents = map[string]string{
 }
 
 // FeaturesVersion changes whenever features change, so stored classifications are redone.
-const FeaturesVersion = "features-v28"
+const FeaturesVersion = "features-v33"
 
 // A title can describe the packaged work directly. These signals should not
 // fire on a footer or a recommendation list copied into the description.
@@ -68,8 +68,7 @@ var titleFeatures = []feature{
 	f("book", 1.65, "多格式电子书", `(?:pdf|epub|mobi)\s*[+/、]\s*(?:全格式|epub|mobi|azw3)|[电電]子[书書].{0,22}(?:全格式|多格式)`).unless(`阅读器|转换器|转码|模板`),
 	f("font", 2.2, "设计字体包", `(?:ps|photoshop|商用|[设設][计計]|[专專]用|中英[文語]|免[费費])字体|字体(?:合集|大全|包|素材)`).unless(`教程|课程|管理器|字体设计课`),
 	f("template", 2.1, "创作预设", `(?:blender|几何节点|lightroom|达芬奇|photoshop).{0,35}(?:[预預][设設]|presets?)`).unless(`教程|课程|教学`),
-	f("software", 3.0, "应用发布与版本", `(?:v?\d+(?:\.\d+){1,4}.{0,60}(?:软件区|[听聽]歌app|[阅閱][读讀]神器|纯净版|去广告版)|(?:chrome|firefox).{0,64}(?:cookie|浏览器扩展|插件).{0,24}\d+\.\d+)`).unless(`教程|课程|教学|源码`),
-	f("consolegame", 1.4, "主机发行格式", `(?:\[(?:nsz|xci|nsp)\]|\.(?:nsz|xci|nsp))(?:\.torrent)?$`),
+	f("software", 3.0, "应用发布与版本", `(?:v?\d+(?:\.\d+){1,4}.{0,60}(?:软件区|[听聽]歌app|[阅閱][读讀]神器)|(?:chrome|firefox).{0,64}(?:cookie|浏览器扩展|插件).{0,24}\d+\.\d+)`).unless(`教程|课程|教学|源码`),
 	f("comic", 1.5, "漫画卷集", `全[0-9]{1,3}巻(?:\.rar|\.zip|\.cb[rz])$|\bdoujin\b.{0,64}\[cgm\]`).unless(`小説|文学|ライトノベル`),
 	f("movie", .75, "高清蓝光发行", `\b(?:720|1080|2160)p[ .-]+(?:uhd[ .-]+)?blu[ -]?ray\b`).unless(`\b(?:s\d{1,3}(?:e\d+)?|e\d+|season|episode|anime|documentary|concert|live|ova|series|complete series|ost)\b|电视剧|影集|[剧劇]集|綜藝|综艺|第.{1,5}[季集話话]|[动動][画畫漫]|[纪紀記]錄片|纪录片|演唱会|原声|教程|课程|字幕|\.(?:srt|ass|flac|mp3)$`),
 	f("pcgame", 1.1, "电脑游戏", `[电電][脑腦][游遊][戏戲]`).unless(`教程|开发|開發|源码|課程|课程|引擎|攻略|配乐|原声|电影|直播|手柄|键盘|滑鼠|鼠标`),
@@ -77,7 +76,7 @@ var titleFeatures = []feature{
 	f("programming", 1.2, "软件开发教程", `(?:软件|軟體|游戏|遊戲)(?:开发|開發)(?:课|課|教程|教學|教学)`),
 	f("techbook", 2.2, "技术书与版本指南", `\b(?:linux|ubuntu|debian|python|java|javascript|mysql|postgresql|blender|docker|kubernetes|windows|macos|android)\b.{0,54}\b(?:handbook|cookbook|pocket guide|for dummies)\b|\b(?:handbook|cookbook|beginner['’]s guide|practical guide) (?:to|for|of) (?:linux|ubuntu|debian|python|java|javascript|mysql|postgresql|blender|docker|kubernetes)\b`).unless(`\.(?:exe|apk|msi|dmg|iso|mkv|mp4)\b`),
 	f("document", 2.4, "技术手册", `\b(?:reference manual|user['’]s manual|user manual|api documentation|developer['’]s guide|installation manual|technical manual|manual de usuario|manuel de référence|benutzerhandbuch|manuale utente)\b|参考手册|参考手冊|使用手册|用户手册|使用手冊|リファレンスマニュアル|사용 설명서|руководство пользователя`).unless(`\.(?:exe|apk|msi|dmg|iso|mkv|mp4)\b`),
-	f("music", 2.1, "原声专辑", `\b(?:original (?:motion picture |game )?soundtrack|soundtrack album|the album(?:$|[ .·-])|soundtrack|banda sonora original)\b|原[声聲](?:带|帶|专辑|專輯)|サウンドトラック`).unless(`\b(?:repack|gameplay|walkthrough|installer|patch|dlc)\b|\.mkv|\.mp4|含原声|附赠原声`),
+	f("music", 2.1, "原声专辑", `\b(?:original (?:motion picture |game )?soundtrack|soundtrack album|the album(?:$|[ .·-])|soundtrack|banda sonora original)\b|原[声聲](?:带|帶|专辑|專輯)|サウンドトラック`).unless(`\b(?:game with soundtrack|gameplay|walkthrough|installer|patch|dlc)\b|\.mkv|\.mp4|含原声|附赠原声`),
 	f("audiobook", 2.2, "分章朗读", `\b(?:librivox|read by [a-z]+ [a-z]+|unabridged audiobook)\b|(?:[·]|version [0-9]+).{1,85}\b[0-9]{1,3} [a-z]{3,26} (?:64|128)kb(?:$|[ .])`).unless(`\b(?:epub|pdf|mobi)\b`),
 	f("book", 1.2, "电子书出版信息", `\b(?:isbn(?:-1[03])?[: -]*[0-9-]{10,17}|project gutenberg|kindle edition|electronic edition)\b`).unless(`\b(?:audiobook|librivox|audiobooks)\b`),
 	f("software", 1.4, "系统安装映像", `\b(?:ubuntu|fedora|almalinux|debian|opensuse|archlinux|linuxmint|rocky)[ .-].*(?:amd64|x86 64|aarch64|arm64|livecd|netinst).{0,45}\.iso(?:\.torrent)?$`),
@@ -102,7 +101,7 @@ var titleFeatures = []feature{
 	f("movie", 1.4, "电影年份与主演", `[（(](?:19|20)\d{2}[)）]\s*[丨|]\s*\d(?:\.\d)?分.{0,56}主演`).unless(`电视剧|短剧|第.{1,4}[季集]`),
 	f("exam", 1.0, "备考资料", `(?:面试|雅思|托福|考研).{0,10}(?:真题|资料|题库)`),
 	f("k12", 1.1, "中小学教材", `(?:人教版|北师大版|苏教版|初中|高中).{0,24}(?:教材|教辅|真题|年级)`),
-	f("game", 1.25, "游戏追加内容", `(?:追加包|扩展包).{0,64}(?:track pack|rock band|dlc)|\b(?:track pack|expansion pack)\b.{0,32}\b(?:ps[2-5]|xbox|wii|steam|switch)\b`),
+	f("game", 1.25, "游戏追加内容", `(?:追加包|扩展包).{0,64}(?:track pack|rock band|dlc)|\b(?:track pack|expansion pack)\b.{0,32}\b(?:ps[2-5]|xbox|wii|steam)\b`),
 
 	f("book", 1.15, "电子书格式组合", `\b(?:mobi|epub|azw3)\b.{1,15}\b(?:mobi|epub|azw3)\b|\bbook (?:of|on)\b.{1,90}\.pdf$|第\s*\d{1,3}(?:[-~～]\d{1,3})?\s*巻`).unless(`动画|\.mkv|\.mp4`),
 	f("sourcecode", 1.3, "项目源文件", `(?:毕设|毕业设计|课程设计).{0,14}(?:项目代码|源程序|源码)`),
@@ -117,7 +116,10 @@ var titleFeatures = []feature{
 	f("k12", 1.3, "中高考学科资料", `(?:中考|高考)(?:语文|数学|英语|物理|化学|生物|历史|地理|政治).{0,45}(?:题型|教材|复习|试卷|真题|练习|考点)`).unless(`成人高考`),
 	f("software", 1.25, "发行版名称", `^(?:[a-z0-9][a-z0-9+.-]{1,20} linux|raspberry pi os|tuxedo os|elementary os|linux mint)(?: [0-9.]+)?$`).unless(`^(?:learn|install|using|mastering|learning|teach|understanding|exploring|for|with|to) `),
 	f("pcgame", 1.1, "游戏引擎发行包", `\b(?:[a-z0-9+.-]+ engine game|freeware (?:cd|floppy) version)\b`).unless(`\b(?:development|tutorial|guide|course|book)\b`),
-	f("sourcecode", 1.2, "版本化源码包", `^[a-z][\w+.-]{1,64}[-_]v?\d+(?:\.\d+){1,4}(?:[-.]?(?:rc|beta|alpha|p)\d*)?(?:[-_.](?:src|source))?\.tar\.(?:gz|bz2|xz|zst)$`).unless(`(?:amd64|arm64|x86|linux|windows|macos|dataset)`),
+	f("sourcecode", 3.2, "源码发行包", `^(?:python-[0-9.]+\.(?:tgz|tar\.xz)|sqlite-(?:src|amalgamation|autoconf)-\d+\.(?:zip|tar\.gz))$`),
+	f("macos", 2.6, "macOS 工具包", `[-_]tools[-_](?:osx|macos)[-_](?:arm64|x64)[-_]\d+\.zip$`),
+	f("windows", 2.6, "Windows 工具包", `[-_]tools[-_]win[-_](?:arm64|x64|x86)[-_]\d+\.zip$`),
+	f("sourcecode", 1.2, "版本化源码包", `^[a-z][\w+.-]{1,64}[-_]v?\d+(?:\.\d+){1,4}(?:[-.]?(?:rc|beta|alpha|p)\d*)?(?:[-_.](?:src|source))?\.(?:tgz|tar\.(?:gz|bz2|xz|zst))$`).unless(`(?:amd64|arm64|x86|linux|windows|macos|dataset)`),
 	f("software", 1, "软件版本与构建", `^[a-z][\w+ .-]{1,50}\s+(?:(?:version|release)\s+v?\d+(?:\.\d+){1,3}(?:(?:p|beta|rc)\d+)?|v?\d+\.\d+\.\d+(?:\.\d+)?|(?:editor|player|browser|installer|client)\s+v?\d+\.\d+)$`).unless(`\b(?:episode|season|vol|chapter|lecture|lesson|part)\b`),
 	f("software", 1.2, "系统与虚拟机镜像", `(?:^|[-_. ])(?:[a-z0-9]*linux|dietpi|ubuntu|[a-z]*bsd|solaris|linuxmint|arch|alpine|proxmox|android|debian|fedora)[-_ .].*\.(?:iso|img|vhdx?|vmdk|qcow2|ova)(?:\.(?:gz|xz|zip|torrent))?$`),
 	f("dataset", 1.25, "科学数据格式", `\.(?:fasta|fastq|vcf|fits|netcdf|hdf5|parquet|osm\.pbf)(?:\.(?:gz|bz2|xz|zst|torrent))?$`).unless(`\.vcf$`),
@@ -173,24 +175,24 @@ var features = []feature{
 	f("anime", 0.9, "动画作品", `国漫|国番|日漫|动画片|动漫|高达|龙珠|圣斗士|海贼王|航海王|火影忍者|名侦探柯南|鬼灭之刃|咒术回战|进击的巨人|宝可梦|奥特曼|喜羊羊|熊出没|虹猫蓝兔|哆啦a梦|蜡笔小新|新世纪福音战士|间谍过家家|葬送的芙莉莲|斗罗大陆|斗破苍穹|凡人修仙传|完美世界|吞噬星空`).unless(`卷|漫画|手办|游戏|小说|\.zip|\.cbz|txt|有声`),
 	// ---- software ----
 	f("software", 0.55, "版本号", `(^|[\s\-_])v?\d{1,4}\.\d{1,4}(\.\d{1,6}){1,3}([\s\-_]|$)|\bbuild\s*\d{3,5}\b`),
-	f("software", 0.75, "软件特征", `解锁(会员|高级|永久|vip|专业)|去广告|破解版?|汉化版?|绿色版|便携版|免安装版?|专业版|高级版|旗舰版|企业版|激活|注册机|安装包|精简版|增强版|官方版|\b(pro|premium|portable|repack|x64|x86)\b|\.(exe|msi|apk|dmg|pkg|ipa)\b`),
+	f("software", 0.75, "软件特征", `便携版|专业版|高级版|旗舰版|企业版|安装包|精简版|增强版|官方版|\b(pro|premium|portable|x64|x86)\b|\.(exe|msi|apk|dmg|pkg|ipa)\b`),
 	f("software", 0.5, "工具类", `下载器|播放器|浏览器|编辑器|管理器|助手|工具箱?|神器|阅读器|输入法|清理|压缩|转换器|录屏|截图|网盘客户端|tv\s*盒子|影视仓|tvbox`),
 	f("sourcecode", 0.95, "源码", `源码|源代码|系统源码|开源程序|(wordpress|typecho|zblog|discuz|emlog)\s*(主题|插件|模板)|主题\s*v?\d|插件\s*v?\d|小程序源码|php\s*(程序|系统)|html\s*(源码|模板)|引导页`),
 	f("android", 0.7, "安卓", `\.apk\b|安卓|android|手机版|\btv版|盒子版|xposed|magisk`),
 	f("windows", 0.6, "Windows", `windows|\bwin(7|8|10|11|xp)\b|\bwinpe\b|\.exe\b|\.msi\b|\bx64\b`).unless(`\b(xfce|kde|gnome|lxqt|cinnamon|mate|ubuntu|debian|linux|freenas|freebsd)\b`),
-	f("windows", 0.6, "电脑软件", `绿色(免费|精简)?版|免安装|单机版|电脑(端|版)|\bpc\s*端|\bvst3?\b|效果器插件|音频插件|全家桶|\boffice\b|adobe|autodesk|\bcad\b`).unless(`安卓|android|手机|\bapp\b|mac|苹果|教程|课程|技巧|入门`),
+	f("windows", 0.6, "电脑软件", `单机版|电脑(端|版)|\bpc\s*端|\bvst3?\b|效果器插件|音频插件|全家桶|\boffice\b|adobe|autodesk|\bcad\b`).unless(`安卓|android|手机|\bapp\b|mac|苹果|教程|课程|技巧|入门`),
 	f("android", 0.45, "手机应用", `手机|免root`).unless(`电脑|windows|\bwin\d|\bpc\b|mac|iphone|ios`),
 	f("software", 0.7, "操作系统", `ubuntu|debian|fedora|centos|rocky\s*linux|almalinux|arch\s*linux|manjaro|linux\s*mint|opensuse|kali|deepin|统信|麒麟系统|kylin|alpine\s*linux|gentoo|slackware|freebsd|openbsd|netbsd|\bkaos\b|endeavouros|pop!?[ _]?os|zorin|tails\s*os|qubes|proxmox|truenas|openwrt|ikuai|爱快|黑群晖|chromeos|fydeos|\blinux\b|发行版|netinst|[a-z]+os\s+(pup|\d)|系统镜像|纯净版系统|\bpe\s*系统|winpe`).unless(`课程|教程|视频|书|\.pdf|epub|入门|实战`),
 	f("macos", 0.7, "Mac", `\bmac(os)?\b|\.dmg\b|苹果电脑|apple\s*silicon|m[1-4]\s*芯片`),
 	f("ios", 0.7, "iOS", `\bios\b|iphone|ipad|\.ipa\b|巨魔(安装|签名|商店|版)|trollstore`),
 	// ---- games ----
-	f("game", 0.8, "游戏发行", `\bbuild\.?\d{6,}\b|免安装中文版|官方中文版|学习版|豪华版|游戏专区|\bdlc\b|\bsteam\b|switch|\bnsp\b|\bxci\b|模拟器|\bfitgirl\b|\bdodi\b|\bgog\b`),
+	f("game", 0.8, "游戏发行", `\bbuild\.?\d{6,}\b|官方中文版|豪华版|游戏专区|\bdlc\b|模拟器|多人游戏`),
 	f("pcgame", 0.8, "《》中文版", `《[^》]{1,30}》\s*(简体)?(中文版|汉化版|中文硬盘版|豪华版|完整版)`).unless(`小说|电子书|书籍|\.pdf|epub|漫画|字幕|剧|电影|动画`),
-	f("pcgame", 0.6, "硬盘版", `硬盘版|简体中文完美版|绿色中文版|免安装绿色版.*游戏|游戏.*免安装`),
+	f("pcgame", 0.6, "电脑游戏", `电脑游戏|電腦遊戲|\bpc games?\b`),
 	f("game", 0.6, "游戏词", `游戏|\brpg\b|\bavg\b|\bslg\b|galgame|街机|掌机|batocera|retroarch|模拟器合集`).unless(`游戏(浏览器|本|鼠标|键盘|耳机|手柄|显示器)|加速器|开发|教程|课程|源码|引擎|直播|攻略书|原声|\bost\b|主题曲|电影|动画|剧`),
 	f("game", 0.7, "游戏作品", `最终幻想|仙剑奇侠|轩辕剑|金庸群侠|三国志\s*\d|大富翁\s*\d|生化危机|使命召唤|刺客信条|侠盗猎车|\bgta\s*\d|塞尔达|超级马里奥|怪物猎人|艾尔登法环|只狼|黑神话|原神|英雄联盟|魔兽争霸|魔兽世界|暗黑破坏神|星际争霸|红色警戒|帝国时代|文明\s*[ivx\d]|模拟人生|我的世界|minecraft|泰拉瑞亚|饥荒|鬼泣|荒野大镖客|赛博朋克\s*2077|巫师\s*3|上古卷轴|辐射\s*\d|求生之路|半条命|拳皇|街头霸王|真三国无双|恶魔城|洛克人|魂斗罗|合金弹头|俄罗斯方块|植物大战僵尸|传奇私服|cs\s*1\.6|反恐精英`).unless(`电影|剧|小说|漫画|动画|原声|\bost\b|音轨|字幕|1080p|2160p|\b4k\b|remux|蓝光|课`),
-	f("pcgame", 0.5, "PC 游戏", `免安装中文版|官方中文版|\bsteam\b|pc\s*版|单机`),
-	f("consolegame", 0.7, "主机游戏", `switch|\bns\b|\bnsp\b|\bxci\b|ps[345]|xbox|\bpkg\b.*(ps4|ps5)`).unless(`pc\s*(版|移植)|steam|免安装`),
+	f("pcgame", 0.5, "PC 游戏", `官方中文版|\bsteam\b|pc\s*版|单机`),
+	f("consolegame", 0.7, "主机游戏", `主机游戏|主機遊戲|\bconsole games?\b`),
 	// ---- courses ----
 	f("course", 0.7, "课程", `课程|教程|网课|讲义|课件|训练营|实战|从入门到|零基础|精讲|讲解|系列课|全套视频`),
 	f("k12", 0.9, "教辅", `[1-9一二三四五六七八九]\s*年级|小学|初中|高中|中考|高考|期末|期中|单元检测|练习册|同步练习|教材帮|试卷|五年|三年模拟|学霸|课时作业|知识清单|学而思|作业帮`),

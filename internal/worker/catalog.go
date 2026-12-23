@@ -39,7 +39,15 @@ func (a *catalogAdapter) Discover(ctx context.Context, env *sources.Env, mode st
 	if mode != "incremental" {
 		return nil, errors.New("unsupported catalog mode")
 	}
-	path, next, err := a.feed.Request(cur)
+	var config struct {
+		IDs []string `json:"repository_ids"`
+	}
+	if len(env.Source.Config) > 0 {
+		if err := json.Unmarshal(env.Source.Config, &config); err != nil {
+			return nil, err
+		}
+	}
+	path, next, err := a.feed.RequestFor(cur, config.IDs)
 	var lane metadata.PageLane
 	if a.feed.HasDistributions() {
 		path, next, lane, err = a.feed.DistributionRequest(cur, a.preferred, env.Source.ItemBudget)
@@ -90,12 +98,12 @@ func (a *catalogAdapter) Discover(ctx context.Context, env *sources.Env, mode st
 	}
 	out.Stats.ListPages = 1
 	out.Stats.ListItems = len(docs)
-	if a.feed.Full || a.feed.ID == "pypi" || a.feed.ID == "softportal" || (a.feed.Optional() && path == a.feed.Endpoint) {
+	if a.feed.Full || a.feed.ID == "pypi" || a.feed.ID == "updatesfeed" || (a.feed.Optional() && path == a.feed.Endpoint) {
 		next.ETag = resp.Header.Get("ETag")
 		next.Modified = resp.Header.Get("Last-Modified")
 	}
 	out.Cursor, _ = json.Marshal(next)
-	if a.feed.ID == "academic" || a.feed.ID == "knaben" {
+	if a.feed.ID == "academic" || a.feed.ID == "hashquery" {
 		// These records supply real infohashes. Route them through the
 		// standard staging and moderation path, never the reference table.
 		keys := make([]string, len(docs))
@@ -122,10 +130,10 @@ func (a *catalogAdapter) Discover(ctx context.Context, env *sources.Env, mode st
 			key := "btih:" + d.Key
 			evidence, cat := "rss_infohash", d.Byline
 			var m ingest.Meta
-			if a.feed.ID == "knaben" {
+			if a.feed.ID == "hashquery" {
 				evidence = "catalog_infohash"
 				cat = ""
-				m.Upstream = "knaben"
+				m.Upstream = "hashquery"
 				m.UpstreamType = d.Byline
 			}
 			out.Candidates = append(out.Candidates, ingest.Candidate{SourceID: env.Source.ID, ItemKey: key, Title: d.Title, PageURL: d.Page, SourceCategory: cat, Meta: m,
@@ -262,7 +270,7 @@ func (rt *Runtime) ImportCatalog(ctx context.Context, source string, r io.Reader
 // transfer. Retries are idempotent and never prune a neighbouring partition.
 func (rt *Runtime) ImportPartition(ctx context.Context, source string, r io.Reader, digest string) (int, error) {
 	f, err := metadata.Find(source)
-	if err != nil || (!f.Full && digest == "") || f.ID == "academic" || f.ID == "knaben" {
+	if err != nil || (!f.Full && digest == "") || f.ID == "academic" || f.ID == "hashquery" {
 		return 0, errors.New("expected a reference snapshot source")
 	}
 	src, err := rt.LoadSource(ctx, source)

@@ -22,19 +22,25 @@ func TestDistributionWindowsAndSites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, err = s.Pool.Exec(ctx, `INSERT INTO repos(id,full_name,language,is_fork,first_seen_at)
+ VALUES (1,'org/main','Go',false,$1::timestamptz - interval '5 minutes'),
+        (2,'org/fork','Go',true,$1),(3,'org/future','Go',false,$1::timestamptz + interval '1 hour')`, at)
+	if err != nil {
+		t.Fatal(err)
+	}
 	d, err := s.countLanguages(ctx, at)
 	if err != nil {
 		t.Fatal(err)
 	}
 	a := d.All
-	if d.PreviousDay != 1 || a.Total != 6 || a.One != 2 || a.Day != 3 || a.Week != 4 || a.Month != 5 || a.Hours[0] != 1 || a.Hours[1] != 2 || a.Hours[2] != 0 || a.Days[0] != 1 || a.Days[1] != 3 || a.Days[7] != 1 || a.Seeds == 0 {
+	if d.PreviousDay != 1 || a.Total != 7 || a.One != 3 || a.Day != 4 || a.Week != 5 || a.Month != 6 || a.Hours[0] != 2 || a.Hours[1] != 2 || a.Hours[2] != 0 || a.Days[0] != 2 || a.Days[1] != 3 || a.Days[7] != 1 || a.Seeds == 0 {
 		t.Fatalf("bad windows %+v", a)
 	}
 	got := map[string]int{}
 	for _, v := range d.Languages {
 		got[v.Code] = v.Total
 	}
-	if got["en"] != 1 || got["de"] != 5 || got["und"] != 1 {
+	if got["en"] != 1 || got["de"] != 5 || got["und"] != 2 || got["Go"] != 0 {
 		t.Fatal(got)
 	}
 	_, err = s.Pool.Exec(ctx, `INSERT INTO sites(host,url,title,status,lang,inbound) VALUES

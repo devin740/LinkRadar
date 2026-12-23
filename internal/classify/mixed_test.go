@@ -12,9 +12,9 @@ func TestMixedResourceTitles(t *testing.T) {
 		"book":        {"数字经济：内涵与路径 [经济管理] [pdf+全格式]"},
 		"font":        {"【PS字体】2万多种PS专用字体 共37G"},
 		"template":    {"20秒一个软体水球，实时物理模拟【Blender4.0几何节点预设】"},
-		"software":    {"Chrome | 清除历史记录，缓存和Cookie Chrome ™ 1.3", "【猫番阅读】1.8.73 小说漫画动漫影视四合一，无广告+软件区-夸父资源", "【听漾】1.0.0 免费听歌app 资源超全 无广告+软件区-夸父资源", "甜瓜小说V3.3.2 免费阅读神器+软件区-夸父资源"},
+		"software":    {"Chrome | 清除历史记录，缓存和Cookie Chrome ™ 1.3", "【猫番阅读】1.8.73 小说漫画动漫影视四合一，无广告+软件区-资源目录", "【听漾】1.0.0 免费听歌app 资源超全 无广告+软件区-资源目录", "甜瓜小说V3.3.2 免费阅读神器+软件区-资源目录"},
 		"music":       {"周杰伦新专辑《太阳之子》MV+mp3", "ACG音乐 2021.01 夸克网盘资源", "Randy Rogers Band – Trouble 2013 Album Deluxe Edition HQ", "The Greatest Hits Of House (1988) Double Vinyl Album", "John Fogerty - Hoodoo (The Lost Album)", "[멜론] 2020년 11월 22일 실시간 TOP 100 [320Kbps].zip", "华语流行金曲100首", "J-Pop シングルコレクション"},
-		"consolegame": {"King Oddball [NSZ]"},
+		"consolegame": {"King Oddball [主机游戏]"},
 		"comic":       {"[作者] 黄金のラフ 全33巻.rar"},
 	} {
 		for _, title := range titles {

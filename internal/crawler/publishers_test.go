@@ -31,7 +31,9 @@ func TestPublisherLanguageIndex(t *testing.T) {
 	p := ingest.New(db, ingest.Options{AutoPublish: true})
 	for _, raw := range publisherPages {
 		u, _ := url.Parse(raw)
-		if Normalize(nil, raw) == "" || !Crawlable(u) {
+		// Manifests have dedicated parsers and are intentionally rejected by the HTML spider.
+		manifest := worldIndexes[raw] != nil || raw == aozora || raw == fdroid || publicIndexes[raw] != nil || raw == pgBooks || raw == pieces || raw == ocw || raw == rfcs || raw == fedora || raw == cran
+		if u == nil || u.Host == "" || u.Scheme != "https" || u.User != nil || (!manifest && (Normalize(nil, raw) == "" || !Crawlable(u))) {
 			t.Errorf("unreachable seed %s", raw)
 		}
 	}
@@ -119,7 +121,7 @@ func TestKiwixMagnetEvidence(t *testing.T) {
 
 func TestPublisherQueueUnderBackpressure(t *testing.T) {
 	ctx := t.Context()
-	c := Crawler{Pool: testdb.New(t)}
+	c := Crawler{Pool: testdb.New(t), Cfg: Config{Seeds: DefaultSeeds}}
 	c.Cfg.Defaults()
 	n := len(c.Cfg.seedsAt(time.Now())) + 100
 	c.Cfg.QueueCap = n + 3

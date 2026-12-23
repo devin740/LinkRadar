@@ -24,7 +24,7 @@ func TestTitleSpecificity(t *testing.T) {
 		"山路2 (2025)":                           "video",
 		"海岸线_S02E03_WEB-DL_1080p":              "tv",
 		"City_Catalogue_2025.parquet":          "dataset",
-		"Ubuntu_24.04_LTS_amd64.iso":           "software",
+		"Ubuntu_24.04_LTS_amd64.iso":           "os-image",
 		"移动端 OCR识别v4.0 自定义接口":                  "software",
 		"应用程序 v3.7.1 macOS MAS":                "macos",
 		"《算法图解》精读笔记 电子书":                       "book",

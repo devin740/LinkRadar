@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const fileCategories = "material,dataset,other,uncategorized"
+const fileCategories = "material,dataset,os-image,source-archive,binary-archive,other,uncategorized"
 
 func expandSection(cat string) string {
 	if cat == "files" {

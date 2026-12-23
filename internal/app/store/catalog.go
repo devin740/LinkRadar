@@ -42,23 +42,23 @@ func Load(ctx context.Context, pool *pgxpool.Pool) ([]shop.App, error) {
 	for _, a := range shop.Bundled {
 		list[strings.ToLower(a.Repo)] = a
 	}
-	rows, err := pool.Query(ctx, `SELECT r.full_name,r.stars,r.archived OR r.is_fork,s.app
+	rows, err := pool.Query(ctx, `SELECT r.full_name,r.stars,r.archived OR r.is_fork,s.app,r.license
  FROM shop_releases s JOIN repos r ON r.id=s.repo_id ORDER BY r.stars DESC LIMIT 4000`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var repo string
+		var repo, spdx string
 		var stars int
 		var hidden bool
 		var raw []byte
-		if err = rows.Scan(&repo, &stars, &hidden, &raw); err != nil {
+		if err = rows.Scan(&repo, &stars, &hidden, &raw, &spdx); err != nil {
 			return nil, err
 		}
 		key := strings.ToLower(repo)
 		var a shop.App
-		if hidden || raw == nil {
+		if hidden || raw == nil || !shop.OpenLicense(spdx) {
 			delete(list, key)
 			continue
 		}
@@ -75,6 +75,7 @@ func Load(ctx context.Context, pool *pgxpool.Pool) ([]shop.App, error) {
 			continue
 		}
 		a.Packages = valid
+		a.License = spdx
 		a.Stars = stars
 		list[key] = a
 	}

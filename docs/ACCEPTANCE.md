@@ -12,12 +12,12 @@ TEST_DATABASE_URL=postgres://user:pass@127.0.0.1:55432/postgres?sslmode=disable 
 
 | 场景 | 结果 | 证据 |
 | --- | --- | --- |
-| 无人访问、未提交搜索，已启用来源仍被调度并入库 | 通过 | [自动测试] `TestUnattendedCollectionStagingAndRecovery`：仅调度器 tick 即生成 discover 任务并入库、分类。[真实运行] `docker compose up -d` 后无人访问，10 分钟内 worker 自动完成 dygang/xb6v/sm3/488run 增量与回补（合计 3,800+ 资源，见 SOURCES.md）。 |
+| 无人访问、未提交搜索，已启用来源仍被调度并入库 | 通过 | [自动测试] `TestUnattendedCollectionStagingAndRecovery`：仅调度器 tick 即生成 discover 任务并入库、分类。[真实运行] `docker compose up -d` 后无人访问，10 分钟内 worker 自动完成 datedlist/categorylist/inlineepisodes/articlesitemap 增量与回补（合计 3,800+ 资源，见 SOURCES.md）。 |
 | 采集中断后重启：从持久状态恢复，未提交条目不被游标跳过 | 通过 | [自动测试] 同上：discover 后“崩溃”，暂存条目与游标在同一事务落库，新 runtime 处理暂存区后 2 条全部入库；失败详情页记为 failed，下次运行重抓。[自动测试] `TestQueueLifecycle`：租约过期回收、旧持有者的迟到完成不覆盖新持有者。[真实运行] 本地对 worker 执行 `kill -9`，3 个运行中任务在租约到期后被新进程接管（attempts 1→2，事件 `lease_reaped`）；随后发现并修复“游标租约 30 分钟不释放”问题——现在游标租约随持有任务失效立即可接管。 |
-| 同批重复、并发写入：规范化链接不重复，不同来源记录保留 | 通过 | [自动测试] `TestConcurrentWritersNoDuplicates`（40 并发 → 1 链接/1 资源/16 出现记录），`TestIdempotentAndEquivalentForms`（`/s/1xxx` 与 `share/init?surl=xxx`、带跟踪参数的夸克链接归一），重复运行统计为 unchanged。[真实运行] xb6v 与 dygang 共享的百度分享合并到同一资源且两条来源记录都在；不同来源的相同磁力 infohash 合并。 |
+| 同批重复、并发写入：规范化链接不重复，不同来源记录保留 | 通过 | [自动测试] `TestConcurrentWritersNoDuplicates`（40 并发 → 1 链接/1 资源/16 出现记录），`TestIdempotentAndEquivalentForms`（`/s/1xxx` 与 `share/init?surl=xxx`、带跟踪参数的夸克链接归一），重复运行统计为 unchanged。[真实运行] categorylist 与 datedlist 共享的百度分享合并到同一资源且两条来源记录都在；不同来源的相同磁力 infohash 合并。 |
 | 联网搜索的首批与后续结果 | 通过 | [自动测试] `TestOnlineSearchEnginesStreamIntoLibrary`（多个引擎并行，快引擎不被慢引擎阻塞，失败引擎只影响自身来源并记失败运行，结果入库后本地搜索可查到、提取码保存，同关键词复用任务，跨站请求 403）、`TestSearchStartsOnlineSearchAutomatically`。[真实运行] 「庆余年」9 个引擎并行，首批 1 秒，8 秒内全部返回。 |
 | 导入接口部分成功 | 通过 | [自动测试] `TestImportAPIPartialSuccessAndIdempotency`：HTTP 200 + 逐项 created/rejected/failed 与 `retry_failed`；含失败的批次不缓存，重试真实执行；全部成功的批次按 Idempotency-Key 重放；同键不同请求体 409；无令牌 401。 |
-| 一个来源超时或限流 | 通过 | [自动测试] `TestSourceFailureIsolation`：403 验证页来源 → `access_restricted` 零产出原因 + 冷却，另一来源正常入库，本地搜索可用。`TestBodyLimitAndRateLimit`：429 + Retry-After 封禁主机。[真实运行] sm3 直连超时 → network_error，3 次失败后进入冷却；其他来源不受影响。 |
+| 一个来源超时或限流 | 通过 | [自动测试] `TestSourceFailureIsolation`：403 验证页来源 → `access_restricted` 零产出原因 + 冷却，另一来源正常入库，本地搜索可用。`TestBodyLimitAndRateLimit`：429 + Retry-After 封禁主机。[真实运行] inlineepisodes 直连超时 → network_error，3 次失败后进入冷却；其他来源不受影响。 |
 | 全网爬虫：robots.txt、网站发现与分类、资源提取 | 通过 | [自动测试] `TestWholeWebCrawler`（种子 → 发现第二个网站、首页分类、详情页链接与提取码入库、链接关系、robots 禁止的页面不抓取）。[真实运行] 5 分钟内读取 657 页、发现约 3,500 个网站、101 个资源站。 |
 | 无模型密钥 | 通过 | 所有测试与真实运行均在 `LLM_PROVIDER=none` 下进行；`TestMp4AloneIsNotVideo`、`TestZipAloneIsNotSoftware`、`TestRulesCombine`（歧义保持未分类）。真实运行 3,857 条中 3,616 条被规则归类，其余保留未分类。 |
 | 人工修正后重新采集 | 通过 | [自动测试] `TestManualPriorityAndSuppression`：人工标题/分类/隐藏在上游更新后保持；`TestCodeConflictsKept`：人工提取码不被覆盖、冲突提取码全部保留。 |
@@ -40,7 +40,7 @@ TEST_DATABASE_URL=postgres://user:pass@127.0.0.1:55432/postgres?sslmode=disable 
 | 平台 | 状态 |
 | --- | --- |
 | macOS arm64 + Docker Desktop 29.6.2（linux/arm64 容器） | 完整 compose 部署实际运行验证 |
-| Ubuntu 26.04.1 LTS x86_64（原生 amd64，4 核 / 7.1 GB，Docker 29.10.1，Compose v5.8.1） | 完整 compose 部署在局域网测试服务器上构建并运行（无法访问 proxy.golang.org：使用 `GOPROXY=https://goproxy.cn,direct`）；全部测试在该机原生运行通过；dygang / xb6v / 488run 自动采集入库，联网搜索与链接检查返回真实结果。sm3.cc 在该网络直连超时（network_error → 冷却）。 |
+| Ubuntu 26.04.1 LTS x86_64（原生 amd64，4 核 / 7.1 GB，Docker 29.10.1，Compose v5.8.1） | 完整 compose 部署在局域网测试服务器上构建并运行（无法访问 proxy.golang.org：使用 `GOPROXY=https://goproxy.cn,direct`）；全部测试在该机原生运行通过；datedlist / categorylist / articlesitemap 自动采集入库，联网搜索与链接检查返回真实结果。一个旧版来源在该网络直连超时（network_error → 冷却）。 |
 | linux/amd64（Docker Desktop 仿真） | 早期在 macOS 上用 buildx 构建 amd64 镜像并在仿真下运行测试通过。 |
 
 镜像 digest：postgres:16.16-bookworm `sha256:cd0e9518…`，golang:1.25.5-bookworm `sha256:d9132cce…`，debian:bookworm-slim `sha256:88200866…`（完整值见 compose.yaml / Dockerfile）。

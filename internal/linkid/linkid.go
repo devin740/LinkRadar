@@ -93,6 +93,11 @@ func hostIs(h string, names ...string) bool {
 // Parse recognises one share URI. Unknown hosts return ErrUnsupported.
 func Parse(raw string) (Link, error) {
 	raw = strings.TrimSpace(raw)
+	for _, page := range landingPages {
+		if m := page.pattern.FindStringSubmatch(raw); m != nil && !strings.Contains(m[1], "..") {
+			return Link{Provider: page.provider, ShareID: m[1], Identity: page.prefix + ":" + m[1], Canonical: raw, Raw: raw}, nil
+		}
+	}
 	raw = strings.TrimRight(raw, "。，,;；)）]】'\"")
 	if strings.HasPrefix(strings.ToLower(raw), "magnet:") {
 		mi, err := ParseMagnet(raw)

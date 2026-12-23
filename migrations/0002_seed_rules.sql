@@ -19,9 +19,9 @@ INSERT INTO classification_rules (category, kind, pattern, weight) VALUES
  ('video','extension','ts',0.2),('video','extension','rmvb',0.3),('video','extension','m2ts',0.3),
  ('video','upstream_type','movie',0.9),('video','upstream_type','tv_show',0.9),
 
- ('software','keyword','软件',0.7),('software','keyword','破解版',0.6),('software','keyword','绿色版',0.7),
+ ('software','keyword','软件',0.7),
  ('software','keyword','便携版',0.7),('software','keyword','安装包',0.6),('software','keyword','专业版',0.4),
- ('software','keyword','激活',0.3),('software','keyword','插件',0.4),('software','keyword','工具',0.3),
+ ('software','keyword','插件',0.4),('software','keyword','工具',0.3),
  ('software','keyword','windows',0.3),('software','keyword','macos',0.4),('software','keyword','re:\bv[0-9]+(\.[0-9]+)+\b',0.3),
  ('software','keyword','apk',0.5),('software','keyword','开源',0.3),
  ('software','extension','exe',0.6),('software','extension','msi',0.7),('software','extension','dmg',0.7),
@@ -55,10 +55,10 @@ INSERT INTO classification_rules (category, kind, pattern, weight) VALUES
  ('music','upstream_type','music',0.9),
 
  ('game','keyword','游戏',0.7),('game','keyword','单机',0.6),('game','keyword','steam',0.5),
- ('game','keyword','switch',0.5),('game','keyword','模拟器',0.4),('game','keyword','手游',0.7),
- ('game','keyword','dlc',0.5),('game','keyword','nsp',0.6),('game','keyword','xci',0.6),
- ('game','keyword','fitgirl',0.8),('game','keyword','gog',0.3),
- ('game','extension','nsp',0.8),('game','extension','xci',0.8),
+ ('game','keyword','模拟器',0.4),('game','keyword','手游',0.7),
+ ('game','keyword','dlc',0.5),
+ ('game','keyword','gog',0.3),
+
  ('game','upstream_type','game',0.9),
 
  ('comic','keyword','漫画',0.8),('comic','keyword','manga',0.7),('comic','keyword','comic',0.6),

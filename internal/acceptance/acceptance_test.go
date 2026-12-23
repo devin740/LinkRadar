@@ -84,7 +84,7 @@ func fakeSite(t *testing.T) (*httptest.Server, *int32) {
 	var fail3 int32 = 1
 	mux := http.NewServeMux()
 	mux.HandleFunc("/list", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `<a href="/d/1">一号资源 电视剧 第一季</a><a href="/d/2">二号软件 绿色版</a><a href="/d/3">三号</a>`)
+		fmt.Fprint(w, `<a href="/d/1">一号资源 电视剧 第一季</a><a href="/d/2">二号软件 桌面版</a><a href="/d/3">三号</a>`)
 	})
 	mux.HandleFunc("/d/", func(w http.ResponseWriter, r *http.Request) {
 		id := strings.TrimPrefix(r.URL.Path, "/d/")
@@ -383,7 +383,8 @@ func (f *fakeEngine) Search(ctx context.Context, _ *netsearch.Client, kw string)
 func addEngineSource(t *testing.T, pool *pgxpool.Pool, id string) {
 	t.Helper()
 	// The fixture explicitly opts into its simulated remote adapters.
-	if _, err := pool.Exec(context.Background(), `INSERT INTO sources(id,kind,name,enabled,config)
+	if _, err := pool.Exec(context.Background(), `INSERT INTO settings(key,value) VALUES('app','{"online_search_enabled":true}') ON CONFLICT(key) DO UPDATE SET value=settings.value||excluded.value;
+        INSERT INTO sources(id,kind,name,enabled,config)
 		VALUES('netsearch','netsearch','test consent',false,'{"external_search":true}')
 		ON CONFLICT(id) DO UPDATE SET config=sources.config || '{"external_search":true}'`); err != nil {
 		t.Fatal(err)

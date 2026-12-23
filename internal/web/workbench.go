@@ -246,7 +246,7 @@ var adapterKeys = map[string]bool{
 	"max_depth": true, "site_pages": true, "queue_cap": true, "run_minutes": true,
 	"resource_site_pages": true, "resource_max_depth": true, "candidate_pages": true, "candidate_max_depth": true,
 	"recrawl_hours": true, "resource_recrawl_hours": true, "new_hosts_per_page": true,
-	"no_render": true, "no_builtin_seeds": true, "topics_per_run": true, "topic_language": true,
+	"no_render": true, "no_builtin_seeds": true, "directory_enabled": true, "directory_seeds": true, "topics_per_run": true, "topic_language": true,
 	"max_pages": true, "max_items": true, "language": true, "category": true, "host": true,
 }
 

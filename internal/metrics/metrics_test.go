@@ -63,3 +63,25 @@ func TestLinkEvidenceDenominators(t *testing.T) {
 		t.Fatal(o, err)
 	}
 }
+
+func TestSharedInventory(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.New(t)
+	_, err := db.Exec(ctx, `INSERT INTO resources(title,category,status) VALUES ('a','linux','published'),('b','os-image','published'),('c','windows','hidden');
+ INSERT INTO repos(id,full_name,is_fork) VALUES (1,'a/b',false),(2,'c/d',true)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := &Overview{GeneratedAt: time.Now()}
+	if err = New(db).resourceTotals(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+	if o.Resources != 3 || o.Repositories != 1 || o.New24h != 3 || o.Hourly[47].Created != 3 || o.Daily30[29] != 3 || len(o.Categories) != 3 {
+		t.Fatal(o)
+	}
+	for _, n := range o.Categories {
+		if n.Count != 1 || (n.Key != "software" && n.Key != "code" && n.Key != "os-image") {
+			t.Fatal(n)
+		}
+	}
+}

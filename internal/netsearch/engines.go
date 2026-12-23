@@ -20,26 +20,53 @@ import (
 	"github.com/devin740/LinkRadar/internal/textsearch"
 )
 
-// All returns every built-in engine.
-func All() []Engine {
-	return []Engine{
-		originEngine{}, originEngine{publishers: true}, swarmEngine{}, catalog("torrentscsv"), catalog("gutendex"), catalog("kiwix"), catalog("modrinth"), catalog("commons"), catalog("zenodo"), catalog("openverse"), catalog("librivox"), catalog("arxiv"), catalog("torznab"), catalog("knaben"), catalog("bitsearch"),
-		catalog("ubuntu"), catalog("webtorrent"), catalog("japan"), catalog("releases"), catalog("searxng"),
-		archiveSearch{base: "https://archive.org"},
-		magnetSearch{"xcili", "ØMagnet xcili.net", "https://xcili.net/", "search?q=", 2 * time.Second},
-		magnetSearch{"lemonto", "磁力柠檬 lemonto.top", "https://lemonto.top/", "search?keyword=", 3 * time.Second},
-		magnetSearch{"nyaa", "Nyaa nyaa.si", "https://nyaa.si/", "?f=0&c=0_0&q=", 5 * time.Second},
-		&melost{}, &yunso{}, &meitizy{}, &xykmovie{}, &lou1{},
-		&listDetail{id: "dyyjpro", name: "电影云集 dyyjpro.com", home: "https://dyyjpro.com/", search: "https://dyyjpro.com/?cat=&s=%s",
-			item: "article.post-item", titleSel: "h2.entry-title a", catSel: "span.meta-cat-dot a", content: "article.post-content"},
-		&listDetail{id: "hjzhencai", name: "好家伙影视 hjzhencai.top", home: "https://www.hjzhencai.top/", search: "https://www.hjzhencai.top/index.php/vod/search.html?wd=%s",
-			item: ".module-card-item", titleSel: ".module-card-item-title a", catSel: ".module-card-item-class", content: ".module-info-main, .down-wrap"},
-		&listDetail{id: "kkv", name: "KKV 资源 kkv.q-23.cn", home: "https://kkv.q-23.cn/", search: "https://kkv.q-23.cn/?s=%s",
-			item: "article.post", titleSel: ".entry-header h2.entry-title a", content: ".entry-content"},
-		&listDetail{id: "5266ys", name: "5266 影视 5266ys.net", home: "https://www.5266ys.net/", method: http.MethodPost, gb18030: true,
-			search: "https://www.5266ys.net/e/search/index.php", form: "show=title%%2Csmalltext&tempid=1&tbname=article&keyboard=%s&submit=",
-			item: ".listBox li", titleSel: "h3 a", content: ".contentinfo, .mainleft"},
+func configured(id, home, api string) Engine {
+	home = strings.TrimSuffix(home, "/")
+	switch id {
+	case "origin":
+		return originEngine{}
+	case "publishers":
+		return originEngine{publishers: true}
+	case "swarm":
+		return swarmEngine{}
+	case "archive":
+		return archiveSearch{base: home}
+	case "hashdetail":
+		return magnetSearch{id, home, home + "/", "search?q=", 2 * time.Second}
+	case "hashcards":
+		return magnetSearch{id, home, home + "/", "search?keyword=", 3 * time.Second}
+	case "hashrows":
+		return magnetSearch{id, home, home + "/", "?f=0&c=0_0&q=", 5 * time.Second}
+	case "diskjson":
+		return &diskjson{home}
+	case "sharejson":
+		return &sharejson{home}
+	case "mediajson":
+		return &mediajson{home, api}
+	case "pathcards":
+		return &pathcards{home}
+	case "threadjson":
+		return &threadjson{home}
+	case "postcards":
+		return &listDetail{id: id, name: home, home: home, search: home + "/?cat=&s=%s",
+			item: "article.post-item", titleSel: "h2.entry-title a", catSel: "span.meta-cat-dot a", content: "article.post-content"}
+	case "modulecards":
+		return &listDetail{id: id, name: home, home: home, search: home + "/index.php/vod/search.html?wd=%s",
+			item: ".module-card-item", titleSel: ".module-card-item-title a", catSel: ".module-card-item-class", content: ".module-info-main, .down-wrap"}
+	case "blogcards":
+		return &listDetail{id: id, name: home, home: home, search: home + "/?s=%s",
+			item: "article.post", titleSel: ".entry-header h2.entry-title a", content: ".entry-content"}
+	case "formlist":
+		return &listDetail{id: id, name: home, home: home, method: http.MethodPost, gb18030: true,
+			search: home + "/e/search/index.php", form: "show=title%%2Csmalltext&tempid=1&tbname=article&keyboard=%s&submit=",
+			item: ".listBox li", titleSel: "h3 a", content: ".contentinfo, .mainleft"}
+	case "hashindex", "hashquery", "hashcsv":
+		return &endpointCatalog{catalog(id), home}
 	}
+	if _, ok := capabilities[id]; ok && home != "" {
+		return userCatalog{catalog(id), home}
+	}
+	return nil
 }
 
 // ByID indexes engines.
@@ -173,23 +200,23 @@ func (e *listDetail) Search(ctx context.Context, c *Client, kw string) ([]Hit, e
 	return detailLinks(ctx, c, hits, max, e.content, e.home), nil
 }
 
-// ---------------- melost.cn: JSON search API ----------------
+// ---------------- diskjson: JSON search API ----------------
 
-type melost struct{}
+type diskjson struct{ home string }
 
-func (melost) ID() string   { return "melost" }
-func (melost) Name() string { return "Melost 网盘搜索 melost.cn" }
-func (melost) Home() string { return "https://www.melost.cn/" }
+func (engine diskjson) ID() string   { return "diskjson" }
+func (engine diskjson) Name() string { return engine.home }
+func (engine diskjson) Home() string { return engine.home }
 
-func (melost) Search(ctx context.Context, c *Client, kw string) ([]Hit, error) {
+func (engine diskjson) Search(ctx context.Context, c *Client, kw string) ([]Hit, error) {
 	var hits []Hit
 	var firstErr error
 	for page := 1; page <= 3 && ctx.Err() == nil; page++ {
 		body, _ := json.Marshal(map[string]any{"page": page, "q": kw, "user": "", "exact": false, "user_distinct": false, "format": []string{},
 			"share_time": "", "share_year": "", "size": 30, "order": "", "type": "", "search_ticket": "", "exclude_user": []string{},
 			"adv_params": map[string]any{"wechat_pwd": "", "search_code": "", "platform": "pc", "fp_data": "", "automated": "0"}})
-		resp, err := c.Do(ctx, http.MethodPost, "https://www.melost.cn/v1/search/disk", body, map[string]string{
-			"Content-Type": "application/json", "Accept": "application/json, text/plain, */*", "Origin": "https://www.melost.cn", "Referer": "https://www.melost.cn/search"})
+		resp, err := c.Do(ctx, http.MethodPost, engine.home+"/v1/search/disk", body, map[string]string{
+			"Content-Type": "application/json", "Accept": "application/json, text/plain, */*", "Origin": engine.home, "Referer": engine.home + "/search"})
 		if err != nil {
 			firstErr = err
 			break
@@ -208,7 +235,7 @@ func (melost) Search(ctx context.Context, c *Client, kw string) ([]Hit, error) {
 			} `json:"data"`
 		}
 		if err := json.Unmarshal(resp.Body, &r); err != nil {
-			firstErr = fmt.Errorf("melost: %w", err)
+			firstErr = fmt.Errorf("diskjson: %w", err)
 			break
 		}
 		for _, it := range r.Data.List {
@@ -229,23 +256,23 @@ func (melost) Search(ctx context.Context, c *Client, kw string) ([]Hit, error) {
 	return hits, nil
 }
 
-// ---------------- yunso.net: search API answering an HTML fragment ----------------
+// ---------------- sharejson: search API answering an HTML fragment ----------------
 
-type yunso struct{}
+type sharejson struct{ home string }
 
-func (yunso) ID() string   { return "yunso" }
-func (yunso) Name() string { return "云搜 yunso.net" }
-func (yunso) Home() string { return "https://www.yunso.net/" }
+func (engine sharejson) ID() string   { return "sharejson" }
+func (engine sharejson) Name() string { return engine.home }
+func (engine sharejson) Home() string { return engine.home }
 
-func (yunso) Search(ctx context.Context, c *Client, kw string) ([]Hit, error) {
+func (engine sharejson) Search(ctx context.Context, c *Client, kw string) ([]Hit, error) {
 	var hits []Hit
 	var firstErr error
 	for page := 1; page <= 3 && ctx.Err() == nil; page++ {
 		v := url.Values{"requestID": {""}, "mode": {"90002"}, "scope_content": {"0"}, "stype": {""}, "wd": {kw}, "uk": {""},
 			"page": {strconv.Itoa(page)}, "limit": {"20"}, "screen_filetype": {""}}
-		resp, err := c.Do(ctx, http.MethodPost, "https://www.yunso.net/api/Core/search2?"+v.Encode(), nil, map[string]string{
-			"Accept": "application/json, text/plain, */*", "Origin": "https://www.yunso.net", "X-Requested-With": "XMLHttpRequest",
-			"Referer": "https://www.yunso.net/index/user/s?wd=" + url.QueryEscape(kw)})
+		resp, err := c.Do(ctx, http.MethodPost, engine.home+"/api/Core/search2?"+v.Encode(), nil, map[string]string{
+			"Accept": "application/json, text/plain, */*", "Origin": engine.home, "X-Requested-With": "XMLHttpRequest",
+			"Referer": engine.home + "/index/user/s?wd=" + url.QueryEscape(kw)})
 		if err != nil {
 			firstErr = err
 			break
@@ -254,7 +281,7 @@ func (yunso) Search(ctx context.Context, c *Client, kw string) ([]Hit, error) {
 			Data string `json:"data"` // "code" is sometimes a number, sometimes a string
 		}
 		if err := json.Unmarshal(resp.Body, &r); err != nil {
-			firstErr = fmt.Errorf("yunso: %w", err)
+			firstErr = fmt.Errorf("sharejson: %w", err)
 			break
 		}
 		doc, err := goquery.NewDocumentFromReader(strings.NewReader("<div>" + r.Data + "</div>"))
@@ -304,19 +331,17 @@ func decodeShareURL(v string) string {
 	return ""
 }
 
-// ---------------- 451024.xyz: JSON media search API ----------------
+type mediajson struct{ home, api string }
 
-type meitizy struct{}
+func (engine mediajson) ID() string   { return "mediajson" }
+func (engine mediajson) Name() string { return engine.home }
+func (engine mediajson) Home() string { return engine.home }
 
-func (meitizy) ID() string   { return "meitizy" }
-func (meitizy) Name() string { return "媒体资源 video.451024.xyz" }
-func (meitizy) Home() string { return "https://video.451024.xyz/" }
-
-func (meitizy) Search(ctx context.Context, c *Client, kw string) ([]Hit, error) {
+func (engine mediajson) Search(ctx context.Context, c *Client, kw string) ([]Hit, error) {
 	var hits []Hit
 	var firstErr error
 	for page := 1; page <= 4 && ctx.Err() == nil; page++ {
-		h, n, err := meitizyPage(ctx, c, kw, page)
+		h, n, err := engine.page(ctx, c, kw, page)
 		if err != nil {
 			firstErr = err
 			break
@@ -333,10 +358,10 @@ func (meitizy) Search(ctx context.Context, c *Client, kw string) ([]Hit, error) 
 }
 
 // the API only accepts the page size its web client uses (10)
-func meitizyPage(ctx context.Context, c *Client, kw string, page int) ([]Hit, int, error) {
+func (engine mediajson) page(ctx context.Context, c *Client, kw string, page int) ([]Hit, int, error) {
 	body, _ := json.Marshal(map[string]any{"title": kw, "page": page, "size": 10})
-	resp, err := c.Do(ctx, http.MethodPost, "https://apis.451024.xyz/api/media/search", body, map[string]string{
-		"Content-Type": "application/json", "Accept": "application/json, text/plain, */*", "Origin": "https://video.451024.xyz", "Referer": "https://video.451024.xyz/"})
+	resp, err := c.Do(ctx, http.MethodPost, engine.api+"/api/media/search", body, map[string]string{
+		"Content-Type": "application/json", "Accept": "application/json, text/plain, */*", "Origin": engine.home, "Referer": engine.home + "/"})
 	if err != nil {
 		return nil, 0, err
 	}
@@ -351,7 +376,7 @@ func meitizyPage(ctx context.Context, c *Client, kw string, page int) ([]Hit, in
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(resp.Body, &r); err != nil {
-		return nil, 0, fmt.Errorf("meitizy: %w", err)
+		return nil, 0, fmt.Errorf("mediajson: %w", err)
 	}
 	var hits []Hit
 	for _, it := range r.Data {
@@ -365,21 +390,21 @@ func meitizyPage(ctx context.Context, c *Client, kw string, page int) ([]Hit, in
 	return hits, len(r.Data), nil
 }
 
-// ---------------- xykmovie.com: result list carries the links ----------------
+// ---------------- pathcards: result list carries the links ----------------
 
-type xykmovie struct{}
+type pathcards struct{ home string }
 
-func (xykmovie) ID() string   { return "xykmovie" }
-func (xykmovie) Name() string { return "小宇搜索 xykmovie.com" }
-func (xykmovie) Home() string { return "https://xykmovie.com/" }
+func (engine pathcards) ID() string   { return "pathcards" }
+func (engine pathcards) Name() string { return engine.home }
+func (engine pathcards) Home() string { return engine.home }
 
 var reAnyURL = regexp.MustCompile(`https?://[^\s"'<>]+`)
 
-func (xykmovie) Search(ctx context.Context, c *Client, kw string) ([]Hit, error) {
+func (engine pathcards) Search(ctx context.Context, c *Client, kw string) ([]Hit, error) {
 	var hits []Hit
 	var firstErr error
 	for page := 1; page <= 2 && ctx.Err() == nil; page++ {
-		doc, _, err := c.Doc(ctx, fmt.Sprintf("https://xykmovie.com/s/%d/%s", page, url.PathEscape(kw)), "https://xykmovie.com/")
+		doc, _, err := c.Doc(ctx, fmt.Sprintf(engine.home+"/s/%d/%s", page, url.PathEscape(kw)), engine.home+"/")
 		if err != nil {
 			firstErr = err
 			break
@@ -413,17 +438,15 @@ func (xykmovie) Search(ctx context.Context, c *Client, kw string) ([]Hit, error)
 	return hits, nil
 }
 
-// ---------------- 1lou.me: forum search API → thread pages ----------------
+type threadjson struct{ home string }
 
-type lou1 struct{}
+func (engine threadjson) ID() string   { return "threadjson" }
+func (engine threadjson) Name() string { return engine.home }
+func (engine threadjson) Home() string { return engine.home }
 
-func (lou1) ID() string   { return "1lou" }
-func (lou1) Name() string { return "1楼论坛 1lou.me" }
-func (lou1) Home() string { return "https://www.1lou.me/" }
-
-func (lou1) Search(ctx context.Context, c *Client, kw string) ([]Hit, error) {
-	resp, err := c.Do(ctx, http.MethodGet, "https://www.1lou.me/search/api/search.php?"+url.Values{"q": {kw}}.Encode(), nil,
-		map[string]string{"Accept": "application/json, text/plain, */*", "Referer": "https://www.1lou.me/"})
+func (engine threadjson) Search(ctx context.Context, c *Client, kw string) ([]Hit, error) {
+	resp, err := c.Do(ctx, http.MethodGet, engine.home+"/search/api/search.php?"+url.Values{"q": {kw}}.Encode(), nil,
+		map[string]string{"Accept": "application/json, text/plain, */*", "Referer": engine.home + "/"})
 	if err != nil {
 		return nil, err
 	}
@@ -437,9 +460,9 @@ func (lou1) Search(ctx context.Context, c *Client, kw string) ([]Hit, error) {
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(resp.Body, &r); err != nil {
-		return nil, fmt.Errorf("1lou: %w", err)
+		return nil, fmt.Errorf("threadjson: %w", err)
 	}
-	base, _ := url.Parse("https://www.1lou.me/")
+	base, _ := url.Parse(engine.home + "/")
 	var hits []Hit
 	for _, h := range r.Data.Hits {
 		t := stripTags(h.Subject)
@@ -449,5 +472,5 @@ func (lou1) Search(ctx context.Context, c *Client, kw string) ([]Hit, error) {
 		}
 		hits = append(hits, Hit{Key: hashKey(u), Title: t, PageURL: u})
 	}
-	return detailLinks(ctx, c, hits, 12, "div.message[isfirst='1'], .message", "https://www.1lou.me/"), nil
+	return detailLinks(ctx, c, hits, 12, "div.message[isfirst='1'], .message", engine.home+"/"), nil
 }

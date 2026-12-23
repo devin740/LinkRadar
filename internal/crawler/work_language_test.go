@@ -13,7 +13,7 @@ func TestAudioWorkLanguages(t *testing.T) {
 	const id = "11223344556677889900112233445566"
 	const page = bookHome + "zh/audiobook/" + id + "/Stories"
 	const declaration = `<script type="application/ld+json">{
-   "@type":["Audiobook","Book"], "name":"Stories", "url":"https://www.digitalbook.io/audiobook/` + id + `/Stories",
+   "@type":["Audiobook","Book"], "name":"Stories", "url":"https://www.books.example/audiobook/` + id + `/Stories",
    "sameAs":["https://archive.org/details/stories_101_librivox"],
    "inLanguage":["English","en-US",{"@type":"Language","name":"French"}]}</script>`
 	const links = `<a href="https://archive.org/download/stories_101_librivox/one.mp3">Track one</a>
@@ -56,11 +56,11 @@ func TestAudioWorkLanguages(t *testing.T) {
 func TestBookFrontierLimits(t *testing.T) {
 	db := testdb.New(t)
 	ctx := t.Context()
-	c := &Crawler{Pool: db, Cfg: Config{QueueCap: 1000}}
-	_, err := db.Exec(ctx, `INSERT INTO sites(host,url,status,lang,resource_pages) VALUES ('digitalbook.io','https://www.digitalbook.io/','ok','en',12);
+	c := &Crawler{Pool: db, Cfg: Config{QueueCap: 1000, Seeds: []string{bookHome}}}
+	_, err := db.Exec(ctx, `INSERT INTO sites(host,url,status,lang,resource_pages) VALUES ('books.example','https://www.books.example/','ok','en',12);
  INSERT INTO crawl_frontier(url,host,site_id,is_home,priority,state,found_links,fetched_at)
  SELECT CASE WHEN k=0 THEN url ELSE url||'audiobook/'||k END,host,id,k=0,80,'done',k,now()-interval '1 hour'
- FROM sites,generate_series(0,15) k WHERE host='digitalbook.io'`)
+ FROM sites,generate_series(0,15) k WHERE host='books.example'`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,12 +81,12 @@ func TestBookFrontierLimits(t *testing.T) {
 func TestBookRepairsDoNotCrowdOutFreshWorks(t *testing.T) {
 	db := testdb.New(t)
 	ctx := t.Context()
-	c := &Crawler{Pool: db, Cfg: Config{QueueCap: 1000}}
-	_, err := db.Exec(ctx, `INSERT INTO sites(host,url,status,resource_pages) VALUES ('digitalbook.io','https://www.digitalbook.io/','ok',30);
+	c := &Crawler{Pool: db, Cfg: Config{QueueCap: 1000, Seeds: []string{bookHome}}}
+	_, err := db.Exec(ctx, `INSERT INTO sites(host,url,status,resource_pages) VALUES ('books.example','https://www.books.example/','ok',30);
  INSERT INTO crawl_frontier(url,host,site_id,is_home,priority,state,found_links,fetched_at,next_at)
  SELECT url||'audiobook/'||k,host,id,false,84,CASE WHEN k=0 THEN 'queued' ELSE 'done' END,
   8, CASE WHEN k>0 THEN now()-interval '1 hour' END,now()
- FROM sites,generate_series(0,20) k WHERE host='digitalbook.io'`)
+ FROM sites,generate_series(0,20) k WHERE host='books.example'`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestBookRepairsDoNotCrowdOutFreshWorks(t *testing.T) {
 	}
 	var n, fresh int
 	if err := db.QueryRow(ctx, `SELECT count(*), count(*) FILTER(WHERE fetched_at IS NULL)
- FROM crawl_frontier WHERE host='digitalbook.io' AND state='queued'`).Scan(&n, &fresh); err != nil || n != 2 || fresh != 1 || c.queueSize.Load() != 2 {
+ FROM crawl_frontier WHERE host='books.example' AND state='queued'`).Scan(&n, &fresh); err != nil || n != 2 || fresh != 1 || c.queueSize.Load() != 2 {
 		t.Fatal(n, fresh, c.queueSize.Load(), err)
 	}
 }
@@ -154,7 +154,7 @@ func TestBookSchedulingUsesWorkTitleOnly(t *testing.T) {
 	en := bookHome + "de/" + title + "The%20Book%20of%20Birds"
 	de := bookHome + title + "Die%20Geschichte%20der%20Musik"
 	unknown := bookHome + "en/" + title + "1984"
-	b := siteBatch{host: "digitalbook.io", urls: []string{unknown, en, de}}
+	b := siteBatch{host: "books.example", urls: []string{unknown, en, de}}
 	b.preferWorkTitles("de")
 	if !slices.Equal(b.urls, []string{de, en, unknown}) {
 		t.Fatal(b.urls)
@@ -164,3 +164,5 @@ func TestBookSchedulingUsesWorkTitleOnly(t *testing.T) {
 		t.Fatal(b.urls)
 	}
 }
+
+const bookHome = "https://www.books.example/"

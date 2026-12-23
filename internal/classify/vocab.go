@@ -56,7 +56,7 @@ var Sections = map[string][]Dimension{
 			"视频", `premiere|\bpr\b|after\s*effects|\bae\b|剪辑|剪映|视频编辑|davinci|达芬奇|会声会影|录屏|格式工厂|转码|camtasia|obs`,
 			"音频", `audition|音频|音乐制作|录音|变声|fl\s*studio|cubase|goldwave|音效|调音`,
 			"影音播放", `media player|music player|播放器|potplayer|vlc|iina|影视盒|tvbox|影视仓|直播|听歌|音乐(软件|app)|酷狗|网易云|qq音乐`,
-			"系统工具", `系统|优化|清理|卸载|驱动|激活|重装|pe\b|winpe|分区|磁盘|备份|还原|任务栏|右键|启动|ghost|dism`,
+			"系统工具", `系统|优化|清理|卸载|驱动|重装|pe\b|winpe|分区|磁盘|备份|还原|任务栏|右键|启动|ghost|dism`,
 			"网络工具", `web browser|download manager|浏览器|下载器|下载工具|idm|迅雷|\bbt\b|种子|aria2|代理|加速器|远程|ftp|ssh|网盘客户端|抓包`,
 			"安全", `杀毒|安全|防火墙|加密|解密|密码|隐私|360|火绒|卡巴斯基|eset`,
 			"开发", `ide|vscode|visual studio|jetbrains|idea|pycharm|android studio|xcode|git|数据库|navicat|postman|编程|开发工具|源码`,
@@ -68,8 +68,7 @@ var Sections = map[string][]Dimension{
 			"数据恢复", `数据恢复|文件恢复|recovery|easyrecovery|diskgenius`,
 		)},
 		{Key: "fmt", Label: "版本", Terms: terms(
-			"绿色版", `绿色版|绿色便携|免安装`, "便携版", `便携|portable`, "破解版", `破解|crack|激活版|注册版|学习版`,
-			"会员版", `解锁(会员|高级|永久|vip)|会员版|vip版|高级版|专业版|pro\b|premium`, "去广告", `去广告|无广告|纯净`,
+			"便携版", `便携|portable`, "专业版", `专业版|professional`,
 			"中文版", `中文版|汉化|简体中文`, "安装版", `安装版|安装包|setup`, "精简版", `精简|lite`,
 		)},
 	},
@@ -83,7 +82,7 @@ var Sections = map[string][]Dimension{
 			"格斗", `格斗|拳皇|街霸|铁拳|fighting`, "恋爱", `恋爱|galgame|视觉小说|avg`,
 		)},
 		{Key: "fmt", Label: "特性", Terms: terms(
-			"中文", `中文|汉化|简体`, "联机", `联机|多人|online|co-?op|局域网`, "免安装", `免安装|绿色版|解压即玩`, "DLC", `dlc|全dlc|季票`,
+			"中文", `中文|汉化|简体`, "联机", `联机|多人|online|co-?op|局域网`, "DLC", `dlc|全dlc|季票`,
 			"MOD", `\bmod\b|模组|mods`, "修改器", `修改器|trainer|金手指|作弊`, "模拟器", `模拟器|emulator|rom`,
 		)},
 		{Key: "year", Label: "年份"},
@@ -182,7 +181,11 @@ func TagsFor(in Input, section string) []string {
 	}
 	for _, d := range dims {
 		if d.Key == "year" {
-			if m := reYear.FindStringSubmatch(textsearch.Normalize(in.Title)); m != nil {
+			yearText := in.Title
+			if in.UpstreamType == "release:pcgame" {
+				yearText = in.Description
+			}
+			if m := reYear.FindStringSubmatch(textsearch.Normalize(yearText)); m != nil {
 				add(m[1])
 			}
 			continue

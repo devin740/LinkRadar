@@ -34,7 +34,7 @@ func TestEditionAndDocumentContext(t *testing.T) {
 	e := NewEngine(nil)
 	for title, want := range map[string]string{
 		"VBoxGuestAdditions_7.2.0_RC1.iso": "software", "Movie.iso": "uncategorized",
-		"Windows_11_Pro_x64.iso": "windows", "The Apartment D2 (anglais/Macintosh)": "macos",
+		"Windows_11_Pro_x64.iso": "os-image", "The Apartment D2 (anglais/Macintosh)": "macos",
 		"高跟鞋 하이힐 (2014) 电影 夸克网盘资源": "movie", "星の旅 第２３話": "tv", "Вечер 2 сезон": "tv",
 		"漫画 第12話.cbz": "comic", "Capítulo 12.epub": "book", "웹툰 2화.cbz": "comic",
 		"学位論文 海の研究": "paper", "환경 박사논문": "paper", "Tesis doctoral en física": "paper",
@@ -56,7 +56,7 @@ func TestWorkEvidenceAndWebsiteSubject(t *testing.T) {
 	for title, want := range map[string]string{
 		"Treasure Island (version 5) · treasureisland 34 stevenson 64kb": "audiobook",
 		"GTA6 Grand Theft Auto VI - The Album":                           "music",
-		"GTA6 Repack with soundtrack":                                    "game",
+		"GTA6 game with soundtrack":                                      "game",
 		"GTA6 原声专辑":                                                      "ost",
 		"Banda sonora original":                                          "music",
 		"Treasure Island · LibriVox":                                     "audiobook",
@@ -111,7 +111,7 @@ func TestPayloadOverridesUnrelatedPlatformCopy(t *testing.T) {
 	for title, want := range map[string]string{
 		"The Ultimate Ubuntu Handbook - A complete guide to Ubuntu 24.04 [PDF]": "techbook",
 		"Blender 5.3 Reference Manual¶":                                         "document", "Blender 5.3 Python API Documentation": "document",
-		"Linux mint 22 Cinnamon 64bit ISO": "software", "Fedora Workstation 42 live ISO": "software", "图形设计工具使用手册.pdf": "document",
+		"Linux mint 22 Cinnamon 64bit ISO": "os-image", "Fedora Workstation 42 live ISO": "os-image", "图形设计工具使用手册.pdf": "document",
 	} {
 		got := e.Classify(Input{Title: title, Description: "Download for Windows, Steam and macOS"})
 		if got.Category != want {

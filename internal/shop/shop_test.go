@@ -50,8 +50,8 @@ func TestAssetValidation(t *testing.T) {
 	}
 	r.Prerelease = false
 	a.License = "NOASSERTION"
-	if _, ok = Build(a, r); ok {
-		t.Fatal("unidentified license")
+	if _, ok = Build(a, r); !ok {
+		t.Fatal("missing SPDX must not hide a public release")
 	}
 }
 func TestMultilingualClass(t *testing.T) {

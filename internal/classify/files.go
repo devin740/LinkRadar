@@ -201,7 +201,6 @@ func (r FileProfile) evidence() []Evidence {
 		{"macos", "macOS 安装包", "dmg pkg"},
 		{"ios", "iOS 安装包", "ipa"},
 		{"software", "Linux 安装包", "deb rpm appimage flatpak snap"},
-		{"consolegame", "主机游戏", "nsp xci cia"},
 		{"dataset", "数据文件", "parquet arrow hdf5 h5 jsonl ndjson geojson gpkg zim osm pbf nc fits sqlite sqlite3 duckdb orc avro tsv"},
 		{"font", "字体文件", "ttf otf woff woff2 ttc cff"},
 		{"material", "设计源文件", "psd psb sketch indd aep prproj blend glb gltf fbx stl"},

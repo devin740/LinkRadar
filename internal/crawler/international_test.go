@@ -2,6 +2,7 @@ package crawler
 
 import (
 	"context"
+	"fmt"
 	"github.com/devin740/LinkRadar/internal/fetch"
 	"net/http"
 	"net/url"
@@ -15,29 +16,21 @@ import (
 )
 
 func TestInternationalRotation(t *testing.T) {
-	cfg := Config{Seeds: []string{"https://custom.example/"}}
-	seen := map[string]int{}
-	for i := 0; i < rotationHours; i++ {
-		now := time.Unix(int64(i)*3600, 0)
-		batch := cfg.seedsAt(now)
-		if len(batch) > len(fixedSeeds)+1+(len(registrySeeds)+rotationHours-1)/rotationHours || batch[0] != cfg.Seeds[0] {
-			t.Fatal("unexpected seed batch", i)
-		}
-		for _, raw := range batch {
-			seen[raw]++
-		}
+	var cfg Config
+	for i := 0; i < 37715; i++ {
+		cfg.Seeds = append(cfg.Seeds, fmt.Sprintf("https://host%d.example/", i))
 	}
-	for _, raw := range registrySeeds {
-		u, err := url.Parse(raw)
-		if err != nil || Normalize(nil, raw) != raw || !Crawlable(u) || u.Path != "/" || u.Scheme != "https" || seen[raw] != 1 {
-			t.Fatalf("bad rotating domain %s, visits=%d", raw, seen[raw])
+	var collected []string
+	for i := 0; i < RotationHours; i++ {
+		batch := cfg.seedsAt(time.Unix(int64(i)*3600, 0))
+		if len(batch) > 225 {
+			t.Fatal(len(batch))
 		}
+		collected = append(collected, batch...)
 	}
-	cfg.NoBuiltinSeeds = true
-	if !slices.Equal(cfg.seedsAt(time.Now()), cfg.Seeds) {
-		t.Fatal("custom-only ignored")
+	if !slices.Equal(collected, cfg.Seeds) {
+		t.Fatal("rotation must cover user entries exactly once")
 	}
-	t.Log(len(fixedSeeds), len(registrySeeds), len(DefaultSeeds))
 }
 
 func TestPageLanguagesAndDownloadTitles(t *testing.T) {
@@ -89,7 +82,7 @@ func TestInternationalExplorationAtHighLoad(t *testing.T) {
 
 func TestRotationBackpressure(t *testing.T) {
 	ctx := context.Background()
-	c := Crawler{Pool: testdb.New(t), Cfg: Config{QueueCap: 3}}
+	c := Crawler{Pool: testdb.New(t), Cfg: Config{QueueCap: 3, Seeds: []string{"https://custom.example/"}}}
 	c.Cfg.Defaults()
 	if _, err := c.Pool.Exec(ctx, `INSERT INTO crawl_frontier (url,host,priority,depth) VALUES ('https://old.org/1','old.org',60,1),('https://old.org/2','old.org',70,1);
     INSERT INTO sites(host,url) VALUES('pending.org','https://pending.org/')`); err != nil {

@@ -2,13 +2,10 @@ package netsearch
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"net/url"
 	"path"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -16,7 +13,6 @@ import (
 	"github.com/devin740/LinkRadar/internal/crawler"
 	"github.com/devin740/LinkRadar/internal/ingest"
 	"github.com/devin740/LinkRadar/internal/linkid"
-	"github.com/devin740/LinkRadar/internal/sources"
 )
 
 func publisherRoutes(ctx context.Context, pool *pgxpool.Pool, kw string, p originPolicy) ([]*url.URL, error) {
@@ -34,8 +30,7 @@ func publisherRoutes(ctx context.Context, pool *pgxpool.Pool, kw string, p origi
 	}
 	rows, err := pool.Query(ctx, `SELECT x.page,x.host,0 FROM unnest($1::text[], $2::text[]) x(page,host)
 		LEFT JOIN sites s ON s.host=x.host WHERE (s.host IS NULL OR
-		(s.status IN ('ok','pending') AND s.category<>'adult')) AND (x.page<>$3 OR NOT EXISTS (
-		 SELECT FROM sources WHERE kind='rss' AND config->>'feed_url'=$4 AND (NOT enabled OR cooldown_until>now())))`, pages, hosts, crawler.FOSSTorrentPage, crawler.FOSSTorrentURL)
+		(s.status IN ('ok','pending') AND s.category<>'adult'))`, pages, hosts)
 	if err != nil {
 		return nil, err
 	}
@@ -91,36 +86,4 @@ func publisherFiles(base *url.URL, d *goquery.Document, kw string) []Hit {
 		return len(hits) < 10
 	})
 	return hits
-}
-
-// An independent live feed read has no saved crawler cursor. Reuse the
-// normal RSS adapter so enclosures, hashes and links have the same identity.
-func (c *Client) torrentFeed(ctx context.Context, kw string) ([]Hit, error) {
-	if !c.claim() || !c.claim() {
-		return nil, errors.New("budget_exhausted")
-	}
-	cfg, err := json.Marshal(sources.RSSConfig{FeedURL: crawler.FOSSTorrentURL})
-	if err != nil {
-		return nil, err
-	}
-	src := sources.Source{ID: "search-publishers", BaseURL: crawler.FOSSTorrentPage, Kind: "rss", Config: cfg, RequestIntervalMS: int(max(c.Interval, 3*time.Second).Milliseconds()), TimeoutSeconds: 8}
-	adapter, err := sources.NewRSSAdapter(src)
-	if err != nil {
-		return nil, err
-	}
-	res, err := adapter.Discover(ctx, &sources.Env{Fetch: c.Fetch, Source: src, Lane: "interactive", CheckRobots: crawler.RobotsGate(c.Pool, c.Fetch)}, "incremental", nil)
-	if err != nil {
-		return nil, err
-	}
-	var hits []Hit
-	for _, a := range res.Candidates {
-		h := Hit{Key: hashKey(a.ItemKey), Title: a.Title, Content: a.Description, PageURL: crawler.FOSSTorrentPage, Links: a.Links, Meta: a.Meta}
-		if eligible(Plan{}, kw, h) && fits(kw, h.Title) {
-			hits = append(hits, h)
-			if len(hits) >= 20 {
-				break
-			}
-		}
-	}
-	return hits, nil
 }

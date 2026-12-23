@@ -69,6 +69,14 @@ func (l DesktopLimits) Effective(pages, workers int) DesktopLimits {
 }
 
 type Config struct {
+	NoCross              bool     `json:"no_cross"`
+	NoProjects           bool     `json:"no_projects"`
+	NoRepoLinks          bool     `json:"no_repo_links"`
+	MinQuality           int      `json:"min_quality"`
+	DownloadPaths        []string `json:"download_paths"`
+	NoExtract            bool     `json:"no_extract"`
+	Directory            *bool    `json:"directory_enabled,omitempty"`
+	DirectorySeeds       []string `json:"directory_seeds,omitempty"`
 	PreferredLanguage    string   `json:"-"`
 	Seeds                []string `json:"seeds"`
 	ExcludeHosts         []string `json:"exclude_hosts"`
@@ -131,12 +139,15 @@ var candidateCategories = map[string]bool{"resource": true, "video": true, "anim
 var resourceHint = map[string]string{"video": "影视", "anime": "动漫", "music": "音乐", "reading": "书籍", "game": "游戏", "education": "课程", "edu-course": "课程", "edu-exam": "课程", "res-soft": "软件", "game-download": "游戏", "read-novel": "书籍", "read-ebook": "书籍", "video-online": "影视", "adult": "成人"}
 
 type Crawler struct {
-	CPUPercent func(context.Context) int
-	Pool       *pgxpool.Pool
-	Fetch      *fetch.Fetcher
-	Ingest     func(ctx context.Context, cands []ingest.Candidate) ([]ingest.ItemResult, error)
-	Classify   *SiteClassifier
-	Cfg        Config
+	NextDiscovery  time.Time // earliest publisher deadline for stock installations
+	allowedOrigins map[string]bool
+	allowedDomains []string
+	CPUPercent     func(context.Context) int
+	Pool           *pgxpool.Pool
+	Fetch          *fetch.Fetcher
+	Ingest         func(ctx context.Context, cands []ingest.Candidate) ([]ingest.ItemResult, error)
+	Classify       *SiteClassifier
+	Cfg            Config
 	// Render, when set, loads pages whose static HTML is an empty JavaScript shell in a
 	// headless browser before reading them.
 	Render *render.Renderer
@@ -159,9 +170,9 @@ func (c *Crawler) Capabilities() []string {
 }
 
 type runStats struct {
-	browserDeferred                                                                                                             atomic.Int64
-	yield                                                                                                                       yieldLog
-	pages, failed, skipped, resourcePages, candidates, links, newSites, newPages, requests, rendered, sitemapPages, notModified atomic.Int64
+	browserDeferred                                                                                                                       atomic.Int64
+	yield                                                                                                                                 yieldLog
+	verified, pages, failed, skipped, resourcePages, candidates, links, newSites, newPages, requests, rendered, sitemapPages, notModified atomic.Int64
 }
 
 type item struct {
@@ -196,7 +207,7 @@ func (s siteInfo) tier(cfg Config) (pages, depth int, prio func(depth int) int) 
 
 // Discover runs the crawler for one bounded run (RunMinutes, the source's page budget, and
 // max_concurrency parallel workers). Failures of individual websites never fail the run.
-func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _ json.RawMessage) (*sources.Result, error) {
+func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, cursor json.RawMessage) (*sources.Result, error) {
 	res := &sources.Result{}
 	if mode == "backfill" {
 		res.Done, res.ZeroReason = true, sources.ZeroNoUpdates
@@ -208,6 +219,29 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _
 	c.exclude = nil
 	c.boiler = map[string]map[string]int{}
 	c.exclude = ExcludedHosts(c.Cfg.ExcludeHosts)
+	// Resource jobs never consume directory_frontier, including after an upgrade.
+	if len(c.Cfg.CustomSeeds()) == 0 {
+		return c.curated(ctx, env, cursor)
+	}
+	// The restricted publishers and operator-supplied crawl queue are independent.
+	if !c.Cfg.NoBuiltinSeeds && c.Fetch != nil && !c.AllowLocal {
+		curated, err := c.curated(ctx, env, cursor)
+		if err != nil {
+			return res, err
+		}
+		curated.Stats.Requests += res.Stats.Requests
+		curated.Stats.ListPages += res.Stats.ListPages
+		curated.Notes = append(curated.Notes, res.Notes...)
+		res = curated
+	}
+	c.allowedOrigins = map[string]bool{}
+	c.allowedDomains = []string{}
+	for _, seed := range c.Cfg.CustomSeeds() {
+		if u, e := url.Parse(seed); e == nil && u.Host != "" {
+			c.allowedOrigins[u.Scheme+"://"+strings.ToLower(u.Host)] = true
+			c.allowedDomains = append(c.allowedDomains, HostKey(u))
+		}
+	}
 	if c.Classify != nil {
 		if err := c.Classify.Load(ctx, c.Pool); err != nil {
 			return res, err
@@ -349,12 +383,19 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, _
 	evidence.ClaimIntervalMS = spacing.Milliseconds()
 	evidence.BrowserDeferred = int(st.browserDeferred.Load())
 	evidence.NewSearchable, evidence.SaveFailed = visible, saveErr != nil
+	curatedStats := res.Stats
 	res.Stats = sources.Stats{WebYield: evidence, ListPages: int(st.pages.Load()), DetailPages: int(st.resourcePages.Load()), DetailErrors: int(st.failed.Load()),
 		Candidates: int(st.candidates.Load()), Links: int(st.links.Load()), NewItems: int(st.newSites.Load()), Requests: int(st.requests.Load()), Skipped: int(st.skipped.Load()),
 		ListItems: int(st.newPages.Load())}
 	res.Notes = append(res.Notes, fmt.Sprintf("读取 %d 页（浏览器渲染 %d、失败 %d、robots 跳过 %d），含资源链接的页面 %d，链接 %d 条，新发现网站 %d 个，新入队页面 %d（其中来自 sitemap %d），未变化跳过 %d",
 		st.pages.Load(), st.rendered.Load(), st.failed.Load(), st.skipped.Load(), st.resourcePages.Load(), st.links.Load(), st.newSites.Load(), st.newPages.Load(), st.sitemapPages.Load(), st.notModified.Load()))
-	if st.pages.Load() == 0 {
+	res.Stats.Requests += curatedStats.Requests
+	res.Stats.ListPages += curatedStats.ListPages
+	res.Stats.Candidates += curatedStats.Candidates
+	res.Stats.Links += curatedStats.Links
+	res.Stats.DetailErrors += curatedStats.DetailErrors
+	res.ZeroReason = ""
+	if res.Stats.ListPages == 0 {
 		res.ZeroReason = sources.ZeroNoUpdates
 	}
 	return res, claimErr
@@ -396,11 +437,15 @@ func (c *Crawler) prepare(ctx context.Context) error {
 	}
 	// Avoid an unbounded backlog when a small installation cannot keep up.
 	var pending, queued int
-	if err := c.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE depth=0 AND priority IN (100,103)),count(*) FROM crawl_frontier WHERE state='queued'`).Scan(&pending, &queued); err != nil {
+	if err := c.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE depth=0 AND priority IN (100,103)),count(*) FROM crawl_frontier WHERE state='queued' AND ($1::text[] IS NULL OR host=ANY($1))`, c.allowedDomains).Scan(&pending, &queued); err != nil {
 		return err
 	}
 	slots := max(0, c.Cfg.QueueCap-queued)
-	added, err := c.autoSeeds(ctx, slots)
+	var added int
+	var err error
+	if c.allowedOrigins == nil {
+		added, err = c.autoSeeds(ctx, slots)
+	}
 	if err != nil {
 		return err
 	}
@@ -448,10 +493,26 @@ func (c *Crawler) prepare(ctx context.Context) error {
 		}
 		slots -= int(tag.RowsAffected())
 	}
+	// Never reschedule unapproved legacy domains from historical site facts.
+	if c.allowedOrigins != nil {
+		_, err := c.Pool.Exec(ctx, `UPDATE crawl_frontier f SET state='queued',next_at=now(),lease_until=NULL
+ FROM sites s WHERE s.id=f.site_id AND f.host=ANY($1) AND s.status IN ('ok','unreachable')
+ AND f.state IN ('done','failed','skipped') AND f.validator_profile IS DISTINCT FROM 'publisher-v2'
+ AND ((f.is_home AND s.next_crawl_at<=now()) OR (s.resource_pages>0 AND f.depth=1 AND f.found_links=0 AND f.fetched_at<now()-$2*interval '1 hour'))`, c.allowedDomains, c.Cfg.ResourceRecrawlHours)
+		if err != nil {
+			return err
+		}
+		var n int64
+		if err := c.Pool.QueryRow(ctx, `SELECT count(*) FROM crawl_frontier WHERE state='queued' AND host=ANY($1)`, c.allowedDomains).Scan(&n); err != nil {
+			return err
+		}
+		c.queueSize.Store(n)
+		return nil
+	}
 	// home pages due for a revisit
 	homes, err := c.Pool.Exec(ctx, `UPDATE crawl_frontier f SET state='queued', next_at=now(), lease_until=NULL,
 			priority = CASE WHEN s.resource_pages > 0 THEN 90 ELSE 35 END
-		FROM sites s WHERE f.url = s.url AND f.state IN ('done','failed','skipped') AND s.id IN (
+		FROM sites s WHERE f.url = s.url AND f.validator_profile IS DISTINCT FROM 'publisher-v2' AND f.state IN ('done','failed','skipped') AND s.id IN (
 			SELECT id FROM sites WHERE status IN ('ok','unreachable') AND (auto_seed_at IS NULL OR status='unreachable') AND next_crawl_at <= now() ORDER BY resource_pages DESC, next_crawl_at LIMIT $1)`, min(500, slots))
 	if err != nil {
 		return err
@@ -511,6 +572,9 @@ func (c *Crawler) finish(ctx context.Context, it item, state string, status, lin
 }
 
 func (c *Crawler) crawlable(u *url.URL) bool {
+	if c.allowedOrigins != nil && !c.allowedOrigins[u.Scheme+"://"+strings.ToLower(u.Host)] {
+		return false
+	}
 	if c.AllowLocal && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost") {
 		return true
 	}
@@ -534,7 +598,7 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 		st.skipped.Add(1)
 		return
 	}
-	if err != nil || c.excluded(it.Host) || c.excluded(u.Hostname()) {
+	if err != nil || (c.allowedOrigins != nil && !c.allowedOrigins[u.Scheme+"://"+strings.ToLower(u.Host)]) || c.excluded(it.Host) || c.excluded(u.Hostname()) {
 		c.finish(bg, it, "skipped", 0, 0, "excluded")
 		st.skipped.Add(1)
 		return
@@ -584,7 +648,7 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 	}
 	hdr := map[string][]string{"Accept": {"text/html,application/xhtml+xml;q=0.9,*/*;q=0.3"}}
 	profile := "neutral-v1"
-	if u.Host == "www.digitalbook.io" && digitalBookPage.MatchString(u.Path) {
+	if catalogueBookPage.MatchString(u.Path) {
 		profile = "books-v2"
 	}
 	var etag, lastMod string
@@ -604,7 +668,7 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 	var ingested []ingest.ItemResult
 	success := false
 	defer func() { st.yield.observe(it, time.Since(t0), success, ingested) }()
-	resp, err := c.Fetch.Do(ctx, it.URL, fetch.Options{Timeout: 15 * time.Second, RequestInterval: iv, MaxWait: 10 * time.Second, MaxBytes: 3 << 20, Header: hdr})
+	resp, err := c.Fetch.Do(ctx, it.URL, fetch.Options{AllowedHosts: []string{u.Hostname()}, Timeout: 15 * time.Second, RequestInterval: iv, MaxWait: 10 * time.Second, MaxBytes: 3 << 20, Header: hdr})
 	if err == nil {
 		// The shared throttle can spend seconds waiting for an earlier
 		// reservation. Only the actual response time feeds AutoThrottle.
@@ -787,7 +851,7 @@ func (c *Crawler) registerFeed(ctx context.Context, host string, home *url.URL, 
 	cfg, _ := json.Marshal(map[string]any{"feed_url": feed, "hosts": []string{home.Hostname()}, "category_hint": resourceHint[site.Category]})
 	_, _ = c.Pool.Exec(ctx, `INSERT INTO sources (id, kind, name, base_url, capabilities, config, enabled, interval_seconds,
 			request_interval_ms, page_budget, item_budget, timeout_seconds, cooldown_seconds)
-		VALUES ($1, 'rss', $2, $3, '{rss,latest}', $4, true, 3600, 3000, 5, 20, 30, 1800) ON CONFLICT (id) DO NOTHING`,
+		VALUES ($1, 'rss', $2, $3, '{rss,latest}', $4, false, 3600, 3000, 5, 20, 30, 1800) ON CONFLICT (id) DO NOTHING`,
 		id, "订阅源 · "+host, home.Scheme+"://"+home.Host, cfg)
 }
 
@@ -815,7 +879,7 @@ func (c *Crawler) observeLatency(host string, d time.Duration) {
 func (c *Crawler) queueSitemap(ctx context.Context, it item, site siteInfo, home *url.URL, rb *Robots, feeds []string, interval time.Duration, st *runStats) {
 	pages, maxDepth, prio := site.tier(c.Cfg)
 	room := min(pages-site.PagesQueued, 3000, c.followSlots(site.ResourcePages > 0))
-	if home.Host == "www.digitalbook.io" && site.ResourcePages > 0 {
+	if site.Category == "reading" && site.ResourcePages > 0 {
 		// Leave capacity for other publishers even on a nearly full queue.
 		room = min(480, pages-site.PagesQueued, max(room, c.freeSlots(true)/3))
 	}
@@ -951,8 +1015,13 @@ func (c *Crawler) robotsFor(ctx context.Context, u *url.URL, interval time.Durat
 	}
 	fresh := errors.Is(err, pgx.ErrNoRows)
 	if fresh {
+		limit := 512 << 10
+		// The package registry enumerates one disallowed DESCRIPTION path per package.
+		if key == "https://cran.r-project.org" {
+			limit = 2 << 20
+		}
 		st.requests.Add(1)
-		resp, ferr := c.Fetch.Do(ctx, key+"/robots.txt", fetch.Options{AllowedHosts: []string{u.Hostname()}, Timeout: 10 * time.Second, RequestInterval: interval, MaxWait: 10 * time.Second, MaxBytes: 512 << 10})
+		resp, ferr := c.Fetch.Do(ctx, key+"/robots.txt", fetch.Options{NoRedirect: true, AllowedHosts: []string{u.Hostname()}, Timeout: 10 * time.Second, RequestInterval: interval, MaxWait: 10 * time.Second, MaxBytes: int64(limit)})
 		switch {
 		case ferr == nil:
 			status, body = resp.Status, string(resp.Body)
@@ -975,7 +1044,7 @@ func (c *Crawler) robotsFor(ctx context.Context, u *url.URL, interval time.Durat
 			}
 			status = resp.Status // a temporary policy failure, not a permanent denial
 		}
-		if len(body) > 512<<10 {
+		if len(body) > limit {
 			return nil, &fetch.Error{Kind: fetch.KindTooLarge, Err: errors.New("decoded robots.txt too large")}
 		}
 		if c.Pool != nil {
@@ -1129,10 +1198,39 @@ var genericLabel = map[string]bool{
 	"下载": true, "下载地址": true, "点击下载": true, "网盘": true, "网盘下载": true, "链接": true, "点击": true,
 	"百度网盘": true, "夸克网盘": true, "阿里云盘": true, "迅雷网盘": true, "uc网盘": true, "磁力链接": true, "立即下载": true, "本地下载": true}
 
+// An explicit download prefix also disables unscoped shares and magnets.
+func (c *Crawler) allowedDownload(u *url.URL) bool {
+	if c.allowedOrigins == nil {
+		return true
+	}
+	if u == nil || u.User != nil || !c.allowedOrigins[u.Scheme+"://"+strings.ToLower(u.Host)] || (u.Scheme != "https" && u.Scheme != "http") || strings.ContainsAny(u.Path, "\\%") || strings.TrimSuffix(path.Clean(u.Path), "/") != strings.TrimSuffix(u.Path, "/") {
+		return false
+	}
+	if len(c.Cfg.DownloadPaths) == 0 {
+		return true
+	}
+	for _, raw := range c.Cfg.DownloadPaths {
+		v, err := url.Parse(raw)
+		if err == nil && v.Scheme == u.Scheme && strings.EqualFold(v.Host, u.Host) && strings.HasPrefix(u.Path, strings.TrimSuffix(v.Path, "/")+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // harvestLinks extracts netdisk/magnet links from the page into the resource library.
 func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, base *url.URL, doc *goquery.Document, m pageMeta, st *runStats, probe attachmentProbe, ingested *[]ingest.ItemResult) int {
-	if reJunkPage.MatchString(m.Title) {
+	if c.Cfg.NoExtract || reJunkPage.MatchString(m.Title) {
 		return 0
+	}
+	if probe != nil && c.allowedOrigins != nil {
+		raw := probe
+		probe = func(u *url.URL) *fetch.Response {
+			if !c.allowedDownload(u) {
+				return nil
+			}
+			return raw(u)
+		}
 	}
 	found := pageLinks(base, doc, probe)
 	if len(found) == 0 {
@@ -1147,6 +1245,12 @@ func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, base
 	}
 	kept := found[:0]
 	for _, f := range found {
+		if f.Link.Provider == linkid.Direct || len(c.Cfg.DownloadPaths) > 0 {
+			u, err := url.Parse(f.Link.Canonical)
+			if err != nil || !c.allowedDownload(u) {
+				continue
+			}
+		}
 		k := f.Link.Provider + "|" + f.Link.Identity
 		seen[k]++
 		limit := 2
@@ -1162,7 +1266,9 @@ func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, base
 		return 0
 	}
 	cands := pageCandidates(it, site, kept, m)
-	addKiwixMagnets(base, cands, probe, time.Now().UTC().YearDay())
+	if len(c.Cfg.DownloadPaths) == 0 {
+		addKiwixMagnets(base, cands, probe, time.Now().UTC().YearDay())
+	}
 	if len(cands) == 0 {
 		return 0
 	}
