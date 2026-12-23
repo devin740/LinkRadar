@@ -87,6 +87,8 @@ export interface CrawlLimit {
 }
 
 export interface Facet {
+    "reason"?: string;
+    "revision"?: string;
     "requests"?: number;
     "candidates"?: number;
     "stored"?: number;
@@ -286,6 +288,7 @@ export interface Session {
     "search_poll"?: boolean;
     "site_icons"?: boolean;
     "hybrid_default"?: boolean;
+    "search_mix"?: boolean;
     "indexed_search"?: boolean;
     "default_language"?: string;
     "workbench"?: boolean;

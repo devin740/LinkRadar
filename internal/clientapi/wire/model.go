@@ -2,13 +2,14 @@
 package wire
 
 const Prefix = "/api/client/v1"
-const Version = "0.15.0"
+const Version = "0.15.2"
 
 type Session struct {
 	Store           bool     `json:"app_store,omitempty"`
 	Poll            bool     `json:"search_poll,omitempty"`
 	SiteIcons       bool     `json:"site_icons,omitempty"`
 	HybridDefault   bool     `json:"hybrid_default,omitempty"`
+	SearchMix       bool     `json:"search_mix,omitempty"`
 	IndexedSearch   bool     `json:"indexed_search,omitempty"`
 	DefaultLanguage string   `json:"default_language,omitempty"`
 	Workbench       bool     `json:"workbench,omitempty"`
@@ -105,6 +106,8 @@ type Command struct {
 	Filter      Filter       `json:"filter"`
 }
 type Facet struct {
+	Reason     string `json:"reason,omitempty"`
+	Revision   string `json:"revision,omitempty"`
 	Requests   int    `json:"requests,omitempty"`
 	Candidates int    `json:"candidates,omitempty"`
 	Stored     int    `json:"stored,omitempty"`

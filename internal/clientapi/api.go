@@ -94,6 +94,7 @@ func (a *API) session(ctx context.Context, p principal) (wire.Session, error) {
 	out.Paused = st.CollectionPaused
 	out.HybridDefault = st.HybridDefault
 	out.IndexedSearch = true
+	out.SearchMix = true
 	out.Store = true
 	out.Poll = true
 	out.DefaultLanguage = st.ResourceLanguage

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/devin740/LinkRadar/internal/app/search"
@@ -176,6 +177,32 @@ func (a *API) discovery(ctx context.Context, id string) (out wire.Page, err erro
 		v.Description = strings.Join(cfg.ExcludeHosts, "\n")
 	} else {
 		v.Enabled = cfg.External
+		// Only advertise engines the running server can use. No credentials or endpoints.
+		rows, e := a.Pool.Query(ctx, `SELECT id,enabled,xmin::text FROM sources WHERE kind='search' ORDER BY id`)
+		if e != nil {
+			return out, e
+		}
+		defer rows.Close()
+		names := externalEngines()
+		for rows.Next() {
+			var opt wire.Facet
+			var on bool
+			if e = rows.Scan(&opt.Value, &on, &opt.Revision); e != nil {
+				return out, e
+			}
+			opt.Label = names[opt.Value]
+			if opt.Label == "" {
+				continue
+			}
+			opt.Kind = "engine"
+			if on {
+				opt.Count = 1
+			}
+			out.Options = append(out.Options, opt)
+		}
+		if e = rows.Err(); e != nil {
+			return out, e
+		}
 		v.Tags = cfg.Topics
 		v.Count = cfg.Batch
 		if v.Count == 0 {
@@ -200,6 +227,9 @@ func lines(raw string) []string {
 }
 
 func (a *API) setDiscovery(ctx context.Context, c wire.Command) (out wire.Page, err error) {
+	if c.ID == "netsearch" && c.Scope == "engine_selection" {
+		return out, a.setEngines(ctx, c)
+	}
 	if c.Interval < 60 || c.Interval > 86400 {
 		return out, problem{400, "采集间隔应在 60 至 86400 秒之间"}
 	}
@@ -283,4 +313,68 @@ func (a *API) setDiscovery(ctx context.Context, c wire.Command) (out wire.Page, 
 		return out, problem{409, "来源已变化，请重新打开设置"}
 	}
 	return
+}
+
+func externalEngines() map[string]string {
+	names := map[string]string{}
+	for _, e := range netsearch.All() {
+		switch e.ID() {
+		case "origin", "swarm", "publishers":
+			continue
+		case "searxng":
+			if !netsearch.SearxReady() {
+				continue
+			}
+		case "torznab":
+			if netsearch.TorznabURL() == "" {
+				continue
+			}
+		}
+		names[netsearch.SourceID(e.ID())] = e.Name()
+	}
+	return names
+}
+
+// Fields carry only changed source IDs and expected revisions. IDs is the
+// subset to enable. Commit the consent flag and switches together without
+// replacing harvest topics, schedules, limits or existing cooldowns.
+func (a *API) setEngines(ctx context.Context, c wire.Command) error {
+	bad := problem{400, "搜索来源选择无效"}
+	conflict := problem{409, "来源已变化，请重新打开设置"}
+	names := externalEngines()
+	if c.External == nil || len(c.Fields) > len(names) || len(c.IDs) > len(c.Fields) {
+		return bad
+	}
+	seen := map[string]bool{}
+	for _, f := range c.Fields {
+		if names[f.Key] == "" || f.Value == "" || seen[f.Key] {
+			return bad
+		}
+		seen[f.Key] = true
+	}
+	for _, id := range c.IDs {
+		if !seen[id] {
+			return bad
+		}
+	}
+	return pgx.BeginFunc(ctx, a.Pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE sources SET config=config||jsonb_build_object('external_search',$1::boolean),updated_at=now() WHERE id='netsearch' AND xmin::text=$2`, *c.External, c.Revision)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return conflict
+		}
+		for _, f := range c.Fields {
+			tag, err = tx.Exec(ctx, `UPDATE sources SET enabled=$1,config=config||'{"admin_set":true}'::jsonb,updated_at=now() WHERE id=$2 AND kind='search' AND xmin::text=$3`, slices.Contains(c.IDs, f.Key), f.Key, f.Value)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 1 {
+				return conflict
+			}
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO events(kind,source_id,message) VALUES ('collect_settings','netsearch','桌面端更新外部搜索授权和来源')`)
+		return err
+	})
 }

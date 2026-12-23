@@ -99,7 +99,6 @@
   box-shadow: inset 3px 0 var(--accent);
   font-weight: 650;
 }
-.wb-menu [data-page="/code/rank"],
 .wb-menu [data-page="/admin/collect"],
 .wb-menu [data-page="/admin/backups"] {
   margin-top: 12px;

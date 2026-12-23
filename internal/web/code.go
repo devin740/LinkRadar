@@ -332,11 +332,7 @@ func (s *Server) loadRanking(sortBy string, wait bool) []int64 {
 		q := `SELECT r.id FROM repos r WHERE NOT r.is_fork AND NOT r.archived
            AND r.gh_created_at>=current_date-90 ORDER BY r.stars DESC,r.id`
 		if sortBy == "growth" {
-			q = `SELECT r.id FROM (
-                SELECT repo_id,sum(delta) gain FROM repo_star_steps
-                WHERE prior_day>=current_date-7 AND day<=current_date
-                GROUP BY repo_id HAVING sum(delta)>0
-            ) g JOIN repos r ON r.id=g.repo_id WHERE NOT r.is_fork
+			q = `SELECT r.id FROM (` + codecat.WeeklyStarGains + `) g JOIN repos r ON r.id=g.repo_id WHERE NOT r.is_fork
             ORDER BY g.gain DESC,r.stars DESC,r.id`
 		}
 		rows, err := s.Pool.Query(ctx, q)

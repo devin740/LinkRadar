@@ -250,7 +250,22 @@ const extras: Record<string, [string, string]> = {
   批量管理: ["Bulk actions", "一括管理"],
   分类与规则: ["Categories & rules", "分類とルール"],
   采集配置: ["Collection settings", "収集設定"],
-  开源排行: ["Project rankings", "人気プロジェクト"],
+  项目排序: ["Project order", "並び順"],
+  星标最多: ["Most stars", "スター数"],
+  "7日净增": ["7-day gain", "7日間の純増"],
+  新收录: ["Newly indexed", "新着"],
+  最近更新: ["Recently updated", "最近の更新"],
+  搜索项目: ["Search projects", "プロジェクトを検索"],
+  搜索网站: ["Search sites", "サイトを検索"],
+  "仅显示近 7 天星标净增为正的项目": [
+    "Only projects with a positive net star gain in the last 7 days",
+    "直近7日間でスターの純増があるプロジェクトのみ",
+  ],
+  "关闭窗口或从程序坞退出后，采集仍在后台运行。点击菜单栏图标可重新打开或完全退出。":
+    [
+      "Collection continues after closing the window or quitting from the Dock. Use the menu bar icon to reopen or quit completely.",
+      "ウィンドウを閉じたり Dock から終了した後も収集を続けます。メニューバーのアイコンから再表示または完全終了できます。",
+    ],
   网址目录: ["Site directory", "サイト一覧"],
   网站管理: ["Manage sites", "サイト管理"],
   关闭工作台: ["Close workbench", "閉じる"],

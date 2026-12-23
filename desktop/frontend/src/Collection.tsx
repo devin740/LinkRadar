@@ -1,15 +1,14 @@
 import { useState } from "react";
 import {
   ArrowRight,
-  ArrowUpRight,
   Radio,
   Rss,
   Clock3,
   Layers,
   CircleAlert,
-  FileText,
 } from "lucide-react";
-import type { Item, Page } from "./bridge";
+import { Result } from "./Catalog";
+import type { Item, Page, Filter, Facet } from "./bridge";
 import type { Translate } from "./i18n";
 
 const states: Record<string, string> = {
@@ -142,13 +141,19 @@ export function Latest({
   go,
   open,
   t,
-  lang,
+  clock,
+  bytes,
+  change,
+  cats,
 }: {
+  clock: number;
+  bytes: (value: string) => string;
+  change: (patch: Partial<Filter>) => void;
+  cats: Facet[];
   recent: Item[];
   go: () => void;
   open: (v: Item) => void;
   t: Translate;
-  lang: string;
 }) {
   return (
     <section className="latest">
@@ -162,25 +167,18 @@ export function Latest({
           <ArrowRight size={16} />
         </button>
       </div>
-      {recent.map((v) => (
-        <button
-          className="latestRow"
-          key={v.id}
-          onClick={() => open(v)}
-          title={v.title}
-        >
-          <FileText size={16} />
-          <strong>{v.title}</strong>
-          <span>{v.info}</span>
-          <time dateTime={v.date}>
-            {new Date(v.date).toLocaleTimeString(lang, {
-              hour: "2-digit",
-              minute: "2-digit",
-            })}
-          </time>
-          <ArrowUpRight size={15} />
-        </button>
-      ))}
+      <section className="results grid recentCards" data-size="32">
+        {recent.map((v) => (
+          <Result
+            key={v.id}
+            {...{ v, clock, t, bytes, change }}
+            tab="catalog"
+            selected={false}
+            show={() => open(v)}
+            category={cats.find((x) => x.value === v.detail)}
+          />
+        ))}
+      </section>
     </section>
   );
 }

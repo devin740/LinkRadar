@@ -58,6 +58,29 @@
   color: var(--signal);
   border-bottom-color: currentColor;
 }
+.softwareTabs.projectTabs {
+  gap: 0 clamp(8px, 1.25vw, 20px);
+  flex-wrap: wrap;
+}
+.app main .projectTabs button {
+  white-space: nowrap;
+}
+.libraryView > header:has(.quickSearch) {
+  justify-content: flex-start;
+  column-gap: 14px;
+}
+.libraryView > header:has(.quickSearch) h1 {
+  margin-right: 0;
+}
+@media (max-width: 720px) {
+  .softwareTabs.projectTabs {
+    gap: 0 4px;
+  }
+  .app main .projectTabs button {
+    font-size: 12px;
+    padding-inline: 3px;
+  }
+}
 .softwareTabs small {
   font-size: 12px;
   font-weight: 500;
@@ -68,9 +91,9 @@
   flex: none;
 }
 .desktopAbout {
-  display:block;
-  max-width:100%;
-  width:100%;
+  display: block;
+  max-width: 100%;
+  width: 100%;
 }
 .desktopAbout,
 .updatePrompt {

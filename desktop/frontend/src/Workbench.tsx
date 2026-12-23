@@ -11,7 +11,6 @@ import {
   ArrowLeft,
   BookOpen,
   Boxes,
-  ChartNoAxesCombined,
   Check,
   ChevronRight,
   CircleAlert,
@@ -21,7 +20,6 @@ import {
   Globe2,
   Layers,
   LayoutDashboard,
-  Link2,
   PanelsTopLeft,
   Radio,
   RefreshCw,
@@ -56,9 +54,6 @@ const destinations = [
   ["/admin/backups", "数据备份", Database],
   ["/admin/federation", "数据共享", Cloud],
   ["/admin/settings", "系统设置", Settings2],
-  ["/code/rank", "开源排行", ChartNoAxesCombined],
-  ["/code", "开源项目", BookOpen],
-  ["/sites", "网站目录", Link2],
   ["/status", "运行状态", Activity],
   ["/ai", "AI 接入", Boxes],
 ] as const;
@@ -73,7 +68,10 @@ type Props = {
   t: Translate;
   close: () => void;
   changed: () => void;
-  goNative: (dest: "settings" | "searches") => void;
+  goNative: (
+    dest: "settings" | "searches" | "code" | "sites",
+    category?: string,
+  ) => void;
 };
 type Visit = { route: string; y: number };
 
@@ -149,6 +147,15 @@ export function Workbench({
       (pending || (mode !== "apply" && !passive && !allowLeave()))
     )
       return;
+    // Keep catalog navigation in the native list, including links from details.
+    const [path, query] = target.split(/[?#]/);
+    if (path === "/code" || path === "/code/rank" || path === "/sites") {
+      goNative(
+        path === "/sites" ? "sites" : "code",
+        new URLSearchParams(query).get("cat") || "",
+      );
+      return;
+    }
     if (target === "/device") {
       sequence.current++;
       history.current = [];
@@ -891,8 +898,6 @@ export function Workbench({
           )}
           {destinations.map(([path, title, Icon]) =>
             (!managing && path.startsWith("/admin")) ||
-            (embedded === "settings" &&
-              ["/code", "/code/rank", "/sites"].includes(path)) ||
             path === "/status" ? null : (
               <button
                 type="button"

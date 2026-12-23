@@ -93,6 +93,12 @@ func TestClientRounds(t *testing.T) {
 		path := "/searches/" + sub.ID + "/results"
 		call("GET", path, "", other, 404, nil)
 		call("GET", path, "", token, 200, &results)
+		var merged wire.Page
+		call("GET", path+"?kind=mix&presentation=desktop", "", token, 200, &merged)
+		if merged.Scope != "hybrid" || merged.Total < results.Total {
+			t.Fatalf("lost online evidence: %+v", merged)
+		}
+		call("GET", path+"?kind=mix", "", other, 404, nil)
 		var progress wire.Page
 		call("GET", "/searches/"+sub.ID, "", token, 200, &progress)
 		call("GET", "/searches/"+sub.ID, "", other, 404, nil)
@@ -297,6 +303,35 @@ func TestClientRounds(t *testing.T) {
 			t.Fatal("external search opt-in mismatch")
 		}
 	}
+	// Saving only the search gate and engine switches must be atomic and leave harvest settings intact.
+	if _, err := f.pool.Exec(t.Context(), `INSERT INTO sources(id,name,kind,enabled) VALUES('search-torrentscsv','Torrents-CSV','search',false) ON CONFLICT(id) DO UPDATE SET enabled=false`); err != nil {
+		t.Fatal(err)
+	}
+	var before, after wire.Page
+	call("GET", "/sources/netsearch/settings", "", admin.Token, 200, &before)
+	var revEngine string
+	for _, opt := range before.Options {
+		if opt.Value == "search-torrentscsv" {
+			revEngine = opt.Revision
+		}
+	}
+	if revEngine == "" {
+		t.Fatal("missing selectable engine")
+	}
+	selection := fmt.Sprintf(`{"revision":%q,"scope":"engine_selection","external_search":true,"fields":[{"key":"search-torrentscsv","value":%q}],"ids":["search-torrentscsv"]}`, before.Items[0].Revision, revEngine)
+	call("PUT", "/sources/netsearch/settings", selection, token, 403, nil)
+	call("PUT", "/sources/netsearch/settings", strings.ReplaceAll(selection, "search-torrentscsv", "webcrawl"), admin.Token, 400, nil)
+	call("PUT", "/sources/netsearch/settings", strings.Replace(selection, `"value":"`, `"value":"bad`, 1), admin.Token, 409, nil)
+	call("PUT", "/sources/netsearch/settings", selection, admin.Token, 200, nil)
+	call("PUT", "/sources/netsearch/settings", selection, admin.Token, 409, nil)
+	call("GET", "/sources/netsearch/settings", "", admin.Token, 200, &after)
+	if !after.Items[0].Enabled || after.Items[0].Interval != 120 || after.Items[0].Count != 5 {
+		t.Fatal("lost harvest settings")
+	}
+	var available bool
+	if err := f.pool.QueryRow(t.Context(), "SELECT EXISTS(SELECT FROM enabled_search_sources WHERE id='search-torrentscsv')").Scan(&available); err != nil || !available {
+		t.Fatal("external engine not eligible", err)
+	}
 	call("GET", "/sources/webcrawl/settings", "", admin.Token, 200, &cfg)
 	rev := cfg.Items[0].Revision
 	call("PUT", "/sources/webcrawl/settings", fmt.Sprintf(`{"revision":%q,"interval":120,"q":"http://127.0.0.1"}`, rev), admin.Token, 400, nil)
@@ -344,6 +379,7 @@ func TestClientRounds(t *testing.T) {
  INSERT INTO sites(host,url,title,category,status,resource_pages,resource_links,discovered_from,tags)
  VALUES ('alpha.example.org','https://alpha.example.org','Test Alpha','uncategorized','ok',2,3,'seed',ARRAY['Alpha']);
  INSERT INTO repos(id,full_name,topics,stars,language) VALUES(876501,'Fixture/Demo',ARRAY['fixture','win32'],9,'Go');
+ INSERT INTO repo_star_history(repo_id,day,stars) VALUES(876501,current_date-7,3),(876501,current_date,9);
  INSERT INTO resources(title,category,origin_source,tags) SELECT 'Page '||i,'book','paged',ARRAY[CASE WHEN i=1 THEN 'Rare' ELSE 'Common' END] FROM generate_series(1,31) i;`); e != nil {
 		t.Fatal(e)
 	}
@@ -372,6 +408,29 @@ func TestClientRounds(t *testing.T) {
 	call("GET", "/code?tag=Go&topic=fixture&sort=growth", "", token, 200, &match)
 	if match.Total != 1 || match.Items[0].Tags[0] != "fixture" {
 		t.Fatal("repository topic")
+	}
+	if _, err := f.pool.Exec(t.Context(), `
+    INSERT INTO repos(id,full_name,topics,stars,forks,stars_7d,first_seen_at,pushed_at,gh_created_at)
+    SELECT 876510+i,'Sort/Repo'||i,ARRAY['rank-check'],100-i,
+    CASE WHEN i=2 THEN 100 ELSE i END, 500-i,
+    current_date+CASE WHEN i=4 THEN 10 ELSE i END,
+    current_date+CASE WHEN i=5 THEN 10 ELSE i END,current_date+i FROM generate_series(1,6)i;
+    INSERT INTO repo_star_history(repo_id,day,stars) VALUES
+    (876511,current_date-8,12),(876511,current_date,99),
+    (876512,current_date-5,100),(876512,current_date,98),
+    (876513,current_date-7,80),(876513,current_date-4,112),(876513,current_date,97),
+    (876514,current_date-6,90),(876514,current_date,96);`); err != nil {
+		t.Fatal(err)
+	}
+	for i, sortKey := range []string{"", "forks", "growth", "discovered", "pushed", "new"} {
+		var ranked wire.Page
+		call("GET", "/code?topic=rank-check&sort="+sortKey, "", token, 200, &ranked)
+		if len(ranked.Items) == 0 || ranked.Items[0].Title != fmt.Sprintf("Sort/Repo%d", i+1) {
+			t.Fatalf("wrong order %s: %+v", sortKey, ranked.Items)
+		}
+		if sortKey == "growth" && (ranked.Total != 2 || ranked.Items[0].Detail != "17" || ranked.Items[1].Detail != "6") {
+			t.Fatal("growth window", ranked)
+		}
 	}
 	for _, path := range []string{"/code?provider=https%3A%2F%2Fgithub.com%2FFixture%2FDemo.git&kind=Windows&sort=discovered", "/sites?provider=alpha.example.org", "/sites?tag=Alpha&prefer=zh"} {
 		call("GET", path, "", token, 200, &match)
@@ -675,4 +734,74 @@ func TestClientRounds(t *testing.T) {
 		t.Fatal(e)
 	}
 	call("GET", "/catalog", "", token, 401, nil)
+}
+
+func TestDesktopSearchParity(t *testing.T) {
+	f := setup(t)
+	f.unblock()
+	code, err := clientapi.Issue(t.Context(), f.pool, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var auth wire.Exchange
+	call := func(method, path, body string, out any) {
+		t.Helper()
+		req := httptest.NewRequest(method, wire.Prefix+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if auth.Token != "" {
+			req.Header.Set("Authorization", "Bearer "+auth.Token)
+		}
+		w := httptest.NewRecorder()
+		f.h.ServeHTTP(w, req)
+		if w.Code/100 != 2 || json.Unmarshal(w.Body.Bytes(), out) != nil {
+			t.Fatalf("%s %d %.300s", path, w.Code, w.Body.String())
+		}
+	}
+	call("POST", "/pair", fmt.Sprintf(`{"request_id":%q}`, code), &auth)
+	data := make([]netsearch.Hit, 55)
+	for i := range data {
+		data[i] = hit(fmt.Sprintf("item%03d", i))
+		data[i].Title = fmt.Sprintf("GTA6 sample%03d", i)
+	}
+	f.rt.Engines = []netsearch.Engine{&fakeEngine{id: "X", hits: data[:2]}, &fakeEngine{id: "Y", hits: data[1:]}}
+	var task wire.Page
+	call("POST", "/searches", `{"request_id":"desktop-55","scope":"online","q":"GTA6","filter":{"prefer":"zh"}}`, &task)
+	runPending(t, f.rt, jobs.LaneInteractive)
+	ids := map[string]bool{}
+	for i, n := range []int{48, 7} {
+		var page wire.Page
+		call("GET", fmt.Sprintf("/searches/%s/results?presentation=desktop&per_page=48&page=%d", task.ID, i+1), "", &page)
+		if page.Total != 55 || len(page.Items) != n {
+			t.Fatalf("page %d total=%d items=%d status=%s engines=%+v", i, page.Total, len(page.Items), page.Status, page.Options)
+		}
+		for _, it := range page.Items {
+			ids[it.ID] = true
+		}
+	}
+	if len(ids) != 55 {
+		t.Fatal("overlap across pages")
+	}
+	var overview wire.Page
+	call("GET", "/overview?prefer=zh", "", &overview)
+	if len(overview.Recent) != 32 || len(overview.Recent[0].Providers) == 0 {
+		t.Fatalf("preview missing metadata %d", len(overview.Recent))
+	}
+	// A mirror burst must not bury other titles on the home screen.
+	if _, err := f.pool.Exec(t.Context(), "UPDATE resources SET title='GTA6 mirror' WHERE id IN (SELECT id FROM resources ORDER BY created_at DESC LIMIT 12)"); err != nil {
+		t.Fatal(err)
+	}
+	overview = wire.Page{}
+	call("GET", "/overview?prefer=zh", "", &overview)
+	titles := map[string]bool{}
+	for _, it := range overview.Recent {
+		titles[it.Title] = true
+	}
+	if len(titles) != 32 {
+		t.Fatalf("got %d distinct previews", len(titles))
+	}
+	var summary wire.Page
+	call("GET", "/overview?kind=counts", "", &summary)
+	if len(summary.Recent) != 0 {
+		t.Fatal("unnecessary home query")
+	}
 }

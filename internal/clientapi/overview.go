@@ -7,6 +7,7 @@ import (
 
 	"github.com/devin740/LinkRadar/internal/app/search"
 	"github.com/devin740/LinkRadar/internal/clientapi/wire"
+	"github.com/devin740/LinkRadar/internal/codecat"
 )
 
 // Share one in-flight aggregate between sidebar, home and category strips.
@@ -14,6 +15,7 @@ import (
 type navigationCounts struct {
 	total, sites, repos int
 	sections            []wire.Facet
+	directory           []wire.Facet
 }
 type countCache struct {
 	mu      sync.Mutex
@@ -77,30 +79,52 @@ func (a *API) navigation(ctx context.Context, hide bool) (navigationCounts, erro
 			v.total += s.Count
 		}
 		err = a.Pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM sites WHERE status='ok' AND NOT ($1 AND category='adult')), (SELECT count(*) FROM repos WHERE NOT is_fork)`, hide).Scan(&v.sites, &v.repos)
+		if err != nil {
+			return
+		}
+		for _, cat := range codecat.Children("") {
+			v.directory = append(v.directory, wire.Facet{Kind: "code", Value: cat.Slug, Label: cat.ZH, Parent: cat.EN})
+			if len(v.directory) == 6 {
+				break
+			}
+		}
+		rows, err := a.Pool.Query(ctx, `SELECT c.slug,c.name FROM site_categories c
+      WHERE c.parent IS NULL AND c.slug<>'resource' AND NOT ($1 AND c.slug='adult')
+      AND EXISTS (SELECT FROM sites s JOIN site_categories l ON l.slug=s.category
+        WHERE s.status='ok' AND NOT ($1 AND s.category='adult') AND coalesce(l.parent,l.slug)=c.slug)
+      ORDER BY c.sort,c.slug LIMIT 6`, hide)
+		if err != nil {
+			return
+		}
+		defer rows.Close()
+		for rows.Next() {
+			opt := wire.Facet{Kind: "sites"}
+			if err = rows.Scan(&opt.Value, &opt.Label); err != nil {
+				return
+			}
+			v.directory = append(v.directory, opt)
+		}
+		err = rows.Err()
 		return
 	})
 }
 
-func (a *API) overview(ctx context.Context, hide bool) (out wire.Page, err error) {
+func (a *API) overview(ctx context.Context, hide bool, language string, includeRecent bool) (out wire.Page, err error) {
 	v, err := a.navigation(ctx, hide)
 	if err != nil {
 		return out, err
 	}
-	// Walk the published creation-time index, as on Web. Adding a secondary
-	// id sort forces a full tie-group scan after large batch imports.
-	err = a.Pool.QueryRow(ctx, `SELECT jsonb_agg(rec) FROM (
-   SELECT r.id::text AS id, r.title, c.name AS info, r.category AS detail,
-     to_char(r.first_seen_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS date,
-     coalesce(r.meta->>'size','') AS size
-   FROM resources r JOIN categories c ON r.category=c.slug
-   WHERE r.status='published' AND NOT ($1 AND r.category='adult')
-   AND NOT EXISTS(SELECT 1 FROM resource_links l WHERE l.resource_id=r.id AND l.status='active'
-     GROUP BY l.resource_id HAVING bool_and(l.check_state='invalid'))
-   ORDER BY r.created_at DESC LIMIT 5
- ) rec`, hide).Scan(&out.Recent)
-	if err != nil {
-		return out, err
+	// Use the Web home preview, including its bounded grouping and refill.
+	if includeRecent {
+		recent, e := search.List(ctx, a.Pool, hide, search.Filter{HomePreview: true, Group: true, Sort: "language", Language: language, PerPage: 32, Public: true})
+		if e != nil {
+			return out, e
+		}
+		for _, card := range recent.Cards {
+			out.Recent = append(out.Recent, resourceItem(card))
+		}
 	}
+	out.Options = v.directory
 	apps, _ := a.catalog(ctx)
 	out.Items = []wire.Item{{ID: "catalog", Count: v.total}, {ID: "sites", Count: v.sites}, {ID: "code", Count: v.repos}, {ID: "apps", Count: len(apps)}}
 	return

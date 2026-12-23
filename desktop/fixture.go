@@ -19,7 +19,7 @@ func init() {
 	keyring.MockInit()
 	testWindow = true
 	if request := os.Getenv("LR_TEST_CLOSE"); request != "" {
-		testCloseHook = func(w *application.WebviewWindow, quit func()) {
+		testCloseHook = func(w *application.WebviewWindow, quit, requestQuit, reopen func()) {
 			if runtime.GOOS == "darwin" {
 				w.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
 					go func() {
@@ -35,7 +35,21 @@ func init() {
 							quit()
 							return
 						}
-						w.Show()
+						reopen()
+						time.Sleep(800 * time.Millisecond)
+						if !w.IsVisible() {
+							quit()
+							return
+						}
+						// Trigger the native terminate: path without setting the
+						// full-exit flag. The same window must remain restorable.
+						requestQuit()
+						time.Sleep(time.Second)
+						if w.IsVisible() {
+							quit()
+							return
+						}
+						reopen()
 						time.Sleep(800 * time.Millisecond)
 						if w.IsVisible() {
 							_ = os.WriteFile(request+".verified", nil, 0600)

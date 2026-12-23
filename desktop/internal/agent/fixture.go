@@ -45,6 +45,19 @@ func init() {
 		if _, err := rt.Pool.Exec(ctx, `UPDATE sources SET config=config||'{"external_search":true}'::jsonb WHERE id='netsearch'`); err != nil {
 			return err
 		}
+		// Deterministic, offline directory pages for the native ranking tabs.
+		if _, err := rt.Pool.Exec(ctx, `
+        INSERT INTO repos(id,full_name,description,topics,language,stars,forks,search_tsv,first_seen_at,pushed_at,gh_created_at)
+        SELECT 764000+i, 'Fixture/Project-'||i, 'Project '||i, ARRAY['ui'], 'Go',100-i,
+            CASE WHEN i=2 THEN 100 ELSE i END, array_to_tsvector(ARRAY['fixture','project',i::text,'project-'||i]),
+            now()- CASE WHEN i=4 THEN 0 ELSE i END * interval '1 day',
+            now()- CASE WHEN i=5 THEN 0 ELSE i END * interval '1 day',
+            now()- CASE WHEN i=6 THEN 0 ELSE i END * interval '1 day'
+        FROM generate_series(1,32)i ON CONFLICT DO NOTHING;
+        INSERT INTO repo_star_history(repo_id,day,stars) VALUES
+            (764003,current_date-7,61),(764003,current_date,97) ON CONFLICT DO NOTHING;`); err != nil {
+			return err
+		}
 		rt.Engines = []netsearch.Engine{}
 		for _, id := range []string{"X", "Y"} {
 			var count atomic.Int32

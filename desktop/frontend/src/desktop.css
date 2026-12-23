@@ -435,16 +435,148 @@
 }
 .jumpTiles {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 9px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+.jumpTiles article {
+  display: block;
+  min-width: 0;
+  padding: 12px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--rail);
+}
+.jumpTiles article:focus-within,
+.jumpTiles article:hover {
+  border-color: color-mix(in srgb, var(--signal) 38%, var(--line));
 }
 .jumpTiles button {
-  background: var(--rail);
+  background: none;
+  border: 0;
+  padding: 0;
+  min-height: 0;
   justify-content: start;
-  padding: 12px;
+}
+.jumpTiles button:hover:not(:disabled) {
+  background: none;
+  color: var(--signal);
+}
+.jumpTiles .tileHead {
+  display: flex;
+  white-space: nowrap;
+  align-items: center;
+  width: 100%;
+  gap: 9px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.tileHead i {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: var(--wash);
+  height: 32px;
+  width: 32px;
+  border-radius: 10px;
 }
 .jumpTiles small {
   margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 450;
+}
+.tileLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 11px;
+  margin-top: 9px;
+}
+.tileLinks:empty {
+  display: none;
+}
+.tileLinks button {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.dashboardView .latest {
+  container-type: inline-size;
+}
+.dashboardView .latest h2 {
+  font-size: 16px;
+  margin: 4px 0;
+}
+.dashboardView .recentCards {
+  display: grid;
+  gap: 10px;
+}
+@media (max-width: 1250px) {
+  .jumpTiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 550px) {
+  .dashboardView .jumpTiles {
+    grid-template-columns: 1fr;
+  }
+}
+.networkProgress .expandSearch {
+  color: var(--signal);
+  background: var(--wash);
+  border-color: transparent;
+}
+.planDialog.engineChooser {
+  width: min(690px, 91vw);
+}
+.engineChooser .engineChoices {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.engineChoices strong {
+  margin-right: auto;
+}
+.engineChooser .engineList {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(245px, 100%), 1fr));
+  max-height: 42vh;
+  overflow: auto;
+  margin: 12px 0;
+  gap: 4px;
+  scrollbar-gutter: stable;
+}
+.engineList label {
+  margin: 0;
+  padding: 8px;
+  justify-content: flex-start;
+  border-radius: 7px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.engineList label:hover {
+  background: var(--wash);
+}
+.engineList input {
+  accent-color: var(--signal);
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.engineChooser footer {
+  margin-top: 18px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.engineChooser small {
+  color: var(--muted);
+}
+.engineChooser [role="alert"] {
+  color: var(--signal);
 }
 .dashboardView .latest {
   width: 100%;
@@ -1500,8 +1632,23 @@ main.languageSetup {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.result .driveLine .projectStats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-variant-numeric: tabular-nums;
+}
+.projectStats [data-active="true"],
+.result .meta time.projectDate {
+  color: var(--signal);
+  font-weight: 600;
+}
+.result .meta:has(.projectDate) button {
+  flex-shrink: 1;
+}
 @container (max-width:265px) {
-  .meta:has(.siteAvatar) time {
+  .meta:has(.siteAvatar) time:not(.projectDate) {
     display: none;
   }
 }
@@ -1837,7 +1984,7 @@ main.languageSetup {
   min-width: 154px;
   flex: 1 1 350px;
   max-width: 520px;
-  margin-inline: auto;
+  margin-inline: 0 auto;
   border: 1px solid var(--line);
   border-radius: 22px;
   padding: 3px 4px 3px 12px;

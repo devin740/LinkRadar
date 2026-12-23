@@ -193,9 +193,27 @@ func (p Plan) Route(engines []Engine) (first, more []Engine) {
 		}
 		slices.SortStableFunc(first, func(a, b Engine) int { return rank(a.ID()) - rank(b.ID()) })
 	}
+	// The first 15 eligible engines can otherwise be entirely general
+	// catalogs, leaving no room for enabled cloud search adapters. Reserve
+	// slots for the strongest such routes without broadening authorization.
+	const routeLimit = 15
+	if p.Sources != nil && len(first) > routeLimit && p.Platform == "" && p.Category == "" {
+		cloud := func(e Engine) bool { return e.ID() == "melost" || e.ID() == "yunso" }
+		for i := routeLimit; i < len(first); i++ {
+			if !cloud(first[i]) {
+				continue
+			}
+			for j := routeLimit - 1; j >= 4; j-- {
+				if OpenCatalog(first[j].ID()) && first[j].ID() != "kiwix" {
+					first[j], first[i] = first[i], first[j]
+					break
+				}
+			}
+		}
+	}
 	n := min(4, len(first))
 	if p.Sources != nil {
-		return first[:n], first[n:min(15, len(first))]
+		return first[:n], first[n:min(routeLimit, len(first))]
 	}
 	return first[:n], first[n:min(9, len(first))]
 }

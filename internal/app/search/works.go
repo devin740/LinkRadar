@@ -94,6 +94,14 @@ func (l *Listing) project(ctx context.Context, tx pgx.Tx, ids []int64) ([]workGr
 	}
 	defer rows.Close()
 	var groups []workGroup
+	// A burst of mirrors can fill the home preview with identical titles.
+	// Prioritize one per title in the existing bounded candidate window.
+	// Keep alternate versions intact and never change paged search order.
+	var titles map[string]bool
+	var repeats []int
+	if f.HomePreview {
+		titles = make(map[string]bool)
+	}
 	seen := map[string]int{}
 	ord := map[int64]int{}
 	for rows.Next() {
@@ -110,6 +118,13 @@ func (l *Listing) project(ctx context.Context, tx pgx.Tx, ids []int64) ([]workGr
 		} else {
 			i := len(groups)
 			seen[k] = i
+			if titles != nil {
+				title := strings.ToLower(strings.Join(strings.Fields(w.title), " "))
+				if titles[title] {
+					repeats = append(repeats, i)
+				}
+				titles[title] = true
+			}
 			groups = append(groups, workGroup{ids: []int64{w.id}})
 			if ch {
 				groups[i].chapters = 1
@@ -118,6 +133,19 @@ func (l *Listing) project(ctx context.Context, tx pgx.Tx, ids []int64) ([]workGr
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	if len(repeats) > 0 {
+		tail := make([]workGroup, 0, len(repeats))
+		dest := groups[:0]
+		for i, g := range groups {
+			if len(repeats) > 0 && i == repeats[0] {
+				tail = append(tail, g)
+				repeats = repeats[1:]
+			} else {
+				dest = append(dest, g)
+			}
+		}
+		groups = append(dest, tail...)
 	}
 	l.Groups = len(groups)
 	l.Pages = (l.Groups + f.PerPage - 1) / f.PerPage

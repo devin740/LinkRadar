@@ -408,3 +408,181 @@ export function DiscoveryDialog({
     </dialog>
   );
 }
+
+// Engine consent is instance-wide. A user must see the recipients before
+// enabling it. Never change background harvest topics or intervals here.
+const suggested = new Set([
+  "search-melost",
+  "search-yunso",
+  "search-torrentscsv",
+]);
+export function EngineDialog({
+  epoch,
+  t,
+  initial,
+  run,
+  close,
+  retry,
+  error,
+}: {
+  epoch: string;
+  t: Translate;
+  initial: Filter;
+  close: () => void;
+  retry?: () => void;
+  error: string;
+  run: (action: string, v: Item, opts: Partial<Command>) => Promise<boolean>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [selection, setSelection] = useState<Set<string>>();
+  const { data, isError, isPending, refetch } = useQuery({
+    queryKey: [epoch, "search-gate"],
+    queryFn: () => api.List(epoch, "discovery", "netsearch", initial),
+    gcTime: 0,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
+  const v = data?.items?.[0];
+  const options = (data?.options || []).filter((o) => o.kind === "engine");
+  options.sort(
+    (a, b) => Number(suggested.has(b.value)) - Number(suggested.has(a.value)),
+  );
+  const enabled = options.filter((o) => o.count).map((o) => o.value);
+  const selected =
+    selection ||
+    new Set(
+      options
+        .filter((o) => o.count || (!v?.enabled && suggested.has(o.value)))
+        .map((o) => o.value),
+    );
+  const changed = options.filter(
+    (o) => selected.has(o.value) !== Boolean(o.count),
+  );
+  const save = async () => {
+    if (!v || !selected.size || busy) return;
+    setBusy(true);
+    try {
+      const ok = await run("harvest", v, {
+        scope: "engine_selection",
+        external_search: true,
+        q: "",
+        fields: changed.map((o) => ({ key: o.value, value: o.revision || "" })),
+        ids: changed.filter((o) => selected.has(o.value)).map((o) => o.value),
+      });
+      if (ok) {
+        close();
+        retry?.();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <dialog
+      className="planDialog engineChooser"
+      ref={(el) => {
+        if (el && !el.open) el.showModal();
+      }}
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!busy) close();
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      <h3>
+        <Radio />
+        {t("扩展联网搜索")}
+      </h3>
+      <p>
+        {t(
+          "开启后，搜索词和采集主题可能发送至勾选的外部来源。此设置对当前实例持续生效，可在「采集主题」撤销授权。",
+        )}
+      </p>
+      {isPending ? (
+        <p>{t("加载中")}</p>
+      ) : isError || !v || !options.length ? (
+        <p>{t("无法读取来源，请检查连接或更新服务端。")}</p>
+      ) : (
+        <>
+          <div className="engineChoices">
+            <strong>
+              {t("已选择")} {selected.size} / {options.length}
+            </strong>
+            <button
+              disabled={busy}
+              onClick={() =>
+                setSelection(
+                  new Set([
+                    ...selected,
+                    ...options
+                      .filter((x) => suggested.has(x.value))
+                      .map((x) => x.value),
+                  ]),
+                )
+              }
+            >
+              {t("添加常用来源")}
+            </button>
+            <button
+              disabled={busy}
+              onClick={() => setSelection(new Set(enabled))}
+            >
+              {t("还原选择")}
+            </button>
+          </div>
+          <div className="engineList">
+            {options.map((o) => (
+              <label key={o.value}>
+                <input
+                  type="checkbox"
+                  checked={selected.has(o.value)}
+                  disabled={busy}
+                  onChange={(event) => {
+                    const next = new Set(selected);
+                    if (event.target.checked) next.add(o.value);
+                    else next.delete(o.value);
+                    setSelection(next);
+                  }}
+                />
+                {o.label}
+              </label>
+            ))}
+          </div>
+          <small>{t("每次搜索会根据关键词、语言和来源可用性选择引擎。")}</small>
+        </>
+      )}
+      {error && <p role="alert">{t(error)}</p>}
+      <footer>
+        <button disabled={busy} onClick={close}>
+          {t("取消")}
+        </button>
+        {(isError || error) && (
+          <button
+            disabled={busy}
+            onClick={() => {
+              setSelection(undefined);
+              void refetch();
+            }}
+          >
+            {t("刷新")}
+          </button>
+        )}
+        <button
+          className="primary"
+          disabled={!selected.size || busy || !v}
+          onClick={() => void save()}
+        >
+          {t(
+            retry
+              ? v?.enabled
+                ? "保存并重新搜索"
+                : "授权并重新搜索"
+              : v?.enabled
+                ? "保存"
+                : "授权并保存",
+          )}
+        </button>
+      </footer>
+    </dialog>
+  );
+}

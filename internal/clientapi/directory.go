@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-// Each projection ends with a window count so pagination and rows share a snapshot.
+// Read totals and page rows in a single snapshot.
 func (a *API) directory(ctx context.Context, p principal, parts []string, f search.Filter, hide bool) (out wire.Page, e error) {
 	var sql string
 	var args []any
@@ -62,25 +62,41 @@ func (a *API) directory(ctx context.Context, p principal, parts []string, f sear
  AND ($3='' OR s.category=$3 OR c.parent=$3) AND ($4='' OR $4=ANY(s.tags))
  AND ($5<>'resources' OR s.resource_pages>0)` + extra + " ORDER BY " + order
 	case "code":
-		order := "stars DESC,id"
 		withTags = true
-		if f.Sort == "growth" {
-			order = "stars_7d DESC,stars DESC,id"
-		} else if f.Sort == "forks" {
-			order = "forks DESC,stars DESC,id"
-		} else if f.Sort == "updated" || f.Sort == "pushed" {
-			order = "pushed_at DESC NULLS LAST,id"
-		}
-		filters, _ := codecat.DirectoryFilters(f.Category, f.Tag, f.Kind, f.Topic, strings.TrimSpace(f.Provider), func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)+1) })
+		arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)+1) }
+		term := strings.TrimSpace(f.Provider)
+		filters, _ := codecat.DirectoryFilters(f.Category, f.Tag, f.Kind, f.Topic, term, arg)
+		order, date := "r.stars DESC,r.id", "r.pushed_at"
+		from := "repos r"
+		// Compute changes only for visible rows on the non-ranking tabs.
+		gain := "(SELECT coalesce(sum(delta),0) FROM repo_star_steps WHERE repo_id=r.id AND prior_day>=current_date-7 AND day<=current_date)"
 		switch f.Sort {
+		case "growth":
+			from += " JOIN (" + codecat.WeeklyStarGains + ") g ON g.repo_id=r.id"
+			gain, order = "g.gain", "g.gain DESC,r.stars DESC,r.id"
+		case "forks":
+			order = "r.forks DESC,r.stars DESC,r.id"
+		case "updated", "pushed":
+			order = "r.pushed_at DESC NULLS LAST,r.id"
 		case "new":
-			order = "gh_created_at DESC NULLS LAST,id"
+			order, date = "r.gh_created_at DESC NULLS LAST,r.id", "r.gh_created_at"
 		case "discovered":
-			order = "first_seen_at DESC,id"
+			order, date = "r.first_seen_at DESC,r.id", "r.first_seen_at"
 		case "rising":
 			filters = append(filters, "r.gh_created_at>=current_date-90", "NOT r.archived")
+		default:
+			if term != "" {
+				order = "(lower(split_part(r.full_name,'/',2))=lower(" + arg(term) + ")) DESC," + order
+			}
 		}
-		sql = `SELECT id::text,full_name,category,language,'https://github.com/'||full_name,description,false,coalesce(pushed_at::text,''),forks::text,license,stars,count(*) OVER(),topics,stars_7d::text FROM repos r WHERE ` + strings.Join(filters, " AND ") + " ORDER BY " + order
+		source := " FROM " + from + " WHERE " + strings.Join(filters, " AND ")
+		// Avoid spooling every project description and topic array for a window count.
+		total := "(SELECT count(*)" + source + ")"
+		if f.Sort == "growth" {
+			total = "count(*) OVER()"
+		}
+		sql = `SELECT r.id::text,r.full_name,r.category,r.language,'https://github.com/'||r.full_name,r.description,false,
+        coalesce(to_char(` + date + ` AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),''),r.forks::text,r.license,r.stars,` + total + `,r.topics,` + gain + "::text" + source + " ORDER BY " + order
 	case "saved":
 		if len(parts) == 1 {
 			sql = `SELECT s.id::text,s.name,s.keyword,s.criteria::text,coalesce(s.criteria->>'tag',''),coalesce(s.criteria->>'provider',''),NOT s.paused,coalesce(s.criteria->>'check',''),s.revision::text,coalesce(max(m.receipt),0)::text,count(*) FILTER(WHERE m.unread),count(*) OVER() FROM saved_searches s

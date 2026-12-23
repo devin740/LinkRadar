@@ -118,6 +118,13 @@ func (a *API) task(ctx context.Context, p principal, id, version string, f *sear
 				option.Value = "succeeded"
 				if r.Error != "" {
 					option.Value = "failed"
+					// Never return provider error text, which may contain a request URL.
+					switch r.Error {
+					case "network_error", "timeout", "rate_limited", "access_restricted", "structure_changed", "no_links", "budget_exhausted", "not_configured", "parse_error", "blocked", "unreachable", "login_required":
+						option.Reason = r.Error
+					default:
+						option.Reason = "source_error"
+					}
 				}
 				break
 			}
@@ -150,7 +157,7 @@ func (a *API) task(ctx context.Context, p principal, id, version string, f *sear
 	}
 	if out.Scope == "online" {
 		f.TaskID = id
-		if hybrid && f.Engine == "" && f.Kind != "round" {
+		if (hybrid || f.Kind == "mix") && f.Engine == "" && f.Kind != "round" {
 			f.TaskID, f.HybridTask, out.Scope = "", id, "hybrid"
 		}
 	}
@@ -191,7 +198,7 @@ func (a *API) read(r *http.Request, p principal, parts []string) (out wire.Page,
 		}
 		return a.applications(ctx, wire.Filter{Topic: f.Topic, Kind: f.Kind, Prefer: q.Get("prefer"), Provider: f.Provider, Category: f.Category, Page: f.Page, PerPage: f.PerPage})
 	case "overview":
-		return a.overview(ctx, hide)
+		return a.overview(ctx, hide, f.Language, f.Kind != "counts")
 	case "facets":
 		if len(parts) != 2 {
 			return out, pgx.ErrNoRows
@@ -286,27 +293,31 @@ func (a *API) read(r *http.Request, p principal, parts []string) (out wire.Page,
 		if f.TaskID != "" || (parts[0] == "searches" && f.HybridTask == "" && !f.NativeDHT) {
 			v.Origin = ""
 		}
-		item := wire.Item{
-			ID: fmt.Sprint(v.ID), Current: v.NativeVerified, Providers: v.Providers, States: v.States,
-			Languages: v.Languages, SourceHost: v.SourceHost, CrossLanguage: v.CrossLanguage, Origin: v.Origin,
-			Updated: v.Updated.UTC().Format(time.RFC3339), Title: v.Title, Description: v.Summary,
-			Info: v.CategoryName + " · " + strings.Join(v.Providers, " / "), State: strings.Join(v.States, " / "),
-			Date: v.FirstSeen.UTC().Format(time.RFC3339), Size: fmt.Sprint(v.Size), Tags: v.Tags, Detail: v.Category,
-			Criteria: wire.Filter{Category: v.Category}, Count: v.Active, CheckState: v.AvailabilityState(),
-		}
-		item.Chapters = v.Chapters
-		for _, member := range v.Members {
-			item.Editions = append(item.Editions, wire.Facet{Kind: "edition", Value: fmt.Sprint(member.ID), Label: member.Title, Count: member.Active})
-		}
-		if v.CheckedAt != nil && item.CheckState == "valid" {
-			item.CheckedAt = v.CheckedAt.UTC().Format(time.RFC3339)
-		}
-		if v.Observed != nil {
-			item.ObservedAt = v.Observed.UTC().Format(time.RFC3339)
-		}
-		out.Items = append(out.Items, item)
+		out.Items = append(out.Items, resourceItem(v))
 	}
 	return out, nil
+}
+
+func resourceItem(v search.Card) wire.Item {
+	item := wire.Item{
+		ID: fmt.Sprint(v.ID), Current: v.NativeVerified, Providers: v.Providers, States: v.States,
+		Languages: v.Languages, SourceHost: v.SourceHost, CrossLanguage: v.CrossLanguage, Origin: v.Origin,
+		Updated: v.Updated.UTC().Format(time.RFC3339), Title: v.Title, Description: v.Summary,
+		Info: v.CategoryName + " · " + strings.Join(v.Providers, " / "), State: strings.Join(v.States, " / "),
+		Date: v.FirstSeen.UTC().Format(time.RFC3339), Size: fmt.Sprint(v.Size), Tags: v.Tags, Detail: v.Category,
+		Criteria: wire.Filter{Category: v.Category}, Count: v.Active, CheckState: v.AvailabilityState(),
+	}
+	item.Chapters = v.Chapters
+	for _, member := range v.Members {
+		item.Editions = append(item.Editions, wire.Facet{Kind: "edition", Value: fmt.Sprint(member.ID), Label: member.Title, Count: member.Active})
+	}
+	if v.CheckedAt != nil && item.CheckState == "valid" {
+		item.CheckedAt = v.CheckedAt.UTC().Format(time.RFC3339)
+	}
+	if v.Observed != nil {
+		item.ObservedAt = v.Observed.UTC().Format(time.RFC3339)
+	}
+	return item
 }
 func (a *API) detail(ctx context.Context, id string, f search.Filter, hide bool) (out wire.Page, e error) {
 	n, err := strconv.ParseInt(id, 10, 64)

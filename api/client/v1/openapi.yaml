@@ -5568,6 +5568,9 @@
           "hybrid_default": {
             "type": "boolean"
           },
+          "search_mix": {
+            "type": "boolean"
+          },
           "indexed_search": {
             "type": "boolean"
           },
@@ -5862,6 +5865,12 @@
       "Facet": {
         "type": "object",
         "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
           "requests": {
             "type": "integer"
           },

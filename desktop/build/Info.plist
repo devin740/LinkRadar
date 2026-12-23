@@ -4,9 +4,9 @@
 <key>CFBundleExecutable</key><string>LinkRadar</string>
 <key>CFBundleName</key><string>LinkRadar</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>15</string>
+<key>CFBundleVersion</key><string>16</string>
 <key>CFBundleIconFile</key><string>LinkRadar.icns</string>
-<key>CFBundleShortVersionString</key><string>0.15.0</string>
+<key>CFBundleShortVersionString</key><string>0.15.2</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

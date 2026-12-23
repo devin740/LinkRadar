@@ -125,8 +125,14 @@ Section "LinkRadar 桌面端、采集服务和本机数据库" core
  Exec '"$INSTDIR\LinkRadar.exe"'
  normalFinish:
 SectionEnd
-Section /o "创建桌面快捷方式" shortcut
+Section "创建桌面快捷方式" shortcut
  IfFileExists "$INSTDIR\.isolated" done
+ ${GetParameters} $0
+ ClearErrors
+ ${GetOptions} $0 "/UPDATE" $1
+ IfErrors makeShortcut
+ IfFileExists "$DESKTOP\LinkRadar.lnk" makeShortcut done
+ makeShortcut:
  CreateShortCut "$DESKTOP\LinkRadar.lnk" "$INSTDIR\LinkRadar.exe"
  WriteRegDWORD HKCU "${APPKEY}" "DesktopShortcut" 1
  done:

@@ -62,3 +62,9 @@ func DirectoryFilters(cat, language, target, topic, q string, arg func(any) stri
 	}
 	return filters, platform
 }
+
+// WeeklyStarGains uses only intervals fully observed in the rolling window.
+// Both clients rank by net change (including losses), not the last cached sample.
+const WeeklyStarGains = `SELECT repo_id,sum(delta) gain FROM repo_star_steps
+ WHERE prior_day>=current_date-7 AND day<=current_date
+ GROUP BY repo_id HAVING sum(delta)>0`

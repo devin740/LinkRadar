@@ -574,6 +574,7 @@ export function Result({
   selected,
   category,
   tab,
+  order,
 }: {
   v: Item;
   clock: number;
@@ -585,11 +586,13 @@ export function Result({
   selected: boolean;
   category?: Facet;
   tab: string;
+  order?: string;
 }) {
   const section = category ? parentOf(category) : v.detail;
   const Icon = sections.find((x) => x[0] === section)?.[2] || FileText;
-  const kind = v.info.split(" · ")[0] || category?.label || v.detail;
   const dir = tab === "sites" || tab === "code";
+  const kind = dir ? v.info : v.info.split(" · ")[0] || category?.label || v.detail;
+  const dated = tab === "code" && (order==="new" || order==="pushed" || order==="discovered");
   if (!dir) {
     // Older paired instances only supply mirror states, without the aggregate.
     const states = v.states || [];
@@ -738,9 +741,8 @@ export function Result({
         ) : (
           v.language && <small>{label("language", v.language, t)}</small>
         )}
-        <time title={v.date}>
-          {v.date &&
-            new Date(v.date).toLocaleDateString(document.documentElement.lang)}
+        <time className={dated ? "projectDate" : undefined} title={v.date}>
+          {v.date ? new Date(v.date).toLocaleDateString(document.documentElement.lang) : dated ? "—" : ""}
         </time>
       </div>
       <button className="rowMain" onClick={show} title={v.title}>
@@ -778,20 +780,11 @@ export function Result({
         </div>
       )}
       <div className="driveLine">
-        <small>
-          {tab === "code"
-            ? "★ " +
-              v.count.toLocaleString() +
-              " · " +
-              v.revision +
-              " forks · " +
-              t("周增") +
-              " " +
-              v.detail
-            : (Number(v.detail) > 0
-                ? v.detail + " " + t("资源页") + " · "
-                : "") + v.url}
-        </small>
+        {tab==="code" ? <small className="projectStats">
+          <span data-active={!order}>★ {v.count.toLocaleString()}</span>
+          <span data-active={order==="forks"}>{Number(v.revision).toLocaleString()} Forks</span>
+          <span data-active={order==="growth"}>{t("7日净增")} {Number(v.detail)>0?"+":""}{Number(v.detail).toLocaleString()}</span>
+        </small> : <small>{(Number(v.detail)>0 ? v.detail+" "+t("资源页")+" · ":"")+v.url}</small>}
       </div>
     </article>
   );

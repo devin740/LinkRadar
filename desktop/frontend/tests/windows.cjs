@@ -89,7 +89,9 @@ async function test() {
         html: document.querySelector("#root").outerHTML,
         theme: document.documentElement.dataset.theme,
         scroll: Array.from(
-          document.querySelectorAll(".wb-content,.wb-menu,.settings,.rows"),
+          document.querySelectorAll(
+            ".wb-content,.wb-menu,.settings,.rows,.dashboardView",
+          ),
           (e) => [e.scrollTop, e.scrollLeft],
         ),
         checked: Array.from(
@@ -115,7 +117,9 @@ async function test() {
           .querySelectorAll("input[type=checkbox],input[type=radio]")
           .forEach((x, i) => (x.checked = s.checked[i]));
         document
-          .querySelectorAll(".wb-content,.wb-menu,.settings,.rows")
+          .querySelectorAll(
+            ".wb-content,.wb-menu,.settings,.rows,.dashboardView",
+          )
           .forEach((e, i) => {
             [e.scrollTop, e.scrollLeft] = s.scroll[i];
           });
@@ -194,6 +198,74 @@ async function test() {
     );
     await expect(page.locator(".nowRunning")).toHaveCount(0);
     await snap("workspace");
+    if (process.env.LR_UI_LIVE !== "1") {
+      await click("课程");
+      const gap = await page
+        .locator(".libraryView > header")
+        .evaluate(
+          (header) =>
+            header.querySelector(".quickSearch").getBoundingClientRect().left -
+            header.querySelector("h1").getBoundingClientRect().right,
+        );
+      expect(gap).toBeGreaterThanOrEqual(0);
+      expect(gap).toBeLessThanOrEqual(18);
+      await snap("courseHeader");
+      await click("代码");
+      const tabs = page.locator(".projectTabs button");
+      const labels = [
+        "星标最多",
+        "Forks",
+        "7日净增",
+        "新收录",
+        "最近更新",
+        "创建时间",
+      ];
+      await expect(tabs).toHaveText(labels);
+      await expect(button("开源排行")).toHaveCount(0);
+      const firstRepo = page.locator(".result .rowMain strong").first();
+      for (const [i, label] of labels.entries()) {
+        await click(label);
+        await expect(tabs.nth(i)).toHaveAttribute("aria-pressed", "true");
+        await expect(firstRepo).toHaveText("Fixture/Project-" + (i + 1), {
+          timeout: 10000,
+        });
+        if (i === 2) {
+          await expect(page.locator(".rows .result")).toHaveCount(1);
+          await expect(
+            page.locator('nav [aria-label="代码"] small'),
+          ).toHaveText("32");
+          await snap("weekly");
+        }
+      }
+      await click("星标最多");
+      await expect(firstRepo).toHaveText("Fixture/Project-1");
+      await snap("projectTabs");
+      const repoPager = page.locator(".rows .pager");
+      await repoPager.locator("select").selectOption("12");
+      await repoPager.getByLabel("下一页").dispatchEvent("click");
+      await expect(firstRepo).toHaveText("Fixture/Project-13");
+      await click("Forks");
+      await expect(firstRepo).toHaveText("Fixture/Project-2");
+      await expect(repoPager.locator("[aria-current=page]")).toHaveText("1");
+      await repoPager.locator("select").selectOption("24");
+      const query = page.getByLabel("搜索项目", { exact: true });
+      await query.fill("Project-3");
+      await query.press("Enter");
+      await click("7日净增");
+      await expect(firstRepo).toHaveText("Fixture/Project-3");
+      await page.locator(".result .rowMain").first().dispatchEvent("click");
+      await expect(
+        page.locator(".detailBoard .wb-title").first(),
+      ).toBeVisible();
+      await click("返回列表");
+      await expect(query).toHaveValue("Project-3");
+      await expect(tabs.nth(2)).toHaveAttribute("aria-pressed", "true");
+      await expect(page.locator(".settingsBoard")).toHaveCount(0);
+      await click("首页");
+      console.log(
+        "PASS six native rankings, title alignment, page reset, search and detail return",
+      );
+    }
     await expect(page.locator(".quick strong").first()).toHaveText("0");
     await expect(page.locator(".metricsGrid")).toBeVisible();
     await click("软件");
@@ -310,7 +382,7 @@ async function test() {
     await new Promise((r) => setTimeout(r, 850));
     expect(child.exitCode).toBeNull();
     console.log("PASS native window close keeps agent session active");
-    await expect(page.locator(".latestRow").first()).toBeVisible({
+    await expect(page.locator(".recentCards .rowMain").first()).toBeVisible({
       timeout: 45000,
     });
     if (process.env.LR_UI_LIVE === "1") {
@@ -328,7 +400,7 @@ async function test() {
         await page.locator(".quick strong").allInnerTexts(),
       );
     } else {
-      await expect(page.locator(".latestRow")).toHaveCount(2);
+      await expect(page.locator(".recentCards .rowMain")).toHaveCount(2);
       await expect(page.locator(".quick strong").first()).toHaveText("2");
       await expect(page.locator(".issues")).toBeVisible({ timeout: 15000 });
       await expect(page.locator(".live")).toHaveText("等待下次采集", {
@@ -336,8 +408,28 @@ async function test() {
       });
       await snap("collected");
     }
+    await expect(page.locator(".jumpTiles .tileHead")).toHaveCount(10);
+    await expect(
+      page.locator(".jumpTiles .tileLinks button").first(),
+    ).toBeVisible();
+    const tiles = page.locator(".jumpTiles");
+    await tiles.evaluate((element) => element.scrollIntoView());
+    expect(
+      await tiles.locator("article").evaluateAll((cards) =>
+        cards.every((card) => {
+          const title = card.querySelector(".tileHead");
+          const links = card.querySelector(".tileLinks");
+          return (
+            title.scrollWidth <= title.clientWidth + 1 &&
+            (!links.childElementCount ||
+              links.getBoundingClientRect().top >=
+                title.getBoundingClientRect().bottom)
+          );
+        }),
+      ),
+    ).toBe(true);
     await snap("homeLive");
-    await page.locator(".latestRow").first().dispatchEvent("click");
+    await page.locator(".recentCards .rowMain").first().dispatchEvent("click");
     await expect(page.locator(".resourceView .link").first()).toBeVisible({
       timeout: 15000,
     });
@@ -468,7 +560,15 @@ async function test() {
       ),
     ).toHaveCount(1);
     await expect(page.locator(".desktopAbout details")).toHaveCount(3);
-    expect(await page.locator(".desktopAbout").evaluate((box)=>box.scrollWidth<=box.clientWidth+1 && box.getBoundingClientRect().height>200)).toBe(true);
+    expect(
+      await page
+        .locator(".desktopAbout")
+        .evaluate(
+          (box) =>
+            box.scrollWidth <= box.clientWidth + 1 &&
+            box.getBoundingClientRect().height > 200,
+        ),
+    ).toBe(true);
     await snap("aboutUpdates");
     await page
       .locator('.settingsBoard [data-page="/admin"]')
@@ -861,6 +961,17 @@ async function test() {
       .dispatchEvent("click");
     await expect(field).toBeVisible();
     const scope = page.locator("select.scopeSelect");
+    await scope.selectOption("online");
+    await click("搜索偏好");
+    await click("扩展联网搜索");
+    await expect(page.locator(".engineList label").first()).toBeVisible();
+    await click("还原选择");
+    await click("添加常用来源");
+    await expect(
+      page.locator(".engineList input:checked").first(),
+    ).toBeChecked();
+    await click("取消");
+    await expect(page.locator("dialog")).toHaveCount(0);
     await scope.selectOption("library");
     await click("搜索偏好");
     await page.locator("dialog select[name=preference]").selectOption("ja");
@@ -956,8 +1067,8 @@ async function test() {
       .dispatchEvent("click");
     await snap("hybrid");
     await click("仅看本轮");
-    await expect(button("综合搜索")).toBeVisible();
-    await click("综合搜索");
+    await expect(button("合并收录库")).toBeVisible();
+    await click("合并收录库");
     await expect(page.locator(".rowMain").first()).toBeVisible();
     console.log("PASS hybrid and live-only views, index dialog");
     await expect(button("保存的搜索")).toHaveCount(0);

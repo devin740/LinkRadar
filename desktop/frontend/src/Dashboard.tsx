@@ -14,7 +14,7 @@ import {
   Database,
   PackageOpen,
 } from "lucide-react";
-import type { Activity, Page, Item, Facet } from "./bridge";
+import type { Activity, Page, Item, Facet, Filter } from "./bridge";
 import type { Translate } from "./i18n";
 import { sections, parentOf, label, relativeTime } from "./Catalog";
 import { Latest, collectionLabel } from "./Collection";
@@ -43,6 +43,7 @@ type Props = {
   options: Facet[];
   sensors?: Facet[];
   show: (v: Item) => void;
+  change: (patch: Partial<Filter>) => void;
   visit: (dest: Place, category?: string) => void;
   search: (s: string) => void;
   clear: () => void;
@@ -174,6 +175,7 @@ export function Dashboard({
   options,
   sensors,
   show,
+  change,
   visit,
   search,
   clear,
@@ -419,13 +421,46 @@ export function Dashboard({
             )}
           </div>
           <section className="jumpTiles">
-            {sections.map(([id, name, Icon]) => (
-              <button key={id} onClick={() => visit("catalog", id)}>
-                <Icon />
-                {t(name)}{" "}
-                <small>{cats.length ? n(totals.get(id) ?? 0) : "—"}</small>
-              </button>
-            ))}
+            {[
+              ...sections.slice(0, 3),
+              ["code", "代码", Code2] as const,
+              ...sections.slice(3),
+              ["sites", "网站", Globe] as const,
+            ].map(([id, name, Icon]) => {
+              const directory = id === "sites" || id === "code";
+              const children = directory
+                ? overview?.options?.filter((x) => x.kind === id) || []
+                : cats.filter(
+                    (x) => parentOf(x) === id && x.value !== id && x.count > 0,
+                  );
+              const total = directory
+                ? count(id)
+                : cats.length
+                  ? (totals.get(id) ?? 0)
+                  : undefined;
+              const jump = (child?: string) =>
+                directory ? visit(id, child) : visit("catalog", child || id);
+              return (
+                <article key={id}>
+                  <button className="tileHead" onClick={() => jump()}>
+                    <i>
+                      <Icon />
+                    </i>
+                    {t(name)}
+                    <small>{total == null ? "—" : n(total)}</small>
+                  </button>
+                  <div className="tileLinks">
+                    {children.slice(0, 6).map((x) => (
+                      <button key={x.value} onClick={() => jump(x.value)}>
+                        {id === "code" && lang.startsWith("en") && x.parent
+                          ? x.parent
+                          : t(x.label)}
+                      </button>
+                    ))}
+                  </div>
+                </article>
+              );
+            })}
           </section>
           {!!overview?.recent?.length && (
             <Latest
@@ -433,7 +468,7 @@ export function Dashboard({
               go={() => visit("catalog")}
               open={show}
               t={t}
-              lang={lang}
+              {...{ clock, bytes, change, cats }}
             />
           )}
         </>

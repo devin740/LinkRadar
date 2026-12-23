@@ -13,6 +13,7 @@ import {
 } from "./Catalog";
 import {
   OriginNav,
+  EngineDialog,
   DiscoveryDialog,
   SiteResult,
   siteTypes,
@@ -63,7 +64,11 @@ import {
   type Session,
 } from "./bridge";
 import { languages, type Translate } from "./i18n";
-import { DirectoryFilters } from "./DirectoryFilters";
+import {
+  DirectoryFilters,
+  DirectorySearch,
+  ProjectTabs,
+} from "./DirectoryFilters";
 import { Dashboard } from "./Dashboard";
 import { appCount, Software } from "./Software";
 import { useDesktopUpdates } from "./Updates";
@@ -160,6 +165,10 @@ function describe(value: string, t: Translate) {
     rate_limited: "请求过于频繁",
     login_required: "需要登录",
     network_error: "网络错误",
+    source_error: "来源请求失败",
+    no_links: "未找到可用链接",
+    budget_exhausted: "已达请求上限",
+    not_configured: "来源未配置",
     structure_changed: "来源结构变化",
     parse_error: "解析失败",
     no_updates: "暂无更新",
@@ -295,6 +304,9 @@ export function Workspace({
   );
   const [lastPlan, rememberPlan] = useState(plan);
   const locale = lang.split("-")[0];
+  const [enginesOpen, openEngines] = useState<"settings" | "retry" | false>(
+    false,
+  );
   const [reports, toggleReports] = useState(false);
   const [item, select] = useState<Item>(),
     [filter, update] = useState(initial),
@@ -455,8 +467,17 @@ export function Workspace({
   const page = list.data,
     items = page?.items || [];
   const overview = useQuery({
-    queryKey: [...prefix, "overview"],
-    queryFn: () => api.List(epoch, "overview", "", initial),
+    queryKey: [...prefix, "overview", home, locale, instance.default_language],
+    queryFn: () =>
+      api.List(epoch, "overview", "", {
+        ...initial,
+        prefer: instance.default_language || locale,
+        kind: home ? "" : "counts",
+      }),
+    placeholderData: (previous, q) =>
+      q?.queryKey[0] === session.instance_id && q?.queryKey[1] === epoch
+        ? previous
+        : undefined,
     enabled: !!can("catalog:read"),
     refetchOnWindowFocus: true,
     refetchInterval: (q) =>
@@ -569,6 +590,7 @@ export function Workspace({
     !filter.check &&
     !filter.kind &&
     filter.sort !== "rising" &&
+    filter.sort !== "growth" &&
     !list.isPlaceholderData &&
     page &&
     (filter.page === 1 || items.length > 0)
@@ -578,7 +600,7 @@ export function Workspace({
     if (directoryTotal == null || list.dataUpdatedAt < overview.dataUpdatedAt)
       return;
     cache.setQueryData<Page>(
-      [...prefix, "overview"],
+      [...prefix, "overview", home, locale, instance.default_language],
       (old) =>
         old && {
           ...old,
@@ -700,6 +722,7 @@ export function Workspace({
       item?.id,
       task,
       page?.result_version,
+      filter.kind,
       filter.engine,
     ],
     enabled: resources && !!item && !pendingList,
@@ -707,7 +730,10 @@ export function Workspace({
       api.GetResource(
         epoch,
         item!.id,
-        search ? task : "",
+        search &&
+          !(filter.kind === "mix" && !filter.engine && page?.scope === "hybrid")
+          ? task
+          : "",
         search ? page?.result_version || "" : "",
         search ? filter.engine || "" : "",
       ),
@@ -778,11 +804,17 @@ export function Workspace({
     navigate("sources");
     if (where === "issues") update({ ...initial, check: "issues" });
   }
-  async function submit(value: string, criteria?: Filter, reveal = true) {
+  async function submit(
+    value: string,
+    criteria?: Filter,
+    reveal = true,
+    planOverride = plan,
+  ) {
+    const intent = planOverride;
     const q = value.trim();
     if (!q || ime.current) return;
     const now = Date.now();
-    const fingerprint = JSON.stringify([q, plan, criteria]);
+    const fingerprint = JSON.stringify([q, intent, criteria]);
     if (
       last.current.value === fingerprint &&
       (pending || (now - last.current.at < 400 && (!page || active(page))))
@@ -793,7 +825,7 @@ export function Workspace({
     setTask("");
     input(q);
     submitted(q);
-    rememberPlan(plan);
+    rememberPlan(intent);
     wait(true);
     navigate("searches");
     if (criteria) {
@@ -805,18 +837,18 @@ export function Workspace({
         epoch,
         crypto.randomUUID(),
         q,
-        plan.scope,
+        intent.scope,
         {
           ...initial,
           prefer: locale,
-          language: plan.language,
+          language: intent.language,
           category:
-            plan.scope === "online" || plan.scope === "hybrid"
-              ? plan.category
+            intent.scope === "online" || intent.scope === "hybrid"
+              ? intent.category
               : "",
           provider:
-            plan.scope === "online" || plan.scope === "hybrid"
-              ? plan.provider
+            intent.scope === "online" || intent.scope === "hybrid"
+              ? intent.provider
               : "",
         },
       );
@@ -1132,6 +1164,14 @@ export function Workspace({
         <kbd>{isMac ? "⌘ K" : "Ctrl K"}</kbd>
       </div>
       <PlanControls
+        configureEngines={
+          instance.search_mix && can("sources:manage")
+            ? () => {
+                fail("");
+                openEngines("settings");
+              }
+            : undefined
+        }
         indexed={!!instance.indexed_search}
         plan={plan}
         change={changePlan}
@@ -1153,9 +1193,9 @@ export function Workspace({
           instance={instance}
           close={() => tools("")}
           changed={() => void invalidate()}
-          goNative={(dest) => {
+          goNative={(dest, category) => {
             tools("");
-            navigate(dest);
+            navigate(dest, category);
             if (dest === "settings")
               requestAnimationFrame(() => {
                 const area =
@@ -1166,6 +1206,20 @@ export function Workspace({
                 }
               });
           }}
+        />
+      )}
+      {enginesOpen && (
+        <EngineDialog
+          {...{ epoch, t, initial, run, error }}
+          close={() => {
+            openEngines(false);
+            fail("");
+          }}
+          retry={
+            enginesOpen === "retry"
+              ? () => void submit(term, undefined, false, lastPlan)
+              : undefined
+          }
         />
       )}
       {discovery && (
@@ -1283,12 +1337,14 @@ export function Workspace({
               {t(search && !home ? "搜索" : activeCategory?.[1] || section[1])}
             </h1>{" "}
             {tab === "catalog" && quickSearch}
+            {directory && (
+              <DirectorySearch
+                key={tab}
+                code={tab === "code"}
+                {...{ t, filter, change }}
+              />
+            )}
             <div className="actions headerTools">
-              {instance.workbench && tab === "code" && (
-                <button onClick={() => tools("/code/rank")}>
-                  {t("开源排行")}
-                </button>
-              )}
               {instance.workbench &&
                 can("workspace:manage") &&
                 tab === "catalog" && (
@@ -1353,6 +1409,7 @@ export function Workspace({
             </div>
           </header>
         )}
+        {tab === "code" && <ProjectTabs {...{ t, filter, change }} />}
         {(tab === "software" || rootCategory === "software") && (
           <div className="softwareTabs" role="group" aria-label={t("软件")}>
             <button
@@ -1415,8 +1472,12 @@ export function Workspace({
             canBrowse={!!can("catalog:read")}
             options={counts.data?.options || []}
             show={show}
+            change={change}
             visit={(dest, category) => {
-              navigate(dest);
+              navigate(
+                dest,
+                dest === "sites" || dest === "code" ? category : "",
+              );
               if (dest === "catalog" && category)
                 update({
                   ...initial,
@@ -1555,7 +1616,9 @@ export function Workspace({
               </label>
               <small>
                 {t(
-                  "关闭窗口后继续采集。要停止运行，请在托盘菜单中选择“完全退出”。",
+                  isMac
+                    ? "关闭窗口或从程序坞退出后，采集仍在后台运行。点击菜单栏图标可重新打开或完全退出。"
+                    : "关闭窗口后继续采集。要停止运行，请在托盘菜单中选择“完全退出”。",
                 )}
               </small>
               <Controls {...{ instance, t, run, fail, initial }} />
@@ -1847,19 +1910,29 @@ export function Workspace({
                                 : status[page.status] || page.status,
                       )}
                     </strong>
-                    {lastPlan.scope === "hybrid" &&
+                    {(lastPlan.scope === "hybrid" ||
+                      (lastPlan.scope === "online" && instance.search_mix)) &&
                       (page.scope === "online" || page.scope === "hybrid") && (
                         <button
-                          aria-pressed={filter.kind === "round"}
+                          aria-pressed={page.scope === "online"}
                           disabled={!!filter.engine}
                           onClick={() =>
                             change({
-                              kind: filter.kind === "round" ? "" : "round",
+                              kind:
+                                page.scope === "online"
+                                  ? lastPlan.scope === "online"
+                                    ? "mix"
+                                    : ""
+                                  : lastPlan.scope === "online"
+                                    ? ""
+                                    : "round",
                               version: "",
                             })
                           }
                         >
-                          {t(filter.kind === "round" ? "综合搜索" : "仅看本轮")}
+                          {t(
+                            page.scope === "online" ? "合并收录库" : "仅看本轮",
+                          )}
                         </button>
                       )}
                     {instance.indexed_search &&
@@ -1962,6 +2035,18 @@ export function Workspace({
                   !coverage.data.inventory.external_search && (
                     <span>{t("外部搜索未授权")}</span>
                   )}
+                {instance.search_mix && can("sources:manage") && (
+                  <button
+                    className="expandSearch"
+                    disabled={active(page) || pending}
+                    onClick={() => {
+                      fail("");
+                      openEngines("retry");
+                    }}
+                  >
+                    {t("扩展联网搜索")}
+                  </button>
+                )}
                 {can("sources:manage") && (
                   <button onClick={() => configure("netsearch")}>
                     {t("采集主题")}
@@ -1992,8 +2077,9 @@ export function Workspace({
                       : x.label === "publishers"
                         ? t("发行目录")
                         : x.label}{" "}
-                    · {describe(x.value, t)} · {x.count} {t("命中")} ·{" "}
-                    {x.requests ?? 0} {t("请求")} · {x.stored ?? 0} {t("写入")}
+                    · {describe(x.reason || x.value, t)} · {x.count} {t("命中")}{" "}
+                    · {x.requests ?? 0} {t("请求")} · {x.stored ?? 0}{" "}
+                    {t("写入")}
                   </button>
                 ))}
                 {page.reason_code &&
@@ -2115,6 +2201,7 @@ export function Workspace({
                         show={() => show(v)}
                         bytes={bytes}
                         tab={tab}
+                        order={filter.sort}
                         category={sectionOptions?.find(
                           (x) => x.kind === "category" && x.value === v.detail,
                         )}

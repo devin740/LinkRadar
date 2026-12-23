@@ -18,7 +18,7 @@ import (
 //go:embed icon.png mac-icon.png mac-tray.png
 var resources embed.FS
 var testWindow bool
-var testCloseHook func(*application.WebviewWindow, func())
+var testCloseHook func(*application.WebviewWindow, func(), func(), func())
 var windowsOptions application.WindowsOptions
 
 func main() {
@@ -31,9 +31,12 @@ func main() {
 		svc.Updates = update.New(filepath.Join(dir, "LinkRadar", "updates"))
 	}
 	var window *application.WebviewWindow
-	var quitting atomic.Bool
+	var quitting, menuOnly atomic.Bool
 	show := func() {
-		if window != nil {
+		if window != nil && !quitting.Load() {
+			if menuOnly.Swap(false) {
+				application.InvokeSync(func() { setMenuBarOnly(false) })
+			}
 			window.UnMinimise()
 			window.Show()
 			window.Focus()
@@ -47,6 +50,19 @@ func main() {
 		Windows: windowsOptions, Name: "LinkRadar", Icon: icon, Mac: application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: false},
 		Services: []application.Service{application.NewService(svc)},
 		Assets:   application.AssetOptions{Handler: application.AssetFileServerFS(assets())},
+		ShouldQuit: func() bool {
+			if runtime.GOOS != "darwin" {
+				return true
+			}
+			return allowMacQuit(quitting.Load(), systemQuitRequested(), func() {
+				// Called on the AppKit thread, before Wails runs cleanup.
+				menuOnly.Store(true)
+				if window != nil {
+					window.Hide()
+				}
+				setMenuBarOnly(true)
+			})
+		},
 		OnShutdown: func() {
 			quitting.Store(true)
 			if svc.Updates != nil {
@@ -56,6 +72,13 @@ func main() {
 		},
 		SingleInstance: &application.SingleInstanceOptions{UniqueID: instanceKey, OnSecondInstanceLaunch: func(application.SecondInstanceData) { show() }},
 	})
+	if runtime.GOOS == "darwin" && !testWindow {
+		app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) {
+			if menuOnly.Load() {
+				show()
+			}
+		})
+	}
 	svc.CopyText = app.Clipboard.SetText
 	svc.OpenURL = app.Browser.OpenURL
 	svc.Exit = func() {
@@ -98,7 +121,9 @@ func main() {
 					window.SetSize(max(560, min(1640, area.Width*89/100)), max(480, min(1020, area.Height*89/100)))
 				}
 				window.Center()
-				window.Show()
+				if !menuOnly.Load() && !quitting.Load() {
+					window.Show()
+				}
 			})
 		})
 	}
@@ -110,7 +135,7 @@ func main() {
 		}
 	})
 	if testCloseHook != nil {
-		testCloseHook(window, svc.Quit)
+		testCloseHook(window, svc.Quit, app.Quit, show)
 	}
 	tray := app.SystemTray.New()
 	if runtime.GOOS == "darwin" {
@@ -134,4 +159,14 @@ func main() {
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// Quit in the Dock and Cmd-Q dismiss the UI. An explicit full exit (also
+// used by the updater) and macOS logout/restart must still reach cleanup.
+func allowMacQuit(explicit, system bool, background func()) bool {
+	if explicit || system {
+		return true
+	}
+	background()
+	return false
 }

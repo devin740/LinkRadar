@@ -87,11 +87,13 @@ export function usePlan(
   return [plan, change] as const;
 }
 export function PlanControls({
+  configureEngines,
   indexed = true,
   plan,
   change,
   t,
 }: {
+  configureEngines?: () => void;
   indexed?: boolean;
   plan: Plan;
   change: (v: Partial<Plan>) => void;
@@ -159,6 +161,17 @@ export function PlanControls({
                 : "优先查找已收录的原站页面。外部引擎由来源设置控制。",
             )}
           </p>
+          {!local && configureEngines && (
+            <button
+              type="button"
+              onClick={() => {
+                set(false);
+                configureEngines();
+              }}
+            >
+              {t("扩展联网搜索")}
+            </button>
+          )}
           <label>
             {t("优先语言")}
             <select

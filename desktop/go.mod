@@ -3,6 +3,7 @@ module github.com/devin740/LinkRadar/desktop
 go 1.26.0
 
 require (
+	github.com/ebitengine/purego v0.11.1
 	github.com/Microsoft/go-winio v0.6.2
 	github.com/devin740/LinkRadar v0.0.0
 	github.com/gofrs/flock v0.12.1
@@ -26,7 +27,6 @@ require (
 	github.com/chromedp/sysutil v1.1.0 // indirect
 	github.com/coder/websocket v1.8.14 // indirect
 	github.com/danieljoos/wincred v1.2.3 // indirect
-	github.com/ebitengine/purego v0.11.1 // indirect
 	github.com/go-json-experiment/json v0.0.0-20250725192818-e39067aee2d2 // indirect
 	github.com/go-logr/logr v1.4.2 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
