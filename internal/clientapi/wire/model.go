@@ -2,26 +2,28 @@
 package wire
 
 const Prefix = "/api/client/v1"
-const Version = "0.15.2"
+const Version = "0.16.0"
 
 type Session struct {
-	Store           bool     `json:"app_store,omitempty"`
-	Poll            bool     `json:"search_poll,omitempty"`
-	SiteIcons       bool     `json:"site_icons,omitempty"`
-	HybridDefault   bool     `json:"hybrid_default,omitempty"`
-	SearchMix       bool     `json:"search_mix,omitempty"`
-	IndexedSearch   bool     `json:"indexed_search,omitempty"`
-	DefaultLanguage string   `json:"default_language,omitempty"`
-	Workbench       bool     `json:"workbench,omitempty"`
-	Instance        string   `json:"instance_id"`
-	Version         string   `json:"version"`
-	Protocol        int      `json:"protocol"`
-	Permissions     []string `json:"permissions"`
-	Local           bool     `json:"local"`
-	Generation      string   `json:"generation"`
-	Paused          bool     `json:"paused"`
-	Revision        string   `json:"revision"`
-	Hot             []string `json:"hot"`
+	Store              bool     `json:"app_store,omitempty"`
+	Poll               bool     `json:"search_poll,omitempty"`
+	SiteIcons          bool     `json:"site_icons,omitempty"`
+	HybridDefault      bool     `json:"hybrid_default,omitempty"`
+	IndependentSources bool     `json:"independent_sources,omitempty"`
+	OnlineSearch       bool     `json:"online_search,omitempty"`
+	SearchMix          bool     `json:"search_mix,omitempty"`
+	IndexedSearch      bool     `json:"indexed_search,omitempty"`
+	DefaultLanguage    string   `json:"default_language,omitempty"`
+	Workbench          bool     `json:"workbench,omitempty"`
+	Instance           string   `json:"instance_id"`
+	Version            string   `json:"version"`
+	Protocol           int      `json:"protocol"`
+	Permissions        []string `json:"permissions"`
+	Local              bool     `json:"local"`
+	Generation         string   `json:"generation"`
+	Paused             bool     `json:"paused"`
+	Revision           string   `json:"revision"`
+	Hot                []string `json:"hot"`
 }
 type Filter struct {
 	Lane         string `json:"lane,omitempty"`
@@ -191,24 +193,28 @@ type Run struct {
 	Backfill   bool   `json:"backfill"`
 }
 type Inventory struct {
-	Available    int  `json:"available"`
-	Adapters     int  `json:"adapters"`
-	External     bool `json:"external_search"`
-	Total        int  `json:"total"`
-	Sources      int  `json:"sources"`
-	Scheduled    int  `json:"scheduled"`
-	Engines      int  `json:"engines"`
-	Feeds        int  `json:"feeds"`
-	RSS          int  `json:"rss"`
-	Resources    int  `json:"resources"`
-	Seeds        int  `json:"seeds"`
-	Websites     int  `json:"websites"`
-	Builtin      int  `json:"builtin"`
-	Custom       int  `json:"custom"`
-	Configured   int  `json:"configured"`
-	DefaultSeeds bool `json:"default_seeds"`
-	Crawler      bool `json:"crawler"`
-	Rotation     int  `json:"rotation"`
+	Directory      bool `json:"directory"`
+	DirectorySeeds int  `json:"directory_seeds"`
+	Github         bool `json:"github"`
+	PriorSeeds     int  `json:"prior_seeds"`
+	Available      int  `json:"available"`
+	Adapters       int  `json:"adapters"`
+	External       bool `json:"external_search"`
+	Total          int  `json:"total"`
+	Sources        int  `json:"sources"`
+	Scheduled      int  `json:"scheduled"`
+	Engines        int  `json:"engines"`
+	Feeds          int  `json:"feeds"`
+	RSS            int  `json:"rss"`
+	Resources      int  `json:"resources"`
+	Seeds          int  `json:"seeds"`
+	Websites       int  `json:"websites"`
+	Builtin        int  `json:"builtin"`
+	Custom         int  `json:"custom"`
+	Configured     int  `json:"configured"`
+	DefaultSeeds   bool `json:"default_seeds"`
+	Crawler        bool `json:"crawler"`
+	Rotation       int  `json:"rotation"`
 }
 
 type Item struct {

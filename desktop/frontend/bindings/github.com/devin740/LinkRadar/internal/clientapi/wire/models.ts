@@ -148,6 +148,10 @@ export interface Installer {
 }
 
 export interface Inventory {
+    "directory": boolean;
+    "directory_seeds": number;
+    "github": boolean;
+    "prior_seeds": number;
     "available": number;
     "adapters": number;
     "external_search": boolean;
@@ -288,6 +292,8 @@ export interface Session {
     "search_poll"?: boolean;
     "site_icons"?: boolean;
     "hybrid_default"?: boolean;
+    "independent_sources"?: boolean;
+    "online_search"?: boolean;
     "search_mix"?: boolean;
     "indexed_search"?: boolean;
     "default_language"?: string;

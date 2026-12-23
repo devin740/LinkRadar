@@ -51,6 +51,7 @@ export function usePlan(
   hybrid = false,
   language = "",
   indexed = true,
+  online = true,
 ) {
   const key = "search.preferences." + instance;
   const [plan, set] = useState<Plan>(() => {
@@ -63,7 +64,10 @@ export function usePlan(
         (indexed || p.scope !== "hybrid")
       )
         return {
-          scope: p.scope,
+          scope:
+            p.scope === "dht" || (online && p.sourceVersion === 2)
+              ? p.scope
+              : defaults.scope,
           language: Object.hasOwn(contentLanguages, p.language)
             ? p.language
             : "",
@@ -75,24 +79,26 @@ export function usePlan(
     }
     return {
       ...defaults,
-      scope: hybrid && indexed ? ("hybrid" as const) : defaults.scope,
+      scope: online && hybrid && indexed ? ("hybrid" as const) : defaults.scope,
       language: Object.hasOwn(contentLanguages, language) ? language : "",
     };
   });
   function change(v: Partial<Plan>) {
     const value = { ...plan, ...v };
     set(value);
-    localStorage.setItem(key, JSON.stringify(value));
+    localStorage.setItem(key, JSON.stringify({ ...value, sourceVersion: 2 }));
   }
   return [plan, change] as const;
 }
 export function PlanControls({
   configureEngines,
+  onlineDisabled = false,
   indexed = true,
   plan,
   change,
   t,
 }: {
+  onlineDisabled?: boolean;
   configureEngines?: () => void;
   indexed?: boolean;
   plan: Plan;
@@ -142,6 +148,11 @@ export function PlanControls({
           {plan.language ? contentLanguages[plan.language] : t("偏好")}
         </span>
       </button>
+      {!local && onlineDisabled && (
+        <small className="searchGate" role="status">
+          {t("联网搜索未开启")}
+        </small>
+      )}
       {show && (
         <dialog
           className="planDialog"
@@ -158,10 +169,10 @@ export function PlanControls({
             {t(
               local
                 ? "仅查询当前实例已收录的内容，无需外部请求。"
-                : "优先查找已收录的原站页面。外部引擎由来源设置控制。",
+                : "搜索词只发送给当前实例已启用并授权的来源。",
             )}
           </p>
-          {!local && configureEngines && (
+          {configureEngines && (
             <button
               type="button"
               onClick={() => {
@@ -169,7 +180,7 @@ export function PlanControls({
                 configureEngines();
               }}
             >
-              {t("扩展联网搜索")}
+              {t("联网搜索设置")}
             </button>
           )}
           <label>

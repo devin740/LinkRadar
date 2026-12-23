@@ -124,7 +124,7 @@ func (a *API) sources(ctx context.Context, f search.Filter) (out wire.Page, err 
     ORDER BY j.state='running' DESC,j.priority DESC,j.id LIMIT 1
  ) work ON true
  LEFT JOIN LATERAL (SELECT status,zero_reason,stats FROM crawl_runs WHERE source_id=s.id AND finished_at IS NOT NULL ORDER BY started_at DESC LIMIT 1) last ON true
- WHERE ($2='' OR ($2='enabled' AND s.enabled) OR ($2='disabled' AND NOT s.enabled)
+ WHERE NOT (s.kind='search' AND s.config @> '{"removed":true}') AND ($2='' OR ($2='enabled' AND s.enabled) OR ($2='disabled' AND NOT s.enabled)
   OR ($2='issues' AND s.enabled AND s.kind<>'search' AND s.status IN ('cooldown','error','degraded'))
   OR s.status=$2 OR work.state=$2)
  AND ($3='' OR strpos(lower(s.name),lower($3))>0 OR strpos(lower(s.kind),lower($3))>0)

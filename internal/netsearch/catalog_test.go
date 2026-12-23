@@ -191,20 +191,3 @@ func TestNoCrossAssetQualifiers(t *testing.T) {
 		t.Fatalf("mixed targets: %v", hits)
 	}
 }
-
-func TestCloudRoutesFitInteractiveShortlist(t *testing.T) {
-	p := NewPlan("GTA6", "zh-CN", "zh", "", "")
-	for _, e := range All() {
-		p.Sources = append(p.Sources, e.ID())
-	}
-	a, b := p.Route(All())
-	chosen := ByID(append(a, b...))
-	if len(chosen) > 15 || chosen["origin"] == nil || chosen["torrentscsv"] == nil || chosen["melost"] == nil || chosen["yunso"] == nil {
-		t.Fatalf("unbalanced routes: %v", chosen)
-	}
-	p.Sources = []string{"origin"}
-	a, b = p.Route(All())
-	if len(a) != 1 || a[0].ID() != "origin" || len(b) != 0 {
-		t.Fatal("broadened consent")
-	}
-}

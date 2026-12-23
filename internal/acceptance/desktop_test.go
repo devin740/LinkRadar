@@ -7,6 +7,7 @@ import (
 	"github.com/devin740/LinkRadar/internal/clientapi/wire"
 	"github.com/devin740/LinkRadar/internal/crawler"
 	"github.com/devin740/LinkRadar/internal/jobs"
+	"github.com/devin740/LinkRadar/internal/netsearch"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -309,35 +310,6 @@ func TestClientRounds(t *testing.T) {
 		if inventory.Inventory.External != allow || !allow && inventory.Inventory.Available != 0 {
 			t.Fatal("external search opt-in mismatch")
 		}
-	}
-	// Saving only the search gate and engine switches must be atomic and leave harvest settings intact.
-	if _, err := f.pool.Exec(t.Context(), `INSERT INTO sources(id,name,kind,enabled) VALUES('search-torrentscsv','Torrents-CSV','search',false) ON CONFLICT(id) DO UPDATE SET enabled=false`); err != nil {
-		t.Fatal(err)
-	}
-	var before, after wire.Page
-	call("GET", "/sources/netsearch/settings", "", admin.Token, 200, &before)
-	var revEngine string
-	for _, opt := range before.Options {
-		if opt.Value == "search-torrentscsv" {
-			revEngine = opt.Revision
-		}
-	}
-	if revEngine == "" {
-		t.Fatal("missing selectable engine")
-	}
-	selection := fmt.Sprintf(`{"revision":%q,"scope":"engine_selection","external_search":true,"fields":[{"key":"search-torrentscsv","value":%q}],"ids":["search-torrentscsv"]}`, before.Items[0].Revision, revEngine)
-	call("PUT", "/sources/netsearch/settings", selection, token, 403, nil)
-	call("PUT", "/sources/netsearch/settings", strings.ReplaceAll(selection, "search-torrentscsv", "webcrawl"), admin.Token, 400, nil)
-	call("PUT", "/sources/netsearch/settings", strings.Replace(selection, `"value":"`, `"value":"bad`, 1), admin.Token, 409, nil)
-	call("PUT", "/sources/netsearch/settings", selection, admin.Token, 200, nil)
-	call("PUT", "/sources/netsearch/settings", selection, admin.Token, 409, nil)
-	call("GET", "/sources/netsearch/settings", "", admin.Token, 200, &after)
-	if !after.Items[0].Enabled || after.Items[0].Interval != 120 || after.Items[0].Count != 5 {
-		t.Fatal("lost harvest settings")
-	}
-	var available bool
-	if err := f.pool.QueryRow(t.Context(), "SELECT EXISTS(SELECT FROM enabled_search_sources WHERE id='search-torrentscsv')").Scan(&available); err != nil || !available {
-		t.Fatal("external engine not eligible", err)
 	}
 	call("GET", "/sources/webcrawl/settings", "", admin.Token, 200, &cfg)
 	rev := cfg.Items[0].Revision
@@ -663,6 +635,16 @@ func TestClientRounds(t *testing.T) {
 		call("GET", route, "", admin.Token, 200, nil)
 	}
 	call("GET", "/downloads/backup/unrelated.txt", "", admin.Token, 404, nil)
+	work("apply", "/admin/collect", admin.Token, 200, "section", "engines", "external_search", "on", "custom_search", "https://example.org/search?q={q}")
+	call("GET", "/origins", "", admin.Token, 200, &inventory)
+	if !inventory.Inventory.External || inventory.Inventory.Available == 0 || inventory.Inventory.DirectorySeeds == 0 {
+		t.Fatal("missing configured engine or website seeds", inventory.Inventory)
+	}
+	work("apply", "/admin/collect", admin.Token, 200, "section", "engines")
+	call("GET", "/origins", "", admin.Token, 200, &inventory)
+	if inventory.Inventory.External || inventory.Inventory.Available != 0 {
+		t.Fatal("disabled search should not be advertised")
+	}
 	work("apply", "/admin/collect", admin.Token, 200, "section", "harvest", "enabled", "on", "topics", "Test fixture", "topic_language", "ja", "topics_per_run", "3")
 	work("apply", "/admin/sources/netsearch", admin.Token, 200, "name", "Fixture", "config", `{"topics_per_run":4}`)
 	var valid bool

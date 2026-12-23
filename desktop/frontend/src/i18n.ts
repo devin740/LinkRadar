@@ -803,10 +803,39 @@ const extras: Record<string, [string, string]> = {
   代码: ["Code", "コード"],
   来源: ["Sources", "ソース"],
   资源库: ["Library", "ライブラリ"],
-  "新建本机私有库，主动搜索时将关键词发送给已启用的来源。": [
-    "Create a private library. Searches send keywords to enabled sources.",
-    "ローカルに専用ライブラリを作成します。検索語は有効なソースに送信されます。",
+  "默认搜索本机收录库。网站、资源和 GitHub 可独立采集，联网搜索需在设置中开启。":
+    [
+      "Search the local library by default. Website, resource and GitHub collectors run independently. Enable online search in settings.",
+      "標準ではローカルを検索します。サイト・リソース・GitHub は個別に収集でき、オンライン検索は設定で有効にできます。",
+    ],
+  "此实例未开启联网搜索，请选择收录库或联系管理员。": [
+    "Online search is off. Select Library or contact your administrator.",
+    "オンライン検索は無効です。ライブラリを選ぶか、管理者にお問い合わせください。",
   ],
+  联网搜索设置: ["Online search settings", "オンライン検索の設定"],
+  联网搜索未开启: ["Online search is off", "オンライン検索は無効です"],
+  "搜索词只发送给当前实例已启用并授权的来源。": [
+    "Queries go only to authorized sources enabled on this instance.",
+    "検索語は有効で許可されたソースのみに送信されます。",
+  ],
+  "旧版自定义种子已暂停，确认后可在种子设置中重新添加。": [
+    "Previous custom seeds are paused. Review and add them again in seed settings.",
+    "以前のカスタムシードは停止中です。確認後、設定で再追加してください。",
+  ],
+  "可添加自定义搜索模板，按需开启联网搜索。": [
+    "Add custom search templates and enable online search as needed.",
+    "検索テンプレートを追加してオンライン検索を有効にできます。",
+  ],
+  查看旧版种子: ["Review previous seeds", "旧シードの確認"],
+  "点击网址填入上方列表，保存后才会生效。": [
+    "Select URLs to add above. Only saved entries take effect.",
+    "URL を選択し、保存すると有効になります。",
+  ],
+  网站发现: ["Site discovery", "サイト探索"],
+  资源采集: ["Resource collection", "リソース収集"],
+  已启用: ["Enabled", "有効"],
+  可用来源: ["available", "利用可能"],
+  种子: ["seeds", "シード"],
   首次初始化时允许自动采集: [
     "Enable automatic collection on first setup",
     "初回設定時に自動収集を許可",

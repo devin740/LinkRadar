@@ -5568,6 +5568,12 @@
           "hybrid_default": {
             "type": "boolean"
           },
+          "independent_sources": {
+            "type": "boolean"
+          },
+          "online_search": {
+            "type": "boolean"
+          },
           "search_mix": {
             "type": "boolean"
           },
@@ -6120,6 +6126,18 @@
       "Inventory": {
         "type": "object",
         "properties": {
+          "directory": {
+            "type": "boolean"
+          },
+          "directory_seeds": {
+            "type": "integer"
+          },
+          "github": {
+            "type": "boolean"
+          },
+          "prior_seeds": {
+            "type": "integer"
+          },
           "available": {
             "type": "integer"
           },

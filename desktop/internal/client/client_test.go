@@ -205,3 +205,71 @@ func testLocalReader(t *testing.T, ctx context.Context, c *Client) {
 	}
 	t.Log("verified local access, RSS, MCP, permissions and DHT default")
 }
+
+// TestPausedUpgrade exercises two packaged agents on one disposable profile.
+// No live collectors are needed. The legacy seed must not silently become active.
+func TestPausedUpgrade(t *testing.T) {
+	old, current := os.Getenv("LR_UPGRADE_FROM"), os.Getenv("LR_TEST_BUNDLE")
+	if old == "" || current == "" {
+		t.Skip("set LR_UPGRADE_FROM and LR_TEST_BUNDLE for a pre-consent upgrade")
+	}
+	tmp := t.TempDir() + "/Upgrade"
+	for _, k := range []string{"LOCALAPPDATA", "XDG_DATA_HOME", "HOME"} {
+		t.Setenv(k, tmp)
+	}
+	root, err := platform.Root()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := platform.Instance(root, uuid.NewString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := uuid.NewString()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	defer cancel()
+	var receipt string
+	for i, dir := range []string{old, current, current} {
+		func() {
+			c, s, err := launch(ctx, p, dir, key, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			if s.Instance != p.ID || !s.Paused {
+				t.Fatal("instance or pause changed")
+			}
+			t.Log("started", s.Version)
+			page := func(method, path string, v any) wire.Page {
+				t.Helper()
+				out, err := c.Page(ctx, method, path, v)
+				if err != nil {
+					t.Fatal(path, err)
+				}
+				return out
+			}
+			if i == 0 {
+				page("POST", "/saved/create", wire.Command{Q: "Upgrade fixture"})
+				seeds := page("GET", "/sources/webcrawl/settings", nil)
+				page("PUT", "/sources/webcrawl/settings", wire.Command{Revision: seeds.Items[0].Revision, Enabled: true, Interval: 120, Q: "https://docs.example.org/"})
+				if page("GET", "/origins?category=custom", nil).Total != 1 {
+					t.Fatal("legacy seed missing")
+				}
+			} else {
+				inv := page("GET", "/origins", nil).Inventory
+				if !s.IndependentSources || s.OnlineSearch || s.HybridDefault || inv == nil || inv.External || inv.Custom != 0 || inv.PriorSeeds != 1 || !inv.Directory || !inv.Crawler || inv.Github {
+					t.Fatalf("migration mismatch: %+v", inv)
+				}
+				editor := page("GET", "/sources/webcrawl/settings", nil)
+				if len(editor.Options) != 1 || editor.Options[0].Kind != "prior_seed" || editor.Options[0].Value != "https://docs.example.org/" || len(editor.Items[0].Tags) != 0 {
+					t.Fatal("legacy seeds must be reviewable but inactive")
+				}
+			}
+			saved := page("GET", "/saved", nil)
+			if len(saved.Items) != 1 || i != 0 && saved.Items[0].ID != receipt {
+				t.Fatal("saved search changed")
+			}
+			receipt = saved.Items[0].ID
+		}()
+	}
+}

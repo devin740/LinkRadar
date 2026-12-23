@@ -42,7 +42,8 @@ func init() {
 		}
 		context.AfterFunc(ctx, closeServer)
 		// Test-only opt-in for the isolated loopback X/Y engines.
-		if _, err := rt.Pool.Exec(ctx, `UPDATE sources SET config=config||'{"external_search":true}'::jsonb WHERE id='netsearch'`); err != nil {
+		if _, err := rt.Pool.Exec(ctx, `UPDATE sources SET config=config||'{"external_search":true}'::jsonb WHERE id='netsearch';
+ UPDATE settings SET value=value||'{"online_search_enabled":true}'::jsonb WHERE key='app'`); err != nil {
 			return err
 		}
 		// Deterministic, offline directory pages for the native ranking tabs.

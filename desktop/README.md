@@ -8,4 +8,11 @@ The Wails host embeds React and talks to one instance. Local mode starts a separ
 
 From this directory, run `wails3 generate bindings -ts -i`, `go test ./...`, `go vet ./...` and `node build/protocol.mjs --check`. Run `npm ci`, `npm test` and `npm run build` inside frontend. Windows requires PowerShell 7, NSIS 3 and WebView2. Run `./build/windows.ps1` or `bash build/unix.sh` on the target OS. Artifacts are written to build/out. Never distribute builds with the radartest build tag.
 
-The desktop builds on upstream 26c0596. The agent applies the shared database migrations. Keep old binaries away from upgraded databases. Hybrid search shares the web search implementation, separates indexed references from usable links and lets you inspect just the live round. Online search checks indexed publisher pages. External keyword forwarding requires explicit permission under Sources and a separate choice of enabled engines. Library and DHT index searches stay on the selected instance. Upgrade the agent and paired server together for the new search request fields.
+Desktop 0.16.0 is based on upstream 1edd390. Back up your library before starting it. The agent applies the same database migrations as the Web service. Do not use an older agent on a migrated database.
+
+Website discovery, resource collection and GitHub indexing now have independent settings under Sources. New libraries start with all three enabled unless collection is paused. An upgrade preserves the library, pauses legacy custom seeds and requires a new opt-in for some sources. Review previous public URLs under Sources → Seed settings, select entries and save.
+
+The default search reads the selected instance's index. To enable keyword forwarding, open Sources → Online search, add a trusted search template containing `{q}`, enable online search and save. Search scope and background keyword harvesting are separate controls. Upgrade a paired server as well to use the new switches.
+
+To check migration without initiating network collection, point `LR_UPGRADE_FROM` at a 0.15.2 agent bundle and `LR_TEST_BUNDLE` at the current bundle. Run `go test -count=1 -run '^TestPausedUpgrade
+ ./internal/client` from this directory. The test creates a disposable profile and launches both agents sequentially.

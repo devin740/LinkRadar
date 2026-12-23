@@ -1,5 +1,5 @@
 import { Avatar } from "./Avatar";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, Globe2, Radio, Settings2, Sprout } from "lucide-react";
 import {
@@ -32,6 +32,9 @@ export function OriginNav({
   category,
   select,
   configure,
+  independent,
+  online,
+  collect,
   manage,
   error,
   retry,
@@ -41,6 +44,9 @@ export function OriginNav({
   category: string;
   select: (key: string) => void;
   configure: (id: string) => void;
+  independent: boolean;
+  online: boolean;
+  collect?: (section: string) => void;
   manage: boolean;
   error: boolean;
   retry: () => void;
@@ -79,6 +85,45 @@ export function OriginNav({
           </div>
         )}
       </div>
+      {independent && i && (
+        <div className="collectionSources">
+          {(
+            [
+              ["directory", "网站发现", i.directory, i.directory_seeds],
+              ["crawler", "资源采集", i.crawler, i.configured],
+              ["github", "GitHub", i.github, null],
+              ["engines", "联网搜索", online && i.external_search, i.available],
+            ] as const
+          ).map(([id, title, enabled, count]) => (
+            <button
+              key={id}
+              data-section={id}
+              disabled={!collect}
+              onClick={() => collect?.(id)}
+            >
+              <span>{t(title)}</span>
+              <small data-enabled={!!enabled}>
+                <i />
+                {t(enabled ? "已启用" : "已停用")}
+                {count != null && (
+                  <>
+                    {" "}
+                    · {count.toLocaleString()}{" "}
+                    {t(id === "engines" ? "可用来源" : "种子")}
+                  </>
+                )}
+              </small>
+              {collect && <Settings2 />}
+            </button>
+          ))}
+          {i.prior_seeds > 0 && !i.custom && (
+            <small className="priorSeeds">
+              {t("旧版自定义种子已暂停，确认后可在种子设置中重新添加。")} (
+              {i.prior_seeds})
+            </small>
+          )}
+        </div>
+      )}
       <div className="sourceTabs">
         {tabs.map(([k, title, n]) => (
           <button
@@ -93,15 +138,21 @@ export function OriginNav({
         ))}
       </div>
       <small className="explain">
-        {t(descriptions[category] || "")}
+        {t(
+          independent && category === "search"
+            ? "可添加自定义搜索模板，按需开启联网搜索。"
+            : descriptions[category] || "",
+        )}
         {category === "search" && i && (
           <>
             {" "}
             {t("引擎可用")} {i.available} / {i.adapters} ·{" "}
             {t(
-              i.external_search
+              i.external_search && (!independent || online)
                 ? "外部搜索已授权"
-                : "外部搜索关闭，可在「采集主题」中授权。",
+                : independent
+                  ? "联网搜索未开启"
+                  : "外部搜索关闭，可在「采集主题」中授权。",
             )}
           </>
         )}
@@ -195,6 +246,7 @@ const tuningLabels: Record<string, string> = {
   queue_cap: "队列软上限",
 };
 export function DiscoveryDialog({
+  independent,
   id,
   epoch,
   t,
@@ -203,6 +255,7 @@ export function DiscoveryDialog({
   run,
   error,
 }: {
+  independent: boolean;
   id: string;
   epoch: string;
   t: Translate;
@@ -220,6 +273,23 @@ export function DiscoveryDialog({
   });
   const v = data?.items?.[0];
   const crawler = id === "webcrawl";
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const prior = Array.from(
+    new Set(
+      data?.options?.filter((o) => o.kind === "prior_seed").map((o) => o.value),
+    ),
+  );
+  function review(url: string) {
+    const input = editor.current;
+    if (!input) return;
+    const entries = input.value
+      .split("\n")
+      .map((x) => x.trim())
+      .filter(Boolean);
+    if (!entries.includes(url)) entries.push(url);
+    input.value = entries.join("\n");
+    input.focus();
+  }
   return (
     <dialog
       ref={(el) => {
@@ -240,7 +310,8 @@ export function DiscoveryDialog({
               q: String(form.get("entries") || ""),
               name: String(form.get("exclude") || ""),
               enabled: form.has("builtin"),
-              ...(!crawler && { external_search: form.has("external") }),
+              ...(!crawler &&
+                !independent && { external_search: form.has("external") }),
               interval: Number(form.get("interval")),
               batch: Number(form.get("batch")),
               page_budget: Number(form.get("page_budget")),
@@ -262,7 +333,7 @@ export function DiscoveryDialog({
         </h3>
         {v && (
           <>
-            {!crawler && (
+            {!crawler && !independent && (
               <>
                 <label className="feedChoice">
                   <input
@@ -292,6 +363,7 @@ export function DiscoveryDialog({
             <label>
               {t(crawler ? "自定义种子" : "主题词")}
               <textarea
+                ref={editor}
                 name="entries"
                 rows={6}
                 maxLength={16000}
@@ -299,6 +371,27 @@ export function DiscoveryDialog({
                 defaultValue={v.tags?.join("\n")}
               />
             </label>
+            {crawler && prior.length > 0 && (
+              <details className="previousSeeds">
+                <summary>
+                  {t("查看旧版种子")} · {prior.length}
+                </summary>
+                <small>{t("点击网址填入上方列表，保存后才会生效。")}</small>
+                <div>
+                  {prior.map((url) => (
+                    <button
+                      type="button"
+                      className="priorSeed"
+                      key={url}
+                      title={url}
+                      onClick={() => review(url)}
+                    >
+                      {url}
+                    </button>
+                  ))}
+                </div>
+              </details>
+            )}
             {crawler ? (
               <label>
                 {t("排除域名")}
@@ -405,184 +498,6 @@ export function DiscoveryDialog({
           </button>
         </div>
       </form>
-    </dialog>
-  );
-}
-
-// Engine consent is instance-wide. A user must see the recipients before
-// enabling it. Never change background harvest topics or intervals here.
-const suggested = new Set([
-  "search-melost",
-  "search-yunso",
-  "search-torrentscsv",
-]);
-export function EngineDialog({
-  epoch,
-  t,
-  initial,
-  run,
-  close,
-  retry,
-  error,
-}: {
-  epoch: string;
-  t: Translate;
-  initial: Filter;
-  close: () => void;
-  retry?: () => void;
-  error: string;
-  run: (action: string, v: Item, opts: Partial<Command>) => Promise<boolean>;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [selection, setSelection] = useState<Set<string>>();
-  const { data, isError, isPending, refetch } = useQuery({
-    queryKey: [epoch, "search-gate"],
-    queryFn: () => api.List(epoch, "discovery", "netsearch", initial),
-    gcTime: 0,
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
-  });
-  const v = data?.items?.[0];
-  const options = (data?.options || []).filter((o) => o.kind === "engine");
-  options.sort(
-    (a, b) => Number(suggested.has(b.value)) - Number(suggested.has(a.value)),
-  );
-  const enabled = options.filter((o) => o.count).map((o) => o.value);
-  const selected =
-    selection ||
-    new Set(
-      options
-        .filter((o) => o.count || (!v?.enabled && suggested.has(o.value)))
-        .map((o) => o.value),
-    );
-  const changed = options.filter(
-    (o) => selected.has(o.value) !== Boolean(o.count),
-  );
-  const save = async () => {
-    if (!v || !selected.size || busy) return;
-    setBusy(true);
-    try {
-      const ok = await run("harvest", v, {
-        scope: "engine_selection",
-        external_search: true,
-        q: "",
-        fields: changed.map((o) => ({ key: o.value, value: o.revision || "" })),
-        ids: changed.filter((o) => selected.has(o.value)).map((o) => o.value),
-      });
-      if (ok) {
-        close();
-        retry?.();
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <dialog
-      className="planDialog engineChooser"
-      ref={(el) => {
-        if (el && !el.open) el.showModal();
-      }}
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!busy) close();
-      }}
-      onKeyDown={(e) => e.stopPropagation()}
-    >
-      <h3>
-        <Radio />
-        {t("扩展联网搜索")}
-      </h3>
-      <p>
-        {t(
-          "开启后，搜索词和采集主题可能发送至勾选的外部来源。此设置对当前实例持续生效，可在「采集主题」撤销授权。",
-        )}
-      </p>
-      {isPending ? (
-        <p>{t("加载中")}</p>
-      ) : isError || !v || !options.length ? (
-        <p>{t("无法读取来源，请检查连接或更新服务端。")}</p>
-      ) : (
-        <>
-          <div className="engineChoices">
-            <strong>
-              {t("已选择")} {selected.size} / {options.length}
-            </strong>
-            <button
-              disabled={busy}
-              onClick={() =>
-                setSelection(
-                  new Set([
-                    ...selected,
-                    ...options
-                      .filter((x) => suggested.has(x.value))
-                      .map((x) => x.value),
-                  ]),
-                )
-              }
-            >
-              {t("添加常用来源")}
-            </button>
-            <button
-              disabled={busy}
-              onClick={() => setSelection(new Set(enabled))}
-            >
-              {t("还原选择")}
-            </button>
-          </div>
-          <div className="engineList">
-            {options.map((o) => (
-              <label key={o.value}>
-                <input
-                  type="checkbox"
-                  checked={selected.has(o.value)}
-                  disabled={busy}
-                  onChange={(event) => {
-                    const next = new Set(selected);
-                    if (event.target.checked) next.add(o.value);
-                    else next.delete(o.value);
-                    setSelection(next);
-                  }}
-                />
-                {o.label}
-              </label>
-            ))}
-          </div>
-          <small>{t("每次搜索会根据关键词、语言和来源可用性选择引擎。")}</small>
-        </>
-      )}
-      {error && <p role="alert">{t(error)}</p>}
-      <footer>
-        <button disabled={busy} onClick={close}>
-          {t("取消")}
-        </button>
-        {(isError || error) && (
-          <button
-            disabled={busy}
-            onClick={() => {
-              setSelection(undefined);
-              void refetch();
-            }}
-          >
-            {t("刷新")}
-          </button>
-        )}
-        <button
-          className="primary"
-          disabled={!selected.size || busy || !v}
-          onClick={() => void save()}
-        >
-          {t(
-            retry
-              ? v?.enabled
-                ? "保存并重新搜索"
-                : "授权并重新搜索"
-              : v?.enabled
-                ? "保存"
-                : "授权并保存",
-          )}
-        </button>
-      </footer>
     </dialog>
   );
 }

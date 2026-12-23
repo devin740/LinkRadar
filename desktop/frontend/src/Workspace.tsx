@@ -13,7 +13,6 @@ import {
 } from "./Catalog";
 import {
   OriginNav,
-  EngineDialog,
   DiscoveryDialog,
   SiteResult,
   siteTypes,
@@ -185,8 +184,9 @@ function describe(value: string, t: Translate) {
     backfill: "回填",
     completed: "已完成",
     rss: "RSS",
-    webcrawl: "全网爬虫",
-    netsearch: "聚合搜索",
+    webcrawl: "资源采集",
+    directory: "网站发现",
+    netsearch: "关键词采集",
     github: "GitHub",
     search: "按需搜索",
     site: "网站",
@@ -296,17 +296,15 @@ export function Workspace({
   const [recent, remember] = useState<string[]>([]);
   const [plan, changePlan] = usePlan(
     session.instance_id,
-    !!session.local || session.hybrid_default,
+    session.hybrid_default,
     session.local
       ? session.default_language
       : localStorage.getItem("language.default") || session.default_language,
     !!session.indexed_search,
+    !session.independent_sources || !!session.online_search,
   );
   const [lastPlan, rememberPlan] = useState(plan);
   const locale = lang.split("-")[0];
-  const [enginesOpen, openEngines] = useState<"settings" | "retry" | false>(
-    false,
-  );
   const [reports, toggleReports] = useState(false);
   const [item, select] = useState<Item>(),
     [filter, update] = useState(initial),
@@ -336,6 +334,13 @@ export function Workspace({
   });
   const instance = caps.data,
     can = (p: string) => !p || instance.permissions?.includes(p);
+  const manageCollection = !!(instance.workbench && can("workspace:manage"));
+  const openCollection = (section: string) => {
+    fail("");
+    tools("/admin/collect#" + section);
+  };
+  const onlineDisabled =
+    !!instance.independent_sources && !instance.online_search;
   const activity = useQuery({
     queryKey: [...prefix, "activity"],
     queryFn: () => api.List(epoch, "activity", "", initial),
@@ -813,6 +818,14 @@ export function Workspace({
     const intent = planOverride;
     const q = value.trim();
     if (!q || ime.current) return;
+    if (
+      onlineDisabled &&
+      (intent.scope === "online" || intent.scope === "hybrid")
+    ) {
+      if (manageCollection) openCollection("engines");
+      else fail(t("此实例未开启联网搜索，请选择收录库或联系管理员。"));
+      return;
+    }
     const now = Date.now();
     const fingerprint = JSON.stringify([q, intent, criteria]);
     if (
@@ -1165,13 +1178,9 @@ export function Workspace({
       </div>
       <PlanControls
         configureEngines={
-          instance.search_mix && can("sources:manage")
-            ? () => {
-                fail("");
-                openEngines("settings");
-              }
-            : undefined
+          manageCollection ? () => openCollection("engines") : undefined
         }
+        onlineDisabled={onlineDisabled}
         indexed={!!instance.indexed_search}
         plan={plan}
         change={changePlan}
@@ -1208,22 +1217,9 @@ export function Workspace({
           }}
         />
       )}
-      {enginesOpen && (
-        <EngineDialog
-          {...{ epoch, t, initial, run, error }}
-          close={() => {
-            openEngines(false);
-            fail("");
-          }}
-          retry={
-            enginesOpen === "retry"
-              ? () => void submit(term, undefined, false, lastPlan)
-              : undefined
-          }
-        />
-      )}
       {discovery && (
         <DiscoveryDialog
+          independent={!!instance.independent_sources}
           id={discovery}
           epoch={epoch}
           t={t}
@@ -1751,6 +1747,13 @@ export function Workspace({
             )}
             {tab === "sources" && (
               <OriginNav
+                collect={
+                  instance.independent_sources && manageCollection
+                    ? openCollection
+                    : undefined
+                }
+                independent={!!instance.independent_sources}
+                online={!!instance.online_search}
                 stats={coverage.data?.inventory}
                 error={!!coverage.error}
                 retry={() => void coverage.refetch()}
@@ -2035,16 +2038,16 @@ export function Workspace({
                   !coverage.data.inventory.external_search && (
                     <span>{t("外部搜索未授权")}</span>
                   )}
-                {instance.search_mix && can("sources:manage") && (
+                {manageCollection && (
                   <button
                     className="expandSearch"
                     disabled={active(page) || pending}
                     onClick={() => {
                       fail("");
-                      openEngines("retry");
+                      openCollection("engines");
                     }}
                   >
-                    {t("扩展联网搜索")}
+                    {t("联网搜索设置")}
                   </button>
                 )}
                 {can("sources:manage") && (

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"slices"
 	"strings"
 
 	"github.com/devin740/LinkRadar/internal/app/search"
@@ -20,15 +19,25 @@ import (
 // once, matching the public status page, with the instance visibility rule.
 func (a *API) origins(ctx context.Context, f search.Filter, hide bool) (out wire.Page, err error) {
 	i := &wire.Inventory{Builtin: len(crawler.DefaultSeeds), Rotation: crawler.RotationHours}
-	var cfg crawler.Config
-	err = a.Pool.QueryRow(ctx, `WITH src AS (SELECT id,kind FROM sources WHERE enabled AND kind NOT IN ('directory','peer','federation_push','federation_pull'))
+	var cfg, directory crawler.Config
+	err = a.Pool.QueryRow(ctx, `WITH src AS (SELECT id,kind FROM sources WHERE enabled AND kind NOT IN ('peer','federation_push','federation_pull') AND NOT config @> '{"removed":true}')
  SELECT (SELECT count(*) FROM enabled_search_sources WHERE (cooldown_until IS NULL OR cooldown_until<=now()) AND ($1 OR id<>'search-searxng')),
- (SELECT count(*) FROM sources WHERE kind='search'),EXISTS(SELECT FROM sources WHERE id='netsearch' AND config @> '{"external_search":true}'),count(*),count(*) FILTER(WHERE kind='search'),count(*) FILTER(WHERE kind='rss'),count(*) FILTER(WHERE kind='rss' AND id LIKE 'feed-%'),
+ (SELECT count(*) FROM sources WHERE kind='search' AND NOT config @> '{"removed":true}'),EXISTS(SELECT FROM sources WHERE id='netsearch' AND config @> '{"external_search":true}'),count(*),count(*) FILTER(WHERE kind='search'),count(*) FILTER(WHERE kind='rss'),count(*) FILTER(WHERE kind='rss' AND id LIKE 'feed-%'),
  EXISTS(SELECT FROM src WHERE id='webcrawl'),
+ EXISTS(SELECT FROM src WHERE id='directory'), EXISTS(SELECT FROM src WHERE id='github'),
+ coalesce((SELECT config FROM sources WHERE id='directory'),'{}'),
+ coalesce((SELECT CASE WHEN jsonb_typeof(config->'prior_seeds')='array' THEN jsonb_array_length(config->'prior_seeds') END FROM sources WHERE id='webcrawl'),0),
  coalesce((SELECT jsonb_build_object('seeds',config->'seeds','no_builtin_seeds',config->'no_builtin_seeds') FROM sources WHERE id='webcrawl'),'{}')
- FROM src`, netsearch.SearxReady()).Scan(&i.Available, &i.Adapters, &i.External, &i.Sources, &i.Engines, &i.RSS, &i.Feeds, &i.Crawler, &cfg)
+ FROM src`, netsearch.SearxReady()).Scan(&i.Available, &i.Adapters, &i.External, &i.Sources, &i.Engines, &i.RSS, &i.Feeds, &i.Crawler, &i.Directory, &i.Github, &directory, &i.PriorSeeds, &cfg)
 	if err != nil {
 		return
+	}
+	i.DirectorySeeds = len(directory.DirectorySeeds)
+	if !directory.NoBuiltinSeeds {
+		i.DirectorySeeds += len(crawler.DirectorySeeds)
+	}
+	if !a.Settings.Get(ctx).OnlineSearchEnabled {
+		i.Available = 0
 	}
 	i.Scheduled = i.Sources - i.Engines
 	i.DefaultSeeds = !cfg.NoBuiltinSeeds
@@ -135,12 +144,14 @@ func (a *API) discovery(ctx context.Context, id string) (out wire.Page, err erro
 	var cfg struct {
 		crawler.Config
 		crawler.DesktopLimits
+		Prior    []string `json:"prior_seeds"`
 		External bool     `json:"external_search"`
 		Topics   []string `json:"topics"`
 		Batch    int      `json:"topics_per_run"`
 	}
 	err = a.Pool.QueryRow(ctx, `SELECT id,xmin::text,interval_seconds,page_budget,max_concurrency,
  jsonb_build_object('seeds',config->'seeds','no_builtin_seeds',config->'no_builtin_seeds','exclude_hosts',config->'exclude_hosts','topics',config->'topics','topics_per_run',config->'topics_per_run','desktop_pages',config->'desktop_pages','desktop_workers',config->'desktop_workers',
+ 'prior_seeds',CASE WHEN jsonb_typeof(config->'prior_seeds')='array' THEN config->'prior_seeds' END,
  'external_search',config @> '{"external_search":true}',
  'run_minutes',config->'run_minutes',
  'site_pages',config->'site_pages',
@@ -167,6 +178,13 @@ func (a *API) discovery(ctx context.Context, id string) (out wire.Page, err erro
 		}
 		v.Tuning = crawlLimits(cfg.Config)
 		v.NoRender = cfg.NoRender
+		// Only the authenticated seed editor can review migrated public URLs.
+		// The old list stays inert until the user chooses entries and saves.
+		for _, raw := range cfg.Prior {
+			if raw != "" && len(raw) <= 2048 && publicSeed(raw) == raw {
+				out.Options = append(out.Options, wire.Facet{Kind: "prior_seed", Value: raw})
+			}
+		}
 		v.Enabled = !cfg.NoBuiltinSeeds
 		for _, s := range cfg.CustomSeeds() {
 			if publicSeed(s) != s || s == "" {
@@ -177,32 +195,6 @@ func (a *API) discovery(ctx context.Context, id string) (out wire.Page, err erro
 		v.Description = strings.Join(cfg.ExcludeHosts, "\n")
 	} else {
 		v.Enabled = cfg.External
-		// Only advertise engines the running server can use. No credentials or endpoints.
-		rows, e := a.Pool.Query(ctx, `SELECT id,enabled,xmin::text FROM sources WHERE kind='search' ORDER BY id`)
-		if e != nil {
-			return out, e
-		}
-		defer rows.Close()
-		names := externalEngines()
-		for rows.Next() {
-			var opt wire.Facet
-			var on bool
-			if e = rows.Scan(&opt.Value, &on, &opt.Revision); e != nil {
-				return out, e
-			}
-			opt.Label = names[opt.Value]
-			if opt.Label == "" {
-				continue
-			}
-			opt.Kind = "engine"
-			if on {
-				opt.Count = 1
-			}
-			out.Options = append(out.Options, opt)
-		}
-		if e = rows.Err(); e != nil {
-			return out, e
-		}
 		v.Tags = cfg.Topics
 		v.Count = cfg.Batch
 		if v.Count == 0 {
@@ -227,8 +219,8 @@ func lines(raw string) []string {
 }
 
 func (a *API) setDiscovery(ctx context.Context, c wire.Command) (out wire.Page, err error) {
-	if c.ID == "netsearch" && c.Scope == "engine_selection" {
-		return out, a.setEngines(ctx, c)
+	if c.Scope == "engine_selection" {
+		return out, problem{400, "请通过采集配置管理搜索来源"}
 	}
 	if c.Interval < 60 || c.Interval > 86400 {
 		return out, problem{400, "采集间隔应在 60 至 86400 秒之间"}
@@ -313,68 +305,4 @@ func (a *API) setDiscovery(ctx context.Context, c wire.Command) (out wire.Page, 
 		return out, problem{409, "来源已变化，请重新打开设置"}
 	}
 	return
-}
-
-func externalEngines() map[string]string {
-	names := map[string]string{}
-	for _, e := range netsearch.All() {
-		switch e.ID() {
-		case "origin", "swarm", "publishers":
-			continue
-		case "searxng":
-			if !netsearch.SearxReady() {
-				continue
-			}
-		case "torznab":
-			if netsearch.TorznabURL() == "" {
-				continue
-			}
-		}
-		names[netsearch.SourceID(e.ID())] = e.Name()
-	}
-	return names
-}
-
-// Fields carry only changed source IDs and expected revisions. IDs is the
-// subset to enable. Commit the consent flag and switches together without
-// replacing harvest topics, schedules, limits or existing cooldowns.
-func (a *API) setEngines(ctx context.Context, c wire.Command) error {
-	bad := problem{400, "搜索来源选择无效"}
-	conflict := problem{409, "来源已变化，请重新打开设置"}
-	names := externalEngines()
-	if c.External == nil || len(c.Fields) > len(names) || len(c.IDs) > len(c.Fields) {
-		return bad
-	}
-	seen := map[string]bool{}
-	for _, f := range c.Fields {
-		if names[f.Key] == "" || f.Value == "" || seen[f.Key] {
-			return bad
-		}
-		seen[f.Key] = true
-	}
-	for _, id := range c.IDs {
-		if !seen[id] {
-			return bad
-		}
-	}
-	return pgx.BeginFunc(ctx, a.Pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE sources SET config=config||jsonb_build_object('external_search',$1::boolean),updated_at=now() WHERE id='netsearch' AND xmin::text=$2`, *c.External, c.Revision)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() != 1 {
-			return conflict
-		}
-		for _, f := range c.Fields {
-			tag, err = tx.Exec(ctx, `UPDATE sources SET enabled=$1,config=config||'{"admin_set":true}'::jsonb,updated_at=now() WHERE id=$2 AND kind='search' AND xmin::text=$3`, slices.Contains(c.IDs, f.Key), f.Key, f.Value)
-			if err != nil {
-				return err
-			}
-			if tag.RowsAffected() != 1 {
-				return conflict
-			}
-		}
-		_, err = tx.Exec(ctx, `INSERT INTO events(kind,source_id,message) VALUES ('collect_settings','netsearch','桌面端更新外部搜索授权和来源')`)
-		return err
-	})
 }

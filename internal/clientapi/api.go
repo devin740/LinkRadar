@@ -92,7 +92,9 @@ func (a *API) session(ctx context.Context, p principal) (wire.Session, error) {
 	}
 	st := a.Settings.Get(ctx)
 	out.Paused = st.CollectionPaused
-	out.HybridDefault = st.HybridDefault
+	out.IndependentSources = true
+	out.OnlineSearch = st.OnlineSearchEnabled
+	out.HybridDefault = st.OnlineSearchEnabled && st.HybridDefault
 	out.IndexedSearch = true
 	out.SearchMix = true
 	out.Store = true

@@ -10,6 +10,7 @@ import (
 	"github.com/devin740/LinkRadar/internal/clientapi"
 	"github.com/devin740/LinkRadar/internal/clientapi/wire"
 	"github.com/devin740/LinkRadar/internal/jobs"
+	"github.com/devin740/LinkRadar/internal/metadata"
 	"github.com/devin740/LinkRadar/internal/worker"
 	"github.com/google/uuid"
 	"net/http/httptest"
@@ -47,10 +48,16 @@ func TestAutomaticCollection(t *testing.T) {
 		t.Fatal(e)
 	}
 	var total, batches int
-	if e = db.Pool.QueryRow(ctx, "SELECT count(*),(SELECT count(*) FROM registry_batches) FROM registry_current").Scan(&total, &batches); e != nil || total != 3572 || batches != 1 {
+	if e = db.Pool.QueryRow(ctx, "SELECT count(*),(SELECT count(*) FROM registry_batches) FROM registry_current").Scan(&total, &batches); e != nil || total < 1 || total != len(strings.Split(strings.TrimSpace(metadata.Inventory()), "\n")) || batches != 1 {
 		t.Fatal(total, batches, e)
 	}
 	t.Log("registered", total, "entries in one batch")
+	var configured bool
+	if err := db.Pool.QueryRow(ctx, `SELECT (SELECT count(*)=3 FROM sources WHERE id IN ('directory','webcrawl','github') AND enabled)
+ AND NOT EXISTS(SELECT FROM sources WHERE kind IN ('search','native_dht','rss','netsearch') AND enabled)
+ AND NOT EXISTS(SELECT FROM settings WHERE key='app' AND value @> '{"online_search_enabled":true}')`).Scan(&configured); err != nil || !configured {
+		t.Fatal("unexpected collection defaults", err)
+	}
 	rt := worker.New(db.Pool, defaults())
 	rt.Desktop = true
 	closeServer, e := testfeed.Install(ctx, rt)

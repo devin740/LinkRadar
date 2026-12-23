@@ -215,8 +215,14 @@ export function Dashboard({
   cats.forEach((x) =>
     totals.set(parentOf(x), (totals.get(parentOf(x)) || 0) + x.count),
   );
+  // Keep catalog pagination independent. Web includes non-fork repositories once
+  // in the headline and 24-hour figures, but excludes websites and app releases.
+  const resources = count("catalog");
+  const projects = count("code");
+  const combined =
+    resources == null || projects == null ? undefined : resources + projects;
   const stats: [string, number | undefined, Place, ReactNode][] = [
-    ["已收录资源", count("catalog"), "catalog", <Layers />],
+    ["已收录资源", combined, "catalog", <Layers />],
     ["已收录网站", count("sites"), "sites", <Globe />],
     ["开源项目", count("code"), "code", <Code2 />],
   ];
@@ -262,7 +268,21 @@ export function Dashboard({
       {canBrowse && (
         <section className="quick statRail">
           {stats.map(([name, value, dest, icon]) => (
-            <button key={name} onClick={() => visit(dest)}>
+            <button
+              key={name}
+              onClick={() => visit(dest)}
+              title={
+                dest === "catalog"
+                  ? t("资源库") +
+                    " " +
+                    n(resources) +
+                    " · " +
+                    t("开源项目") +
+                    " " +
+                    n(projects)
+                  : undefined
+              }
+            >
               <span>
                 {icon}
                 {t(name)}

@@ -133,7 +133,10 @@ async function test() {
     const inventory = async () => {
       await sourceTab("inventory");
       await expect(page.locator(".siteResult")).toHaveCount(24);
-      await expect(page.locator(".inventory")).toContainText("37,");
+      await expect(page.locator(".collectionSources button")).toHaveCount(4);
+      await expect(page.locator('[data-section="crawler"]')).toContainText(
+        /\d+ 种子/,
+      );
       await click("下一页");
       await expect(
         page.getByRole("spinbutton", { name: "跳转页码" }),
@@ -266,7 +269,8 @@ async function test() {
         "PASS six native rankings, title alignment, page reset, search and detail return",
       );
     }
-    await expect(page.locator(".quick strong").first()).toHaveText("0");
+    if (process.env.LR_UI_LIVE !== "1")
+      await expect(page.locator(".quick strong").first()).toHaveText("32");
     await expect(page.locator(".metricsGrid")).toBeVisible();
     await click("软件");
     const softwareTabs = page.locator(".softwareTabs");
@@ -401,7 +405,7 @@ async function test() {
       );
     } else {
       await expect(page.locator(".recentCards .rowMain")).toHaveCount(2);
-      await expect(page.locator(".quick strong").first()).toHaveText("2");
+      await expect(page.locator(".quick strong").first()).toHaveText("34");
       await expect(page.locator(".issues")).toBeVisible({ timeout: 15000 });
       await expect(page.locator(".live")).toHaveText("等待下次采集", {
         timeout: 15000,
@@ -669,17 +673,21 @@ async function test() {
     await workspaceVisit("/admin/collect", "collectionSettings");
     const crawlerForm = wb
       .locator("form")
-      .filter({ has: page.locator("input[name=pages_per_run]") });
+      .filter({ has: page.locator("input[name=section][value=crawler]") });
     const pages = crawlerForm.locator("input[name=pages_per_run]");
     await expect(pages).toHaveValue("120");
     await expect(crawlerForm.locator("input[name=concurrency]")).toHaveValue(
       "4",
     );
     if (process.env.LR_UI_LIVE !== "1") {
+      await crawlerForm
+        .locator("summary")
+        .filter({ hasText: "速度与渲染" })
+        .dispatchEvent("click");
       await pages.fill("37");
       await wb
         .locator(".wb-link")
-        .filter({ hasText: "关键词采集" })
+        .filter({ hasText: "搜索与关键词" })
         .first()
         .dispatchEvent("click");
       await expect(pages).toHaveValue("37");
@@ -770,7 +778,10 @@ async function test() {
       });
       await snap("homeMetrics");
       await click("来源");
-      await expect(page.locator(".inventory")).toContainText("37,");
+      await expect(page.locator(".collectionSources button")).toHaveCount(4);
+      await expect(page.locator('[data-section="crawler"]')).toContainText(
+        /\d+ 种子/,
+      );
       await snap("liveSources");
       await inventory();
       console.log(
@@ -905,7 +916,7 @@ async function test() {
     );
     await click("取消");
     await click("采集主题");
-    await expect(page.locator("dialog input[name=external]")).toBeChecked();
+    await expect(page.locator("dialog input[name=external]")).toHaveCount(0);
     await page.locator('dialog textarea[name="entries"]').fill("open source");
     await click("保存");
     await expect(page.locator("dialog")).toHaveCount(0);
@@ -961,16 +972,15 @@ async function test() {
       .dispatchEvent("click");
     await expect(field).toBeVisible();
     const scope = page.locator("select.scopeSelect");
-    await scope.selectOption("online");
+    await expect(scope).toHaveValue("library");
     await click("搜索偏好");
-    await click("扩展联网搜索");
-    await expect(page.locator(".engineList label").first()).toBeVisible();
-    await click("还原选择");
-    await click("添加常用来源");
-    await expect(
-      page.locator(".engineList input:checked").first(),
-    ).toBeChecked();
-    await click("取消");
+    await click("联网搜索设置");
+    await expect(wb.locator("textarea[name=custom_search]")).toBeVisible();
+    await expect(wb.locator("input[name=external_search]")).toBeChecked();
+    await wb
+      .locator('button[aria-label="关闭"]')
+      .first()
+      .dispatchEvent("click");
     await expect(page.locator("dialog")).toHaveCount(0);
     await scope.selectOption("library");
     await click("搜索偏好");
