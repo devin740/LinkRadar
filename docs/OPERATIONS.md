@@ -108,7 +108,7 @@ docker compose run --rm migrate admin reset --username admin
 3. 导入在独立数据库进行。脚本清除历史会话、核对迁移和校验和，升级成功后才暂停服务并在事务中切换库名。启动新实例时执行 `docker compose up -d`。使用源账号重新登录，检查 `/readyz`、来源开关和资源计数。
 4. 脚本输出 `lr_previous_…` 为原数据库。需要回退时先停止 Web、Worker 和其他写入进程，连接 `postgres` 管理库，在同一事务中将现库重命名为保留名、将原库改回 `linkradar`，恢复对应的应用版本。确认无误后由管理员决定原库保留时间。
 
-默认采用 `LR_PRIVATE_MODE=true`。旧部署如显式设置 false，改为 true 后重建 Web，除静态文件、存活和就绪检查、登录外要求有效后台会话，首次改密完成后才能访问资源。RSS、MCP、API 以及原有额外令牌检查也受此限制。只会传令牌的客户端无法访问私有部署。反代须禁用动态页面缓存，切换时清理旧缓存。管理员入口建议使用 HTTPS。
+默认 `LR_PRIVATE_MODE=false`，访客可浏览、搜索，设置及管理操作需要管理员登录。修改后请重建 Web 服务。显式设置 `LR_PRIVATE_MODE=true` 时，除静态文件、存活和就绪检查、登录外要求有效后台会话，首次改密完成后才能访问资源。RSS、MCP、API 以及原有额外令牌检查也受此限制。只会传令牌的客户端无法访问私有部署。反代须禁用动态页面缓存，切换时清理旧缓存。管理员入口建议使用 HTTPS。
 
 完整模式使用 `docker compose up -d`。新装轻量模式用 `docker compose -f compose.yaml -f compose.light.yaml up -d`。从完整模式切换前先 `docker compose stop browser`。每次重建保持相同文件组合。单独清空 `LR_BROWSER_URL` 只关闭动态渲染。演示导入需要明确开启 `LR_DEMO_MODE`，请用独立项目、端口和数据库，避免统计混用。
 

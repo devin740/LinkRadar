@@ -137,7 +137,7 @@ func Load() (*Config, error) {
 		LLMBaseURL:            strings.TrimRight(env("LLM_BASE_URL", ""), "/"),
 		LLMTimeout:            envDur("LLM_TIMEOUT", 20*time.Second),
 		LLMDailyBudget:        envInt("LLM_DAILY_BUDGET", 200),
-		PrivateMode:           envBool("LR_PRIVATE_MODE", !envBool("LR_DEMO_MODE", false)),
+		PrivateMode:           envBool("LR_PRIVATE_MODE", false),
 		SetupToken:            env("LR_SETUP_TOKEN", ""),
 		BootstrapAdmin:        env("LR_ADMIN_USER", ""),
 		BootstrapPasswd:       env("LR_ADMIN_PASSWORD", ""),

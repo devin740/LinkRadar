@@ -134,7 +134,7 @@ docker compose up -d     # 加 --build 则从源码构建
 
 首次在可信网络打开 `http://<服务器>:7373`，从服务器 `.env` 读取 `LR_SETUP_TOKEN`，选择界面语言并自行创建管理员账号和密码。没有默认登录凭据。之后从 `/admin` 登录，升级保留已有账号。
 
-轻量安装可用 `docker compose -f compose.yaml -f compose.light.yaml up -d`，不启动动态浏览器。自托管默认要求管理员登录。旧配置显式指定 `LR_PRIVATE_MODE=false` 时仍允许访客访问，删除该覆盖项即可要求登录。更新前须停止旧版 Web 和 Worker，并验证备份。参见[运维与兼容性](docs/OPERATIONS.md)及[本轮验收](docs/CORE_ACCEPTANCE.md)。
+轻量安装可用 `docker compose -f compose.yaml -f compose.light.yaml up -d`，不启动动态浏览器。默认可免登录浏览和搜索，进入设置及管理操作需管理员登录。旧部署如已设置 `LR_PRIVATE_MODE=true`，改为 `false` 后重建 Web 服务即可开放浏览。更新前须停止旧版 Web 和 Worker，并验证备份。参见[运维与兼容性](docs/OPERATIONS.md)及[本轮验收](docs/CORE_ACCEPTANCE.md)。
 
 <details>
 <summary><b>升级、备份与卸载</b></summary>
