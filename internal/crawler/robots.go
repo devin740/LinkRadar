@@ -130,29 +130,28 @@ func (r *Robots) Allowed(path string) bool {
 // robotsMatch matches a robots path pattern ("*" any run, trailing "$" end anchor) as a
 // prefix of path; it returns the pattern length used for precedence.
 func robotsMatch(pattern, path string) (int, bool) {
-	anchored := strings.HasSuffix(pattern, "$")
-	p := strings.TrimSuffix(pattern, "$")
-	var match func(p, s string) bool
-	match = func(p, s string) bool {
-		for len(p) > 0 {
-			if p[0] == '*' {
-				p = p[1:]
-				if len(p) == 0 {
-					return true
-				}
-				for i := 0; i <= len(s); i++ {
-					if match(p, s[i:]) {
-						return true
-					}
-				}
-				return false
-			}
-			if len(s) == 0 || p[0] != s[0] {
-				return false
-			}
-			p, s = p[1:], s[1:]
-		}
-		return !anchored || len(s) == 0
+	// Consume literal segments in order. The earliest match always leaves
+	// the most room for later segments. Recursive wildcard expansion can
+	// monopolize a directory worker even after cancellation.
+	n := len(pattern)
+	p, anchored := strings.CutSuffix(pattern, "$")
+	prefix, rest, wildcard := strings.Cut(p, "*")
+	path, ok := strings.CutPrefix(path, prefix)
+	if !ok || !wildcard {
+		return n, ok && (!anchored || path == "")
 	}
-	return len(pattern), match(p, path)
+	for {
+		part, tail, more := strings.Cut(rest, "*")
+		if !more {
+			if anchored {
+				return n, strings.HasSuffix(path, part)
+			}
+			return n, strings.Contains(path, part)
+		}
+		_, path, ok = strings.Cut(path, part)
+		if !ok {
+			return n, false
+		}
+		rest = tail
+	}
 }
