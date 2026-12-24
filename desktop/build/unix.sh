@@ -9,12 +9,13 @@ mkdir -p "$out"
 stage=$(mktemp -d "$out/stage-XXXXXX")
 case "$(uname -sm)" in
   "Linux x86_64") app="$stage/pkg/opt/linkradar" ;;
-  "Darwin arm64")
+  "Darwin arm64"|"Darwin x86_64")
+    arch=$(uname -m)
     export MACOSX_DEPLOYMENT_TARGET=14.0
     export CGO_CFLAGS="-O2 -g -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
     export CGO_LDFLAGS="-O2 -g -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
     app="$stage/LinkRadar.app/Contents/MacOS" ;;
-  *) echo "Expected Ubuntu x86_64 or macOS arm64" >&2; exit 1 ;;
+  *) echo "Expected Ubuntu x86_64 or macOS arm64/x86_64" >&2; exit 1 ;;
 esac
 mkdir -p "$app"
 curl -fLSs --retry 3 "$url" -o "$stage/source.tar.bz2"
@@ -54,7 +55,7 @@ if [[ "$(uname)" = Darwin ]]; then
  fi
  while IFS= read -r -d '' path; do
    if file -b "$path" | grep -q Mach-O; then
-    lipo "$path" -verify_arch arm64
+    lipo "$path" -verify_arch "$arch"
     if otool -L "$path" | tail -n +2 | grep -E '(/opt/homebrew/|/usr/local/|/stage-)'; then exit 1; fi
     # Signing the host implicitly signs the enclosing app. Finish staging first.
     if [[ "$path" != "$app/LinkRadar" ]]; then
@@ -68,7 +69,7 @@ if [[ "$(uname)" = Darwin ]]; then
  codesign --force --sign "$identity" "${signing[@]}" "$stage/LinkRadar.app"
  codesign --verify --strict --deep "$stage/LinkRadar.app"
  LR_TEST_PG_BIN="$app/../Resources/pgsql/bin" LR_TEST_BUNDLE="$app" go test -count=1 ./internal/pgmanager ./internal/client
- dmg="$out/LinkRadar-$version-arm64-$channel.dmg"
+ dmg="$out/LinkRadar-$version-$arch-$channel.dmg"
  mkdir "$stage/image"
  mv "$stage/LinkRadar.app" "$stage/image/"
  ln -s /Applications "$stage/image/Applications"

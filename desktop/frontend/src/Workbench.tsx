@@ -104,7 +104,7 @@ export function Workbench({
   const [period, setPeriod] = useState("hours"),
     [series, setSeries] = useState("");
   const guideField =
-    initial === "/admin/collect#crawler"
+    initial === "/admin/collect#seeds" || initial === "/admin/collect#crawler"
       ? "seeds"
       : initial === "/admin/collect#engines"
         ? "custom_search"

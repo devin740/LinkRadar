@@ -31,7 +31,7 @@ func TestVersions(t *testing.T) {
 	}
 }
 func TestUpdate(t *testing.T) {
-	for _, kind := range []string{"current", "older", "valid", "tampered", "truncated", "redirect", "signature", "offline"} {
+	for _, kind := range []string{"current", "older", "valid", "intel", "tampered", "truncated", "redirect", "signature", "offline"} {
 		t.Run(kind, func(t *testing.T) {
 			key, priv, e := ed25519.GenerateKey(rand.Reader)
 			if e != nil {
@@ -49,6 +49,11 @@ func TestUpdate(t *testing.T) {
 			for k := range formats {
 				f.Files[k] = Artifact{int64(len(pkg)), hex.EncodeToString(hash[:])}
 			}
+			if kind == "intel" {
+				a := f.Files["darwin-arm64"]
+				f.Intel = &a
+				f.Files["darwin-arm64"] = Artifact{5, hex.EncodeToString(hash[:])}
+			}
 			signed, e := f.Sign(priv)
 			if e != nil {
 				t.Fatal(e)
@@ -61,6 +66,9 @@ func TestUpdate(t *testing.T) {
 			m := New(dir)
 			defer m.Stop()
 			m.key = key
+			if kind == "intel" {
+				m.target = "darwin-amd64"
+			}
 			name := Filename(f.Version, m.target)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
@@ -102,7 +110,7 @@ func TestUpdate(t *testing.T) {
 			switch kind {
 			case "older", "current":
 				want = "current"
-			case "valid":
+			case "valid", "intel":
 				want = "ready"
 			case "offline", "redirect":
 				want = "failed"

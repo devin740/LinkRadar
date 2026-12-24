@@ -8,7 +8,7 @@ The Wails host embeds React and talks to one instance. Local mode starts a separ
 
 From this directory, run `wails3 generate bindings -ts -i`, `go test ./...`, `go vet ./...` and `node build/protocol.mjs --check`. Run `npm ci`, `npm test` and `npm run build` inside frontend. Windows requires PowerShell 7, NSIS 3 and WebView2. Run `./build/windows.ps1` or `bash build/unix.sh` on the target OS. Artifacts are written to build/out. Never distribute builds with the radartest build tag.
 
-Desktop 0.16.0 is based on upstream 1edd390. Back up your library before starting it. The agent applies the same database migrations as the Web service. Do not use an older agent on a migrated database.
+Desktop 0.17.0 is based on upstream 522a12b. Website discovery and resource collection now share one seed list. Native macOS builds support Apple Silicon and Intel on macOS 14 or newer. Publish both DMGs and sign all four installers. The signed darwin-amd64 field is separate so older clients can still verify the original three entries. Back up your library before starting it. The agent applies the same database migrations as the Web service. Do not use an older agent on a migrated database.
 
 Website discovery, resource collection and GitHub indexing now have independent settings under Sources. New libraries start with all three enabled unless collection is paused. An upgrade preserves the library, pauses legacy custom seeds and requires a new opt-in for some sources. Review previous public URLs under Sources → Seed settings, select entries and save.
 

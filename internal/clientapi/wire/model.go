@@ -2,7 +2,7 @@
 package wire
 
 const Prefix = "/api/client/v1"
-const Version = "0.16.0"
+const Version = "0.17.0"
 
 type Session struct {
 	Store              bool     `json:"app_store,omitempty"`

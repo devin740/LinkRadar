@@ -285,7 +285,11 @@ export function Workspace({
     [term, submitted] = useState(""),
     [pending, wait] = useState(false);
   const [tool, tools] = useState(
-    initialCollection ? "/admin/collect#" + initialCollection : "",
+    initialCollection === "crawler"
+      ? "/admin/collect#seeds"
+      : initialCollection
+        ? "/admin/collect#engines"
+        : "",
   );
   const [checking, setChecking] = useState("");
   const [checked, verified] = useState<{ title: string; rows: Item[] }>();

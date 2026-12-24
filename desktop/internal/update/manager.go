@@ -51,7 +51,11 @@ func (m *Manager) Run() {
 			return
 		case <-timer.C:
 			m.Check()
-			timer.Reset(6 * time.Hour)
+			if m.Status().State == "failed" {
+				timer.Reset(15 * time.Minute)
+			} else {
+				timer.Reset(6 * time.Hour)
+			}
 		}
 	}
 }
@@ -127,7 +131,7 @@ func (m *Manager) fetch() error {
 	if err != nil {
 		return err
 	}
-	a, ok := f.Files[m.target]
+	a, ok := f.artifact(m.target)
 	if !ok {
 		return invalid
 	}

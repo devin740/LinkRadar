@@ -29,6 +29,8 @@ type Artifact struct {
 	SHA256 string `json:"sha256"`
 }
 type Feed struct {
+	// Legacy clients require exactly three files. Keep Intel in the signed payload outside that map.
+	Intel   *Artifact           `json:"darwin-amd64,omitempty"`
 	Version string              `json:"version"`
 	Files   map[string]Artifact `json:"files"`
 }
@@ -38,6 +40,9 @@ type envelope struct {
 }
 
 func Filename(version, target string) string {
+	if target == "darwin-amd64" {
+		return fmt.Sprintf("LinkRadar-%s-darwin-amd64.dmg", version)
+	}
 	return fmt.Sprintf("LinkRadar-%s-%s.%s", version, target, formats[target])
 }
 func Describe(path string) (Artifact, error) {
@@ -56,12 +61,23 @@ func Describe(path string) (Artifact, error) {
 	}
 	return Artifact{n, hex.EncodeToString(h.Sum(nil))}, nil
 }
+func (f Feed) artifact(target string) (Artifact, bool) {
+	if target == "darwin-amd64" && f.Intel != nil {
+		return *f.Intel, true
+	}
+	a, ok := f.Files[target]
+	return a, ok
+}
 func (f Feed) validate() error {
 	if !versionPattern.MatchString(f.Version) || len(f.Files) != len(formats) {
 		return invalid
 	}
-	for target := range formats {
-		a := f.Files[target]
+	targets := []string{"windows-amd64", "darwin-arm64", "linux-amd64"}
+	if f.Intel != nil {
+		targets = append(targets, "darwin-amd64")
+	}
+	for _, target := range targets {
+		a, _ := f.artifact(target)
 		b, e := hex.DecodeString(a.SHA256)
 		if e != nil || len(b) != sha256.Size || a.Size <= 0 || a.Size > maxSize {
 			return invalid

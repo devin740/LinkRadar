@@ -279,6 +279,21 @@ export function Subcategories({
     (x) =>
       x.kind === "category" && parentOf(x) === section && x.value !== section,
   );
+  if (section === "document") {
+    for (const [value, label] of [
+      ["paper", "论文"],
+      ["report", "报告"],
+    ]) {
+      if (!subs.some((x) => x.value === value))
+        subs.push({
+          kind: "category",
+          value,
+          label,
+          count: 0,
+          parent: "document",
+        } as Facet);
+    }
+  }
   return (
     <div className="sectionStrip subcategories" aria-label={t("分类")}>
       <button
@@ -599,25 +614,42 @@ export function Result({
   const section = category ? parentOf(category) : v.detail;
   const Icon = sections.find((x) => x[0] === section)?.[2] || FileText;
   const dir = tab === "sites" || tab === "code";
-  const kind = dir ? v.info : v.info.split(" · ")[0] || category?.label || v.detail;
-  const dated = tab === "code" && (order==="new" || order==="pushed" || order==="discovered");
+  const kind = dir
+    ? v.info
+    : v.info.split(" · ")[0] || category?.label || v.detail;
+  const dated =
+    tab === "code" &&
+    (order === "new" || order === "pushed" || order === "discovered");
   if (!dir) {
     // Older paired instances only supply mirror states, without the aggregate.
     const states = v.states || [];
-    const status = v.check_state || [
-      "valid", "needs_code", "needs_login", "restricted", "unknown",
-      ...(tab === "searches" && (v.origin || v.source_host) ? ["unchecked"] : []),
-      ...(states.length === 1 ? ["invalid"] : []),
-    ].find((key) => states.includes(key));
+    const status =
+      v.check_state ||
+      [
+        "valid",
+        "needs_code",
+        "needs_login",
+        "restricted",
+        "unknown",
+        ...(tab === "searches" && (v.origin || v.source_host)
+          ? ["unchecked"]
+          : []),
+        ...(states.length === 1 ? ["invalid"] : []),
+      ].find((key) => states.includes(key));
     const statusText = status ? label("check", status, t) : "";
     const proof = [
       v.source_host,
-      tab === "searches" && v.origin &&
+      tab === "searches" &&
+        v.origin &&
         t(v.origin === "本轮复核" ? "本轮再次搜到" : v.origin),
-      tab === "searches" && v.observed_at && relativeTime(v.observed_at, clock, t),
+      tab === "searches" &&
+        v.observed_at &&
+        relativeTime(v.observed_at, clock, t),
       tab === "searches" && v.current && t("DHT 元数据已验证"),
       v.cross_language && t("跨语言"),
-    ].filter(Boolean).join(" · ");
+    ]
+      .filter(Boolean)
+      .join(" · ");
     const langs = v.languages?.length
       ? v.languages
       : v.language
@@ -637,13 +669,24 @@ export function Result({
             <i>
               <Icon />
             </i>
-            {!!v.editions?.length && <em className="editionCount">{v.chapters ? v.chapters+t("章") : v.editions.length+t("版")}</em>} {v.title}
+            {!!v.editions?.length && (
+              <em className="editionCount">
+                {v.chapters
+                  ? v.chapters + t("章")
+                  : v.editions.length + t("版")}
+              </em>
+            )}{" "}
+            {v.title}
           </strong>
           {v.description && !/^\s*(file|folder):/i.test(v.description) && (
             <span>{v.description}</span>
           )}
         </button>
-        {proof && <small className="proof" title={proof}>{proof}</small>}
+        {proof && (
+          <small className="proof" title={proof}>
+            {proof}
+          </small>
+        )}
         <div className="driveLine">
           {providers.slice(0, 2).map((p) => (
             <button
@@ -665,11 +708,14 @@ export function Result({
           {status && (
             <small
               className={"checkState " + status}
-              title={v.checked_at
-                ? statusText + " · " + new Date(v.checked_at).toLocaleString()
-                : statusText}
+              title={
+                v.checked_at
+                  ? statusText + " · " + new Date(v.checked_at).toLocaleString()
+                  : statusText
+              }
             >
-              {status === "valid" && "✓ "}{statusText}
+              {status === "valid" && "✓ "}
+              {statusText}
             </small>
           )}
           {langs.length ? (
@@ -681,7 +727,14 @@ export function Result({
               {label("language", langs[0], t)}
               {langs.length > 1 ? " +" + (langs.length - 1) : ""}
             </button>
-          ) : <button className="langChip" onClick={() => change({ language: "und" })}>{t("未知")}</button>}
+          ) : (
+            <button
+              className="langChip"
+              onClick={() => change({ language: "und" })}
+            >
+              {t("未知")}
+            </button>
+          )}
         </div>
         <div className="cardBottom">
           <div className="tagGroup">
@@ -750,7 +803,11 @@ export function Result({
           v.language && <small>{label("language", v.language, t)}</small>
         )}
         <time className={dated ? "projectDate" : undefined} title={v.date}>
-          {v.date ? new Date(v.date).toLocaleDateString(document.documentElement.lang) : dated ? "—" : ""}
+          {v.date
+            ? new Date(v.date).toLocaleDateString(document.documentElement.lang)
+            : dated
+              ? "—"
+              : ""}
         </time>
       </div>
       <button className="rowMain" onClick={show} title={v.title}>
@@ -788,11 +845,24 @@ export function Result({
         </div>
       )}
       <div className="driveLine">
-        {tab==="code" ? <small className="projectStats">
-          <span data-active={!order}>★ {v.count.toLocaleString()}</span>
-          <span data-active={order==="forks"}>{Number(v.revision).toLocaleString()} Forks</span>
-          <span data-active={order==="growth"}>{t("7日净增")} {Number(v.detail)>0?"+":""}{Number(v.detail).toLocaleString()}</span>
-        </small> : <small>{(Number(v.detail)>0 ? v.detail+" "+t("资源页")+" · ":"")+v.url}</small>}
+        {tab === "code" ? (
+          <small className="projectStats">
+            <span data-active={!order}>★ {v.count.toLocaleString()}</span>
+            <span data-active={order === "forks"}>
+              {Number(v.revision).toLocaleString()} Forks
+            </span>
+            <span data-active={order === "growth"}>
+              {t("7日净增")} {Number(v.detail) > 0 ? "+" : ""}
+              {Number(v.detail).toLocaleString()}
+            </span>
+          </small>
+        ) : (
+          <small>
+            {(Number(v.detail) > 0
+              ? v.detail + " " + t("资源页") + " · "
+              : "") + v.url}
+          </small>
+        )}
       </div>
     </article>
   );

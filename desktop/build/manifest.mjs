@@ -6,7 +6,8 @@ const [dir, mode] = process.argv.slice(2);
 const versions = JSON.parse(
   readFileSync(new URL("./versions.json", import.meta.url)),
 );
-const resources = process.platform === "darwin" ? join(dir, "../Resources") : dir;
+const resources =
+  process.platform === "darwin" ? join(dir, "../Resources") : dir;
 const ext = process.platform === "win32" ? ".exe" : "";
 function verifyBinary(name) {
   const file = join(name.startsWith("pgsql/") ? resources : dir, name + ext);
@@ -15,7 +16,8 @@ function verifyBinary(name) {
     ? b.toString("ascii", 0, 2) === "MZ" &&
       b.readUInt16LE(b.readUInt32LE(60) + 4) === 0x8664
     : process.platform === "darwin"
-      ? b.readUInt32LE(0) === 0xfeedfacf && b.readUInt32LE(4) === 0x0100000c
+      ? b.readUInt32LE(0) === 0xfeedfacf &&
+        b.readUInt32LE(4) === (process.arch === "x64" ? 0x01000007 : 0x0100000c)
       : b.readUInt32LE(0) === 0x464c457f && b.readUInt16LE(18) === 62;
   if (!valid) throw Error("Wrong architecture: " + name);
   if (
@@ -54,10 +56,18 @@ function files(d) {
   });
 }
 const manifest = join(resources, "manifest.json");
-const allFiles = resources === dir ? files(dir) : [...files(dir), ...files(resources)];
+const allFiles =
+  resources === dir ? files(dir) : [...files(dir), ...files(resources)];
 const hashes = Object.fromEntries(
   allFiles
-    .filter((p) => p !== manifest && !(mode === "installed" && [".isolated","Uninstall.exe"].includes(relative(dir,p))))
+    .filter(
+      (p) =>
+        p !== manifest &&
+        !(
+          mode === "installed" &&
+          [".isolated", "Uninstall.exe"].includes(relative(dir, p))
+        ),
+    )
     .sort()
     .map((p) => [
       relative(dir, p).replaceAll("\\", "/"),

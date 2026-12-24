@@ -22,7 +22,7 @@ func must(e error) {
 func main() {
 	initKey := flag.Bool("init", false, "create a new private release key and print the public key")
 	key := flag.String("key", "", "path to private release seed outside the repository")
-	dir := flag.String("dir", "", "directory with all three installation packages")
+	dir := flag.String("dir", "", "directory with all four installation packages")
 	flag.Parse()
 	if !filepath.IsAbs(*key) {
 		log.Fatal("absolute path to -key required")
@@ -54,6 +54,9 @@ func main() {
 		must(e)
 		feed.Files[target] = artifact
 	}
+	intel, e := update.Describe(filepath.Join(*dir, update.Filename(feed.Version, "darwin-amd64")))
+	must(e)
+	feed.Intel = &intel
 	data, e := feed.Sign(priv)
 	must(e)
 	must(os.WriteFile(filepath.Join(*dir, "latest.json"), data, 0644))

@@ -42,7 +42,7 @@ const extras: Record<string, [string, string]> = {
   更新已就绪: ["Update ready", "更新の準備ができました"],
   正在重启: ["Restarting", "再起動中"],
   自动更新不可用: ["Automatic updates unavailable", "自動更新は利用できません"],
-  重启并更新: ["Restart and update", "再起動して更新"],
+  重启完成更新: ["Restart and update", "再起動して更新"],
   "无法启动更新，请从官网下载并安装": [
     "Could not start the update. Download the installer from the website.",
     "公式サイトからインストールしてください。",

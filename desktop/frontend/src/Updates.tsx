@@ -40,6 +40,8 @@ export function useDesktopUpdates(t: Translate, settings: boolean) {
         : settings
           ? 5000
           : 30000,
+    refetchIntervalInBackground: true,
+    refetchOnWindowFocus: "always",
     retry: false,
   });
   const data = status.data;
@@ -68,7 +70,7 @@ export function useDesktopUpdates(t: Translate, settings: boolean) {
       onClick={() => void act(true)}
     >
       <RotateCw />
-      {t("重启并更新")}
+      {t("重启完成更新")}
     </button>
   );
   const hint = problem ? (

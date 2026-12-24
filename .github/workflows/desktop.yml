@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'push' && '["macos-15"]' || '["windows-2025","macos-15","ubuntu-24.04"]') }}
+        os: ${{ fromJSON(github.event_name == 'push' && '["macos-15","macos-15-intel","ubuntu-24.04"]' || '["windows-2025","macos-15","macos-15-intel","ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
