@@ -77,7 +77,7 @@
 ### 🧩 Una plataforma hecha para durar
 
 - **Nativo para IA**: un servidor MCP para Claude, Cursor y otros agentes, además de una API JSON de solo lectura.
-- **Listo para producción**: un único binario Go, PostgreSQL como único almacenamiento, caché de páginas SWR, gzip, recursos estáticos con hash, proxy de salida HTTP/SOCKS5, copias de seguridad con un clic y programadas, federación entre instancias.
+- **Listo para producción**: un único binario Go, PostgreSQL como único almacenamiento, caché de páginas SWR, gzip, recursos estáticos con hash, proxy de salida HTTP/SOCKS5, copias de seguridad con un clic y programadas.
 - **12 idiomas** con detección automática del idioma del navegador, temas oscuro y claro y diseño adaptable a cualquier pantalla.
 
 ## 📸 Capturas

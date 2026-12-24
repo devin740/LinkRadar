@@ -185,7 +185,30 @@ func (c *Crawler) publisherSchedule(cursor publisherCursor, now time.Time, budge
 			rotation = append(rotation, u)
 		}
 	}
-	chosen = append(chosen, rotation[:min(len(rotation), max(0, budget-len(chosen)))]...)
+	// Fresh pages have Due=0. A large unvisited catalogue can otherwise
+	// keep every recovered publisher behind it for hours. Give one due
+	// retry a slot, keeping the one-page-per-host and cache priorities.
+	room := max(0, budget-len(chosen))
+	if budget >= 3 && len(rotation) > room && room > 0 {
+		retry := -1
+		for i, u := range rotation {
+			if v[u.String()].Failures == 0 {
+				continue
+			}
+			if i < room {
+				retry = -1
+				break
+			}
+			if retry < 0 || preferred[u] && !preferred[rotation[retry]] {
+				retry = i
+			}
+		}
+		last := room - 1
+		if state := v[rotation[last].String()]; retry >= room && state.Offset == 0 && !state.Deferred {
+			rotation[last] = rotation[retry]
+		}
+	}
+	chosen = append(chosen, rotation[:min(len(rotation), room)]...)
 	return chosen, next, pending
 }
 
@@ -194,6 +217,9 @@ func (c *Crawler) curated(ctx context.Context, env *sources.Env, cursor json.Raw
 	r.Stats.WebYield = &sources.WebYield{}
 	if c.CPUPercent != nil {
 		r.Stats.WebYield.CPUPercent = c.CPUPercent(ctx)
+	}
+	if c.Cfg.NoExtract {
+		return r, nil
 	}
 	if c.Cfg.NoBuiltinSeeds {
 		if len(c.Cfg.CustomSeeds()) == 0 {
@@ -268,7 +294,7 @@ func (c *Crawler) curated(ctx context.Context, env *sources.Env, cursor json.Raw
 			}
 			r.Candidates = append(r.Candidates, out.candidates...)
 		}
-		if out.requested {
+		if out.requested && (!isSiteRoot[out.u.String()] || out.count > 0) {
 			if err := c.observePublisher(ctx, out); err != nil {
 				return nil, err
 			}
@@ -337,10 +363,10 @@ func (c *Crawler) readPublisher(ctx context.Context, out *publisherResult, iv ti
 		}
 	}
 	refresh := 12 * time.Hour
-	if worldIndexes[raw] != nil || raw == aozora || raw == fdroid || raw == pgBooks || raw == cran || raw == goDL || raw == rfcs || strings.HasPrefix(raw, gnu) {
+	if raw == twIndex || worldIndexes[raw] != nil || raw == aozora || raw == fdroid || raw == pgBooks || raw == cran || raw == goDL || raw == rfcs || strings.HasPrefix(raw, gnu) {
 		refresh = 24 * time.Hour
 	}
-	if strings.HasPrefix(raw, ocwBase) {
+	if strings.HasPrefix(raw, ocwBase) || strings.HasPrefix(raw, aclVolumesRoot) || strings.HasPrefix(raw, mlRoot+"v") {
 		refresh = 14 * 24 * time.Hour
 	}
 	state.Due = time.Now().Add(refresh).Unix()
@@ -357,7 +383,17 @@ func (c *Crawler) readPublisher(ctx context.Context, out *publisherResult, iv ti
 			h.Set("If-Modified-Since", state.Modified)
 		}
 		out.requested = true
-		resp, err := c.Fetch.Do(ctx, raw, fetch.Options{AllowedHosts: []string{u.Host}, NoRedirect: true, RequestInterval: interval, MaxWait: 12 * time.Second, Timeout: 20 * time.Second, MaxBytes: 6 << 20, Header: h})
+		maxBytes := int64(6 << 20)
+		timeout := 20 * time.Second
+		if raw == twIndex {
+			h.Set("Accept-Encoding", "gzip")
+			maxBytes = 24 << 20
+			timeout = 55 * time.Second
+		}
+		if raw == flatIndex {
+			maxBytes = 16 << 20
+		}
+		resp, err := c.Fetch.Do(ctx, raw, fetch.Options{AllowedHosts: []string{u.Host}, NoRedirect: true, RequestInterval: interval, MaxWait: 12 * time.Second, Timeout: timeout, MaxBytes: maxBytes, Header: h})
 		if resp != nil {
 			out.status = resp.Status
 		}
@@ -372,6 +408,12 @@ func (c *Crawler) readPublisher(ctx context.Context, out *publisherResult, iv ti
 			return fmt.Errorf("unexpected response %d", resp.Status)
 		}
 		body = resp.Body
+		if raw == twIndex {
+			body, err = compactTW(body)
+			if err != nil {
+				return err
+			}
+		}
 		sum := fmt.Sprintf("%x", sha256.Sum256(body))
 		state.ETag = resp.Header.Get("ETag")
 		state.Modified = resp.Header.Get("Last-Modified")
@@ -410,8 +452,8 @@ func (c *Crawler) readPublisher(ctx context.Context, out *publisherResult, iv ti
 		return err
 	}
 	out.count = len(list.items)
-	if len(list.dirs) == 0 && out.count == 0 {
-		if !strings.HasPrefix(raw, gnu) && !strings.HasPrefix(raw, ocwBase) {
+	if !list.validEmpty && len(list.dirs) == 0 && out.count == 0 {
+		if !isSiteRoot[raw] && !strings.HasPrefix(raw, gnu) && !strings.HasPrefix(raw, ocwBase) {
 			return fmt.Errorf("no matching release entries")
 		}
 	}
@@ -424,7 +466,7 @@ func (c *Crawler) readPublisher(ctx context.Context, out *publisherResult, iv ti
 		size = 65
 	}
 	start := state.Offset
-	if raw == pgBooks || raw == aozora || raw == fdroid {
+	if raw == twIndex || raw == pgBooks || raw == aozora || raw == fdroid || raw == flatIndex {
 		start = 0
 		size = out.count
 	}
@@ -467,7 +509,7 @@ func (c *Crawler) skipIndexed(ctx context.Context, r *sources.Result) error {
 			keep[dl.Identity] = true
 			// A later, language-filtered edition can document support for
 			// a resource already indexed from an unfiltered listing.
-			if dl.Provider == linkid.OpenData || dl.Provider == linkid.Steam {
+			if dl.Provider == linkid.OpenData || dl.Provider == linkid.Steam || (u.Hostname() == "dl.flathub.org" && strings.HasSuffix(u.Path, ".flatpakref")) {
 				for _, e := range it.Meta.Languages {
 					if e.Aspect == "resource" && e.Source == "publisher_catalogue" {
 						enrich[dl.Identity] = append(enrich[dl.Identity], e.Language)

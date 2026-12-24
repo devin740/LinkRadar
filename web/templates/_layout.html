@@ -62,7 +62,6 @@
     <div class="side-group">{{t "采集"}}</div>
     <a class="side-link" href="/admin/sources" {{if hasPrefix .Path "/admin/sources"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/></svg>{{t "来源"}}</a>
     <a class="side-link" href="/admin/collect" {{if hasPrefix .Path "/admin/collect"}}aria-current="page"{{end}}>{{template "icon-gear"}}{{t "采集设置"}}</a>
-    <a class="side-link" href="/admin/federation" {{if hasPrefix .Path "/admin/federation"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="m8.6 10.6 6.8-3.2M8.6 13.4l6.8 3.2"/></svg>{{t "数据共享"}}</a>
     <a class="side-link" href="/admin/backups" {{if hasPrefix .Path "/admin/backups"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>{{t "数据备份"}}</a>
     <a class="side-link" href="/admin/jobs" {{if or (hasPrefix .Path "/admin/jobs") (hasPrefix .Path "/admin/runs")}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h10M4 18h7"/><circle cx="18" cy="17" r="3"/></svg>{{t "任务中心"}}</a>
     <a class="side-link" href="/admin/events" {{if hasPrefix .Path "/admin/events"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 8v5l3 2"/><circle cx="12" cy="12" r="9"/></svg>{{t "事件日志"}}</a>
@@ -86,9 +85,10 @@
       <div class="right">
         <span>{{.Admin.Username}}</span>
         {{template "theme-choice"}}
+        {{if and .PrefCSRF (ne .Path "/admin/add-site")}}{{template "add-site-trigger" .}}{{end}}
       </div>
     </header>
-    {{if .Flash}}<div class="admin-content" style="padding-bottom:0"><div class="flash" role="status">{{.Flash}}</div></div>{{end}}
+    {{if .Flash}}<div class="admin-content" style="padding-bottom:0"><div class="flash" role="status">{{t .Flash}}</div></div>{{end}}
     <main id="main" class="admin-content">
 {{else}}
 <body class="site">
@@ -136,6 +136,7 @@
       <a class="icon-btn" href="{{.Repo}}" target="_blank" rel="noopener" title="{{t "开源项目 · GitHub"}}" aria-label="GitHub">{{template "icon-github"}}</a>
       {{if not .Demo}}<a class="icon-btn" href="/admin/settings" title="{{t "设置"}}" aria-label="{{t "设置"}}">{{template "icon-gear"}}</a>{{end}}
       <button class="icon-btn nav-toggle" type="button" aria-controls="main-nav" aria-expanded="false" data-nav-toggle aria-label="{{t "菜单"}}">{{template "icon-menu"}}</button>
+      {{if not .Demo}}{{template "add-site-trigger" .}}{{end}}
     </div>
   </div>
 </header>
@@ -146,7 +147,7 @@
     <span class="item"><span class="pulse {{.Level}}" data-live="pulse" aria-hidden="true"></span><strong data-live="level_text">{{t .Text}}</strong></span>
     <span class="item">{{t "上次采集"}} <strong data-live="last_run_ago">{{since .LastRun}}</strong></span>
     <span class="item">{{t "24 小时新增"}} <strong data-live="new_24h" title="{{.New24h}}">{{compact .New24h}}</strong></span>
-    <a class="item hide-sm" href="/status#collect">{{t "收录来源"}} <strong>{{.Collect}}</strong></a>
+    <a class="item hide-sm" href="/status#collect">{{t "收录来源"}} <strong title="{{.Collect}}">{{compact .Collect}}</strong></a>
   </div>
 </div>
 {{end}}
@@ -161,6 +162,12 @@
 
 {{define "bottom"}}
 </main>
+{{if and .PrefCSRF (not .Demo) (ne .Path "/admin/add-site")}}
+<dialog id="add-site-dialog" class="add-site-panel" aria-labelledby="add-site-title">
+  <div class="row"><h2 id="add-site-title">{{t "添加网站"}}</h2><button type="button" class="icon-btn" data-dismiss aria-label="{{t "关闭"}}">×</button></div>
+  {{template "add-site-form" .}}
+</dialog>
+{{end}}
 {{if and .Admin (hasPrefix .Path "/admin")}}
   </div>
 </div>
@@ -180,7 +187,7 @@
       <nav class="footer-col" aria-label="{{t "发现"}}"><h4>{{t "发现"}}</h4>
         <a href="/search?sort=new">{{t "最近新增"}}</a>{{if not .Demo}}<a href="/sites">{{t "网站"}}</a><a href="/code">{{t "代码"}}</a><a href="/feed.xml">{{t "RSS 订阅"}}</a>{{end}}</nav>
       <nav class="footer-col" aria-label="{{t "开发者"}}"><h4>{{t "开发者"}}</h4>
-        {{if not .Demo}}<a href="/ai">{{t "AI 接入"}}</a><a href="/ai#api">JSON API</a><a href="/admin/federation">{{t "数据共享"}}</a>{{end}}<a href="{{.Repo}}" target="_blank" rel="noopener">GitHub</a></nav>
+        {{if not .Demo}}<a href="/ai">{{t "AI 接入"}}</a><a href="/ai#api">JSON API</a>{{end}}<a href="{{.Repo}}" target="_blank" rel="noopener">GitHub</a></nav>
       <nav class="footer-col" aria-label="{{t "帮助"}}"><h4>{{t "帮助"}}</h4>
         {{if .Site.PublicStatus}}<a href="/status">{{t "运行状态"}}</a>{{end}}{{if not .Demo}}<a href="/admin/settings">{{t "设置"}}</a><a href="/admin">{{t "管理后台"}}</a>{{end}}</nav>
     </div>

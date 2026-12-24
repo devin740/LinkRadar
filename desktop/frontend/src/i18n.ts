@@ -212,10 +212,6 @@ const extras: Record<string, [string, string]> = {
   导出完成: ["Export complete", "エクスポート完了"],
   确定: ["OK", "OK"],
   正在加载: ["Loading", "読み込み中"],
-  "本机可连接共享中心，接收其他实例推送需使用服务器。": [
-    "Local instances can join a sharing hub. A server is required to receive pushes from other instances.",
-    "この端末から共有ハブに接続できます。他のインスタンスから受信するにはサーバーが必要です。",
-  ],
   "高级配置只展示可编辑的非敏感字段，保存时保留其他字段。": [
     "Only non-sensitive editable fields are shown. Other settings are preserved.",
     "編集可能な非機密項目のみ表示し、その他の設定は保持します。",
@@ -255,6 +251,7 @@ const extras: Record<string, [string, string]> = {
   仪表盘: ["Dashboard", "ダッシュボード"],
   批量管理: ["Bulk actions", "一括管理"],
   分类与规则: ["Categories & rules", "分類とルール"],
+  添加网站: ["Add websites", "サイトを追加"],
   采集配置: ["Collection settings", "収集設定"],
   项目排序: ["Project order", "並び順"],
   星标最多: ["Most stars", "スター数"],

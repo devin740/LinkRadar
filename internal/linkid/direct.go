@@ -16,22 +16,31 @@ const Direct = "direct"
 // A publisher detail page must never be probed or advertised as a direct file.
 // Only accept canonical, public catalogue identifiers, without query strings.
 const (
-	Gutenberg = "gutenberg"
-	Prelinger = "prelinger"
-	Luanti    = "luanti"
-	LibriVox  = "librivox"
-	OpenData  = "opendata"
-	Steam     = "steam"
+	Gutenberg     = "gutenberg"
+	Prelinger     = "prelinger"
+	Luanti        = "luanti"
+	LibriVox      = "librivox"
+	OpenData      = "opendata"
+	Steam         = "steam"
+	Yale          = "yale"
+	StandardBooks = "standardebooks"
 )
 
 var landingPages = []struct {
 	provider, prefix string
 	pattern          *regexp.Regexp
 }{
+	{"arxiv", "arxiv", regexp.MustCompile(`^https://arxiv[.]org/abs/([0-9]{4}[.][0-9]{4,5})$`)},
+	{"europepmc", "epmc", regexp.MustCompile(`^https://europepmc[.]org/articles/(PMC[1-9][0-9]{0,9})$`)},
+	{"hal", "hal", regexp.MustCompile(`^https://hal[.]science/([a-z][a-z0-9-]{0,39}-[0-9]{8})$`)},
+	{"acl", "acl", regexp.MustCompile(`^https://aclanthology[.]org/([0-9]{4}[.][a-z0-9-]+[.][1-9][0-9]{0,4})/$`)},
+	{"pmlr", "pmlr", regexp.MustCompile(`^https://proceedings[.]mlr[.]press/(v[1-9][0-9]{0,3}/[a-zA-Z0-9_-]{2,85})[.]html$`)},
+	{Yale, "yale", regexp.MustCompile(`^https://oyc[.]yale[.]edu/([a-z-]{2,65}/[a-z]{2,8}-[0-9]{2,4}[ab]?(-[0-9]{2})?)$`)},
+	{StandardBooks, "se", regexp.MustCompile(`^https://standardebooks[.]org/ebooks/([a-z0-9_-]+/[a-z0-9_-]+(?:/[a-z0-9_-]+){0,3})$`)},
 	{Gutenberg, "pg", regexp.MustCompile(`^https://www\.gutenberg\.org/ebooks/([1-9][0-9]{0,6})$`)},
 	{Prelinger, "prelinger", regexp.MustCompile(`^https://archive\.org/details/([a-zA-Z0-9][a-zA-Z0-9_.-]{0,99})$`)},
 	{LibriVox, "lv", regexp.MustCompile(`^https://librivox\.org/([a-z0-9][a-z0-9_-]{1,200})/$`)},
-	{OpenData, "data", regexp.MustCompile(`^https://((?:data\.gov\.hk/tc-data/dataset/|data\.gov\.au/data/dataset/|data\.gov\.lv/dati/dataset/)[A-Za-z0-9_-]{2,160})$`)},
+	{OpenData, "data", regexp.MustCompile(`^https://(data\.gov\.tw/dataset/[1-9][0-9]{0,9}|(?:data\.gov\.hk/tc-data/dataset/|data\.gov\.au/data/dataset/|data\.gov\.lv/dati/dataset/)[A-Za-z0-9_-]{2,160})$`)},
 	{Steam, "steam", regexp.MustCompile(`^https://store\.steampowered\.com/app/([1-9][0-9]{0,9})/$`)},
 	{Luanti, "luanti", regexp.MustCompile(`^https://content\.luanti\.org/packages/([A-Za-z0-9_-]+/[a-z0-9_]+)/$`)},
 }
@@ -45,6 +54,13 @@ func IsLandingPage(provider string) bool {
 	return false
 }
 func init() {
+	ProviderNames["arxiv"] = "arXiv"
+	ProviderNames["europepmc"] = "Europe PMC"
+	ProviderNames["hal"] = "HAL"
+	ProviderNames["acl"] = "ACL Anthology"
+	ProviderNames["pmlr"] = "PMLR"
+	ProviderNames[Yale] = "Open Yale Courses"
+	ProviderNames[StandardBooks] = "Standard Ebooks"
 	ProviderNames[Direct] = "直链下载"
 	ProviderNames[Gutenberg] = "Project Gutenberg"
 	ProviderNames[Prelinger] = "Internet Archive"
@@ -72,6 +88,7 @@ var DirectExts = map[string]bool{
 
 // A Kiwix Metalink is a download descriptor, not the ZIM itself.
 // Do not enable arbitrary .meta4 URLs or resolve the listed mirrors.
+var flatpakReference = regexp.MustCompile(`^https://dl[.]flathub[.]org/repo/appstream/[A-Za-z][A-Za-z0-9_-]*(?:[.][A-Za-z0-9_-]+){2,}[.]flatpakref$`)
 var kiwixMetalink = regexp.MustCompile(`^https://lb\.download\.kiwix\.org/zim/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-][a-zA-Z0-9._-]*\.zim\.meta4$`)
 
 // Project Gutenberg exposes ebook formats through extension-like routes.
@@ -82,7 +99,7 @@ var arxivPDF = regexp.MustCompile(`^https://arxiv[.]org/pdf/[0-9]{4}[.][0-9]{4,5
 
 // Only public document endpoints of the supported catalogues. Do not
 // broaden ordinary page extraction to arbitrary PDF attachments.
-var publisherPDF = regexp.MustCompile(`^https://(?:assets\.openstax\.org/oscms-prodcms/media/documents/[a-zA-Z0-9_().-]+\.pdf|documents\.worldbank\.org/curated/en/[0-9]{12,22}/pdf/[a-zA-Z0-9_.-]+\.pdf|www\.storybookscanada\.ca/pdf/[a-z]{2}/[a-z]{2}-[0-9]{4}_read\.pdf|www\.rfc-editor\.org/rfc/rfc[1-9][0-9]{0,4}\.pdf)$`)
+var publisherPDF = regexp.MustCompile(`^https://(?:github[.]com/(?:krahets/hello-algo|d2l-ai/d2l-(?:zh|en)|progit/progit2(?:-zh|-fr|-ja|-es)?)/releases/download/[A-Za-z0-9._+-]+/[A-Za-z0-9_.+-]+[.]pdf|assets\.openstax\.org/oscms-prodcms/media/documents/[a-zA-Z0-9_().-]+\.pdf|documents\.worldbank\.org/curated/en/[0-9]{12,22}/pdf/[a-zA-Z0-9_.-]+\.pdf|www\.storybookscanada\.ca/pdf/[a-z]{2}/[a-z]{2}-[0-9]{4}_read\.pdf|www\.rfc-editor\.org/rfc/rfc[1-9][0-9]{0,4}\.pdf)$`)
 
 func PublisherPDF(raw string) bool {
 	return !strings.Contains(raw, "..") && publisherPDF.MatchString(raw)
@@ -122,7 +139,7 @@ func ParseDirect(raw string) (Link, bool) {
 		p = u.Path
 	}
 	e := strings.ToLower(strings.TrimPrefix(path.Ext(p), "."))
-	if !DirectExts[e] && !KiwixMetalink(raw) && !gutenbergEPUB.MatchString(raw) && !ArxivPDF(raw) && !PublisherPDF(raw) {
+	if !DirectExts[e] && !flatpakReference.MatchString(raw) && !KiwixMetalink(raw) && !gutenbergEPUB.MatchString(raw) && !ArxivPDF(raw) && !PublisherPDF(raw) {
 		return Link{}, false
 	}
 	return directIdentity(u, raw)

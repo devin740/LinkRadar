@@ -188,11 +188,11 @@ func (rt *Runtime) handleReclassify(ctx context.Context, j *jobs.Job) (Outcome, 
 		}
 		for _, id := range ids {
 			cursor = id
-			var old, title, desc string
+			var old, title, desc, origin, key string
 			var tags []string
 			var locks []string
 			var metaRaw []byte
-			if err := tx.QueryRow(ctx, `SELECT title, description, manual_locks, meta,category,tags FROM resources WHERE id=$1 AND status<>'merged' FOR UPDATE`, id).Scan(&title, &desc, &locks, &metaRaw, &old, &tags); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT title, description, manual_locks, meta,category,tags,origin_source,origin_key FROM resources WHERE id=$1 AND status<>'merged' FOR UPDATE`, id).Scan(&title, &desc, &locks, &metaRaw, &old, &tags, &origin, &key); err != nil {
 				if err == pgx.ErrNoRows {
 					continue
 				}
@@ -200,6 +200,18 @@ func (rt *Runtime) handleReclassify(ctx context.Context, j *jobs.Job) (Outcome, 
 			}
 			var meta ingest.Meta
 			_ = json.Unmarshal(metaRaw, &meta)
+			if origin == "webcrawl" && meta.UpstreamType == "release:book" && !contains(locks, "description") {
+				updated, err := rt.bookSubjects.Enrich(ctx, tx, key, desc)
+				if err != nil {
+					return err
+				}
+				if updated != desc {
+					if _, err := tx.Exec(ctx, "UPDATE resources SET description=$2 WHERE id=$1", id, updated); err != nil {
+						return err
+					}
+					desc = updated
+				}
+			}
 			if err := ingest.FillFileHints(ctx, tx, id, &meta); err != nil {
 				return err
 			}

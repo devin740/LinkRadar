@@ -13,7 +13,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/devin740/LinkRadar/internal/crawler"
-	"github.com/devin740/LinkRadar/internal/federation"
 	"github.com/devin740/LinkRadar/internal/fetch"
 	"github.com/devin740/LinkRadar/internal/ingest"
 	"github.com/devin740/LinkRadar/internal/jobs"
@@ -25,7 +24,9 @@ import (
 // LoadSource reads a source row.
 func (rt *Runtime) LoadSource(ctx context.Context, id string) (sources.Source, error) {
 	var s sources.Source
-	err := rt.Pool.QueryRow(ctx, `SELECT id, kind, name, base_url, entry_urls, capabilities, config, enabled, interval_seconds, backfill_enabled,
+	err := rt.Pool.QueryRow(ctx, `SELECT id, kind, name, base_url, entry_urls, capabilities,
+    CASE WHEN id='directory' THEN config || jsonb_build_object('directory_seeds',(SELECT config->'seeds' FROM sources WHERE id='webcrawl'))
+    ELSE config END, enabled, interval_seconds, backfill_enabled,
 		request_interval_ms, max_concurrency, page_budget, item_budget, timeout_seconds, max_retries, cooldown_seconds FROM sources WHERE id=$1`, id).
 		Scan(&s.ID, &s.Kind, &s.Name, &s.BaseURL, &s.EntryURLs, &s.Capabilities, &s.Config, &s.Enabled, &s.IntervalSeconds, &s.BackfillEnabled,
 			&s.RequestIntervalMS, &s.MaxConcurrency, &s.PageBudget, &s.ItemBudget, &s.TimeoutSeconds, &s.MaxRetries, &s.CooldownSeconds)
@@ -105,12 +106,6 @@ func (rt *Runtime) BuildAdapter(src sources.Source, runID int64) (sources.Adapte
 		return &harvestAdapter{rt: rt, manual: cfg.Topics, perRun: cfg.TopicsPerRun}, nil
 	case "github":
 		return &githubAdapter{rt: rt}, nil
-	case federation.KindPush:
-		return &pushAdapter{rt: rt}, nil
-	case federation.KindPull:
-		return &pullAdapter{rt: rt}, nil
-	case federation.KindPeer:
-		return nil, errors.New("其他实例推送的数据由中心服务器接收，不单独调度")
 	case "search":
 		return nil, errors.New("搜索引擎按需调用（用户搜索与关键词采集），不单独调度")
 	case "directory":

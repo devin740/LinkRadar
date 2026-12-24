@@ -33,18 +33,20 @@ func (ft feature) unless(pattern string) feature {
 // BuiltinParents is the category tree the features rely on (the database tree, when loaded,
 // takes precedence).
 var BuiltinParents = map[string]string{
+	"course-self": "course", "course-university": "course", "course-business": "course", "course-math": "course", "course-science": "course", "course-engineering": "course", "course-humanities": "course", "course-health": "course", "course-design": "course",
+
 	"talk": "video", "movie": "video", "tv": "video", "anime": "video", "variety": "video", "documentary": "video", "shortdrama": "video",
 	"linux": "software", "windows": "software", "macos": "software", "android": "software", "ios": "software", "sourcecode": "software",
 	"exam": "course", "programming": "course", "language": "course", "k12": "course", "skill": "course", "hobby": "course",
 	"novel": "book", "audiobook": "book", "lossless": "music",
 	"pcgame": "game", "consolegame": "game", "mobilegame": "game",
 	"wallpaper": "material", "template": "material", "font": "material",
-	"ppt": "document", "paper": "document", "office-doc": "document", "literature": "book", "techbook": "book",
+	"ppt": "document", "paper": "document", "report": "document", "office-doc": "document", "literature": "book", "techbook": "book",
 	"ost": "music", "instrumental": "music", "kids-song": "music", "game-tools": "game",
 }
 
 // FeaturesVersion changes whenever features change, so stored classifications are redone.
-const FeaturesVersion = "features-v33"
+const FeaturesVersion = "features-v35"
 
 // A title can describe the packaged work directly. These signals should not
 // fire on a footer or a recommendation list copied into the description.
@@ -213,7 +215,8 @@ var features = []feature{
 	// ---- documents ----
 	f("document", 0.6, "文档", `\.(docx?|xlsx?|pptx?|pdf)\b|文档|资料包|合集资料|word版|pdf版`),
 	f("ppt", 1.0, "演示文稿", `\bppt\b|pptx|演示文稿|幻灯片|keynote`).unless(`模板|教程|课程`),
-	f("paper", 0.9, "论文报告", `论文|毕业设计|开题报告|文献综述|研究报告|白皮书|行业报告|研报`),
+	f("paper", 0.9, "论文", `论文|毕业设计|开题报告|文献综述`),
+	f("report", 0.95, "报告", `研究报告|白皮书|行业报告|研报|白皮書|研究報告|industry report|white paper`),
 	f("office-doc", 0.8, "办公文档", `合同|协议范本|简历|规章制度|方案|计划书|工作总结|\bexcel\b.*表|表格模板`).unless(`教程|课程`),
 	// ---- books, finer ----
 	f("literature", 0.6, "文学社科", `散文|诗集|名著|文集|哲学|历史|社会学|心理学|传记|回忆录|经济学`).unless(`小说|漫画|有声|课程|教程|视频`),

@@ -306,7 +306,7 @@ func testBundledSeeds(t *testing.T, ctx context.Context, c *Client, fresh bool) 
 			t.Fatal(err)
 		}
 		inv := page.Inventory
-		if inv == nil || inv.Builtin != len(crawler.DefaultSeeds) || page.Total != len(crawler.DefaultSeeds) || inv.Custom != 0 || !inv.DefaultSeeds || !inv.Crawler || !inv.Directory || inv.DirectorySeeds != len(crawler.DirectorySeeds) || inv.RSS != 0 || inv.Engines != 0 || inv.External || inv.Github != fresh || inv.Sources != wantSources {
+		if inv == nil || inv.Builtin != len(crawler.DefaultSeeds) || page.Total != len(crawler.DefaultSeeds) || inv.Custom != 0 || !inv.DefaultSeeds || !inv.Crawler || !inv.Directory || inv.DirectorySeeds != len(crawler.DefaultSeeds) || inv.RSS != 0 || inv.Engines != 0 || inv.External || inv.Github != fresh || inv.Sources != wantSources {
 			t.Fatalf("unexpected source inventory: %+v", inv)
 		}
 		if len(page.Items) == 0 {

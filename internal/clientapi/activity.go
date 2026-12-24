@@ -128,7 +128,7 @@ func (a *API) sources(ctx context.Context, f search.Filter) (out wire.Page, err 
   OR ($2='issues' AND s.enabled AND s.kind<>'search' AND s.status IN ('cooldown','error','degraded'))
   OR s.status=$2 OR work.state=$2)
  AND ($3='' OR strpos(lower(s.name),lower($3))>0 OR strpos(lower(s.kind),lower($3))>0)
- AND ($4='' OR s.kind=$4 OR ($4='scheduled' AND s.kind NOT IN ('peer','federation_push','federation_pull','search')) OR ($4='auto' AND s.kind='rss' AND s.id LIKE 'feed-%'))
+ AND ($4='' OR s.kind=$4 OR ($4='scheduled' AND s.kind NOT IN ('peer','search')) OR ($4='auto' AND s.kind='rss' AND s.id LIKE 'feed-%'))
  ORDER BY s.enabled DESC,s.kind='search',s.kind,s.name,s.id LIMIT $5 OFFSET $1`, (f.Page-1)*f.PerPage, f.Check, f.Tag, f.Category, f.PerPage, netsearch.SearxReady())
 	if err != nil {
 		return

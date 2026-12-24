@@ -21,13 +21,21 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// A separate root set for website discovery. These are NOT authorized download
-// publishers. Additional roots come from project homepages and outbound links.
+// Curated public homepages complement the machine-readable feeds. Both
+// workers start from DefaultSeeds. Newly discovered off-site links remain
+// directory candidates and never grant permission to crawl a new origin.
 //
 //go:embed directory_seeds.txt
 var directorySeedText string
 
-var DirectorySeeds = strings.Fields(directorySeedText)
+var siteRoots = strings.Fields(directorySeedText)
+var isSiteRoot = func() map[string]bool {
+	roots := map[string]bool{}
+	for _, raw := range siteRoots {
+		roots[raw] = true
+	}
+	return roots
+}()
 
 func (cfg Config) DirectoryEnabled() bool {
 	if cfg.Directory != nil {
@@ -114,8 +122,10 @@ func (c *Crawler) directoryRoots(ctx context.Context, room int) error {
 	add := func(raw []string, origin string, priority int) error {
 		var entries []directoryEntry
 		var roots []string
+		seen := map[string]bool{}
 		for _, r := range raw {
-			if e, ok := c.directoryRoot(nil, r); ok {
+			if e, ok := c.directoryRoot(nil, r); ok && !seen[e.Host] {
+				seen[e.Host] = true
 				entries = append(entries, e)
 				roots = append(roots, e.Host)
 			}
@@ -133,7 +143,7 @@ func (c *Crawler) directoryRoots(ctx context.Context, room int) error {
 		return err
 	}
 	if !c.Cfg.NoBuiltinSeeds {
-		if err := add(DirectorySeeds, "directory", 3); err != nil {
+		if err := add(DefaultSeeds, "directory", 3); err != nil {
 			return err
 		}
 	}

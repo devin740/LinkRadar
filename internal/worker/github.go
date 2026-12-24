@@ -78,6 +78,19 @@ func (c *ghCursor) dailyQuery(now time.Time) (string, int) {
 	return "created:>=" + now.UTC().AddDate(0, 0, -90).Format("2006-01-02") + " archived:false fork:false stars:>=5", c.RefreshPage - 9
 }
 
+func githubPageDelay(resp *fetch.Response, now time.Time) time.Duration {
+	remaining, err := strconv.Atoi(resp.Header.Get("X-RateLimit-Remaining"))
+	if err != nil || remaining < 0 || remaining > 1000 {
+		return 0
+	}
+	reset, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64)
+	if err != nil || reset < now.Unix() || reset > now.Unix()+90 {
+		return 0
+	}
+	window := time.Unix(reset, 0).Sub(now) + 2*time.Second
+	return window / time.Duration(remaining+1)
+}
+
 func ghInitialQueue() []string {
 	week := time.Now().UTC().AddDate(0, 0, -7).Format("2006-01-02")
 	day := time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02")
@@ -136,7 +149,7 @@ func (a *githubAdapter) Discover(ctx context.Context, env *sources.Env, mode str
 	if token == "" {
 		token = os.Getenv("GITHUB_TOKEN")
 	}
-	interval := 6500 * time.Millisecond // unauthenticated search: 10 requests per minute
+	interval := 7500 * time.Millisecond // unauthenticated search: 10 requests per minute
 	budget := 25
 	if token != "" {
 		interval, budget = 2100*time.Millisecond, 80 // 30 per minute with a token
@@ -158,38 +171,52 @@ func (a *githubAdapter) Discover(ctx context.Context, env *sources.Env, mode str
 	var saved, created, requests int
 	var err error
 	if !cfg.NoWeb && mode != "backfill" {
-		saved, created, requests, err = a.discovered(ctx, opts, budget/8)
+		limit := budget / 8
+		if token == "" {
+			limit = 1
+		}
+		saved, created, requests, err = a.discovered(ctx, opts, limit)
 	}
 	res.Stats.DetailErrors = requests - saved
 	defer func() { res.Stats.Requests = requests; res.Stats.Candidates = saved; res.Stats.NewItems = created }()
-	if err != nil {
+	// Repo checks and releases share the core quota. A single forbidden
+	// repository or an exhausted core bucket must not cancel search.
+	corePaused := false
+	deferCore := func(e error) bool {
+		switch fetch.KindOf(e) {
+		case fetch.KindRateLimited, fetch.KindThrottled:
+			corePaused = true
+			res.Notes = append(res.Notes, "GitHub 仓库详情限流，暂缓核验和发行包更新")
+		case fetch.KindRestricted:
+			res.Notes = append(res.Notes, "GitHub 仓库详情访问受限，已跳过该项")
+		default:
+			return false
+		}
+		res.Partial = true
+		return true
+	}
+	if err != nil && !deferCore(err) {
 		return res, err
 	}
 	res.Notes = append(res.Notes, fmt.Sprintf("网页发现的公开仓库已核验 %d 个", saved))
 
-	if !cfg.NoRelease && requests < budget && mode != "backfill" {
+	if !corePaused && !cfg.NoRelease && requests < budget && mode != "backfill" {
 		n, relErr := a.trackRelease(ctx, opts)
 		requests += n
-		if relErr != nil {
+		if relErr != nil && !deferCore(relErr) {
 			res.Notes = append(res.Notes, "公开发布记录暂不可用，已跳过")
 			_, _ = a.rt.Pool.Exec(ctx, `UPDATE sources SET cooldown_until=greatest(cooldown_until,now()+interval '30 minutes') WHERE id='search-releases'`)
 		}
 	}
-	if !cfg.NoRelease && mode != "backfill" && requests < budget {
-		storeBudget := 6
+	if !corePaused && !cfg.NoRelease && mode != "backfill" && requests < budget {
+		storeBudget := 1
 		if token != "" {
 			storeBudget = 16
 		}
 		n, err := a.refreshStore(ctx, opts, min((budget-requests)/2, storeBudget))
 		requests += n
-		if err != nil {
+		if err != nil && !deferCore(err) {
 			res.Notes = append(res.Notes, "商店发行包暂不可用，保留上次结果")
-			var fe *fetch.Error
-			if errors.As(err, &fe) && (fe.Status == 403 || fe.Status == 429) {
-				res.Partial = true
-				res.Cursor = raw
-				return res, nil
-			}
 		}
 	}
 	save := func() { res.Cursor, _ = json.Marshal(cur) }
@@ -214,8 +241,11 @@ func (a *githubAdapter) Discover(ctx context.Context, env *sources.Env, mode str
 			res.Stats.DetailErrors++
 			save()
 			var fe *fetch.Error
-			if errors.As(err, &fe) && (fe.Status == 403 || fe.Status == 429) {
-				res.Notes = append(res.Notes, "GitHub 速率限制，下一轮继续（在采集设置中填写 GitHub Token 可提高 3 倍速度）")
+			if errors.As(err, &fe) && fe.Kind == fetch.KindRateLimited {
+				if saved == 0 {
+					return res, err
+				}
+				res.Notes = append(res.Notes, fmt.Sprintf("GitHub 搜索限流，保留当前页，至少等待 %s", fe.RetryAfter.Round(time.Second)))
 				res.Partial = true
 				return res, nil
 			}
@@ -262,6 +292,13 @@ func (a *githubAdapter) Discover(ctx context.Context, env *sources.Env, mode str
 			}
 		}
 		save()
+		if requests < budget {
+			// Other clients may share this egress IP. Pace the remaining
+			// pages from the actual search window, including its last slot.
+			if wait := githubPageDelay(resp, time.Now()); wait > 0 {
+				sleep(ctx, wait)
+			}
+		}
 	}
 	res.Notes = append(res.Notes, fmt.Sprintf("请求 %d 次，更新项目 %d 个（新增 %d），重新分类 %d，第 %d 轮，剩余窗口 %d", requests, saved, created, reclassified, cur.Cycle, len(cur.Queue)))
 	if saved == 0 {
@@ -297,6 +334,12 @@ func (a *githubAdapter) discovered(ctx context.Context, opts fetch.Options, limi
 		if !repoName.MatchString(name) || strings.Contains(name, "/..") || strings.HasSuffix(name, "/.") {
 			continue
 		}
+		if len(opts.Header["Authorization"]) == 0 {
+			// Reserve from the same anonymous allowance as release checks.
+			if a.rt.Search == nil || a.rt.Search.ReserveRelease(ctx) != nil {
+				break
+			}
+		}
 		owner, repo, _ := strings.Cut(name, "/")
 		requests++
 		resp, e := a.rt.Fetch.Do(ctx, "https://api.github.com/repos/"+url.PathEscape(owner)+"/"+url.PathEscape(repo), opts)
@@ -305,13 +348,18 @@ func (a *githubAdapter) discovered(ctx context.Context, opts fetch.Options, limi
 			e = json.Unmarshal(resp.Body, &r)
 		}
 		if e != nil || !r.webCandidate(name) {
-			// Defer missing/private names. Throttles are shared with the search lane.
+			// A throttled request says nothing about this repository.
+			if fetch.KindOf(e) == fetch.KindRateLimited || fetch.KindOf(e) == fetch.KindThrottled {
+				err = e
+				return
+			}
+			// Defer missing/private names.
 			_, err = a.rt.Pool.Exec(ctx, `UPDATE repo_discoveries SET attempts=attempts+1,
                 next_at=now()+CASE WHEN $2 THEN interval '30 days' ELSE interval '6 hours' END WHERE full_name=$1`, name, r.Private || fetch.KindOf(e) == fetch.KindNotFound)
 			if err != nil {
 				return
 			}
-			if fetch.KindOf(e) == fetch.KindRateLimited || fetch.KindOf(e) == fetch.KindRestricted {
+			if fetch.KindOf(e) == fetch.KindRestricted {
 				err = e
 				return
 			}
@@ -484,7 +532,7 @@ func (a *githubAdapter) trackRelease(ctx context.Context, opts fetch.Options) (i
 	}
 	opts.NoRedirect = true
 	if len(opts.Header["Authorization"]) == 0 {
-		if err := a.rt.Search.ReserveRelease(ctx); err != nil {
+		if a.rt.Search == nil || a.rt.Search.ReserveRelease(ctx) != nil {
 			return 0, nil
 		}
 	}

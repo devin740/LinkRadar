@@ -378,7 +378,7 @@ func (e *Engine) Classify(in Input) Result {
 		// Publisher manifest types disambiguate e.g. installation images from video.
 		if cat, ok := strings.CutPrefix(in.UpstreamType, "release:"); ok {
 			switch cat {
-			case "software", "book", "audiobook", "document", "sourcecode", "course", "game", "pcgame", "mobilegame", "video", "music", "dataset":
+			case "paper", "software", "book", "audiobook", "document", "sourcecode", "course", "game", "pcgame", "mobilegame", "video", "music", "dataset":
 				// Installer suffixes and OS names describe the platform of a game.
 				// They must not collectively outvote the game's release catalogue.
 				const releaseWeight = 5.0
@@ -388,6 +388,10 @@ func (e *Engine) Classify(in Input) Result {
 				scores[cat] += releaseWeight
 				ev = append(ev, Evidence{cat, "upstream_type", in.UpstreamType, releaseWeight})
 			}
+		}
+		if sub := publisherSubject(in); sub != "" && e.parent[sub] != "" {
+			scores[sub] += 2.5
+			ev = append(ev, Evidence{sub, "catalogue", "发布目录与主题", 2.5})
 		}
 		structural := in
 		structural.Title = title
@@ -497,7 +501,7 @@ func (e *Engine) Classify(in Input) Result {
 		sec = p
 	}
 	tags := in
-	if files.Representative != "" {
+	if files.Representative != "" && !goKit.MatchString(in.Title) {
 		tags.Title += " " + files.Representative
 	}
 	res.Tags = TagsFor(tags, sec)

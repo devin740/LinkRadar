@@ -46,13 +46,7 @@
   <aside class="stack" style="gap:18px">
     <section class="panel"><div class="panel-head"><h2>种子网址</h2></div>
       <div class="panel-body">
-        <form method="post" action="/admin/sites">{{template "csrf" $}}<input type="hidden" name="action" value="seeds">
-          <label>自定义种子网址（每行一个）
-            <textarea name="seeds" rows="12" spellcheck="false">{{.Seeds}}</textarea></label>
-          <label>排除的域名，每行一个（含其子域名）
-            <textarea name="exclude" rows="4" spellcheck="false">{{.Exclude}}</textarea></label>
-          <button type="submit" class="primary">保存</button>
-        </form>
+        <a href="/admin/collect#seeds">管理种子网站</a> · <a href="/admin/collect#crawler">资源排除规则</a>
       </div></section>
     <section class="panel"><div class="panel-head"><h2>近 1 小时抓取最多的网站</h2></div>
       <div class="panel-body">{{if .RecentHosts}}<ul class="mini-sites">{{range .RecentHosts}}<li>{{.Host}} <span class="faint small">{{.Pages}} 页</span></li>{{end}}</ul>{{else}}<p class="faint">近 1 小时没有抓取。</p>{{end}}</div></section>

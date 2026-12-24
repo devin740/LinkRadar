@@ -85,7 +85,7 @@
 
 - **AI 原生**：内置 MCP 服务器，可直接接入 Claude、Cursor 等智能体，另有只读 JSON API。
 - **快且轻**：单个 Go 二进制，PostgreSQL 为唯一存储，页面缓存后台刷新、gzip、静态资源指纹缓存。
-- **好运维**：设置无需重启即时生效，HTTP/SOCKS5 出口代理，一键与定时备份，多实例数据共享，首次使用时创建管理员。
+- **好运维**：设置无需重启即时生效，HTTP/SOCKS5 出口代理，一键与定时备份，首次使用时创建管理员。
 - **人人可用**：12 种界面语言自动识别，深色/浅色主题，适配从手机到大屏的所有尺寸。
 
 ## 📸 界面预览
@@ -134,7 +134,7 @@ docker compose up -d     # 加 --build 则从源码构建
 
 首次在可信网络打开 `http://<服务器>:7373`，从服务器 `.env` 读取 `LR_SETUP_TOKEN`，选择界面语言并自行创建管理员账号和密码。没有默认登录凭据。之后从 `/admin` 登录，升级保留已有账号。
 
-轻量安装可用 `docker compose -f compose.yaml -f compose.light.yaml up -d`，不启动动态浏览器。仅允许登录用户访问时设置 `LR_PRIVATE_MODE=true`，默认关闭。更新前须停止旧版 Web 和 Worker，并验证备份。参见[运维与兼容性](docs/OPERATIONS.md)及[本轮验收](docs/CORE_ACCEPTANCE.md)。
+轻量安装可用 `docker compose -f compose.yaml -f compose.light.yaml up -d`，不启动动态浏览器。默认可免登录浏览和搜索，进入设置及管理操作需管理员登录。旧部署如已设置 `LR_PRIVATE_MODE=true`，改为 `false` 后重建 Web 服务即可开放浏览。更新前须停止旧版 Web 和 Worker，并验证备份。参见[运维与兼容性](docs/OPERATIONS.md)及[本轮验收](docs/CORE_ACCEPTANCE.md)。
 
 <details>
 <summary><b>升级、备份与卸载</b></summary>

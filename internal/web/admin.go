@@ -56,6 +56,8 @@ func (s *Server) adminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin/api/overview", a(s.adminOverviewAPI))
 	mux.HandleFunc("POST /admin/sources", a(s.adminSourceCreate))
 	mux.HandleFunc("GET /admin/sites", a(s.adminSites))
+	mux.HandleFunc("GET /admin/add-site", a(s.addSite))
+	mux.HandleFunc("POST /admin/add-site", a(s.addSite))
 	mux.HandleFunc("GET /admin/collect", a(s.adminCollect))
 	mux.HandleFunc("GET /admin/registry", a(s.adminRegistry))
 	mux.HandleFunc("POST /admin/collect", a(s.adminCollectUpdate))
@@ -64,8 +66,6 @@ func (s *Server) adminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin/backups", a(s.adminBackups))
 	mux.HandleFunc("POST /admin/backups", a(s.adminBackupsUpdate))
 	mux.HandleFunc("GET /admin/backups/{name}", a(s.adminBackupDownload))
-	mux.HandleFunc("GET /admin/federation", a(s.adminFederation))
-	mux.HandleFunc("POST /admin/federation", a(s.adminFederationUpdate))
 	mux.HandleFunc("POST /admin/sites", a(s.adminSitesUpdate))
 }
 

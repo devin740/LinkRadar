@@ -8,6 +8,15 @@ import (
 	"github.com/devin740/LinkRadar/internal/testdb"
 )
 
+func TestCourseTitleLanguage(t *testing.T) {
+	for _, title := range []string{"Macroeconomic Theory I", "Statistical Methods in Economics", "Financial Markets", "Environmental Policy and Economics"} {
+		codes := languageCodes("MIT OpenCourseWare · "+title, Meta{UpstreamType: "release:course"})
+		if len(codes) != 1 || codes[0] != "en" {
+			t.Fatal(title, codes)
+		}
+	}
+}
+
 func TestResourceLanguageSignals(t *testing.T) {
 	for _, tc := range [][2]string{
 		{"Original.Audio_English.DDP5.1.mkv", "en"}, {"Original JPN TrueHD7.1 [sub:fr]", "ja"}, {"Audio:Russian [sub:zh]", "ru"},

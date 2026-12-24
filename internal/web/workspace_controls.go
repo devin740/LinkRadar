@@ -166,7 +166,7 @@ func workspaceControls(body io.Reader, base *url.URL, local, full bool) ([]wire.
 			add(wire.Control{Role: "hour", Parent: parent, Text: tip})
 			return
 		}
-		if local && (base.Path == "/admin/federation" && id == "hub" || base.Path == "/admin/settings" && id == "ai") {
+		if local && base.Path == "/admin/settings" && id == "ai" {
 			return
 		}
 		c := wire.Control{Parent: parent, Style: semanticStyle(n), Hint: attr(n, "title"), Confirm: attr(n, "data-confirm")}

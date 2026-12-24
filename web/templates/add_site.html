@@ -1,0 +1,6 @@
+{{define "add_site.html"}}{{template "top" .}}
+<section class="panel add-site-panel">
+  <div class="panel-head"><h1>{{t "添加网站"}}</h1><a href="/admin/collect#seeds">{{t "种子网站"}}</a></div>
+  <div class="panel-body">{{template "add-site-form" .}}</div>
+</section>
+{{template "bottom" .}}{{end}}

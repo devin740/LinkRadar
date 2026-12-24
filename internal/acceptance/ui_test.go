@@ -184,7 +184,7 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 		t.Fatalf("login: %v", err)
 	}
 	for _, path := range []string{"/admin", "/admin/sources", "/admin/sources/s1", "/admin/jobs", "/admin/events", "/admin/resources",
-		fmt.Sprintf("/admin/resources/%d", r.ResourceID), "/admin/categories", "/admin/integrations", "/admin/settings", "/admin/api/overview", "/admin/sites", "/admin/sites?status=pending&resource=1", "/admin/collect", "/admin/federation", "/admin/backups"} {
+		fmt.Sprintf("/admin/resources/%d", r.ResourceID), "/admin/categories", "/admin/integrations", "/admin/settings", "/admin/api/overview", "/admin/sites", "/admin/sites?status=pending&resource=1", "/admin/collect", "/admin/backups"} {
 		get(path)
 	}
 	dash := get("/admin")
@@ -259,7 +259,10 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 
 	// 采集设置: crawler parameters and seeds land on the crawler source
 	pool.Exec(ctx, `INSERT INTO sources (id, kind, name, enabled, config) VALUES ('directory','directory','网站发现',true,'{}')`)
-	post("/admin/collect", url.Values{"section": {"directory"}, "enabled": {"on"}, "cross": {"on"}, "directory_seeds": {"https://docs.example.net/help?q=1"}})
+	post("/admin/collect", url.Values{"section": {"directory"}, "enabled": {"on"}, "cross": {"on"}})
+	for _, raw := range []string{"https://docs.example.net/help", "example.org", "EXAMPLE.ORG/", "foo.example"} {
+		post("/admin/add-site", url.Values{"url": {raw}})
+	}
 	post("/admin/collect", url.Values{"section": {"crawler"}, "enabled": {"on"}, "concurrency": {"12"}, "pages_per_run": {"800"},
 		"host_interval_ms": {"2500"}, "run_interval": {"120"}, "site_pages": {"5"}, "seeds": {"example.org\nhttps://foo.example/"}})
 	var conc, budget int
@@ -268,22 +271,9 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 	if conc != 12 || budget != 800 || !strings.Contains(seeds, "https://example.org/") || render != "true" {
 		t.Fatalf("crawler settings: %d %d %s render-off=%s", conc, budget, seeds, render)
 	}
-	if strings.Contains(seeds, "docs.example.net") || count(t, pool, `SELECT count(*) FROM sources WHERE id='directory' AND enabled AND config->>'no_cross'='false' AND config->'directory_seeds'->>0='https://docs.example.net/'`) != 1 {
-		t.Fatal("website discovery settings mixed with download permissions")
-	}
-	// data sharing: issue an instance token (hash stored only), enable sharing as a participant
-	post("/admin/federation", url.Values{"section": {"new_peer"}, "name": {"NAS"}, "can_push": {"on"}})
-	var hash, hint string
-	pool.QueryRow(ctx, `SELECT token_hash, token_hint FROM federation_peers WHERE name='NAS'`).Scan(&hash, &hint)
-	if len(hash) != 64 || len(hint) != 4 || count(t, pool, `SELECT count(*) FROM sources WHERE kind='peer'`) != 1 {
-		t.Fatal("instance token not created")
-	}
-	post("/admin/federation", url.Values{"section": {"participant"}, "hub_url": {"https://hub.example.com"}, "token": {"lrf_abc"}, "share": {"on"}, "interval": {"30"}})
-	var pushOn, pullOn bool
-	pool.QueryRow(ctx, `SELECT enabled FROM sources WHERE id='fed-push'`).Scan(&pushOn)
-	pool.QueryRow(ctx, `SELECT enabled FROM sources WHERE id='fed-pull'`).Scan(&pullOn)
-	if !pushOn || pullOn || !strings.Contains(get("/admin/federation"), "已保存（留空则不修改）") {
-		t.Fatal("participant settings not saved")
+	dir, err := rt.LoadSource(ctx, "directory")
+	if err != nil || strings.Count(seeds, "https://example.org/") != 1 || !strings.Contains(seeds, "docs.example.net/help") || !strings.Contains(string(dir.Config), "docs.example.net/help") || count(t, pool, `SELECT count(*) FROM sources WHERE id='directory' AND enabled AND config->>'no_cross'='false' AND NOT config?'directory_seeds'`) != 1 {
+		t.Fatalf("shared seeds: %s, %s, %v", seeds, dir.Config, err)
 	}
 	post("/admin/collect", url.Values{"section": {"sites"}})
 	var enabled bool

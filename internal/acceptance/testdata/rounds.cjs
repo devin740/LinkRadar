@@ -105,7 +105,10 @@ const base = process.argv[2];
  await page.waitForFunction(()=>document.querySelector("#round [role=alert]")!==null);
  assert.equal(await page.locator(".rc-title").count(),0);
  const plain=await browser.newPage({javaScriptEnabled:false});
- await plain.goto(base);await plain.fill("#bq","LR-Fixture");
+ await plain.goto(base);
+ assert.equal(await plain.inputValue("#lr-search-form [name=scope]"),"library");
+ await plain.selectOption("#lr-search-form [name=scope]","online");
+ await plain.fill("#bq","LR-Fixture");
  await plain.locator("#bq").press("Enter");await plain.waitForURL(/task=/);
  const deadline=Date.now()+5500;
  while(await plain.locator("#round").getAttribute("data-status")!=="completed"){

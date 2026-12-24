@@ -3,17 +3,17 @@
 <div class="pref-page">
 <div class="pref-head">
   <div><h1>{{t "系统设置"}}</h1><p class="sub">保存后 10 秒内生效，无需重启。</p></div>
-  <a href="/admin/collect">{{t "采集设置"}}</a>
+  <div class="row"><a href="/admin/collect#seeds">{{t "网站与资源"}} →</a></div>
 </div>
 <nav class="tabs pref-tabs" aria-label="设置分区">
-  <a href="#preferences">常规</a>
+  <a href="#preferences">{{t "常规"}}</a>
   <a href="#search">搜索与网络</a>
   <a href="#statistics">运行与数据</a>
   <a href="#deployment">部署与重置</a>
 </nav>
 <div class="pref-pane">
 <section class="panel" id="preferences">
-  <div class="panel-head"><h2>{{t "语言偏好"}}</h2><a href="/?guide=sources">{{t "搜索与采集"}}</a></div>
+  <div class="panel-head"><h2>{{t "语言偏好"}}</h2></div>
   <form method="post" action="/admin/preferences" class="panel-body">
     {{template "csrf" $}}<input type="hidden" name="next" value="/admin/settings">
     {{template "languageSettings" $}}
@@ -21,7 +21,21 @@
   </form>
 </section>
 <section class="panel" id="collection">
-  <div class="panel-head"><h2>{{t "采集与发布"}}</h2></div>
+  <div class="panel-head"><h2>{{t "采集与发布"}}</h2><a href="/admin/collect">{{t "采集设置"}}</a></div>
+  {{if or $.OfferDHT $.DHTActive}}
+  <form class="panel-body dht-form" method="post" action="/admin/preferences" data-dht-form>
+    {{template "csrf" $}}<input type="hidden" name="ui" value="auto"><input type="hidden" name="discovery_only" value="1"><input type="hidden" name="next" value="/admin/settings">
+    <div class="switch-row" id="dht">
+      <div class="sw-text"><label class="sw-title" for="pref-dht">{{t "DHT 网络发现"}}</label>
+        <div id="pref-dht-note" class="hint">{{t "从 DHT 网络自动发现磁力资源。开启后，其他节点可看到服务器的公网 IP。"}}</div>
+        <span role="status" class="hint" data-dht-result data-saved="{{t "已保存"}}" data-failed="{{t "保存失败，请重试"}}"></span>
+      </div>
+      <label class="switch"><input id="pref-dht" type="checkbox" name="guide_dht" value="on" role="switch" {{if $.DHTActive}}checked{{end}} aria-describedby="pref-dht-note"><span></span></label>
+      <input type="hidden" name="guide_dht" value="off">
+    </div>
+    <noscript><button type="submit">{{t "保存"}}</button></noscript>
+  </form>
+  {{end}}
   <form method="post" action="/admin/settings" class="panel-body">
     {{template "csrf" $}}<input type="hidden" name="section" value="collection">
     <div class="switch-row"><div class="sw-text"><label for="crawler-cpu" class="sw-title">爬虫性能</label>
@@ -48,7 +62,7 @@
     {{template "csrf" $}}<input type="hidden" name="section" value="search">
     <input type="hidden" name="hybrid_default_present" value="1">
     <label class="check wide"><input type="checkbox" name="hybrid_default" {{if $s.HybridDefault}}checked{{end}}> 联网搜索时额外显示本地收录（默认关闭，可切回仅看本轮）</label>
-    <p class="wide"><a href="/admin/collect#engines">配置联网搜索来源</a> · <a href="/admin/collect#crawler">添加采集网站</a> · <a href="/admin/collect#sites">DHT 网络发现</a></p>
+    <p class="wide"><a href="/admin/collect#engines">配置联网搜索来源</a></p>
     <label class="check wide"><input type="checkbox" name="online_search_enabled" {{if $s.OnlineSearchEnabled}}checked{{end}}> 允许用户选择联网搜索，默认搜索本机收录库</label>
     <div class="wide"><a class="btn" href="/admin/saved">{{t "保存的搜索"}} →</a></div>
     <label>每 IP 每分钟在线搜索 <input name="online_search_per_minute" type="number" min="1" max="60" value="{{$s.OnlineSearchPerMinute}}"></label>
@@ -59,7 +73,7 @@
 </section>
 
 <section class="panel" id="proxy">
-  <div class="panel-head"><h2>{{t "网络代理"}}</h2><span class="sub">爬虫、联网搜索、链接检查和数据共享经由代理访问国际互联网</span></div>
+  <details class="pref-more"><summary class="panel-head"><h2>{{t "网络代理"}}</h2><span class="sub">为采集、联网搜索和链接检查设置出口代理</span></summary>
   <form method="post" action="/admin/settings" class="panel-body settings-form">
     {{template "csrf" $}}<input type="hidden" name="section" value="proxy">
     <div class="form-grid two">
@@ -75,10 +89,11 @@
     <div class="row"><button type="submit" class="primary">保存代理设置</button>
       <button type="submit" name="test" value="1">测试连通性（Google / GitHub / 百度）</button></div>
   </form>
+</details>
 </section>
 
 <section class="panel" id="ai">
-  <div class="panel-head"><h2>{{t "AI 接入"}}</h2><span class="sub">MCP 服务器 /mcp 与 JSON API /api/v1，只读、按客户端限流</span></div>
+  <details class="pref-more"><summary class="panel-head"><h2>{{t "AI 接入"}}</h2><span class="sub">MCP 服务器 /mcp 与 JSON API /api/v1，只读、按客户端限流</span></summary>
   <form method="post" action="/admin/settings" class="panel-body settings-form">
     {{template "csrf" $}}<input type="hidden" name="section" value="ai">
     <label class="check-inline"><input type="checkbox" name="ai_enabled" {{if .Data.S.AIEnabled}}checked{{end}}><span>允许 AI 助手查询资源库（说明页 <a href="/ai" target="_blank" rel="noopener">/ai</a>）</span></label>
@@ -86,6 +101,7 @@
     {{if .Data.S.AIToken}}<label class="check-inline"><input type="checkbox" name="clear_token">清除令牌并允许公开访问</label>{{end}}
     <button type="submit" class="primary">保存</button>
   </form>
+</details>
 </section>
 </div>
 <div class="pref-pane">
@@ -101,7 +117,7 @@
   </form>
 </section>
 <section class="panel" id="check">
-  <div class="panel-head"><h2>{{t "链接检查"}}</h2></div>
+  <details class="pref-more"><summary class="panel-head"><h2>{{t "链接检查"}}</h2></summary>
   <form method="post" action="/admin/settings" class="panel-body form-grid">
     {{template "csrf" $}}<input type="hidden" name="section" value="check">
     <label class="check wide"><input type="checkbox" name="link_check_enabled" {{if $s.LinkCheckEnabled}}checked{{end}}> 定期检查网盘分享链接（每 10 分钟一批）</label>
@@ -110,13 +126,14 @@
     <p class="hint wide">失效链接 30 天后复查；受限/未知次日复查。整批 80% 以上判为失效时视为检查器异常，结果不应用。</p>
     <div class="wide"><button type="submit" class="primary">保存</button></div>
   </form>
+</details>
 </section>
 <section class="panel" id="backup">
   <div class="panel-head"><h2>{{t "数据备份"}}</h2><span class="sub">{{if .Data.S.BackupAuto}}自动备份：每 {{.Data.S.BackupIntervalHours}} 小时，保留 {{.Data.S.BackupKeep}} 份{{else}}自动备份已关闭{{end}}</span></div>
   <div class="panel-body row"><a class="btn primary" href="/admin/backups">立即备份 / 下载备份</a><span class="hint">备份、下载、自动备份间隔与恢复说明都在「数据备份」页。</span></div>
 </section>
 <section class="panel" id="retention">
-  <div class="panel-head"><h2>{{t "数据保留"}}</h2></div>
+  <details class="pref-more"><summary class="panel-head"><h2>{{t "数据保留"}}</h2></summary>
   <form method="post" action="/admin/settings" class="panel-body form-grid">
     {{template "csrf" $}}<input type="hidden" name="section" value="retention">
     <label>数据库与备份预算（MiB）<input type="number" min="0" max="1073741824" name="budget_mib" value="{{$s.BudgetMiB}}"></label>
@@ -134,6 +151,7 @@
     <p class="hint wide">资源、链接与来源记录长期保存，不受此处影响。</p>
     <div class="wide"><button type="submit" class="primary">保存</button></div>
   </form>
+</details>
 </section>
 </div>
 <div class="pref-pane">

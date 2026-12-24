@@ -8,7 +8,7 @@ import (
 
 var (
 	osMedia    = regexp.MustCompile(`(?i)^(?:gnu[ /-])?(?:[a-z]*linux(?:[ ._-]*mint)?|[a-z]*ubuntu|debian|alpine|almalinux|rocky|fedora|opensuse|kali|manjaro|centos|tails|void|lunar|freebsd|netbsd|openbsd|windows[ ._-]*(?:7|8|10|11|server)|raspios|proxmox|archlinux|redhat|rhel|mx-linux|kde-neon|elementaryos|truenas)(?:[ ._-]|$)`)
-	linuxPkg   = regexp.MustCompile(`\.(?:deb|rpm|appimage|flatpak|snap|pkg\.tar\.(?:xz|zst))$`)
+	linuxPkg   = regexp.MustCompile(`\.(?:deb|rpm|appimage|flatpak|flatpakref|snap|pkg\.tar\.(?:xz|zst))$`)
 	tarball    = regexp.MustCompile(`\.(?:tgz|tbz2|txz|tar\.(?:gz|bz2|xz|zst))$`)
 	linuxBuild = regexp.MustCompile(`(?:^|[._-])linux[._-](?:amd64|x64|arm|aarch|386|x86|ppc|riscv|s390|mips|loong)|(?:^|[._-])(?:amd64|arm64|x86_64|aarch64)[._-]linux`)
 	srcBuild   = regexp.MustCompile(`(?:^|[-_.])(?:src|source|sources)(?:[-_.]|$)|^[a-z][a-z0-9+_.-]*[-_]v?[0-9]+(?:\.[0-9]+){1,4}(?:[a-z]|(?:rc|beta|alpha|p)[0-9]*)?\.(?:tgz|tar\.)`)
@@ -16,6 +16,9 @@ var (
 
 func distributionKind(in Input) string {
 	typ := in.UpstreamType
+	if typ == "release:software" && strings.HasPrefix(in.Description, "Flathub · ") {
+		return "linux"
+	}
 	if typ == "release:video" && strings.HasPrefix(in.Title, "TED · ") && strings.Contains(in.Description, "ted_mul_") {
 		return "talk"
 	}

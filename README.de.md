@@ -77,7 +77,7 @@
 ### 🧩 Eine Plattform für den Dauerbetrieb
 
 - **KI-nativ**: ein MCP-Server für Claude, Cursor und andere Agenten sowie eine schreibgeschützte JSON-API.
-- **Für den Produktivbetrieb gebaut**: ein Go-Binary, PostgreSQL als einziger Speicher, SWR-Seitencache, gzip, gehashte statische Assets, HTTP/SOCKS5-Ausgangsproxy, Backups per Klick und nach Zeitplan, Datenaustausch zwischen Instanzen.
+- **Für den Produktivbetrieb gebaut**: ein Go-Binary, PostgreSQL als einziger Speicher, SWR-Seitencache, gzip, gehashte statische Assets, HTTP/SOCKS5-Ausgangsproxy, Backups per Klick und nach Zeitplan.
 - **12 Sprachen** mit automatischer Erkennung der Browsersprache, dunklem und hellem Design und responsivem Layout für jede Bildschirmgröße.
 
 ## 📸 Screenshots

@@ -77,7 +77,7 @@
 ### 🧩 Une plateforme taillée pour durer
 
 - **Pensé pour l’IA** : un serveur MCP pour Claude, Cursor et d’autres agents, plus une API JSON en lecture seule.
-- **Prêt pour la production** : un seul binaire Go, PostgreSQL comme unique stockage, cache de pages SWR, gzip, ressources statiques hachées, proxy sortant HTTP/SOCKS5, sauvegardes en un clic et planifiées, fédération multi-instances.
+- **Prêt pour la production** : un seul binaire Go, PostgreSQL comme unique stockage, cache de pages SWR, gzip, ressources statiques hachées, proxy sortant HTTP/SOCKS5, sauvegardes en un clic et planifiées.
 - **12 langues** avec détection automatique de la langue du navigateur, thèmes sombre et clair, et mise en page adaptée à tous les écrans.
 
 ## 📸 Captures d’écran

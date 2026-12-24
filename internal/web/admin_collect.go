@@ -118,8 +118,9 @@ func (s *Server) adminCollect(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.render(w, r, "admin_collect", "采集设置", map[string]any{
+		"BuiltinRev": builtinRevision(cc.NoBuiltinSeeds, dc.NoBuiltinSeeds), "MixedBuiltin": byID["directory"] != nil && cc.NoBuiltinSeeds != dc.NoBuiltinSeeds,
 		"Paging": paging, "MissingRenderer": isNative(r.Context()) && s.Cfg.BrowserURL == "", "Crawler": byID["webcrawl"], "CC": eff, "Seeds": strings.Join(cc.CustomSeeds(), "\n"), "Exclude": strings.Join(cc.ExcludeHosts, "\n"),
-		"SearxReady": netsearch.SearxReady(), "TorznabReady": netsearch.TorznabURL() != "", "OnlineEnabled": s.st(r.Context()).OnlineSearchEnabled, "DC": dc, "Directory": byID["directory"], "PendingRepos": pending, "DirectoryReasons": reasons, "DirectoryExclude": strings.Join(dc.ExcludeHosts, "\n"), "DownloadPaths": strings.Join(cc.DownloadPaths, "\n"), "WebsiteSeeds": strings.Join(dc.DirectorySeeds, "\n"), "DirectoryCount": len(crawler.DirectorySeeds), "Builtin": len(crawler.DefaultSeeds), "GitHub": byID["github"], "Harvest": byID["netsearch"], "Topics": topics, "Engines": engines, "Sites": sites,
+		"SearxReady": netsearch.SearxReady(), "TorznabReady": netsearch.TorznabURL() != "", "OnlineEnabled": s.st(r.Context()).OnlineSearchEnabled, "DC": dc, "Directory": byID["directory"], "PendingRepos": pending, "DirectoryReasons": reasons, "DirectoryExclude": strings.Join(dc.ExcludeHosts, "\n"), "DownloadPaths": strings.Join(cc.DownloadPaths, "\n"), "Revision": seedRevision(cc.Seeds), "Builtin": len(crawler.DefaultSeeds), "GitHub": byID["github"], "Harvest": byID["netsearch"], "Topics": topics, "Engines": engines, "Sites": sites,
 	})
 }
 
@@ -138,26 +139,14 @@ func (s *Server) adminCollectUpdate(w http.ResponseWriter, r *http.Request) {
 		var n int
 		n, err = seed.ImportCollectors(ctx, s.Pool, r.FormValue("collectors"), on("confirm_enable"))
 		msg = fmt.Sprintf("已添加 %d 个采集来源，已存在的来源保持原设置", n)
+	case "seeds":
+		var seeds []string
+		seeds, err = parseSeeds(r.PostFormValue("seeds"))
+		if err == nil {
+			_, err = s.saveSeeds(r, seeds, false)
+		}
 	case "directory":
-		var bad []string
-		var directorySeeds []string
-		for _, l := range strings.Fields(r.FormValue("directory_seeds")) {
-			if !strings.Contains(l, "://") {
-				l = "https://" + l
-			}
-			u, e := url.Parse(crawler.Normalize(nil, l))
-			if e != nil || u.Host == "" || !crawler.Crawlable(u) || u.Port() != "" {
-				bad = append(bad, l)
-				continue
-			}
-			directorySeeds = append(directorySeeds, crawler.HomeURL(u))
-		}
-
-		if len(bad) > 0 {
-			http.Error(w, "网站种子含无效地址，请检查后重新保存", 400)
-			return
-		}
-		cfg := map[string]any{"directory_seeds": directorySeeds, "no_builtin_seeds": !on("builtin"), "no_cross": !on("cross"), "no_projects": !on("projects"), "site_pages": num("site_pages", 2, 1, 4), "max_depth": num("max_depth", 4, 1, 12), "min_quality": num("min_quality", 30, 1, 100), "new_hosts_per_page": num("breadth", 40, 1, 100), "queue_cap": num("queue_cap", 400000, 1000, 1000000), "recrawl_hours": num("recrawl_hours", 336, 6, 8760), "exclude_hosts": splitLines(strings.ToLower(r.FormValue("exclude")))}
+		cfg := map[string]any{"no_cross": !on("cross"), "no_projects": !on("projects"), "site_pages": num("site_pages", 2, 1, 4), "max_depth": num("max_depth", 4, 1, 12), "min_quality": num("min_quality", 30, 1, 100), "new_hosts_per_page": num("breadth", 40, 1, 100), "queue_cap": num("queue_cap", 400000, 1000, 1000000), "recrawl_hours": num("recrawl_hours", 336, 6, 8760), "exclude_hosts": splitLines(strings.ToLower(r.FormValue("exclude")))}
 		workers, pages := num("concurrency", 16, 1, 24), num("pages_per_run", 400, 1, 1000)
 		if isNative(ctx) {
 			cfg["desktop_workers"] = workers
@@ -166,22 +155,6 @@ func (s *Server) adminCollectUpdate(w http.ResponseWriter, r *http.Request) {
 		b, _ := json.Marshal(cfg)
 		_, err = s.Pool.Exec(ctx, `UPDATE sources SET enabled=$1,max_concurrency=$2,page_budget=$3,request_interval_ms=$4,interval_seconds=$5, config=config||$6::jsonb,next_run_at=now(),updated_at=now() WHERE id='directory' AND kind='directory'`, on("enabled"), workers, pages, num("host_interval_ms", 2000, 1000, 60000), num("run_interval", 60, 60, 3600), string(b))
 	case "crawler":
-		var seeds, bad []string
-		seen := map[string]bool{}
-		for _, l := range strings.Fields(strings.ReplaceAll(r.FormValue("seeds"), ",http", "\nhttp")) {
-			if !strings.Contains(l, "://") {
-				l = "https://" + l
-			}
-			u, e := url.Parse(crawler.Normalize(nil, l))
-			if e != nil || u.Host == "" || !crawler.Crawlable(u) {
-				bad = append(bad, l)
-				continue
-			}
-			if !seen[u.String()] {
-				seeds = append(seeds, u.String())
-				seen[u.String()] = true
-			}
-		}
 		var paths []string
 		for _, raw := range strings.Fields(r.FormValue("download_paths")) {
 			u, e := url.Parse(raw)
@@ -192,14 +165,14 @@ func (s *Server) adminCollectUpdate(w http.ResponseWriter, r *http.Request) {
 			paths = append(paths, u.String())
 		}
 		cfg := map[string]any{
-			"download_paths": paths, "no_extract": on("no_extract"), "review_first": on("review_first"), "allow_sharing": on("allow_sharing"),
-			"seeds": seeds, "exclude_hosts": splitLines(strings.ToLower(r.FormValue("exclude"))),
-			"site_pages": num("site_pages", 8, 1, 500), "candidate_pages": num("candidate_pages", 150, 1, 5000),
+			"download_paths": paths, "no_extract": on("no_extract"), "review_first": on("review_first"),
+			"exclude_hosts": splitLines(strings.ToLower(r.FormValue("exclude"))),
+			"site_pages":    num("site_pages", 8, 1, 500), "candidate_pages": num("candidate_pages", 150, 1, 5000),
 			"resource_site_pages": num("resource_site_pages", 20000, 10, 1000000), "max_depth": num("max_depth", 1, 0, 10),
 			"candidate_max_depth": num("candidate_max_depth", 3, 0, 20), "resource_max_depth": num("resource_max_depth", 8, 0, 50),
 			"new_hosts_per_page": num("new_hosts_per_page", 40, 0, 500), "recrawl_hours": num("recrawl_hours", 336, 1, 24*365),
 			"resource_recrawl_hours": num("resource_recrawl_hours", 6, 1, 24*30), "queue_cap": num("queue_cap", 400000, 1000, 50000000),
-			"run_minutes": num("run_minutes", 8, 1, 55), "no_render": !on("render"), "no_builtin_seeds": !on("builtin_seeds"),
+			"run_minutes": num("run_minutes", 8, 1, 55), "no_render": !on("render"),
 		}
 		concurrency, pages := num("concurrency", 32, 1, 64), num("pages_per_run", 3000, 50, 50000)
 		if isNative(ctx) {
@@ -211,9 +184,6 @@ func (s *Server) adminCollectUpdate(w http.ResponseWriter, r *http.Request) {
 			config = (config - 'international') || $6::jsonb, next_run_at=now(),updated_at=now() WHERE id='webcrawl'`,
 			on("enabled"), concurrency, pages, num("host_interval_ms", 3000, 500, 60000),
 			num("run_interval", 60, 60, 3600), string(b))
-		if len(bad) > 0 {
-			msg += fmt.Sprintf("，已跳过 %d 条无效或受限网址", len(bad))
-		}
 	case "harvest":
 		lang := r.FormValue("topic_language")
 		if !validLanguage(lang) {

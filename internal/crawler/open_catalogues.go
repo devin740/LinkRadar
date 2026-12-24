@@ -53,6 +53,8 @@ type downloadRule struct {
 // Match only the publisher's own product and download path, even when
 // installers are hosted separately from the product page.
 var downloadCatalogues = map[string]downloadRule{
+	"https://download.blender.org/demo/movies/ToS/": {"Tears of Steel", "video", regexp.MustCompile(`^https://download[.]blender[.]org/demo/movies/ToS/tears_of_steel_1080p[.]webm[.]zip$`)},
+	"https://download.blender.org/demo/movies/BBB/": {"Big Buck Bunny", "video", regexp.MustCompile(`^https://download[.]blender[.]org/demo/movies/BBB/bbb_sunflower_1080p_30fps_normal[.]mp4[.]zip$`)},
 	sysinternals:                          {"Microsoft Sysinternals", "software", regexp.MustCompile(`^https://live\.sysinternals\.com/[A-Za-z0-9_-]+\.exe$`)},
 	"https://www.7-zip.org/download.html": {"7-Zip", "software", regexp.MustCompile(`^https://(?:github\.com/ip7z/7zip/releases/download/[0-9.]+|www\.7-zip\.org/a)/7z[0-9]+(?:-[a-z0-9_-]+)?\.(?:exe|msi|tar\.xz)$`)},
 	"https://obsproject.com/download":     {"OBS Studio", "software", regexp.MustCompile(`(?i)^https://(?:cdn-fastly\.obsproject\.com/downloads|github\.com/obsproject/obs-studio/releases/download/[0-9.]+)/obs-studio-[a-z0-9_.-]+\.(?:exe|dmg|zip)$`)},
@@ -66,7 +68,7 @@ var downloadCatalogues = map[string]downloadRule{
 }
 
 func additionalPages() []string {
-	pages := []string{cbeta, stories + "zh/", aozora, fdroid, pgBooks, pieces, zimRoot + "ted/"}
+	pages := []string{twIndex, flatIndex, yale, standard, "https://api.github.com/repos/krahets/hello-algo/releases/latest", "https://api.github.com/repos/d2l-ai/d2l-zh/releases/latest", cbeta, stories + "zh/", aozora, fdroid, pgBooks, pieces, zimRoot + "ted/"}
 	priority := len(pages)
 	for raw := range zimCatalogues {
 		if raw != zimRoot+"ted/" {
@@ -80,7 +82,7 @@ func additionalPages() []string {
 		pages = append(pages, raw)
 	}
 	for raw := range worldIndexes {
-		if raw != cbeta && raw != stories+"zh/" {
+		if raw != flatIndex && raw != yale && raw != standard && raw != cbeta && raw != stories+"zh/" {
 			pages = append(pages, raw)
 		}
 	}
@@ -239,7 +241,7 @@ func (l *catalogue) books(body []byte, offset int, preferred string, batch int) 
 		}
 		page := "https://www.gutenberg.org/ebooks/" + row[0]
 		n := len(l.items)
-		l.add(page, page, strings.Join(strings.Fields(row[3]), " "), "Project Gutenberg #"+row[0]+" · "+row[5], "book")
+		l.add(page, page, strings.Join(strings.Fields(row[3]), " "), strings.TrimSuffix("Project Gutenberg #"+row[0]+" · "+row[5]+" · "+row[6], " · "), "book")
 		if n == len(l.items) {
 			continue
 		}

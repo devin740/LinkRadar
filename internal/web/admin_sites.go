@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/devin740/LinkRadar/internal/crawler"
@@ -93,32 +92,6 @@ func (s *Server) adminSitesUpdate(w http.ResponseWriter, r *http.Request) {
 	var err error
 	msg := "已保存"
 	switch r.FormValue("action") {
-	case "seeds":
-		var seeds, bad []string
-		for _, l := range splitLines(r.FormValue("seeds")) {
-			if !strings.Contains(l, "://") {
-				l = "https://" + l
-			}
-			u, e := url.Parse(crawler.Normalize(nil, l))
-			if e != nil || u.Host == "" || !crawler.Crawlable(u) {
-				bad = append(bad, l)
-				continue
-			}
-			seeds = append(seeds, u.String())
-		}
-		exclude := splitLines(strings.ToLower(r.FormValue("exclude")))
-		if len(seeds) > 2000 {
-			err = errors.New("种子网址最多 2000 个")
-			break
-		}
-		sj, _ := json.Marshal(seeds)
-		ej, _ := json.Marshal(exclude)
-		_, err = s.Pool.Exec(ctx, `UPDATE sources SET config = jsonb_set(jsonb_set(config, '{seeds}', $1::jsonb), '{exclude_hosts}', $2::jsonb),
-			next_run_at = now(), updated_at=now() WHERE id='webcrawl'`, string(sj), string(ej))
-		msg = "种子已保存，下一轮爬取（1 分钟内）注入队列"
-		if len(bad) > 0 {
-			msg += "；忽略无效网址：" + strings.Join(bad, " ")
-		}
 	case "site":
 		id := atoiDefault(r.FormValue("id"), 0)
 		cat := r.FormValue("category")

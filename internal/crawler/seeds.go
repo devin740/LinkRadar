@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Only explicitly selected project release pages are included in a new instance.
+// Both engines use the same roots and publisher feeds. Each applies its own extraction rules.
 var DefaultSeeds = append([]string(nil), publisherPages...)
 var seedLanguages = map[string]string{"curl.se": "en", "python.org": "en", "sqlite.org": "en"}
 
@@ -54,11 +54,25 @@ func seedLanguage(u *url.URL) string {
 	// Classify an edition for scheduling only. Never infer the language
 	// of a downloadable resource from the domain or translated interface.
 	switch u.Hostname() {
+	case "api.github.com":
+		if strings.Contains(u.Path, "/hello-algo/") || strings.Contains(u.Path, "-zh/") {
+			return "zh"
+		}
+	case "api.archives-ouvertes.fr":
+		_, lang, _ := strings.Cut(u.Query().Get("q"), "language_s:")
+		return lang
+	case "www.ebi.ac.uk":
+		return paperLanguages[rawLanguage(u.Query().Get("query"))]
 	case "search.worldbank.org":
 		return spoken[u.Query().Get("lang_exact")]
 	case "store.steampowered.com":
 		if u.Query().Get("supportedlang") == "schinese" {
 			return "zh"
+		}
+	case "docs.blender.org":
+		if parts := strings.Split(u.Path, "/"); len(parts) > 2 {
+			lang, _, _ := strings.Cut(parts[2], "-")
+			return lang
 		}
 	case "docs.python.org", "www.storybookscanada.ca":
 		parts := strings.Split(strings.Trim(u.Path, "/"), "/")
@@ -111,10 +125,13 @@ func (c Config) SeedLanguageCounts(observed map[string]string) map[string]int {
 }
 
 const RotationHours = 7 * 24
+const ManagedSeedLimit = 2000
 
 func (c Config) seedsAt(now time.Time) []string {
 	seeds := c.CustomSeeds()
-	if len(seeds) > 1000 {
+	// Every administrator-managed list fits the admission query. Only
+	// oversized legacy inventories need the weekly rotation.
+	if len(seeds) > ManagedSeedLimit {
 		i := int(now.UTC().Unix() / 3600 % RotationHours)
 		seeds = seeds[i*len(seeds)/RotationHours : (i+1)*len(seeds)/RotationHours]
 	}

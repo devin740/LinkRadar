@@ -1,0 +1,12 @@
+{{define "add-site-form"}}
+<form method="post" action="/admin/add-site" class="settings-form">
+  <input type="hidden" name="csrf" value="{{.PrefCSRF}}">
+  {{if and (eq .Path "/admin/add-site") .Data}}{{with .Data.Error}}<p class="bad" role="alert">{{.}}</p>{{end}}{{end}}
+  <label for="add-site-urls">{{t "网站地址"}} <span class="hint">{{t "每行一个网址，自动去重"}}</span></label>
+  <textarea id="add-site-urls" name="url" rows="7" autofocus autocomplete="off" autocapitalize="none" spellcheck="false" required aria-describedby="add-site-hint" placeholder="https://example.org/downloads/&#10;https://example.net/">{{if and (eq .Path "/admin/add-site") .Data}}{{.Data.Raw}}{{end}}</textarea>
+  <p class="hint" id="add-site-hint">{{t "同时发现网站并采集资源链接。请只添加允许采集的公开网站。"}}</p>
+  <button class="primary" type="submit">{{t "添加网站"}}</button>
+</form>
+{{end}}
+
+{{define "add-site-trigger"}}<a href="/admin/add-site" class="add-site" data-add-site>{{t "添加网站"}}</a>{{end}}

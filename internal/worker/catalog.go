@@ -277,8 +277,21 @@ func (rt *Runtime) ImportPartition(ctx context.Context, source string, r io.Read
 	if err != nil {
 		return 0, err
 	}
-	if !src.Enabled || src.Kind != "metadata" || rt.Settings.Get(ctx).CollectionPaused || sysstat.StorageSnapshot(ctx, rt.Pool, rt.Settings.Get(ctx), rt.lastDiskPause(ctx), false).Paused {
-		return 0, errors.New("catalog collection paused")
+	if !src.Enabled || src.Kind != "metadata" {
+		return 0, errors.New("catalog source disabled or not metadata")
+	}
+	checkWritable := func(ctx context.Context) error {
+		st := rt.Settings.Get(ctx)
+		if st.CollectionPaused {
+			return errors.New("catalog collection paused")
+		}
+		if disk := sysstat.StorageSnapshot(ctx, rt.Pool, st, rt.lastDiskPause(ctx), false); disk.Paused {
+			return errors.New("catalog storage protection: " + disk.Reason)
+		}
+		return nil
+	}
+	if err := checkWritable(ctx); err != nil {
+		return 0, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
@@ -332,8 +345,14 @@ func (rt *Runtime) ImportPartition(ctx context.Context, source string, r io.Read
 	var res sources.Result
 	err = pgx.BeginFunc(ctx, rt.Pool, func(tx pgx.Tx) error {
 		var enabled bool
-		if e := tx.QueryRow(ctx, "SELECT enabled FROM sources WHERE id=$1 AND kind='metadata' FOR SHARE", source).Scan(&enabled); e != nil || !enabled || sysstat.StorageSnapshot(ctx, rt.Pool, rt.Settings.Get(ctx), rt.lastDiskPause(ctx), false).Paused {
+		if e := tx.QueryRow(ctx, "SELECT enabled FROM sources WHERE id=$1 AND kind='metadata' FOR SHARE", source).Scan(&enabled); e != nil {
+			return e
+		}
+		if !enabled {
 			return errors.New("catalog no longer writable")
+		}
+		if err := checkWritable(ctx); err != nil {
+			return err
 		}
 		if err := a.store(ctx, tx, rt.Pipeline.Engine(), &res); err != nil {
 			return err

@@ -42,8 +42,7 @@ type Settings struct {
 	DesktopNetworkPaused bool `json:"desktop_network_paused,omitempty"`
 	AutoPublish          bool `json:"auto_publish"`
 	HideAdult            bool `json:"hide_adult"`
-	// 数据共享：作为中心服务器接收其他实例推送的数据、向获授权的实例提供同步
-	HubEnabled bool `json:"hub_enabled"`
+
 	// 网络代理：爬虫、联网搜索与链接检查经由代理访问国际互联网
 	ProxyURL  string `json:"proxy_url"`  // http:// https:// socks5://（空：使用环境变量 LR_FETCH_PROXY）
 	ProxyMode string `json:"proxy_mode"` // off | all | fallback
