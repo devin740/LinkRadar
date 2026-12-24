@@ -719,6 +719,9 @@ async function test() {
       "4",
     );
     if (process.env.LR_UI_LIVE !== "1") {
+      await wb
+        .locator('[data-anchor="crawler"] > details > summary')
+        .dispatchEvent("click");
       await crawlerForm
         .locator("summary")
         .filter({ hasText: "速度与渲染" })

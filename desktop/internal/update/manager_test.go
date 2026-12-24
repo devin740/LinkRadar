@@ -49,9 +49,9 @@ func TestUpdate(t *testing.T) {
 			for k := range formats {
 				f.Files[k] = Artifact{int64(len(pkg)), hex.EncodeToString(hash[:])}
 			}
+			intel := f.Files["darwin-arm64"]
+			f.Intel = &intel
 			if kind == "intel" {
-				a := f.Files["darwin-arm64"]
-				f.Intel = &a
 				f.Files["darwin-arm64"] = Artifact{5, hex.EncodeToString(hash[:])}
 			}
 			signed, e := f.Sign(priv)
