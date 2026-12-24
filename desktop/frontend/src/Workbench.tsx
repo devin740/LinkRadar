@@ -20,6 +20,7 @@ import {
   Globe2,
   Layers,
   LayoutDashboard,
+  Link2,
   PanelsTopLeft,
   Radio,
   RefreshCw,
