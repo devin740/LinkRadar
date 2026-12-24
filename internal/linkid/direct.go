@@ -30,6 +30,11 @@ var landingPages = []struct {
 	provider, prefix string
 	pattern          *regexp.Regexp
 }{
+	{"arxiv", "arxiv", regexp.MustCompile(`^https://arxiv[.]org/abs/([0-9]{4}[.][0-9]{4,5})$`)},
+	{"europepmc", "epmc", regexp.MustCompile(`^https://europepmc[.]org/articles/(PMC[1-9][0-9]{0,9})$`)},
+	{"hal", "hal", regexp.MustCompile(`^https://hal[.]science/([a-z][a-z0-9-]{0,39}-[0-9]{8})$`)},
+	{"acl", "acl", regexp.MustCompile(`^https://aclanthology[.]org/([0-9]{4}[.][a-z0-9-]+[.][1-9][0-9]{0,4})/$`)},
+	{"pmlr", "pmlr", regexp.MustCompile(`^https://proceedings[.]mlr[.]press/(v[1-9][0-9]{0,3}/[a-zA-Z0-9_-]{2,85})[.]html$`)},
 	{Yale, "yale", regexp.MustCompile(`^https://oyc[.]yale[.]edu/([a-z-]{2,65}/[a-z]{2,8}-[0-9]{2,4}[ab]?(-[0-9]{2})?)$`)},
 	{StandardBooks, "se", regexp.MustCompile(`^https://standardebooks[.]org/ebooks/([a-z0-9_-]+/[a-z0-9_-]+(?:/[a-z0-9_-]+){0,3})$`)},
 	{Gutenberg, "pg", regexp.MustCompile(`^https://www\.gutenberg\.org/ebooks/([1-9][0-9]{0,6})$`)},
@@ -49,6 +54,11 @@ func IsLandingPage(provider string) bool {
 	return false
 }
 func init() {
+	ProviderNames["arxiv"] = "arXiv"
+	ProviderNames["europepmc"] = "Europe PMC"
+	ProviderNames["hal"] = "HAL"
+	ProviderNames["acl"] = "ACL Anthology"
+	ProviderNames["pmlr"] = "PMLR"
 	ProviderNames[Yale] = "Open Yale Courses"
 	ProviderNames[StandardBooks] = "Standard Ebooks"
 	ProviderNames[Direct] = "直链下载"

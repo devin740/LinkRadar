@@ -77,6 +77,7 @@ func officialPages() []string {
 // Only index entries meeting the exact parent-specific grammar become work.
 // Store just the component, then validate again when consuming a saved cursor.
 var editionsByRoot = map[string]*regexp.Regexp{
+	mlRoot:  regexp.MustCompile(`^v[1-9][0-9]{0,3}/$`),
 	ocw:     regexp.MustCompile(`^[a-z0-9][a-z0-9-]{2,170}$`),
 	ubuntu:  regexp.MustCompile(`^(?:2[2-9]|[3-9][0-9])\.(?:04|10)/$`),
 	gnu:     regexp.MustCompile(`^[a-z][a-z0-9_+-]{0,39}/$`),
@@ -85,6 +86,9 @@ var editionsByRoot = map[string]*regexp.Regexp{
 }
 
 func childPage(parent, dir string) string {
+	if m := aclVolume.FindStringSubmatch(dir); m != nil && parent == aclRoot+"venues/"+m[1]+"/" {
+		return aclVolumesRoot + dir
+	}
 	rule := editionsByRoot[parent]
 	if rule == nil || !rule.MatchString(dir) {
 		return ""
@@ -129,6 +133,7 @@ type catalogue struct {
 	dirs       []string
 	seen       map[string]bool
 	nextOffset int
+	validEmpty bool // A well-formed publisher response explicitly reports zero records.
 }
 
 func (l *catalogue) add(page, uri, title, desc, kind string) {
@@ -155,6 +160,8 @@ func (l *catalogue) add(page, uri, title, desc, kind string) {
 		hint = "数据集"
 	case "book", "audiobook":
 		hint = "书籍"
+	case "paper":
+		hint = "论文"
 	case "document":
 		hint = "文档"
 	}
@@ -166,6 +173,14 @@ func readCatalogue(u *url.URL, body []byte) (catalogue, error) { return readCata
 func readCatalogueBatch(u *url.URL, body []byte, offset int) (catalogue, error) {
 	l := catalogue{seen: make(map[string]bool)}
 	raw := u.String()
+	if dir, ok := strings.CutPrefix(raw, aclVolumesRoot); ok && aclVolume.MatchString(dir) {
+		err := l.aclPapers(strings.TrimSuffix(dir, "/"), body)
+		return l, err
+	}
+	if strings.HasPrefix(raw, mlRoot) && editionsByRoot[mlRoot].MatchString(strings.TrimPrefix(raw, mlRoot)) {
+		err := l.proceedings(raw, body)
+		return l, err
+	}
 	if raw == twIndex {
 		err := l.taiwan(body, offset)
 		return l, err

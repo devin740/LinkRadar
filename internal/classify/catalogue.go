@@ -76,7 +76,7 @@ func publisherSubject(in Input) string {
 		}
 	case "release:document":
 		if strings.HasPrefix(in.Description, "World Bank · ") {
-			return "paper"
+			return "report"
 		}
 	case "release:video":
 		if strings.HasPrefix(in.Description, "Prelinger Archives · ") && documentaryTitle.MatchString(in.Title) {

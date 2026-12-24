@@ -366,7 +366,7 @@ func (c *Crawler) readPublisher(ctx context.Context, out *publisherResult, iv ti
 	if raw == twIndex || worldIndexes[raw] != nil || raw == aozora || raw == fdroid || raw == pgBooks || raw == cran || raw == goDL || raw == rfcs || strings.HasPrefix(raw, gnu) {
 		refresh = 24 * time.Hour
 	}
-	if strings.HasPrefix(raw, ocwBase) {
+	if strings.HasPrefix(raw, ocwBase) || strings.HasPrefix(raw, aclVolumesRoot) || strings.HasPrefix(raw, mlRoot+"v") {
 		refresh = 14 * 24 * time.Hour
 	}
 	state.Due = time.Now().Add(refresh).Unix()
@@ -452,7 +452,7 @@ func (c *Crawler) readPublisher(ctx context.Context, out *publisherResult, iv ti
 		return err
 	}
 	out.count = len(list.items)
-	if len(list.dirs) == 0 && out.count == 0 {
+	if !list.validEmpty && len(list.dirs) == 0 && out.count == 0 {
 		if !isSiteRoot[raw] && !strings.HasPrefix(raw, gnu) && !strings.HasPrefix(raw, ocwBase) {
 			return fmt.Errorf("no matching release entries")
 		}

@@ -35,6 +35,7 @@ var worldIndexes = worldPages()
 
 func worldPages() map[string]func(*catalogue, []byte) error {
 	m := map[string]func(*catalogue, []byte) error{cbeta: (*catalogue).sutras}
+	addPaperFeeds(m)
 	addFreeCatalogues(m)
 	addLearningPages(m)
 	for i := 0; i < 110; i++ {

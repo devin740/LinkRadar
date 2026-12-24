@@ -191,7 +191,7 @@ func TestFinerSubcategories(t *testing.T) {
 	e := testEngine()
 	for title, want := range map[string]string{
 		"2025 年度工作总结汇报 PPT 演示文稿.pptx": "ppt",
-		"人工智能行业研究报告 白皮书 PDF":          "paper",
+		"人工智能行业研究报告 白皮书 PDF":          "report",
 		"《星际穿越》电影原声 OST FLAC":         "ost",
 		"贝乐虎儿歌 300 首 MP3":             "kids-song",
 		"黑神话悟空 风灵月影修改器 v2.1":          "game-tools",

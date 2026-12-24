@@ -58,6 +58,11 @@ func seedLanguage(u *url.URL) string {
 		if strings.Contains(u.Path, "/hello-algo/") || strings.Contains(u.Path, "-zh/") {
 			return "zh"
 		}
+	case "api.archives-ouvertes.fr":
+		_, lang, _ := strings.Cut(u.Query().Get("q"), "language_s:")
+		return lang
+	case "www.ebi.ac.uk":
+		return paperLanguages[rawLanguage(u.Query().Get("query"))]
 	case "search.worldbank.org":
 		return spoken[u.Query().Get("lang_exact")]
 	case "store.steampowered.com":

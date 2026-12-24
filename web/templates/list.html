@@ -10,7 +10,7 @@
 <section class="facets category-facets" data-more="{{t "更多"}}" data-less="{{t "收起"}}" aria-label="{{t "筛选"}}">
   {{with .Top}}{{if .Children}}<div class="facet-row"{{if eq .Slug "video"}} data-show-all{{end}}><span class="facet-label">{{t "分类"}}</span><div class="facet-chips">
     <a href="/c/{{.Slug}}{{qs $.Query "page" ""}}" class="chip{{if eq .Slug $.Data.Slug}} active{{end}}">{{t "全部"}} <small>{{compact .Count}}</small></a>
-    {{range .Children}}{{if or .Count (eq .Slug "adult") (eq .Slug $.Data.Slug)}}<a href="/c/{{.Slug}}{{qs $.Query "page" ""}}" class="chip{{if eq .Slug $.Data.Slug}} active{{end}}">{{t .Name}} <small>{{compact .Count}}</small></a>{{end}}{{end}}
+    {{range .Children}}{{if or .Count (eq .Slug "paper") (eq .Slug "adult") (eq .Slug $.Data.Slug)}}<a href="/c/{{.Slug}}{{qs $.Query "page" ""}}" class="chip{{if eq .Slug $.Data.Slug}} active{{end}}">{{t .Name}} <small>{{compact .Count}}</small></a>{{end}}{{end}}
   </div></div>{{end}}{{end}}
   {{$selected := .Listing.Filter.ResourceLanguage}}
   {{range .Facets}}{{$k := .Key}}<div class="facet-row"><span class="facet-label">{{t .Label}}</span><div class="facet-chips">
