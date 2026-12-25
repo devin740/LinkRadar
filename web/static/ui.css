@@ -768,6 +768,7 @@ body:has(.welcome[open]) {overflow:hidden}
 .admin .pager .page-size{margin-left:0}
 @media(max-width:380px){.language-grid label{font-size:.8rem;padding:6px;gap:4px}}
 .login.setup{width:min(560px,calc(100% - 28px));max-width:none;margin:clamp(14px,4vh,52px) auto}
+.setup [data-setup-code][hidden]{display:none}
 .setup .panel{padding:0;overflow:hidden;border-radius:18px}
 .setup h1{font-size:1.45rem;margin-bottom:6px}
 .setup h2{font-size:1.1rem}

@@ -10,7 +10,7 @@ import (
 	"log/slog"
 )
 
-// Initialize intentionally leaves creation of login accounts to the server CLI.
+// Initialize intentionally leaves creation of login accounts to the first-run wizard or server CLI.
 func Initialize(ctx context.Context, pool *pgxpool.Pool) error {
 	done, err := db.Migrate(ctx, pool)
 	if err != nil {

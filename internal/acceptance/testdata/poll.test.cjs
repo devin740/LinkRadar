@@ -94,3 +94,26 @@ test("unchanged poll reuses cards and schedules exactly one refresh",async()=>{
  h.tick(900);h.requests[1](200,"completed");await flush();
  assert.equal(h.root().dataset.status,"completed");assert.equal(h.timers.size,0);
 });
+
+test("initial setup consumes a private fragment and keeps invalid links on manual entry", () => {
+  const begin = source.indexOf("var setup =");
+  const end = source.indexOf("// Preview only.", begin);
+  assert(begin > 0 && end > begin);
+  const proof = "X".repeat(32);
+  for (const hash of ["#setup="+proof, "", "#setup=short", "#setup="+proof+"&next=bad"]) {
+    let address = "/setup"+hash;
+    const label = {hidden:false};
+    const token = {type:"password", value:""};
+    const form = {elements:{token}, addEventListener() {}};
+    vm.runInNewContext(source.slice(begin,end), {
+      $: selector => selector === "[data-setup-code]" ? label : form,
+      location:{hash, pathname:"/setup"},
+      history:{replaceState(_s,_t,path){address=path;}}
+    });
+    const linked = hash === "#setup="+proof;
+    assert.equal(label.hidden,linked);
+    assert.equal(token.value,linked ? proof : "");
+    assert.equal(token.type,linked ? "hidden" : "password");
+    if (linked) assert.equal(address,"/setup");
+  }
+});

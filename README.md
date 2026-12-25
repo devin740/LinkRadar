@@ -107,6 +107,8 @@
 curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | bash
 ```
 
+No administrator credentials are needed during installation. Open the private setup link printed in your terminal on a trusted network or over HTTPS. Choose your language, username and password in the browser. You will sign in automatically. Keep this link private. Upgrades preserve existing accounts.
+
 The installer downloads LinkRadar into `~/linkradar`, generates random secrets, pulls the prebuilt multi-arch image (amd64 and arm64) and starts everything. If the image cannot be pulled, it builds from source instead. Run it again at any time to upgrade; your `.env` and data are kept.
 
 | Option | Default | Meaning |
@@ -127,8 +129,6 @@ git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
 ./scripts/init.sh        # creates .env with random secrets
 docker compose up -d     # add --build to build from source
 ```
-
-Open `http://<server>:7373` on a trusted network. Enter `LR_SETUP_TOKEN` from the server’s `.env`, choose your language and create the first administrator. There is no default login. Sign in at `/admin`. Existing accounts are preserved. Anyone who can reach the service can browse and search by default. Enable private mode to restrict access.
 
 For a browser-free install use `docker compose -f compose.yaml -f compose.light.yaml up -d`. Guests can browse and search by default. Settings and management require an administrator session. If an existing installation sets `LR_PRIVATE_MODE=true`, change it to `false` and recreate the web service to enable guest browsing. Stop old workers and web processes and verify a backup before migration. See [operations](docs/OPERATIONS.md) and [validation](docs/CORE_ACCEPTANCE.md).
 

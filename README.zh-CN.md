@@ -111,6 +111,8 @@
 curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | bash
 ```
 
+**安装时不用输入账号密码。** 在可信网络或 HTTPS 下打开终端显示的「首次设置」专属链接，在网页选择语言、设置管理员用户名和密码，提交后自动登录。请勿分享链接。升级保留已有账号。
+
 安装脚本会把 LinkRadar 下载到 `~/linkradar`，生成随机密钥，拉取预构建的多架构镜像（amd64 / arm64）并启动全部服务；镜像拉取失败时自动改为从源码构建（国内网络会自动切换 Go 模块代理）。再次运行即可升级，`.env` 与数据都会保留。
 
 | 选项 | 默认值 | 说明 |
@@ -131,8 +133,6 @@ git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
 ./scripts/init.sh        # 生成带随机密钥的 .env
 docker compose up -d     # 加 --build 则从源码构建
 ```
-
-首次在可信网络打开 `http://<服务器>:7373`，从服务器 `.env` 读取 `LR_SETUP_TOKEN`，选择界面语言并自行创建管理员账号和密码。没有默认登录凭据。之后从 `/admin` 登录，升级保留已有账号。
 
 轻量安装可用 `docker compose -f compose.yaml -f compose.light.yaml up -d`，不启动动态浏览器。默认可免登录浏览和搜索，进入设置及管理操作需管理员登录。旧部署如已设置 `LR_PRIVATE_MODE=true`，改为 `false` 后重建 Web 服务即可开放浏览。更新前须停止旧版 Web 和 Worker，并验证备份。参见[运维与兼容性](docs/OPERATIONS.md)及[本轮验收](docs/CORE_ACCEPTANCE.md)。
 

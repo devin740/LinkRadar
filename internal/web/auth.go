@@ -58,25 +58,28 @@ func EnsureDefaultAdmin(ctx context.Context, pool *pgxpool.Pool, user, password 
 	if err != nil {
 		return false, err
 	}
-	return insertFirstAdmin(ctx, pool, user, string(h), true)
+	var id int
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var err error
+		id, err = insertFirstAdmin(ctx, tx, user, string(h), true)
+		return err
+	})
+	return id != 0 && err == nil, err
 }
 
 // Serialize the empty-table check with other setup requests and CLI inserts.
-func insertFirstAdmin(ctx context.Context, pool *pgxpool.Pool, user, hash string, forceChange bool) (bool, error) {
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		return false, err
+// A zero id means another administrator has already claimed this installation.
+func insertFirstAdmin(ctx context.Context, tx pgx.Tx, user, hash string, forceChange bool) (int, error) {
+	if _, err := tx.Exec(ctx, `LOCK TABLE admin_users IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+		return 0, err
 	}
-	defer tx.Rollback(ctx)
-	if _, err = tx.Exec(ctx, `LOCK TABLE admin_users IN SHARE ROW EXCLUSIVE MODE`); err != nil {
-		return false, err
+	var id int
+	err := tx.QueryRow(ctx, `INSERT INTO admin_users(username,password_hash,must_change_password)
+ SELECT $1,$2,$3 WHERE NOT EXISTS(SELECT 1 FROM admin_users) ON CONFLICT DO NOTHING RETURNING id`, user, hash, forceChange).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
 	}
-	tag, err := tx.Exec(ctx, `INSERT INTO admin_users(username,password_hash,must_change_password)
- SELECT $1,$2,$3 WHERE NOT EXISTS(SELECT 1 FROM admin_users) ON CONFLICT DO NOTHING`, user, hash, forceChange)
-	if err != nil {
-		return false, err
-	}
-	return tag.RowsAffected() == 1, tx.Commit(ctx)
+	return id, err
 }
 
 const sessionCookie = "lr_admin"
@@ -197,20 +200,32 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, "login", "管理员登录", map[string]any{"Error": "用户名或密码错误", "Next": r.PostFormValue("next")})
 		return
 	}
-	id := a.UserID
-	token := randomHex(32)
-	if _, err := s.Pool.Exec(ctx, `INSERT INTO sessions (token_hash, user_id, csrf_token, expires_at) VALUES ($1,$2,$3, now() + interval '12 hours')`,
-		hashToken(token), id, randomHex(16)); err != nil {
+	token, err := createSession(ctx, s.Pool, a.UserID)
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	_, _ = s.Pool.Exec(ctx, `UPDATE admin_users SET last_login_at=now() WHERE id=$1`, id)
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true, Secure: s.secureCookies(), SameSite: http.SameSiteLaxMode, MaxAge: 12 * 3600})
+	s.setSessionCookie(w, r, token)
 	next := r.FormValue("next")
 	if !strings.HasPrefix(next, "/admin") || strings.HasPrefix(next, "//") {
 		next = "/admin"
 	}
 	http.Redirect(w, r, next, http.StatusSeeOther)
+}
+
+func createSession(ctx context.Context, db interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, id int) (string, error) {
+	token := randomHex(32)
+	var userID int
+	err := db.QueryRow(ctx, `WITH logged_in AS (UPDATE admin_users SET last_login_at=now() WHERE id=$1 RETURNING id)
+ INSERT INTO sessions(token_hash,user_id,csrf_token,expires_at)
+ SELECT $2,id,$3,now()+interval '12 hours' FROM logged_in RETURNING user_id`, id, hashToken(token), randomHex(16)).Scan(&userID)
+	return token, err
+}
+
+func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, token string) {
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true, Secure: r.TLS != nil || s.secureCookies(), SameSite: http.SameSiteLaxMode, MaxAge: 12 * 3600})
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {

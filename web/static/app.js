@@ -24,6 +24,35 @@
     document.cookie = "lr-per-page=" + input.value + "; path=/; max-age=31536000; samesite=lax";
     input.form.requestSubmit();
   });
+  // The installer puts its proof in the URL fragment, never in a GET or Referer.
+  var setup = $("form[data-password-error]");
+  if (setup) {
+    var proof = /^#setup=([A-Za-z0-9_-]{24,128})$/.exec(location.hash);
+    if (proof) {
+      history.replaceState(null, "", location.pathname);
+      setup.elements.token.type = "hidden";
+      setup.elements.token.value = proof[1];
+      $("[data-setup-code]", setup).hidden = true;
+      proof = null;
+    }
+    // Keep the form and proof intact when a password needs correction.
+    setup.addEventListener("input", function () {
+      setup.elements.confirm.setCustomValidity("");
+      setup.elements.password.setCustomValidity("");
+    });
+    setup.addEventListener("submit", function (event) {
+      var password = setup.elements.password;
+      var confirm = setup.elements.confirm;
+      var bytes = new Blob([password.value]).size;
+      var field = bytes < 12 || bytes > 72 || !password.value.trim() ? password :
+        (confirm.value !== password.value ? confirm : null);
+      if (field) {
+        event.preventDefault();
+        field.setCustomValidity(JSON.parse(setup.dataset.passwordError)[setup.elements.ui.value]);
+        field.reportValidity();
+      }
+    });
+  }
   // Preview only. The original single form submission saves both preferences.
   $$(".welcome-body .language-grid").forEach(function (grid) {
     grid.addEventListener("change", function (e) {

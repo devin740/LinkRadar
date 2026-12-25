@@ -7,14 +7,14 @@
     <h1><span data-preview="{{previewText "欢迎使用 LinkRadar"}}">{{t "欢迎使用 LinkRadar"}}</span></h1>
     <p><span data-preview="{{previewText "这项选择同时设置界面语言和资源语言偏好，之后可在设置中分别修改。"}}">{{t "这项选择同时设置界面语言和资源语言偏好，之后可在设置中分别修改。"}}</span> <span data-preview="{{previewText "优先采集、搜索和展示所选语言的资源。英语始终采集，其他语言仍可查看。"}}">{{t "优先采集、搜索和展示所选语言的资源。英语始终采集，其他语言仍可查看。"}}</span></p>
     {{if .Data.Error}}<p role="alert" class="bad">{{t .Data.Error}}</p>{{end}}
-    <form method="post" action="/setup">
+    <form method="post" action="/setup" data-password-error="{{previewText "两次输入的密码必须一致，长度为 12–72 字节。"}}">
       {{template "prefFields" .}}
       <h2><span data-preview="{{previewText "创建管理员账号"}}">{{t "创建管理员账号"}}</span></h2>
-      <label><span data-preview="{{previewText "安装码"}}">{{t "安装码"}}</span> <small>.env · LR_SETUP_TOKEN</small>
-        <input type="password" name="token" required autocomplete="off"></label>
-      <label><span data-preview="{{previewText "用户名"}}">{{t "用户名"}}</span> <input name="username" maxlength="64" autocomplete="username" required></label>
+      <label data-setup-code><span data-preview="{{previewText "安装码"}}">{{t "安装码"}}</span> <small>.env · LR_SETUP_TOKEN</small>
+        <input type="password" name="token" required autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <label><span data-preview="{{previewText "用户名"}}">{{t "用户名"}}</span> <input name="username" maxlength="64" autocapitalize="none" spellcheck="false" autocomplete="username" required></label>
       <label><span data-preview="{{previewText "密码"}}">{{t "密码"}}</span> <small><span data-preview="{{previewText "12–72 字节"}}">{{t "12–72 字节"}}</span></small>
-        <input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="72" required></label>
+        <input name="password" type="password" autocomplete="new-password" maxlength="72" required></label>
       <label><span data-preview="{{previewText "确认密码"}}">{{t "确认密码"}}</span> <input name="confirm" type="password" autocomplete="new-password" required></label>
       <button class="primary" type="submit"><span data-preview="{{previewText "创建账号"}}">{{t "创建账号"}}</span></button>
     </form>

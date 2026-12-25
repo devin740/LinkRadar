@@ -13,7 +13,7 @@ docker compose ps
 curl -fsS http://127.0.0.1:7373/readyz
 ```
 
-按实际端口打开页面，首次使用本机 .env 中的 LR_SETUP_TOKEN 创建管理员。保留初始化生成的数据库密钥。CPU 由 scripts/cpu-budget.sh 按机器计算，浏览器独立容器也计入。既有实例升级不会自动打开新可选源。LR_NATIVE_DHT 与 LR_BITMAGNET_URL 各自控制独立能力，公开 DHT 会暴露出口 IP。不要将外部检索密钥放入 URL、清单、测试日志或仓库。
+首次在可信网络打开终端的专属设置链接，在网页创建管理员。保留初始化生成的数据库密钥。CPU 由 scripts/cpu-budget.sh 按机器计算，浏览器独立容器也计入。既有实例升级不会自动打开新可选源。LR_NATIVE_DHT 与 LR_BITMAGNET_URL 各自控制独立能力，公开 DHT 会暴露出口 IP。不要将外部检索密钥放入 URL、清单、测试日志或仓库。
 
 ## 旧实例
 

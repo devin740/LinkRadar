@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/devin740/LinkRadar/internal/i18n"
+	"github.com/jackc/pgx/v5"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -65,25 +66,34 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	created, err := insertFirstAdmin(ctx, s.Pool, user, string(hash), false)
+	// Claim the installation, save preferences and sign in atomically.
+	var session string
+	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		id, err := insertFirstAdmin(ctx, tx, user, string(hash), false)
+		if err != nil || id == 0 {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO settings(key,value) VALUES('app',jsonb_build_object(
+ 'ui_language',$1::text,'guided',true,'collection_language',$2::text,'resource_language',$2::text))
+ ON CONFLICT(key) DO UPDATE SET value=settings.value || excluded.value,updated_at=now()`, ui, collectionLanguage(ui))
+		if err != nil {
+			return err
+		}
+		session, err = createSession(ctx, tx, id)
+		return err
+	})
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	if !created {
+	if session == "" {
 		http.Error(w, "Setup already completed", 409)
 		return
 	}
-	st := s.st(ctx)
-	st.UILanguage, st.Guided = ui, true
-	st.CollectionLanguage = collectionLanguage(ui)
-	st.ResourceLanguage = st.CollectionLanguage
-	if _, err := s.Settings.Save(ctx, st); err != nil {
-		s.fail(w, r, err)
-		return
-	}
+	s.Settings.Invalidate()
+	s.setSessionCookie(w, r, session)
 	for name, value := range map[string]string{"lr-lang": ui, "lr-guided": "1"} {
 		http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, MaxAge: 365 * 86400, SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil || s.secureCookies()})
 	}
-	http.Redirect(w, r, "/admin/login?next=/admin/guide", http.StatusSeeOther)
+	http.Redirect(w, r, "/admin/guide", http.StatusSeeOther)
 }

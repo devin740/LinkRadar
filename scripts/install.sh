@@ -131,9 +131,14 @@ cat <<EOF
 
 ${c_ok}${c_b}LinkRadar is running.${c_0}
 
-  Site    http://$ip:$PORT/
-  Admin   http://$ip:$PORT/admin
-          New installation? Use LR_SETUP_TOKEN in $DIR/.env to create the first administrator.
+EOF
+# Show the link only while the wizard is still open. Upgrades keep the account.
+if [ "$(curl -sS -m 8 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/setup" 2>/dev/null || true)" = 200 ]; then
+  bash scripts/setup-link.sh
+else
+  printf '  Site    http://%s:%s/\n  Admin   http://%s:%s/admin\n' "$ip" "$PORT" "$ip" "$PORT"
+fi
+cat <<EOF
 
   Collection starts by itself; the first resources appear within minutes.
 

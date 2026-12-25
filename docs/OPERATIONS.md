@@ -97,7 +97,9 @@ docker compose run --rm migrate admin reset --username admin
 
 ## 5. 搜索、隐私和部署模式
 
-默认宿主机端口 `LR_HTTP_PORT=7373`。新安装运行 `./scripts/init.sh`，在可信网络或 HTTPS 下进入首页，选择 12 种界面语言之一，读取服务器 `.env` 的 `LR_SETUP_TOKEN` 并在向导中设置管理员用户名和密码。没有默认登录凭据。手工安装时，预先配置至少 24 位高熵随机设置码，例如 `openssl rand -hex 32`。完成后可从 `.env` 清除该码，重新创建 Web 容器。保留 `.env` 的访问限制，不要把设置码放在网址或日志中。
+默认端口为 `7373`。一键安装和 `./scripts/init.sh` 会生成随机密钥，不要求填写管理员凭据。服务就绪后，在可信网络打开终端打印的专属设置链接。公网部署请先配置 HTTPS，将链接的协议和主机替换为实际 HTTPS 入口，保留 `/setup#setup=…` 部分。选择语言并创建管理员，系统自动登录并进入采集引导。
+
+专属链接可创建首个管理员，应当保密。浏览器会从地址栏移除片段，设置码只通过表单提交。输出重定向时不打印专属链接。如需重新查看，在安装目录的私人终端运行 `bash scripts/setup-link.sh`。禁用 JavaScript 或直接打开 `/setup` 时，可手动填写服务器 `.env` 中的 `LR_SETUP_TOKEN`。手工部署请使用至少 24 位高熵随机设置码，例如 `openssl rand -hex 32`。账户创建后可从 `.env` 清除该码并重建 Web 容器。
 
 已有管理员时 `/setup` 关闭，升级不会修改其密码。旧版使用安装时生成的 `LR_ADMIN_PASSWORD`，已改密时用当前密码。忘记密码请在受保护的本机终端运行上方重置命令，将 `admin` 换成实际用户名。无人值守安装仍支持显式提供 `LR_ADMIN_USER` 和 `LR_ADMIN_PASSWORD`，首次登录须更改初始密码。未配置设置码与初始密码时，使用本机 CLI 创建管理员。
 

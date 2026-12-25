@@ -29,7 +29,6 @@ bash scripts/cpu-budget.sh >> .env
 cat <<EOF
 Created .env with random secrets (mode 600).
 
-  First visit: use LR_SETUP_TOKEN in .env to create your administrator.
   There is no default username or password.
 
 Next:
@@ -37,3 +36,4 @@ Next:
   docker compose ps
   open http://<server>:$port/  (admin: /admin)
 EOF
+bash scripts/setup-link.sh
