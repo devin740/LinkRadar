@@ -13,6 +13,10 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+func ValidAdminUsername(user string) bool {
+	return user != "" && strings.TrimSpace(user) == user && utf8.ValidString(user) && len(user) <= 64 && strings.IndexFunc(user, unicode.IsControl) < 0
+}
+
 func (s *Server) needsSetup(r *http.Request) bool {
 	if s.Cfg.DemoMode || len(s.Cfg.SetupToken) < 24 || s.Cfg.BootstrapPasswd != "" {
 		return false
@@ -53,7 +57,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	ui := r.PostForm.Get("ui")
 	user := strings.TrimSpace(r.PostForm.Get("username"))
 	pass := r.PostForm.Get("password")
-	if !i18n.Valid(ui) || user == "" || !utf8.ValidString(user) || len(user) > 64 || strings.IndexFunc(user, unicode.IsControl) >= 0 {
+	if !i18n.Valid(ui) || !ValidAdminUsername(user) {
 		show("请选择语言并输入有效的用户名。")
 		return
 	}

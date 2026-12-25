@@ -3,7 +3,7 @@
   <div class="panel">
     <h1>{{t "管理员登录"}}</h1>
     {{if .Data.Error}}<p class="bad" role="alert">{{t .Data.Error}}</p>{{end}}
-    {{if .Data.NoAdmin}}<div class="banner warn">{{t "尚未创建管理员。请在服务器上执行"}} <code>scripts/init.sh</code> · <code>docker compose run --rm migrate admin create --username admin</code></div>{{end}}
+    {{if .Data.NoAdmin}}<div class="banner warn">{{t "尚未创建管理员。请在服务器上执行"}} <code>docker compose exec web linkradar setup-admin</code></div>{{end}}
     <form method="post" action="/admin/login">
       <input type="hidden" name="next" value="{{.Data.Next}}">
       <label>{{t "用户名"}} <input name="username" autocomplete="username" required autofocus></label>

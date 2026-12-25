@@ -103,7 +103,7 @@
 curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | bash
 ```
 
-安裝時不需輸入帳號密碼。請透過可信任的網路或 HTTPS 開啟終端機顯示的專屬設定連結，在網頁選擇語言並設定管理員帳號與密碼，完成後自動登入。請勿分享連結。升級會保留既有帳號。
+首次安裝時，在終端機輸入管理員使用者名稱（直接按 Enter 預設為 `admin`），再輸入兩次密碼（12–72 位元組，輸入時不顯示）。開啟網站的 `/admin` 即可登入。升級時會保留現有帳號。
 
 安裝腳本會把 LinkRadar 下載到 `~/linkradar`，產生隨機金鑰，拉取預先建置的多架構映像（amd64 / arm64）並啟動所有服務；映像拉取失敗時自動改為從原始碼建置。再次執行即可升級，`.env` 與資料都會保留。
 
@@ -124,6 +124,7 @@ curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/ins
 git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
 ./scripts/init.sh        # 產生帶隨機金鑰的 .env
 docker compose up -d     # 加 --build 則從原始碼建置
+docker compose exec web linkradar setup-admin
 ```
 
 <details>

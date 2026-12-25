@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -51,17 +52,30 @@ func EnsureDefaultAdmin(ctx context.Context, pool *pgxpool.Pool, user, password 
 	if user == "" {
 		user = "admin"
 	}
-	if len(password) < 12 {
-		return false, errors.New("initial password must be at least 12 characters")
+	return createInitialAdmin(ctx, pool, user, []byte(password), true)
+}
+
+// CreateFirstAdmin never replaces an account. A password chosen by the
+// owner at the terminal does not require another change on first login.
+func CreateFirstAdmin(ctx context.Context, pool *pgxpool.Pool, user string, pass []byte) (bool, error) {
+	return createInitialAdmin(ctx, pool, user, pass, false)
+}
+
+func createInitialAdmin(ctx context.Context, pool *pgxpool.Pool, user string, pass []byte, forceChange bool) (bool, error) {
+	if !ValidAdminUsername(user) {
+		return false, errors.New("invalid administrator username")
 	}
-	h, err := bcrypt.GenerateFromPassword([]byte(password), 12)
+	if len(pass) < 12 || len(pass) > 72 || len(bytes.TrimSpace(pass)) == 0 {
+		return false, errors.New("initial password must be 12–72 bytes")
+	}
+	h, err := bcrypt.GenerateFromPassword(pass, 12)
 	if err != nil {
 		return false, err
 	}
 	var id int
 	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		var err error
-		id, err = insertFirstAdmin(ctx, tx, user, string(h), true)
+		id, err = insertFirstAdmin(ctx, tx, user, string(h), forceChange)
 		return err
 	})
 	return id != 0 && err == nil, err

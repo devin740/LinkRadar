@@ -24,7 +24,7 @@
     document.cookie = "lr-per-page=" + input.value + "; path=/; max-age=31536000; samesite=lax";
     input.form.requestSubmit();
   });
-  // The installer puts its proof in the URL fragment, never in a GET or Referer.
+  // Support unfinished installations that were given a legacy setup link.
   var setup = $("form[data-password-error]");
   if (setup) {
     var proof = /^#setup=([A-Za-z0-9_-]{24,128})$/.exec(location.hash);

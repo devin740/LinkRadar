@@ -103,7 +103,7 @@
 curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | bash
 ```
 
-A instalação não pede credenciais. Abra o link privado de configuração exibido no terminal em uma rede confiável ou via HTTPS. Escolha o idioma, o usuário e a senha de administrador no navegador. O login é automático. Não compartilhe o link. As atualizações preservam as contas existentes.
+Na primeira instalação, digite no terminal o nome de usuário do administrador (pressione Enter para usar `admin`) e a senha duas vezes (12 a 72 bytes, digitação oculta). Entre em `/admin`. As atualizações preservam a conta existente.
 
 O instalador baixa o LinkRadar em `~/linkradar`, gera segredos aleatórios, obtém a imagem multiarquitetura pré-compilada (amd64 e arm64) e inicia tudo. Se a imagem não estiver disponível, compila a partir do código-fonte. Execute-o novamente a qualquer momento para atualizar; seu `.env` e seus dados são mantidos.
 
@@ -124,6 +124,7 @@ curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/ins
 git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
 ./scripts/init.sh        # cria o .env com segredos aleatórios
 docker compose up -d     # adicione --build para compilar a partir do código-fonte
+docker compose exec web linkradar setup-admin
 ```
 
 <details>

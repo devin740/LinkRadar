@@ -103,7 +103,7 @@
 curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | bash
 ```
 
-インストール時にユーザー名やパスワードを入力する必要はありません。信頼できるネットワークまたは HTTPS で、端末に表示された専用リンクを開きます。ブラウザーで言語と管理者のユーザー名、パスワードを設定すると自動的にログインします。リンクは共有しないでください。更新時に既存のアカウントは保持されます。
+初回インストール時に、ターミナルで管理者のユーザー名（Enter キーで `admin`）とパスワード（12～72 バイト、入力中は非表示）を設定します。パスワードは確認のため 2 回入力してください。サイトの `/admin` からログインできます。更新時には既存のアカウントが保持されます。
 
 インストーラーは LinkRadar を `~/linkradar` にダウンロードし、ランダムなシークレットを生成、ビルド済みのマルチアーキテクチャイメージ（amd64 / arm64）を取得してすべてを起動します。イメージを取得できない場合はソースからビルドします。再実行すればアップグレードでき、`.env` とデータは保持されます。
 
@@ -124,6 +124,7 @@ curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/ins
 git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
 ./scripts/init.sh        # ランダムなシークレット入りの .env を作成
 docker compose up -d     # --build を付けるとソースからビルド
+docker compose exec web linkradar setup-admin
 ```
 
 <details>

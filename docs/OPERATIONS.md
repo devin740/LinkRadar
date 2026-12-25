@@ -6,9 +6,10 @@
 
 ```bash
 git clone <your repo> LinkRadar && cd LinkRadar
-./scripts/init.sh                 # 生成 .env（随机数据库口令、内部令牌、一次性设置码），权限 600
+./scripts/init.sh                 # 生成 .env（随机数据库口令和内部令牌），权限 600
 docker compose up -d --build      # 构建 linkradar 镜像，启动 postgres / migrate / web / worker
 docker compose ps                 # migrate 应为 Exited (0)，web healthy
+docker compose exec web linkradar setup-admin  # 交互式创建首个管理员
 ```
 
 新安装的宿主机端口默认为 `7373`，容器内部仍监听 `8080`。安装脚本会保留已有 `.env` 的 `LR_HTTP_PORT`。若端口冲突，可把它改为本机空闲的端口，执行 `docker compose up -d web` 并同步调整反向代理、书签和 MCP 地址。直接运行二进制时用 `LR_LISTEN` 配置监听地址。
@@ -97,9 +98,9 @@ docker compose run --rm migrate admin reset --username admin
 
 ## 5. 搜索、隐私和部署模式
 
-默认端口为 `7373`。一键安装和 `./scripts/init.sh` 会生成随机密钥，不要求填写管理员凭据。服务就绪后，在可信网络打开终端打印的专属设置链接。公网部署请先配置 HTTPS，将链接的协议和主机替换为实际 HTTPS 入口，保留 `/setup#setup=…` 部分。选择语言并创建管理员，系统自动登录并进入采集引导。
+默认端口为 `7373`。一键安装在服务就绪后提示输入管理员用户名（直接回车使用 `admin`），再输入两次密码（12–72 字节，输入时不显示）。数据库只保存密码哈希。直接打开网站即可浏览，进入 `/admin` 时用刚创建的账号登录。公网登录请使用 HTTPS。
 
-专属链接可创建首个管理员，应当保密。浏览器会从地址栏移除片段，设置码只通过表单提交。输出重定向时不打印专属链接。如需重新查看，在安装目录的私人终端运行 `bash scripts/setup-link.sh`。禁用 JavaScript 或直接打开 `/setup` 时，可手动填写服务器 `.env` 中的 `LR_SETUP_TOKEN`。手工部署请使用至少 24 位高熵随机设置码，例如 `openssl rand -hex 32`。账户创建后可从 `.env` 清除该码并重建 Web 容器。
+手动部署时，先运行 `./scripts/init.sh` 生成随机密钥，执行 `docker compose up -d`，服务就绪后运行 `docker compose exec web linkradar setup-admin`。如果首次安装中断或没有交互终端，请在安装目录（默认 `~/linkradar`）用交互终端执行同一条开户命令。旧版未完成的网页向导仍支持显式配置的 `LR_SETUP_TOKEN`，新安装默认留空。
 
 已有管理员时 `/setup` 关闭，升级不会修改其密码。旧版使用安装时生成的 `LR_ADMIN_PASSWORD`，已改密时用当前密码。忘记密码请在受保护的本机终端运行上方重置命令，将 `admin` 换成实际用户名。无人值守安装仍支持显式提供 `LR_ADMIN_USER` 和 `LR_ADMIN_PASSWORD`，首次登录须更改初始密码。未配置设置码与初始密码时，使用本机 CLI 创建管理员。
 

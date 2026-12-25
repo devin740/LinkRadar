@@ -127,18 +127,20 @@ ip="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
 [ -n "$ip" ] || ip="$(ipconfig getifaddr en0 2>/dev/null || true)"
 [ -n "$ip" ] || ip="localhost"
 
+# With curl | bash, stdin is the installer itself. Give the container its
+# own interactive TTY. Headless upgrades can still check an existing account.
+if ( : </dev/tty ) 2>/dev/null; then
+  docker compose exec web linkradar setup-admin </dev/tty >/dev/tty
+else
+  docker compose exec -T web linkradar setup-admin </dev/null
+fi
+
 cat <<EOF
 
 ${c_ok}${c_b}LinkRadar is running.${c_0}
 
-EOF
-# Show the link only while the wizard is still open. Upgrades keep the account.
-if [ "$(curl -sS -m 8 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/setup" 2>/dev/null || true)" = 200 ]; then
-  bash scripts/setup-link.sh
-else
-  printf '  Site    http://%s:%s/\n  Admin   http://%s:%s/admin\n' "$ip" "$PORT" "$ip" "$PORT"
-fi
-cat <<EOF
+  Site    http://$ip:$PORT/
+  Admin   http://$ip:$PORT/admin
 
   Collection starts by itself; the first resources appear within minutes.
 
