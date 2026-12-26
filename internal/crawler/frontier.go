@@ -8,6 +8,12 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+func (c *Crawler) cooling() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.blocked) > 0
+}
+
 // A fixed share of turns goes to unseen domains and to old lower-priority
 // links. Unused slots immediately fall back to the priority queue.
 func (c *Crawler) claim(ctx context.Context, turn int64) (item, bool, error) {
@@ -42,6 +48,17 @@ func (c *Crawler) claim(ctx context.Context, turn int64) (item, bool, error) {
 		lanes = []string{" AND NOT is_home AND priority<70 ORDER BY next_at", normal}
 	}
 	var it item
+	// Fresh operator entries get the first turn and every fourth turn.
+	if turn%4 == 0 && c.allowedOrigins != nil {
+		err := c.Pool.QueryRow(ctx, start+" AND priority=110 AND depth=0 ORDER BY next_at"+end, exclude, c.allowedDomains).Scan(&it.URL, &it.Host, &it.SiteID, &it.Depth, &it.Priority, &it.IsHome, &it.Attempts)
+		if err == nil {
+			c.queueSize.Add(-1)
+			return it, true, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return it, false, err
+		}
+	}
 	// Four language turns, an English turn and one yield turn. New
 	// domains and older pages keep their slots. Reservations never
 	// bypass the running-host check or block the normal queue.

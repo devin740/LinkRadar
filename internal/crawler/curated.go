@@ -262,6 +262,9 @@ func (c *Crawler) curated(ctx context.Context, env *sources.Env, cursor json.Raw
 			out := &results[i]
 			out.u = u
 			out.state = v[u.String()]
+			if out.state.Offset == 0 {
+				defer c.trackSite(ctx, "webcrawl", u.String())()
+			}
 			out.err = c.readPublisher(ctx, out, iv)
 		}()
 	}
@@ -294,7 +297,7 @@ func (c *Crawler) curated(ctx context.Context, env *sources.Env, cursor json.Raw
 			}
 			r.Candidates = append(r.Candidates, out.candidates...)
 		}
-		if out.requested && (!isSiteRoot[out.u.String()] || out.count > 0) {
+		if out.requested {
 			if err := c.observePublisher(ctx, out); err != nil {
 				return nil, err
 			}
@@ -565,6 +568,16 @@ func (c *Crawler) observePublisher(ctx context.Context, out publisherResult) err
 		status, state = "unreachable", "failed"
 	}
 	host := HostKey(out.u)
+	if isSiteRoot[out.u.String()] && out.count == 0 {
+		// Record empty probes too, without publishing an unverified directory
+		// entry or overriding an operator's queued/running version of the URL.
+		_, err := c.Pool.Exec(ctx, `INSERT INTO crawl_frontier(url,host,site_id,state,http_status,fetched_at,validator_profile,next_at)
+        VALUES ($1,$2,(SELECT id FROM sites WHERE host=$2),$3,$4,now(),'publisher-v2',to_timestamp($5::double precision))
+        ON CONFLICT(url) DO UPDATE SET state=excluded.state,http_status=excluded.http_status,
+        fetched_at=now(),next_at=excluded.next_at
+        WHERE crawl_frontier.validator_profile='publisher-v2' AND crawl_frontier.state NOT IN ('queued','running')`, out.u.String(), host, state, out.status, out.state.Due)
+		return err
+	}
 	_, err := c.Pool.Exec(ctx, `WITH site AS (
  INSERT INTO sites(host,url,title,category,status,http_status,discovered_from,pages_crawled,resource_pages,resource_links,last_crawled_at)
  VALUES($1,$2,$1,'resource',$3,$4,'seed',1,($5::int>0)::int,$5,now())

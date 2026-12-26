@@ -33,6 +33,7 @@ func (s *Server) adminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/saved", a(s.adminSaved))
 	mux.HandleFunc("GET /admin", a(s.adminDashboard))
 	mux.HandleFunc("GET /admin/sources", a(s.adminSources))
+	mux.HandleFunc("GET /admin/seed-progress", a(s.recentSeeds))
 	mux.HandleFunc("GET /admin/sources/{id}", a(s.adminSource))
 	mux.HandleFunc("POST /admin/sources/{id}", a(s.adminSourceUpdate))
 	mux.HandleFunc("POST /admin/sources/{id}/action", a(s.adminSourceAction))
@@ -281,7 +282,7 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request) {
 			health[h.ID] = h
 		}
 	}
-	s.render(w, r, "admin_sources", "来源", map[string]any{"Paging": paging, "Diagnostics": s.diagnostics(r.Context()), "List": list, "Health": health})
+	s.render(w, r, "admin_sources", "来源", map[string]any{"Seeds": s.seedProgress(r, false), "Paging": paging, "Diagnostics": s.diagnostics(r.Context()), "List": list, "Health": health})
 }
 
 type RunRow struct {

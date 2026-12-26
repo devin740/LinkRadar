@@ -253,6 +253,24 @@
     if (e.key === "Escape") finishNavigation();
   });
 
+  // Administrator-only: the public activity cache never contains the seed list.
+  var recentSeeds = $("[data-recent-seeds]");
+  if (recentSeeds) {
+    var seedPending = false;
+    var updateSeeds = function () {
+      if (document.hidden || seedPending) return;
+      seedPending = true;
+      fetch("/admin/seed-progress", {credentials:"same-origin", cache:"no-store", redirect:"error"})
+        .then(function (r) { if (!r.ok) throw Error(); return r.text(); })
+        .then(function (html) {
+          if (html && !document.hidden && recentSeeds.innerHTML !== html) recentSeeds.innerHTML = html;
+        }).catch(function () { /* retain the last snapshot on connection loss */ })
+        .finally(function () { seedPending = false; });
+    };
+    setInterval(updateSeeds, 6000);
+    document.addEventListener("visibilitychange", updateSeeds);
+  }
+
   // ---------- live console: what the collector is doing right now ----------
   var con = $("[data-activity]");
   if (con) {
@@ -623,6 +641,17 @@
 
 /* hourly chart tooltip */
 (function () {
+  var filter = document.querySelector("[data-hour-control]");
+  if (filter) {
+    var toggle = filter.querySelector("input");
+    function selectSeries() {
+      document.getElementById("hourly-all").hidden = toggle.checked;
+      document.getElementById("hourly-resources").hidden = !toggle.checked;
+    }
+    filter.hidden = false;
+    toggle.addEventListener("change", selectSeries);
+    selectSeries();
+  }
   document.querySelectorAll(".hchart").forEach(function (chart) {
     var tip = chart.querySelector(".hc-tip"), cur = null;
     function esc(s) { var d = document.createElement("span"); d.textContent = s; return d.innerHTML; }

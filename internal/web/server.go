@@ -290,10 +290,11 @@ func langFuncs(lang string) template.FuncMap {
 			}
 			return p
 		},
-		"checkLabel":  func(k string) string { return tr(checkLabel(k)) },
-		"statusBadge": func(level, text string) template.HTML { return statusBadge(level, tr(text)) },
-		"hourlyChart": func(p []metrics.HourPoint, upd bool) template.HTML { return hourlyChart(tr, formatCount, p, upd) },
-		"hourlyTable": func(p []metrics.HourPoint) template.HTML { return hourlyTable(tr, p) },
+		"checkLabel":    func(k string) string { return tr(checkLabel(k)) },
+		"statusBadge":   func(level, text string) template.HTML { return statusBadge(level, tr(text)) },
+		"resourceHours": resourceHours,
+		"hourlyChart":   func(p []metrics.HourPoint, upd bool) template.HTML { return hourlyChart(tr, formatCount, p, upd) },
+		"hourlyTable":   func(p []metrics.HourPoint) template.HTML { return hourlyTable(tr, p) },
 		"hbars": func(items []metrics.NamedCount, n int, prefix string) template.HTML {
 			return hbars(tr, formatCount, items, n, prefix)
 		},

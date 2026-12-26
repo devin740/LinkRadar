@@ -1,0 +1,287 @@
+package web
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/devin740/LinkRadar/internal/crawler"
+	"github.com/devin740/LinkRadar/internal/linkid"
+)
+
+type seedRow struct {
+	Host, Domain                       string
+	Entries                            []string
+	Custom                             bool
+	Directory, Stage, Level            string
+	HTTP, Pages, Queued, Failed, Found int
+	Seen, Next                         *time.Time
+	seedCounts
+}
+
+type seedCounts struct {
+	Resources, Direct, Cloud, Magnet, Other, Valid, Invalid, Pending, Unverified int
+}
+
+type seedPanel struct {
+	Rows                    []seedRow
+	Total, Page, Prev, Next int
+	Query                   string
+	Recent, Unavailable     bool
+}
+
+func (s *Server) seedProgress(r *http.Request, recent bool) seedPanel {
+	p := seedPanel{Recent: recent, Page: 1}
+	if !recent {
+		p.Query = strings.ToLower(strings.TrimSpace(r.URL.Query().Get("seed_q")))
+		n, _ := strconv.Atoi(r.URL.Query().Get("seed_page"))
+		p.Page = max(1, n)
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	if err := s.loadSeedProgress(ctx, &p, s.st(ctx).CollectionPaused); err != nil {
+		p.Unavailable = true
+	}
+	return p
+}
+
+func seedInventory(p *seedPanel, cfg crawler.Config) {
+	index := map[string]int{}
+	add := func(raw string, custom bool) {
+		u, err := url.Parse(raw)
+		if err != nil || u.Hostname() == "" {
+			return
+		}
+		host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+		if !strings.Contains(host, p.Query) {
+			return
+		}
+		i, ok := index[host]
+		if !ok {
+			i = len(p.Rows)
+			index[host] = i
+			p.Rows = append(p.Rows, seedRow{Host: host, Domain: crawler.HostKey(u), Custom: custom})
+		}
+		// Paths and queries can contain credentials. Do not display them.
+		if !slices.Contains(p.Rows[i].Entries, raw) {
+			p.Rows[i].Entries = append(p.Rows[i].Entries, raw)
+		}
+	}
+	for i := len(cfg.Seeds) - 1; i >= 0; i-- {
+		add(cfg.Seeds[i], true)
+	}
+	size := 6
+	if !p.Recent {
+		size = 24
+		for _, raw := range crawler.DefaultSeeds {
+			add(raw, false)
+		}
+	}
+	p.Total = len(p.Rows)
+	p.Page = min(p.Page, max(1, (p.Total+size-1)/size))
+	if p.Page > 1 {
+		p.Prev = p.Page - 1
+	}
+	if p.Page*size < p.Total {
+		p.Next = p.Page + 1
+	}
+	p.Rows = p.Rows[(p.Page-1)*size : min(p.Total, p.Page*size)]
+}
+
+func (s *Server) loadSeedProgress(ctx context.Context, p *seedPanel, paused bool) error {
+	var cfg, dir crawler.Config
+	var enabled, dirEnabled bool
+	var cooldown *time.Time
+	if err := s.Pool.QueryRow(ctx, `SELECT w.config,w.enabled,w.cooldown_until,coalesce(d.config,'{}'::jsonb),coalesce(d.enabled,false)
+ FROM sources w LEFT JOIN sources d ON d.id='directory' WHERE w.id='webcrawl'`).Scan(&cfg, &enabled, &cooldown, &dir, &dirEnabled); err != nil {
+		return err
+	}
+	seedInventory(p, cfg)
+	if len(p.Rows) == 0 {
+		return nil
+	}
+	cfg.Defaults()
+	hosts, domains := []string{}, []string{}
+	byHost := map[string]*seedRow{}
+	for i := range p.Rows {
+		row := &p.Rows[i]
+		hosts = append(hosts, row.Host)
+		domains = append(domains, row.Domain)
+		byHost[row.Host] = row
+	}
+	// Directory entries use the registrable domain. Page history and occurrences
+	// are scoped to the actual publisher host, so sibling services stay distinct.
+	rows, err := s.Pool.Query(ctx, `SELECT h,coalesce(s.status,''),coalesce(d.reason,''),d.checked_at,
+ a.pages,a.queued,a.failed,a.found,a.seen,a.due,coalesce(a.http,0),coalesce(a.state,''),coalesce(a.reason,''),
+ EXISTS(SELECT FROM site_activity WHERE host=h AND engine='webcrawl' AND started_at>now()-interval '5 minutes') OR a.running,
+ EXISTS(SELECT FROM site_activity WHERE host=h AND engine='directory' AND started_at>now()-interval '1 minute')
+ FROM unnest($1::text[],$2::text[]) x(h,k)
+ LEFT JOIN sites s ON s.host=k LEFT JOIN directory_frontier d ON d.host=k
+ CROSS JOIN LATERAL (
+ SELECT count(*) FILTER(WHERE fetched_at IS NOT NULL) pages,count(*) FILTER(WHERE state='queued') queued,
+ count(*) FILTER(WHERE state='failed') failed,coalesce(sum(found_links),0) found,max(fetched_at) seen,
+ min(next_at) FILTER(WHERE state='queued' OR validator_profile='publisher-v2') due,
+ (array_agg(http_status ORDER BY fetched_at DESC) FILTER(WHERE fetched_at IS NOT NULL))[1] http,
+ (array_agg(state ORDER BY fetched_at DESC) FILTER(WHERE fetched_at IS NOT NULL))[1] state,
+ (array_agg(left(error,32) ORDER BY fetched_at DESC) FILTER(WHERE fetched_at IS NOT NULL))[1] reason,
+ coalesce(bool_or(state='running' AND lease_until>now()),false) running
+ FROM crawl_frontier WHERE host=k AND regexp_replace(lower(split_part(url,'/',3)),'^www[.]','')=h
+ ) a`, hosts, domains)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var host, status, reason, state, failure string
+		var checked *time.Time
+		var running, probing bool
+		var a seedRow
+		if err := rows.Scan(&host, &status, &reason, &checked, &a.Pages, &a.Queued, &a.Failed, &a.Found, &a.Seen, &a.Next, &a.HTTP, &state, &failure, &running, &probing); err != nil {
+			return err
+		}
+		old := byHost[host]
+		a.Host, a.Domain, a.Custom, a.Entries = host, old.Domain, old.Custom, old.Entries
+		switch {
+		case status == "hidden":
+			a.Directory = "已隐藏"
+		case status == "blocked":
+			a.Directory = "已阻止"
+		case probing:
+			a.Directory = "检查中"
+		case status == "ok":
+			a.Directory = "已收录"
+		case !dirEnabled || (!a.Custom && dir.NoBuiltinSeeds):
+			a.Directory = "已停用"
+		case excludedSeed(a, dir):
+			a.Directory = "已排除"
+		case reason == "robots":
+			a.Directory = "按 robots.txt 跳过"
+		case reason == "noindex":
+			a.Directory = "noindex"
+		case reason == "quality":
+			a.Directory = "质量不足"
+		case reason == "duplicate":
+			a.Directory = "重复"
+		case checked != nil && reason != "" || status == "unreachable":
+			a.Directory = "访问失败"
+		case status == "pending":
+			a.Directory = "已登记"
+		default:
+			a.Directory = "待检查"
+		}
+		switch {
+		case status == "hidden" || status == "blocked":
+			a.Stage = a.Directory
+		case excludedSeed(a, cfg):
+			a.Stage = "已排除"
+		case running:
+			a.Stage = "采集中"
+			a.Level = "live"
+		case paused:
+			a.Stage = "已暂停"
+		case !enabled || cfg.NoExtract || (!a.Custom && cfg.NoBuiltinSeeds):
+			a.Stage = "已停用"
+		case cooldown != nil && cooldown.After(time.Now()):
+			a.Stage = "冷却中"
+			a.Next = cooldown
+		case a.Queued > 0:
+			a.Stage = "排队中"
+		case state == "skipped" && failure == "noindex":
+			a.Stage = "noindex"
+		case state == "skipped" && strings.Contains(failure, "robots"):
+			a.Stage = "按 robots.txt 跳过"
+		case state == "skipped":
+			a.Stage = "已跳过"
+		case state == "failed":
+			a.Stage = "访问失败"
+			a.Level = "bad"
+		case a.Seen == nil:
+			a.Stage = "待检查"
+		case a.Found == 0:
+			a.Stage = "未发现资源链接"
+		default:
+			a.Stage = "已发现链接"
+			a.Level = "good"
+		}
+		if a.Next != nil && !a.Next.After(time.Now()) {
+			a.Next = nil
+		}
+		*old = a
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	// The small live view never scans the entire inventory. Reuse results for
+	// busy publisher sites across refreshes, keyed by the exact displayed hosts.
+	counts := cached(s, "seed-counts:"+seedRevision(hosts), 15*time.Second, func(ctx context.Context) (map[string]seedCounts, error) {
+		return s.countSeedResources(ctx, hosts)
+	})
+	if counts == nil {
+		p.Unavailable = true
+		return nil
+	}
+	for host, row := range byHost {
+		row.seedCounts = counts[host]
+		if row.Resources > 0 && (row.Stage == "已发现链接" || row.Stage == "未发现资源链接" || row.Stage == "待检查") {
+			row.Stage = "已收录"
+			row.Level = "good"
+		}
+	}
+	return nil
+}
+
+func excludedSeed(a seedRow, cfg crawler.Config) bool {
+	for _, h := range crawler.ExcludedHosts(cfg.ExcludeHosts) {
+		if a.Host == h || strings.HasSuffix(a.Host, "."+h) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) countSeedResources(ctx context.Context, hosts []string) (map[string]seedCounts, error) {
+	var drives []string
+	for provider := range linkid.ProviderNames {
+		if provider != linkid.Direct && provider != linkid.Magnet && provider != linkid.ED2K && !linkid.IsLandingPage(provider) {
+			drives = append(drives, provider)
+		}
+	}
+	rows, err := s.Pool.Query(ctx, `WITH origins AS (
+ SELECT DISTINCT regexp_replace(lower(split_part(page_url,'/',3)),'^www[.]','') h,link_id
+ FROM link_occurrences WHERE (source_id='webcrawl' OR source_id LIKE 'web:%')
+ AND regexp_replace(lower(split_part(page_url,'/',3)),'^www[.]','')=ANY($1))
+ SELECT h,count(DISTINCT r.id),count(*) FILTER(WHERE provider='direct'),
+ count(*) FILTER(WHERE provider=ANY($2)),count(*) FILTER(WHERE provider='magnet'),count(*),
+ count(*) FILTER(WHERE check_state='valid'),count(*) FILTER(WHERE check_state='invalid'),
+ count(*) FILTER(WHERE check_state='unchecked' AND provider<>'magnet')
+ FROM origins o JOIN resource_links l ON l.id=o.link_id JOIN resources r ON r.id=l.resource_id
+ WHERE l.status='active' AND r.status='published' GROUP BY h`, hosts, drives)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]seedCounts{}
+	for rows.Next() {
+		var h string
+		var n int
+		var v seedCounts
+		if err := rows.Scan(&h, &v.Resources, &v.Direct, &v.Cloud, &v.Magnet, &n, &v.Valid, &v.Invalid, &v.Pending); err != nil {
+			return nil, err
+		}
+		v.Other = n - v.Direct - v.Cloud - v.Magnet
+		v.Unverified = n - v.Valid - v.Invalid - v.Pending
+		out[h] = v
+	}
+	return out, rows.Err()
+}
+
+func (s *Server) recentSeeds(w http.ResponseWriter, r *http.Request) {
+	lang, _ := s.uiLanguage(r)
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_ = s.pages[lang]["status"].ExecuteTemplate(w, "seed-table", s.seedProgress(r, true))
+}

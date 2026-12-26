@@ -1212,3 +1212,29 @@ dialog.add-site-panel { max-height:92dvh; overflow:auto }
   .pref-more > summary .sub {order:4;flex-basis:100%}
   .seed-tools button.primary {width:100%}
 }
+
+/* Seed progress shares the same layout on Status and Sources. */
+.seed-panel { margin-bottom:20px; scroll-margin-top:118px; }
+.seed-panel .panel-head,.seed-search,.seed-pages { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+.seed-search input { max-width:14rem; }
+.seed-pages { justify-content:center; padding:12px; border-top:1px solid var(--line); }
+.seed-grid { font-size:.86rem; font-variant-numeric:tabular-nums; }
+.seed-head,.seed-line { display:grid; grid-template-columns:1.3fr .78fr 1.4fr .72fr 1.5fr 1.1fr; gap:14px; padding:13px 18px; align-items:center; overflow-wrap:anywhere; }
+.seed-head { background:var(--surface-2); color:var(--text-2); font-weight:600; }
+.seed-line { border-bottom:1px solid var(--line); }
+.seed-line small,.seed-note { display:block; font-size:.78rem; line-height:1.5; color:var(--text-3); }
+.seed-note { padding:12px 18px; margin:0; }
+.seed-total { font-size:1.12rem; }
+.seed-stage.good { color:var(--good-ink); }
+.seed-stage.live { color:var(--accent); }
+.seed-stage.bad { color:var(--critical-ink); }
+.seed-label { display:none; }
+@media(max-width:1100px) {
+  .seed-head { display:none; }
+  .seed-line { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:10px 16px; }
+  .seed-label { display:block; color:var(--text-3); font-size:.76rem; }
+}
+@media(max-width:520px) {
+  .seed-line { padding:12px; grid-template-columns:1.3fr 1fr; }
+  .seed-line>div:nth-last-child(-n+2) { grid-column:1/-1; }
+}

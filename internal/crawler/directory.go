@@ -253,6 +253,7 @@ func (c *Crawler) directoryBatch(ctx context.Context, env *sources.Env, r *sourc
 			if perHost == 0 && attemptsIndex < room {
 				perHost = 1
 			}
+			defer c.trackSite(run, "directory", e.URL)()
 			reason, err := c.directoryVisit(run, e, iv, &st, perHost, pages)
 			if err == nil && ctx.Err() == nil {
 				if reason != "" && reason != "robots" && reason != "excluded" && reason != "blocked" && reason != "duplicate" && reason != "noindex" && reason != "quality" {
@@ -412,14 +413,8 @@ func (c *Crawler) directoryVisit(ctx context.Context, e directoryEntry, iv time.
 			}
 			continue
 		}
-		policy := strings.ToLower(strings.Join(resp.Header.Values("X-Robots-Tag"), ","))
-		doc.Find("meta[name]").Each(func(_ int, m *goquery.Selection) {
-			n := strings.ToLower(m.AttrOr("name", ""))
-			if n == "robots" || n == "linkradar" {
-				policy += " " + strings.ToLower(m.AttrOr("content", ""))
-			}
-		})
-		if strings.Contains(policy, "noindex") || strings.Contains(policy, "none") {
+		policy := pageIndexPolicy(doc, resp.Header)
+		if noIndex(policy) {
 			if i == 0 {
 				return "noindex", nil
 			}

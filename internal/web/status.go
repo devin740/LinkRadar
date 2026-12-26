@@ -29,7 +29,8 @@ func (s *Server) baseURL(r *http.Request) string {
 func (s *Server) handleStatusPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	st := s.st(ctx)
-	if a := s.currentAdmin(r); !st.PublicStatus && (a == nil || a.MustChange) {
+	a := s.currentAdmin(r)
+	if !st.PublicStatus && (a == nil || a.MustChange) {
 		s.notFound(w, r)
 		return
 	}
@@ -69,13 +70,19 @@ func (s *Server) handleStatusPage(w http.ResponseWriter, r *http.Request) {
 			seedCount += n
 		}
 	}
+	var seeds *seedPanel
+	if a != nil && !a.MustChange {
+		view := s.seedProgress(r, true)
+		seeds = &view
+	}
 	s.render(w, r, "status", "运行状态", struct {
+		Seeds *seedPanel
 		*metrics.Overview
 		Activity     Activity
 		SeedCount    int
 		Collect      CollectStats
 		Distribution *resourceDistribution
-	}{&oc, activity, seedCount, collect, breakdown})
+	}{seeds, &oc, activity, seedCount, collect, breakdown})
 }
 
 func applyDistribution(oc *metrics.Overview, breakdown *resourceDistribution) {

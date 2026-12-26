@@ -24,9 +24,10 @@ const (
 )
 
 type HourPoint struct {
-	Start   time.Time `json:"start"`
-	Created int       `json:"created"`
-	Updated int       `json:"updated"`
+	Repositories int       `json:"repositories"`
+	Start        time.Time `json:"start"`
+	Created      int       `json:"created"`
+	Updated      int       `json:"updated"`
 }
 
 type NamedCount struct {
@@ -408,6 +409,9 @@ func resourceTotals(ctx context.Context, p inventoryReader, o *Overview) error {
 		if bucket != nil {
 			if i := 47 - int(hour.Sub(*bucket)/time.Hour); i >= 0 && i < 48 {
 				o.Hourly[i].Created += total
+				if isRepo {
+					o.Hourly[i].Repositories += total
+				}
 			}
 			if i := 29 - int(day.Sub(dashboardDay(*bucket))/(24*time.Hour)); i >= 0 && i < 30 {
 				o.Daily30[i] += total

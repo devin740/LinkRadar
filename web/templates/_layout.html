@@ -382,7 +382,7 @@
     </div>
     <div class="console-cols">
       <div class="console-col">
-        <h3>{{t "爬虫正在读取"}}</h3>
+        <h3>{{t "最近抓取"}}</h3>
         <ul class="feed mono" data-feed="fetches">{{range $a.Fetches}}<li class="{{if .OK}}ok{{else}}bad{{end}}"><span class="feed-text">{{.Text}}</span><span class="feed-sub">{{.Sub}}</span><time data-ts="{{.At.Unix}}">{{ago .At}}</time></li>{{else}}<li class="faint">{{t "暂无"}}</li>{{end}}</ul>
       </div>
       <div class="console-col">

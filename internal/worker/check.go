@@ -93,14 +93,26 @@ type dueLink struct {
 // import from a single drive can otherwise hide every direct URL for days.
 // Manual requests take precedence. Recent searches reserve at most half the
 // batch, then the oldest due link of each provider gets a turn.
-const dueChecksSQL = `WITH recent AS (
+// Reserve a bounded share for links found on operator sites so a bulk import
+// cannot delay their first check. Keep the manual queue and normal fair lanes.
+const dueChecksSQL = `WITH operator_links AS (
+ SELECT l.id,max(e.first_seen_at) seen
+ FROM (SELECT link_id,first_seen_at FROM link_occurrences
+       WHERE source_id LIKE 'web:%' AND first_seen_at>now()-interval '1 day'
+       ORDER BY first_seen_at DESC LIMIT ($2::int*25)) e
+ JOIN resource_links l ON l.id=e.link_id
+ WHERE l.status='active' AND l.provider=ANY($1) AND l.check_state='unchecked' AND l.check_due_at<=now()
+ GROUP BY l.id ORDER BY seen DESC,l.id LIMIT ($2::int/4)
+), search_links AS (
  SELECT l.id, max(e.observed_at) AS seen
  FROM (SELECT link_id, observed_at FROM search_evidence
        WHERE observed_at>now()-interval '30 minutes' ORDER BY observed_at DESC LIMIT ($2::int*25)) e
  JOIN resource_links l ON l.id=e.link_id
  WHERE l.status='active' AND l.provider=ANY($1) AND l.check_state='unchecked' AND l.check_due_at<=now()
  GROUP BY l.id ORDER BY seen DESC,l.id LIMIT ($2::int/2)
-), due AS (
+),
+ recent AS (SELECT id,max(seen) seen FROM (SELECT * FROM operator_links UNION ALL SELECT * FROM search_links) t GROUP BY id),
+ due AS (
  (SELECT id FROM resource_links WHERE manual_check_at IS NOT NULL AND status='active'
   AND provider=ANY($1) AND check_due_at<=now() ORDER BY manual_check_at,id LIMIT $2)
  UNION

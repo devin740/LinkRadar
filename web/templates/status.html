@@ -29,6 +29,13 @@
 
 
 {{template "status-summary" .}}
+{{with .Seeds}}
+<section class="panel section seed-panel" id="seed-progress">
+ <div class="panel-head"><h2>{{t "最近添加的网站"}}</h2><a class="more small" href="/admin/sources#seed-sites">{{t "全部种子网站"}} →</a></div>
+ <div data-recent-seeds>{{template "seed-table" .}}</div>
+</section>
+{{end}}
+{{template "console" $}}
 {{with .Engines}}
 <section class="panel section">
   <div class="panel-head"><h2>{{t "采集统计"}}</h2><span class="sub">{{t "种子网址"}} {{.SeedURLs}} · {{t "域名"}} {{.SeedDomains}} · {{t "资源链接"}} {{$.Data.Links}} (+{{.LinksDay}} / 24h)</span></div>
@@ -79,12 +86,13 @@
 {{end}}
 <section class="panel section">
   <div class="panel-head"><h2>{{t "每小时新增与更新"}}</h2><span class="sub">{{t "最近 48 小时 · 北京时间"}}</span>
+    <label class="small" data-hour-control hidden><input type="checkbox" aria-controls="hourly-all hourly-resources"> {{t "仅看资源（不含代码）"}}</label>
     <div class="actions legend"><span><span class="sw s1"></span>{{t "新增"}}</span><span><span class="sw s2"></span>{{t "更新"}}</span></div></div>
-  <div class="panel-body">{{hourlyChart .Hourly true}}
-    <details class="table-view"><summary>{{t "查看数据表"}}</summary>{{hourlyTable .Hourly}}</details></div>
+  <div class="panel-body">
+    <div id="hourly-all">{{template "hourly-view" .Hourly}}</div>
+    <div id="hourly-resources" hidden>{{template "hourly-view" (resourceHours .Hourly)}}</div>
+  </div>
 </section>
-
-{{template "console" $}}
 
 <section class="panel section">
   <div class="panel-head"><h2>{{t "数据来源"}}</h2><span class="sub">{{t "24 小时运行"}} · {{t "近 7 天"}}</span></div>
@@ -123,3 +131,8 @@
 {{end}}
 {{template "bottom" .}}{{end}}
 {{define "engine-row"}}<td>{{.Total}}</td><td>{{.Hour}}</td><td>{{.Day}}</td><td>{{.Pending}}</td><td>{{.Sources}}</td><td>{{.Success}} / {{.Runs}}</td>{{end}}
+
+{{define "hourly-view"}}
+  {{hourlyChart . true}}
+  <details class="table-view"><summary>{{t "查看数据表"}}</summary>{{hourlyTable .}}</details>
+{{end}}

@@ -1,0 +1,111 @@
+package web
+
+import (
+	"bytes"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/devin740/LinkRadar/internal/config"
+	"github.com/devin740/LinkRadar/internal/crawler"
+	"github.com/devin740/LinkRadar/internal/metrics"
+	"github.com/devin740/LinkRadar/internal/testdb"
+)
+
+func TestOperatorSeedProgress(t *testing.T) {
+	db := testdb.New(t)
+	ctx := t.Context()
+	s, err := New(db, &config.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(ctx, `INSERT INTO sources(id,kind,name,enabled,config) VALUES
+ ('webcrawl','webcrawl','test',true,'{"no_builtin_seeds":true}'),
+ ('directory','directory','directory',true,'{}') ON CONFLICT(id) DO UPDATE SET enabled=true,config=excluded.config`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/admin/add-site", nil)
+	urls := []string{"https://docs.example.org/private-path", "https://docs.example.org/next"}
+	if n, err := s.saveSeeds(req, urls, true); err != nil || n != 2 {
+		t.Fatal(n, err)
+	}
+	get := func() seedRow {
+		t.Helper()
+		p := seedPanel{Page: 1, Recent: true}
+		if err := s.loadSeedProgress(ctx, &p, false); err != nil || p.Unavailable || len(p.Rows) != 1 {
+			t.Fatal(p, err)
+		}
+		var b bytes.Buffer
+		if err := s.pages["zh-CN"]["status"].ExecuteTemplate(&b, "seed-table", p); err != nil || strings.Contains(b.String(), "private-path") {
+			t.Fatal(err, b.String())
+		}
+		return p.Rows[0]
+	}
+	a := get()
+	if a.Queued != 2 || a.Stage != "排队中" || a.Directory != "已登记" || len(a.Entries) != 2 {
+		t.Fatalf("%+v", a)
+	}
+	_, err = db.Exec(ctx, `UPDATE crawl_frontier SET state='running',lease_until=now()+interval '5 minutes';
+ UPDATE sites SET status='ok' WHERE host='example.org';
+ INSERT INTO site_activity(host,engine) VALUES('example.net','directory');
+ INSERT INTO site_activity(host,engine,started_at) VALUES('expired.net','webcrawl',now()-interval '30 minutes');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if get().Stage != "采集中" {
+		t.Fatal("not running")
+	}
+	activity, err := s.activityDB(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := map[string]bool{}
+	for _, it := range activity.Running {
+		if it.Kind == "site" {
+			live[it.Text] = true
+		}
+	}
+	if len(live) != 2 || !live["docs.example.org"] || !live["example.net"] {
+		t.Fatalf("unexpected public activity: %v", live)
+	}
+	_, err = db.Exec(ctx, `UPDATE crawl_frontier SET state='done',lease_until=null,http_status=200,fetched_at=now(), found_links=3;
+ WITH r AS (INSERT INTO resources(title,name_key,status) VALUES('Fixture','fixture','published') RETURNING id),
+ links AS (INSERT INTO resource_links(resource_id,provider,identity,canonical_url,raw_uri,check_state)
+ SELECT r.id,p,p,'https://cdn.example.net/file','fixture',v FROM r CROSS JOIN (VALUES('direct','valid'),('quark','unchecked'),('magnet','unsupported')) AS t(p,v) RETURNING id)
+ INSERT INTO link_occurrences(link_id,source_id,page_url,raw_uri)
+ SELECT l.id,'web:example.org',f.url,'test' FROM links l CROSS JOIN crawl_frontier f`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.invalidate("seed-counts:")
+	a = get()
+	if a.Stage != "已收录" || a.Directory != "已收录" || a.Resources != 1 || a.Valid != 1 || a.Pending != 1 || a.Unverified != 1 || a.Direct != 1 || a.Cloud != 1 || a.Magnet != 1 || a.Found != 6 {
+		t.Fatalf("%+v", a)
+	}
+	if n, e := s.saveSeeds(req, urls, true); n != 0 || e != nil || get().Queued != 0 {
+		t.Fatal("duplicate restarted a completed job", n, e)
+	}
+}
+
+func TestSeedInventoryPagination(t *testing.T) {
+	cfg := crawler.Config{Seeds: []string{"https://first.example/a", "https://second.example/", "https://first.example/b"}}
+	p := seedPanel{Page: 1}
+	seedInventory(&p, cfg)
+	if p.Total < 25 || len(p.Rows) != 24 || p.Next != 2 || p.Rows[0].Host != "first.example" || len(p.Rows[0].Entries) != 2 {
+		t.Fatal(p.Total, p.Next)
+	}
+	p = seedPanel{Page: 10000, Query: "first.example"}
+	seedInventory(&p, cfg)
+	if p.Total != 1 || p.Page != 1 || p.Rows[0].Host != "first.example" {
+		t.Fatal(p)
+	}
+}
+
+func TestResourceHours(t *testing.T) {
+	all := []metrics.HourPoint{{Created: 1691, Repositories: 1691}, {Created: 12, Repositories: 8, Updated: 3}}
+	filtered := resourceHours(all)
+	if all[0].Created != 1691 || filtered[0].Created != 0 || filtered[1].Created != 4 || filtered[1].Repositories != 0 || filtered[1].Updated != 3 {
+		t.Fatal(all, filtered)
+	}
+}

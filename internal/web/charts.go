@@ -9,6 +9,7 @@ import (
 	"html"
 	"html/template"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -92,6 +93,17 @@ func roundTopBar(x, y, w, h float64, class string) string {
 		class, x, y+h, y+r, x, y, x+r, y, x+w-r, x+w, y, x+w, y+r, y+h)
 }
 
+// Published resources supply all update events. Only the new-item total
+// includes repositories. Never mutate the shared overview while filtering.
+func resourceHours(points []metrics.HourPoint) []metrics.HourPoint {
+	out := slices.Clone(points)
+	for i := range out {
+		out[i].Created -= out[i].Repositories
+		out[i].Repositories = 0
+	}
+	return out
+}
+
 // hourlyChart: stacked bars (新增 at the baseline, 更新 on top) per hour, drawn in HTML so the
 // text stays crisp at any width, with a KPI row (totals, peak, average, last hour), day
 // separators and a hover tooltip (app.js). The table view below it carries the same data.
@@ -137,11 +149,22 @@ func hourlyChart(tr func(string) string, formatCount func(int) string, points []
 		b.WriteString(`</div>`)
 	}
 	b.WriteString(`<div class="hc-kpis">`)
-	kpi(tr("新增合计"), formatCount(sumC), fmt.Sprintf(tr("最近 %d 小时"), len(points)))
+	repos := 0
+	for _, point := range points {
+		repos += point.Repositories
+	}
+	breakdown := func(total, code int) string {
+		return fmt.Sprintf("%s %s · %s %s", tr("资源"), formatCount(total-code), tr("代码"), formatCount(code))
+	}
+	kpi(tr("新增合计"), formatCount(sumC), breakdown(sumC, repos))
 	if showUpdated {
 		kpi(tr("更新合计"), formatCount(sumU), "")
 	}
-	kpi(tr("峰值"), formatCount(maxV), fmt.Sprintf("%s %02d:00", pk.Format("01-02"), pk.Hour()))
+	peakNote := fmt.Sprintf("%s %02d:00 · %s", pk.Format("01-02"), pk.Hour(), breakdown(points[peak].Created, points[peak].Repositories))
+	if showUpdated && points[peak].Updated > 0 {
+		peakNote += fmt.Sprintf(" · %s %s", tr("更新"), formatCount(points[peak].Updated))
+	}
+	kpi(tr("峰值"), formatCount(maxV), peakNote)
 	kpi(tr("平均每小时"), formatCount(avg), tr("有采集的时段"))
 	kpi(tr("最近一小时"), formatCount(last.Created), fmt.Sprintf("%02d:00", last.Start.In(cst).Hour()))
 	b.WriteString(`</div><div class="hc-body"><div class="hc-y" aria-hidden="true">`)
@@ -199,15 +222,15 @@ func hourlyChart(tr func(string) string, formatCount func(int) string, points []
 // hourlyTable is the accessible table view of hourlyChart, including quiet hours.
 func hourlyTable(tr func(string) string, points []metrics.HourPoint) template.HTML {
 	var b strings.Builder
-	fmt.Fprintf(&b, `<table class="data-table"><thead><tr><th>%s</th><th>%s</th><th>%s</th></tr></thead><tbody>`, tr("时段"), tr("新增"), tr("更新"))
+	fmt.Fprintf(&b, `<table class="data-table"><thead><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr></thead><tbody>`, tr("时段"), tr("新增"), tr("资源"), tr("代码"), tr("更新"))
 	rows := 0
 	for i := len(points) - 1; i >= 0; i-- {
 		p := points[i]
 		rows++
-		fmt.Fprintf(&b, `<tr><td>%s</td><td>%d</td><td>%d</td></tr>`, p.Start.In(cst).Format("01-02 15:00"), p.Created, p.Updated)
+		fmt.Fprintf(&b, `<tr><td>%s</td><td>%d</td><td>%d</td><td>%d</td><td>%d</td></tr>`, p.Start.In(cst).Format("01-02 15:00"), p.Created, p.Created-p.Repositories, p.Repositories, p.Updated)
 	}
 	if rows == 0 {
-		fmt.Fprintf(&b, `<tr><td colspan="3">%s</td></tr>`, tr("该时段内没有新增或更新"))
+		fmt.Fprintf(&b, `<tr><td colspan="5">%s</td></tr>`, tr("该时段内没有新增或更新"))
 	}
 	b.WriteString(`</tbody></table>`)
 	return template.HTML(b.String())

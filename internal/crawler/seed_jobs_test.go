@@ -1,0 +1,86 @@
+package crawler
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/PuerkitoBio/goquery"
+	"github.com/devin740/LinkRadar/internal/ingest"
+	"github.com/devin740/LinkRadar/internal/sources"
+	"github.com/devin740/LinkRadar/internal/testdb"
+	"github.com/jackc/pgx/v5"
+)
+
+func TestOperatorSeedHarvest(t *testing.T) {
+	ctx := t.Context()
+	const root = "https://docs.example.org/"
+	c := &Crawler{Pool: testdb.New(t), Cfg: Config{Seeds: []string{root}, NoBuiltinSeeds: true}, allowedOrigins: map[string]bool{"https://docs.example.org": true}, allowedDomains: []string{"example.org"}, boiler: map[string]map[string]int{}}
+	c.Cfg.Defaults()
+	if err := pgx.BeginFunc(ctx, c.Pool, func(tx pgx.Tx) error { return RegisterSeeds(ctx, tx, c.Cfg.Seeds, c.Cfg, Config{}) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.prepare(ctx); err != nil {
+		t.Fatal(err)
+	}
+	it, ok, err := c.claim(ctx, 0)
+	if !ok || err != nil || it.Priority != 110 || it.SiteID == 0 || c.queueSize.Load() != 0 {
+		t.Fatal(it, ok, err, c.queueSize.Load())
+	}
+	u, _ := url.Parse(root)
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(`<title>Open collection</title><a href="/openarchive-v1.0.zip">Open archive</a>
+ <a href="https://pan.quark.cn/s/abcdef123456">Backup</a>
+ <a href="magnet:?xt=urn:btih:1111111111111111111111111111111111111111&amp;dn=OpenArchive.iso">Magnet</a>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	c.Ingest = func(_ context.Context, cs []ingest.Candidate) ([]ingest.ItemResult, error) {
+		for _, v := range cs {
+			if v.PageURL != root {
+				t.Errorf("wrong referring page: %q", v.PageURL)
+			}
+			seen += len(v.Links)
+		}
+		return nil, nil
+	}
+	var results []ingest.ItemResult
+	n := c.harvestLinks(ctx, it, siteInfo{ID: it.SiteID, ResourcePages: 1}, u, doc, readPage(doc), &runStats{}, nil, &results)
+	if n != 3 || seen != 3 {
+		t.Fatalf("found %d, ingested %d", n, seen)
+	}
+	c.finish(ctx, it, "done", 200, n, "")
+	if _, err := c.Pool.Exec(ctx, `UPDATE crawl_frontier SET fetched_at=now()-interval '7 hour' WHERE url=$1`, root); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.prepare(ctx); err != nil || c.queueSize.Load() != 1 {
+		t.Fatal(err, c.queueSize.Load())
+	}
+}
+
+func TestSeedIndexPolicy(t *testing.T) {
+	doc, _ := goquery.NewDocumentFromReader(strings.NewReader(`<meta name="robots" content="noindex,follow">`))
+	if !noIndex(pageIndexPolicy(doc, nil)) {
+		t.Fatal("noindex ignored")
+	}
+	doc, _ = goquery.NewDocumentFromReader(strings.NewReader(`<title>Home</title>`))
+	if noIndex(pageIndexPolicy(doc, nil)) || !noIndex(pageIndexPolicy(doc, http.Header{"X-Robots-Tag": {"NONE"}})) {
+		t.Fatal("header policy")
+	}
+	if !dynamicListing([]byte(`<script>fetch('/items').then(x=>items.innerHTML=x)</script>`)) || dynamicListing([]byte(`<script>fetch('/analytics')</script>`)) {
+		t.Fatal("dynamic seed detection")
+	}
+}
+
+func TestEmptyUserQueueWakesDormantWorkers(t *testing.T) {
+	c := &Crawler{Pool: testdb.New(t), Cfg: Config{Seeds: []string{"https://docs.example.org/"}, ExcludeHosts: []string{"example.org"}, NoBuiltinSeeds: true, IdleSeconds: 30}, CPUPercent: func(context.Context) int { return 20 }}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	result, err := c.Discover(ctx, &sources.Env{Source: sources.Source{ID: "webcrawl", MaxConcurrency: 8, PageBudget: 8}}, "incremental", nil)
+	if err != nil || ctx.Err() != nil || result.Stats.Requests != 0 {
+		t.Fatalf("empty queue did not finish promptly: %v %v", err, ctx.Err())
+	}
+}

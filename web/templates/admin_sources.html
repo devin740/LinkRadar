@@ -9,6 +9,24 @@
   <a class="btn btn-primary" href="#new-source">＋ 新增来源</a>
 </div>
 
+{{with .Seeds}}
+<section class="panel seed-panel" id="seed-sites">
+  <div class="panel-head"><h2>{{t "种子网站"}} · {{.Total}}</h2>
+    <form method="get" action="/admin/sources#seed-sites" class="seed-search">
+      <input type="search" name="seed_q" value="{{.Query}}" aria-label="{{t "域名"}}" placeholder="{{t "域名"}}">
+      <button class="btn" type="submit">{{t "搜索"}}</button>
+      {{if .Query}}<a href="/admin/sources#seed-sites">{{t "全部"}}</a>{{end}}
+    </form>
+    <a class="more small" href="/admin/collect#seeds">{{t "采集设置"}} →</a>
+  </div>
+  {{template "seed-table" .}}
+  {{if or .Prev .Next}}<nav class="seed-pages">
+    {{if .Prev}}<a href="?seed_q={{.Query}}&amp;seed_page={{.Prev}}#seed-sites">← {{t "上一页"}}</a>{{end}}
+    <span>{{.Page}}</span>
+    {{if .Next}}<a href="?seed_q={{.Query}}&amp;seed_page={{.Next}}#seed-sites">{{t "下一页"}} →</a>{{end}}
+  </nav>{{end}}
+</section>
+{{end}}
 {{template "workspace-filter" .}}
 <section class="panel">
   <div class="table-wrap"><table>

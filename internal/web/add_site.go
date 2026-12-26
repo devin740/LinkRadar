@@ -71,6 +71,7 @@ func (s *Server) saveSeeds(r *http.Request, seeds []string, appendOnly bool) (in
 		if err := tx.QueryRow(ctx, "SELECT config->'seeds' FROM sources WHERE id='webcrawl' FOR UPDATE").Scan(&prev); err != nil {
 			return err
 		}
+		before := slices.Clone(prev)
 		if appendOnly {
 			seen := make(map[string]bool, len(prev))
 			for _, u := range prev {
@@ -116,6 +117,23 @@ func (s *Server) saveSeeds(r *http.Request, seeds []string, appendOnly bool) (in
 		}
 		if len(seeds) > crawler.ManagedSeedLimit {
 			return errSeedLimit
+		}
+		existing := make(map[string]bool, len(before))
+		for _, raw := range before {
+			existing[raw] = true
+		}
+		var fresh []string
+		for _, raw := range seeds {
+			if !existing[raw] {
+				fresh = append(fresh, raw)
+			}
+		}
+		var cfg, dir crawler.Config
+		if err := tx.QueryRow(ctx, `SELECT config,coalesce((SELECT config FROM sources WHERE id='directory'),'{}'::jsonb) FROM sources WHERE id='webcrawl'`).Scan(&cfg, &dir); err != nil {
+			return err
+		}
+		if err := crawler.RegisterSeeds(ctx, tx, fresh, cfg, dir); err != nil {
+			return err
 		}
 		b, err := json.Marshal(seeds)
 		if err != nil {
@@ -167,6 +185,10 @@ func (s *Server) addSite(w http.ResponseWriter, r *http.Request) {
 	msg := i18n.Tf(lang, "已添加 %d 个网址，跳过 %d 个重复项", added, total-added)
 	if added > 0 {
 		s.event(r.Context(), "collect_settings", "", "管理员添加网站", map[string]any{"by": adminName(r), "count": added})
+	}
+	if !isNative(r.Context()) {
+		redirectFlash(w, r, "/status#seed-progress", msg)
+		return
 	}
 	redirectFlash(w, r, "/admin/add-site", msg)
 }
