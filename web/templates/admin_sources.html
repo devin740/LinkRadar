@@ -19,7 +19,7 @@
     </form>
     <a class="more small" href="/admin/collect#seeds">{{t "采集设置"}} →</a>
   </div>
-  {{template "seed-table" .}}
+  <div data-seed-inventory>{{template "seed-table" .}}</div>
   {{if or .Prev .Next}}<nav class="seed-pages">
     {{if .Prev}}<a href="?seed_q={{.Query}}&amp;seed_page={{.Prev}}#seed-sites">← {{t "上一页"}}</a>{{end}}
     <span>{{.Page}}</span>

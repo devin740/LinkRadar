@@ -277,7 +277,7 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	health := map[string]metrics.SourceHealth{}
-	if o, err := s.overview(r.Context(), s.st(r.Context()).CollectionPaused); err == nil {
+	if o := s.loadOverview(s.st(r.Context()).CollectionPaused, false); o != nil {
 		for _, h := range o.Sources {
 			health[h.ID] = h
 		}
@@ -1261,8 +1261,12 @@ func (s *Server) requestChecks(ctx context.Context, tx pgx.Tx, resources []int64
 }
 
 func (s *Server) diagnostics(ctx context.Context) string {
-	var data string
-	if err := s.Pool.QueryRow(ctx, "select jsonb_pretty(payload) from core_diagnostics").Scan(&data); err != nil {
+	data := cached(s, "core-diagnostics", time.Minute, func(ctx context.Context) (string, error) {
+		var payload string
+		err := s.Pool.QueryRow(ctx, "select jsonb_pretty(payload) from core_diagnostics").Scan(&payload)
+		return payload, err
+	})
+	if data == "" {
 		return "统计暂不可用"
 	}
 	return data

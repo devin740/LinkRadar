@@ -180,3 +180,36 @@ func TestRecentSearchChecksShareBatch(t *testing.T) {
 		t.Fatal(n, recent, rows.Err())
 	}
 }
+
+func TestOperatorCheckShare(t *testing.T) {
+	db := testdb.New(t)
+	ctx := t.Context()
+	_, err := db.Exec(ctx, `WITH r AS (INSERT INTO resources(title) VALUES('Fixture') RETURNING id),
+ newlinks AS (INSERT INTO resource_links(resource_id,provider,identity,canonical_url,raw_uri,check_due_at)
+ SELECT r.id,'direct',i::text,'https://h'||i||'.example/a.zip','',now()-interval '1 hour'*i
+ FROM r CROSS JOIN generate_series(1,40)i RETURNING id,identity)
+ INSERT INTO link_occurrences(link_id,source_id,page_url,raw_uri)
+ SELECT id,'web:test.example','https://test.example/','test' FROM newlinks WHERE identity::int<=20`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.Query(ctx, dueChecksSQL, []string{"direct"}, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	n, recent := 0, 0
+	for rows.Next() {
+		var d dueLink
+		if err := rows.Scan(&d.id, &d.provider, &d.url, &d.raw, &d.code); err != nil {
+			t.Fatal(err)
+		}
+		n++
+		if d.id <= 20 {
+			recent++
+		}
+	}
+	if n != 8 || recent != 6 || rows.Err() != nil {
+		t.Fatal(n, recent, rows.Err())
+	}
+}

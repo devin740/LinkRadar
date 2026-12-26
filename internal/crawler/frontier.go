@@ -33,6 +33,7 @@ func (c *Crawler) claim(ctx context.Context, turn int64) (item, bool, error) {
         AND host NOT IN (SELECT unnest($1::text[])) AND ($2::text[] IS NULL OR host=ANY($2)) `
 	const end = ` LIMIT 1 FOR UPDATE SKIP LOCKED)
         RETURNING url,host,coalesce(site_id,0),depth,priority,is_home,attempts`
+	const regular = start + " AND priority<>110 "
 	const normal = " ORDER BY priority DESC,next_at"
 	lanes := []string{normal}
 	// If ranking timed out on a cold database, high-priority seed home
@@ -50,7 +51,7 @@ func (c *Crawler) claim(ctx context.Context, turn int64) (item, bool, error) {
 	var it item
 	// Fresh operator entries get the first turn and every fourth turn.
 	if turn%4 == 0 && c.allowedOrigins != nil {
-		err := c.Pool.QueryRow(ctx, start+" AND priority=110 AND depth=0 ORDER BY next_at"+end, exclude, c.allowedDomains).Scan(&it.URL, &it.Host, &it.SiteID, &it.Depth, &it.Priority, &it.IsHome, &it.Attempts)
+		err := c.Pool.QueryRow(ctx, start+" AND priority=110 AND depth=0 AND url=ANY($3) ORDER BY next_at"+end, exclude, c.allowedDomains, c.Cfg.CustomSeeds()).Scan(&it.URL, &it.Host, &it.SiteID, &it.Depth, &it.Priority, &it.IsHome, &it.Attempts)
 		if err == nil {
 			c.queueSize.Add(-1)
 			return it, true, nil
@@ -88,7 +89,7 @@ func (c *Crawler) claim(ctx context.Context, turn int64) (item, bool, error) {
 			if raw == "" {
 				break
 			}
-			err := c.Pool.QueryRow(ctx, start+` AND host=$3 AND url=$4 `+condition+end, exclude, c.allowedDomains, host, raw).Scan(&it.URL, &it.Host, &it.SiteID, &it.Depth, &it.Priority, &it.IsHome, &it.Attempts)
+			err := c.Pool.QueryRow(ctx, regular+` AND host=$3 AND url=$4 `+condition+end, exclude, c.allowedDomains, host, raw).Scan(&it.URL, &it.Host, &it.SiteID, &it.Depth, &it.Priority, &it.IsHome, &it.Attempts)
 			if err == nil {
 				it.GlobalTurn = lane == &c.global
 				it.Productive, it.Localized = !local, local && !it.GlobalTurn
@@ -103,7 +104,7 @@ func (c *Crawler) claim(ctx context.Context, turn int64) (item, bool, error) {
 		}
 	}
 	for _, lane := range lanes {
-		err := c.Pool.QueryRow(ctx, start+lane+end, exclude, c.allowedDomains).Scan(&it.URL, &it.Host, &it.SiteID, &it.Depth, &it.Priority, &it.IsHome, &it.Attempts)
+		err := c.Pool.QueryRow(ctx, regular+lane+end, exclude, c.allowedDomains).Scan(&it.URL, &it.Host, &it.SiteID, &it.Depth, &it.Priority, &it.IsHome, &it.Attempts)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}

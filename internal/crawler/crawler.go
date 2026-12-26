@@ -205,14 +205,7 @@ func (s siteInfo) tier(cfg Config) (pages, depth int, prio func(depth int) int) 
 	return cfg.SitePages, cfg.MaxDepth, func(d int) int { return max(5, 32-8*d) }
 }
 
-// Discover runs the crawler for one bounded run (RunMinutes, the source's page budget, and
-// max_concurrency parallel workers). Failures of individual websites never fail the run.
-func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, cursor json.RawMessage) (*sources.Result, error) {
-	res := &sources.Result{}
-	if mode == "backfill" {
-		res.Done, res.ZeroReason = true, sources.ZeroNoUpdates
-		return res, nil
-	}
+func (c *Crawler) initSeeds(ctx context.Context) error {
 	c.Cfg.Defaults()
 	c.robots = map[string]*Robots{}
 	c.blocked = make(map[string]time.Time)
@@ -221,7 +214,7 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, c
 	c.exclude = ExcludedHosts(c.Cfg.ExcludeHosts)
 	// Resource jobs never consume directory_frontier, including after an upgrade.
 	if len(c.Cfg.CustomSeeds()) == 0 {
-		return c.curated(ctx, env, cursor)
+		return nil
 	}
 	c.allowedOrigins = map[string]bool{}
 	c.allowedDomains = []string{}
@@ -233,8 +226,25 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, c
 	}
 	if c.Classify != nil {
 		if err := c.Classify.Load(ctx, c.Pool); err != nil {
-			return res, err
+			return err
 		}
+	}
+	return nil
+}
+
+// Discover runs the crawler for one bounded run (RunMinutes, the source's page budget, and
+// max_concurrency parallel workers). Failures of individual websites never fail the run.
+func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, cursor json.RawMessage) (*sources.Result, error) {
+	res := &sources.Result{}
+	if mode == "backfill" {
+		res.Done, res.ZeroReason = true, sources.ZeroNoUpdates
+		return res, nil
+	}
+	if err := c.initSeeds(ctx); err != nil {
+		return res, err
+	}
+	if len(c.Cfg.CustomSeeds()) == 0 {
+		return c.curated(ctx, env, cursor)
 	}
 	if err := c.prepare(ctx); err != nil {
 		return res, err
@@ -577,7 +587,7 @@ func (c *Crawler) reclassifyPending(ctx context.Context) {
 
 func (c *Crawler) finish(ctx context.Context, it item, state string, status, links int, errText string) {
 	errText = cut(errText, 300)
-	_, _ = c.Pool.Exec(ctx, `UPDATE crawl_frontier SET state=$2, lease_until=NULL, fetched_at=now(), http_status=$3, found_links=CASE WHEN $3=304 THEN found_links ELSE $4 END, error=$5 WHERE url=$1`,
+	_, _ = c.Pool.Exec(ctx, `UPDATE crawl_frontier SET state=$2, priority=CASE WHEN priority=110 THEN 100 ELSE priority END, lease_until=NULL, fetched_at=now(), http_status=$3, found_links=CASE WHEN $3=304 THEN found_links ELSE $4 END, error=$5 WHERE url=$1`,
 		it.URL, state, status, links, errText)
 }
 

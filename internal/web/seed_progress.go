@@ -28,10 +28,10 @@ type seedCounts struct {
 }
 
 type seedPanel struct {
-	Rows                    []seedRow
-	Total, Page, Prev, Next int
-	Query                   string
-	Recent, Unavailable     bool
+	Rows                         []seedRow
+	Total, Page, Prev, Next      int
+	Query                        string
+	Recent, Unavailable, Loading bool
 }
 
 func (s *Server) seedProgress(r *http.Request, recent bool) seedPanel {
@@ -218,15 +218,39 @@ func (s *Server) loadSeedProgress(ctx context.Context, p *seedPanel, paused bool
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	// The small live view never scans the entire inventory. Reuse results for
-	// busy publisher sites across refreshes, keyed by the exact displayed hosts.
-	// An expired snapshot may predate a whole crawl. Refresh before displaying
-	// it so a completed harvest never appears empty until a second page visit.
-	counts := cachedSnapshot(s, "seed-counts:"+seedRevision(hosts), 5*time.Second, func(ctx context.Context) (map[string]seedCounts, error) {
+	// Keep live page state independent of the heavier distinct-resource scan.
+	// On a cold page wait briefly for small hosts. The same authenticated
+	// fragment refreshes slow results without inventing zero counts.
+	ttl := 5 * time.Second
+	if !p.Recent && len(hosts) > 6 {
+		ttl = time.Minute
+	}
+	key := "seed-counts:" + seedRevision(hosts)
+	counts := cachedValue(s, key, ttl, false, true, func(ctx context.Context) (map[string]seedCounts, error) {
 		return s.countSeedResources(ctx, hosts)
 	})
+	s.cache.mu.Lock()
+	entry := s.cache.m[key]
+	var ready chan struct{}
+	if entry != nil && entry.refreshing {
+		ready = entry.ready
+	}
+	s.cache.mu.Unlock()
+	if ready != nil {
+		select {
+		case <-ready:
+		case <-ctx.Done():
+		case <-time.After(180 * time.Millisecond):
+		}
+	}
+	s.cache.mu.Lock()
+	if e := s.cache.m[key]; e != nil {
+		counts, _ = e.v.(map[string]seedCounts)
+		p.Loading = e.refreshing
+	}
+	s.cache.mu.Unlock()
 	if counts == nil {
-		p.Unavailable = true
+		p.Unavailable = !p.Loading
 		return nil
 	}
 	for host, row := range byHost {
@@ -255,10 +279,12 @@ func (s *Server) countSeedResources(ctx context.Context, hosts []string) (map[st
 			drives = append(drives, provider)
 		}
 	}
-	rows, err := s.Pool.Query(ctx, `WITH origins AS (
- SELECT DISTINCT regexp_replace(lower(split_part(page_url,'/',3)),'^www[.]','') h,link_id
- FROM link_occurrences WHERE (source_id='webcrawl' OR source_id LIKE 'web:%')
- AND regexp_replace(lower(split_part(page_url,'/',3)),'^www[.]','')=ANY($1))
+	rows, err := s.Pool.Query(ctx, `WITH origins AS MATERIALIZED (
+ SELECT h,l.link_id FROM unnest($1::text[]) AS hosts(h)
+ CROSS JOIN LATERAL (
+ SELECT DISTINCT link_id FROM link_occurrences WHERE (source_id='webcrawl' OR source_id LIKE 'web:%')
+ AND regexp_replace(lower(split_part(page_url,'/',3)),'^www[.]','')=h
+ ) l)
  SELECT h,count(DISTINCT r.id),count(*) FILTER(WHERE provider='direct'),
  count(*) FILTER(WHERE provider=ANY($2)),count(*) FILTER(WHERE provider='magnet'),count(*),
  count(*) FILTER(WHERE check_state='valid'),count(*) FILTER(WHERE check_state='invalid'),
@@ -288,5 +314,5 @@ func (s *Server) recentSeeds(w http.ResponseWriter, r *http.Request) {
 	lang, _ := s.uiLanguage(r)
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = s.pages[lang]["status"].ExecuteTemplate(w, "seed-table", s.seedProgress(r, true))
+	_ = s.pages[lang]["status"].ExecuteTemplate(w, "seed-table", s.seedProgress(r, r.URL.Query().Get("inventory") != "1"))
 }

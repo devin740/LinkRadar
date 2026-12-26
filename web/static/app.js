@@ -253,21 +253,44 @@
     if (e.key === "Escape") finishNavigation();
   });
 
+  // A cold status page already contains live activity. Reload once the
+  // shared statistics are ready, without resetting the page on every poll.
+  if ($("[data-dashboard-pending]")) {
+    var waitDashboard = function () {
+      if (document.hidden) { setTimeout(waitDashboard, 3000); return; }
+      fetch("/status", {credentials:"same-origin", cache:"no-store", redirect:"error"})
+        .then(function (r) {
+          if (r.ok && !r.headers.get("X-LR-Pending")) location.reload();
+          else if (r.ok) setTimeout(waitDashboard, 3000);
+        }).catch(function () { setTimeout(waitDashboard, 5000); });
+    };
+    setTimeout(waitDashboard, 2000);
+  }
+
   // Administrator-only: the public activity cache never contains the seed list.
-  var recentSeeds = $("[data-recent-seeds]");
+  var inventory = $("[data-seed-inventory]");
+  var recentSeeds = inventory || $("[data-recent-seeds]");
   if (recentSeeds) {
     var seedPending = false;
     var updateSeeds = function () {
       if (document.hidden || seedPending) return;
       seedPending = true;
-      fetch("/admin/seed-progress", {credentials:"same-origin", cache:"no-store", redirect:"error"})
+      var path = "/admin/seed-progress";
+      if (inventory) {
+        var params = new URLSearchParams(location.search);
+        params.set("inventory", "1");
+        path += "?" + params.toString();
+      }
+      fetch(path, {credentials:"same-origin", cache:"no-store", redirect:"error"})
         .then(function (r) { if (!r.ok) throw Error(); return r.text(); })
         .then(function (html) {
           if (html && !document.hidden && recentSeeds.innerHTML !== html) recentSeeds.innerHTML = html;
         }).catch(function () { /* retain the last snapshot on connection loss */ })
         .finally(function () { seedPending = false; });
     };
-    setInterval(updateSeeds, 6000);
+    setInterval(function () {
+      if (!inventory || inventory.querySelector("[data-counts-pending]")) updateSeeds();
+    }, inventory ? 2000 : 3000);
     document.addEventListener("visibilitychange", updateSeeds);
   }
 

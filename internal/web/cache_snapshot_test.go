@@ -117,3 +117,18 @@ func TestLatestRunAfterIdle(t *testing.T) {
 		t.Fatal("completion time moved backwards")
 	}
 }
+
+func TestColdPageBudget(t *testing.T) {
+	s := &Server{}
+	gate := make(chan struct{})
+	loadCached(s, "detail", time.Minute, false, func(context.Context) (int, error) { <-gate; return 4, nil })
+	first, cancel := context.WithCancel(t.Context())
+	cancel()
+	if !s.coldPending(first, "detail") {
+		t.Fatal("cold scan must not block live activity")
+	}
+	close(gate)
+	if s.coldPending(t.Context(), "detail") {
+		t.Fatal("stuck after refresh")
+	}
+}

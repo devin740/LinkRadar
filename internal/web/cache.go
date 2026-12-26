@@ -128,7 +128,7 @@ func refreshEntry[T any](c *swrCache, e *swrEntry, key string, f func(ctx contex
 	// A cold overview includes several complete aggregates. Do not keep
 	// restarting it halfway through on small hosts. Page reads remain nonblocking.
 	budget := 30 * time.Second
-	if strings.HasPrefix(key, "overview:") || key == "detail" {
+	if strings.HasPrefix(key, "overview:") || strings.HasPrefix(key, "seed-counts:") || key == "resource-distribution" || key == "detail" {
 		budget = 90 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), budget)
@@ -171,7 +171,7 @@ func (s *Server) invalidate(prefix string) {
 			// Keep the last good aggregates visible during a refresh. Each
 			// adult-filter and pause state already has its own cache key.
 			entry := s.cache.m[k]
-			if entry.v != nil && (k == "menu" || k == "menu:filtered" || strings.HasPrefix(k, "overview:") || k == "cats:" || k == "codecounts") {
+			if entry.v != nil && (k == "menu" || k == "menu:filtered" || strings.HasPrefix(k, "overview:") || k == "cats:" || k == "codecounts" || k == "resource-distribution" || k == "detail" || k == "collectsites") {
 				entry.at = time.Unix(1, 0)
 				continue
 			}
@@ -302,7 +302,11 @@ func (s *Server) homeOverview(ctx context.Context, paused bool) *metrics.Overvie
 }
 
 func (s *Server) detail(ctx context.Context) *metrics.Detail {
-	return cached(s, "detail", 20*time.Second, func(ctx context.Context) (*metrics.Detail, error) {
+	return s.loadDetail(true)
+}
+
+func (s *Server) loadDetail(wait bool) *metrics.Detail {
+	return loadCached(s, "detail", 20*time.Second, wait, func(ctx context.Context) (*metrics.Detail, error) {
 		d := s.Metrics.Detail(ctx)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -312,6 +316,25 @@ func (s *Server) detail(ctx context.Context) *metrics.Detail {
 		}
 		return d, nil
 	})
+}
+
+// Wait only for cold entries, sharing the in-flight query with warm-up and
+// other readers. Existing values remain usable during a background refresh.
+func (s *Server) coldPending(ctx context.Context, keys ...string) bool {
+	for _, key := range keys {
+		s.cache.mu.Lock()
+		e := s.cache.m[key]
+		cold := e != nil && e.v == nil && e.refreshing
+		s.cache.mu.Unlock()
+		if cold {
+			select {
+			case <-e.ready:
+			case <-ctx.Done():
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // warm loads the data every page needs, so the first visitors after a start do not wait.

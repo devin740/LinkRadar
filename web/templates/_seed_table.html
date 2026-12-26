@@ -2,7 +2,7 @@
 {{if .Unavailable}}<p class="panel-body faint">{{t "暂时无法读取采集进度"}}</p>
 {{else if not .Rows}}<p class="panel-body faint">{{if .Recent}}{{t "添加网站后，可在这里查看采集进度。"}}{{else}}{{t "暂无"}}{{end}}</p>
 {{else}}
-<div class="seed-grid">
+<div class="seed-grid"{{if .Loading}} data-counts-pending aria-busy="true"{{end}}>
   <div class="seed-head" aria-hidden="true"><span>{{t "网站"}}</span><span>{{t "网址库"}}</span><span>{{t "采集状态"}}</span><span>{{t "已收录资源"}}</span><span>{{t "资源链接"}}</span><span>{{t "链接检查"}}</span></div>
   {{range .Rows}}
   <article class="seed-line">
@@ -13,11 +13,17 @@
       {{if .Seen}}<small title="{{datetime .Seen}}">{{t "最近抓取"}} {{since .Seen}}{{if .HTTP}} · HTTP {{.HTTP}}{{end}}</small>{{end}}
       {{if and .Next (gt .Queued 0)}}<small>{{t "下次运行"}} {{datetime .Next}}</small>{{end}}
     </div>
+    {{if $.Loading}}
+    <div><span class="seed-label">{{t "已收录资源"}}</span>…</div>
+    <div>{{t "页面发现"}} {{.Found}}</div>
+    <div><span class="seed-label">{{t "链接检查"}}</span>…</div>
+    {{else}}
     <div><span class="seed-label">{{t "已收录资源"}}</span><strong class="seed-total">{{.Resources}}</strong></div>
     <div><span class="seed-label">{{t "资源链接"}}</span>{{t "直链"}} {{.Direct}} · {{t "网盘"}} {{.Cloud}} · {{t "磁力"}} {{.Magnet}}{{if .Other}} · {{t "其他"}} {{.Other}}{{end}}
       <small>{{t "页面发现"}} {{.Found}}</small></div>
     <div><span class="seed-label">{{t "链接检查"}}</span>{{t "有效"}} {{.Valid}} · {{t "失效"}} {{.Invalid}}
       <small>{{t "待检查"}} {{.Pending}} · {{t "未确认"}} {{.Unverified}}</small></div>
+    {{end}}
   </article>
   {{end}}
 </div>

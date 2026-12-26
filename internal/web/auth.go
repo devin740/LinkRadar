@@ -166,7 +166,12 @@ func (s *Server) requireAdmin(h http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		h(w, r.WithContext(context.WithValue(r.Context(), adminKey{}, a)))
-		if r.Method == http.MethodPost {
+		if r.Method == http.MethodPost && r.URL.Path == "/admin/add-site" {
+			// Appending an entry changes seed metadata, never the whole
+			// library. In-flight counts are keyed by the displayed hosts.
+			s.invalidate("seeds")
+			s.invalidate("collectsites")
+		} else if r.Method == http.MethodPost && r.URL.Path != "/admin/logout" {
 			s.invalidate("") // admin changes show up immediately on public pages
 		}
 	}

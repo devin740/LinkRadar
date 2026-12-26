@@ -12,9 +12,10 @@
 <div class="page-head row">
   <div><h1>{{t "运行状态"}}</h1><p class="sub">{{t "自动采集由后台独立运行，本页数据来自数据库中的真实运行记录。"}}</p></div>
   <span class="spacer"></span>
-  <span class="live-dot"><span class="pulse {{.Level}}" data-live="pulse" aria-hidden="true"></span><span data-live-age data-ts="{{.GeneratedAt.Unix}}">{{t "数据更新于"}} {{datetime .GeneratedAt}}</span></span>
+  {{if .Loading}}<span data-dashboard-pending aria-busy="true">{{t "采集统计"}}…</span>{{else}}<span class="live-dot"><span class="pulse {{.Level}}" data-live="pulse" aria-hidden="true"></span><span data-live-age data-ts="{{.GeneratedAt.Unix}}">{{t "数据更新于"}} {{datetime .GeneratedAt}}</span></span>{{end}}
 </div>
 
+{{if not .Loading}}
 <div class="overall lvl-{{.Level}}" data-overall>
   <span class="overall-symbol">{{template "icon-pulse"}}</span>
   <div>
@@ -29,6 +30,7 @@
 
 
 {{template "status-summary" .}}
+{{end}}
 {{with .Seeds}}
 <section class="panel section seed-panel" id="seed-progress">
  <div class="panel-head"><h2>{{t "最近添加的网站"}}</h2><a class="more small" href="/admin/sources#seed-sites">{{t "全部种子网站"}} →</a></div>
@@ -36,6 +38,7 @@
 </section>
 {{end}}
 {{template "console" $}}
+{{if not .Loading}}
 {{with .Engines}}
 <section class="panel section">
   <div class="panel-head"><h2>{{t "采集统计"}}</h2><span class="sub">{{t "种子网址"}} {{.SeedURLs}} · {{t "域名"}} {{.SeedDomains}} · {{t "资源链接"}} {{$.Data.Links}} (+{{.LinksDay}} / 24h)</span></div>
@@ -128,6 +131,7 @@
     <p class="small faint" style="margin-top:10px">{{tf "近 7 天检查 %d 次，判定有效 %d 次。" .Checks7d .ChecksValid7d}} {{t "403、限流和验证码不会被判为失效。"}}</p></div></section>
 </div>
 {{template "sysdetail" .Detail}}
+{{end}}
 {{end}}
 {{template "bottom" .}}{{end}}
 {{define "engine-row"}}<td>{{.Total}}</td><td>{{.Hour}}</td><td>{{.Day}}</td><td>{{.Pending}}</td><td>{{.Sources}}</td><td>{{.Success}} / {{.Runs}}</td>{{end}}

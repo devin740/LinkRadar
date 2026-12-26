@@ -84,3 +84,53 @@ func TestEmptyUserQueueWakesDormantWorkers(t *testing.T) {
 		t.Fatalf("empty queue did not finish promptly: %v %v", err, ctx.Err())
 	}
 }
+
+func TestSubmittedWhileRunning(t *testing.T) {
+	ctx := t.Context()
+	pool := testdb.New(t)
+	const raw = "https://docs.example.org/new"
+	cfg := Config{Seeds: []string{raw}}
+	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return RegisterSeeds(ctx, tx, cfg.Seeds, cfg, Config{}) }); err != nil {
+		t.Fatal(err)
+	}
+	_, err := pool.Exec(ctx, `INSERT INTO sources(id,kind,name,enabled,config)
+ VALUES('webcrawl','webcrawl','test',true,'{"seeds":["https://docs.example.org/new"]}')
+ ON CONFLICT(id) DO UPDATE SET enabled=true,config=excluded.config;
+ INSERT INTO robots_cache(host,status,body) VALUES('https://docs.example.org',200,E'User-agent: *\nDisallow: /new\n');
+ INSERT INTO crawl_frontier(url,host,state,lease_until) VALUES('https://old.example.net/','example.net','running',now()+interval '5 minutes')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := Crawler{Pool: pool, Cfg: Config{Seeds: []string{"https://other.example.org/"}}}
+	if err := old.initSeeds(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := old.claim(ctx, 0); err != nil || ok {
+		t.Fatal("stale origin list claimed the new URL", err)
+	}
+	web := Crawler{Pool: pool, Cfg: cfg}
+	for _, tc := range []struct {
+		sql  string
+		want bool
+	}{
+		{"UPDATE sources SET enabled=false WHERE id='webcrawl'", false},
+		{"UPDATE sources SET enabled=true,cooldown_until=now()+interval '1 hour' WHERE id='webcrawl'", false},
+		{"UPDATE sources SET cooldown_until=null,config='{}' WHERE id='webcrawl'", false},
+		{`UPDATE sources SET config='{"seeds":["https://docs.example.org/new"]}' WHERE id='webcrawl'`, true},
+		{"SELECT 1", false},
+	} {
+		if _, err := pool.Exec(ctx, tc.sql); err != nil {
+			t.Fatal(err)
+		}
+		if due, err := SubmissionDue(ctx, pool); err != nil || due != tc.want {
+			t.Fatal(tc.sql, due, err)
+		}
+		if done, err := web.RunSubmitted(ctx, sources.Source{Config: []byte(`{"seeds":["https://docs.example.org/new"]}`)}); err != nil || done != tc.want {
+			t.Fatal(tc.sql, done, err)
+		}
+	}
+	var good bool
+	if err := pool.QueryRow(ctx, `SELECT state='skipped' AND error='robots.txt disallows' AND attempts=1 AND EXISTS(SELECT FROM crawl_frontier WHERE host='example.net' AND state='running') FROM crawl_frontier WHERE url=$1`, raw).Scan(&good); err != nil || !good {
+		t.Fatal(good, err)
+	}
+}

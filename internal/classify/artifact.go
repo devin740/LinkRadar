@@ -7,11 +7,16 @@ import (
 )
 
 var (
-	osMedia    = regexp.MustCompile(`(?i)^(?:gnu[ /-])?(?:[a-z]*linux(?:[ ._-]*mint)?|[a-z]*ubuntu|debian|alpine|almalinux|rocky|fedora|opensuse|kali|manjaro|centos|tails|void|lunar|freebsd|netbsd|openbsd|windows[ ._-]*(?:7|8|10|11|server)|raspios|proxmox|archlinux|redhat|rhel|mx-linux|kde-neon|elementaryos|truenas)(?:[ ._-]|$)`)
-	linuxPkg   = regexp.MustCompile(`\.(?:deb|rpm|appimage|flatpak|flatpakref|snap|pkg\.tar\.(?:xz|zst))$`)
-	tarball    = regexp.MustCompile(`\.(?:tgz|tbz2|txz|tar\.(?:gz|bz2|xz|zst))$`)
-	linuxBuild = regexp.MustCompile(`(?:^|[._-])linux[._-](?:amd64|x64|arm|aarch|386|x86|ppc|riscv|s390|mips|loong)|(?:^|[._-])(?:amd64|arm64|x86_64|aarch64)[._-]linux`)
-	srcBuild   = regexp.MustCompile(`(?:^|[-_.])(?:src|source|sources)(?:[-_.]|$)|^[a-z][a-z0-9+_.-]*[-_]v?[0-9]+(?:\.[0-9]+){1,4}(?:[a-z]|(?:rc|beta|alpha|p)[0-9]*)?\.(?:tgz|tar\.)`)
+	osMedia       = regexp.MustCompile(`(?i)^(?:gnu[ /-])?(?:[a-z]*linux(?:[ ._-]*mint)?|[a-z]*ubuntu|debian|alpine|almalinux|rocky|fedora|opensuse|kali|manjaro|centos|tails|void|lunar|freebsd|netbsd|openbsd|windows[ ._-]*(?:7|8|10|11|server)|raspios|proxmox|archlinux|redhat|rhel|mx-linux|kde-neon|elementaryos|truenas)(?:[ ._-]|$)`)
+	linuxPkg      = regexp.MustCompile(`\.(?:deb|rpm|appimage|flatpak|flatpakref|snap|pkg\.tar\.(?:xz|zst))$`)
+	tarball       = regexp.MustCompile(`\.(?:tgz|tbz2|txz|tar\.(?:gz|bz2|xz|zst))$`)
+	linuxBuild    = regexp.MustCompile(`(?:^|[._-])linux[._-](?:amd64|x64|arm|aarch|386|x86|ppc|riscv|s390|mips|loong)|(?:^|[._-])(?:amd64|arm64|x86_64|aarch64)[._-]linux`)
+	compressedDoc = regexp.MustCompile(`\.(?:ps|pdf|djvu|dvi|txt|documents)\.(?:gz|xz|bz2|zst)$`)
+	sourcePackage = regexp.MustCompile(`^(?:jpegsrc\.v\d+[a-z]?\.tar\.gz|jpegsr\d+[a-z]?\.zip|lua-all\.tar\.gz|lzma\d{3,5}\.7z)$`)
+	macPackage    = regexp.MustCompile(`[-_.](?:mac|macos|darwin)(?:[-_.](?:x64|arm64|universal))?\.tar\.(?:xz|gz|bz2)$`)
+	winPackage    = regexp.MustCompile(`^(?:7z\d{3,5}-extra\.7z|[a-z0-9_-]+dll\.zip)$`)
+	sourcePreview = regexp.MustCompile(`^[a-z][a-z0-9+_.-]*[-_]v?\d+(?:\.\d+){1,4}(?:[-_.](?:rc|alpha|beta|test[s]?|pre|work|w|preview|dev)\d*)+\.(?:tgz|tar\.)`)
+	srcBuild      = regexp.MustCompile(`(?:^|[-_.])(?:src|source|sources)(?:[-_.]|$)|^[a-z][a-z0-9+_.-]*[-_]v?[0-9]+(?:\.[0-9]+){1,4}(?:[a-z]|(?:rc|beta|alpha|p)[0-9]*)?\.(?:tgz|tar\.)`)
 )
 
 func distributionKind(in Input) string {
@@ -24,6 +29,18 @@ func distributionKind(in Input) string {
 	}
 	if strings.HasPrefix(typ, "release:") && typ != "release:software" && typ != "release:sourcecode" {
 		return ""
+	}
+	if typ == "" && len(in.Files) > 0 {
+		allDoc := true
+		for _, f := range in.Files {
+			if !compressedDoc.MatchString(strings.ToLower(f.Path)) {
+				allDoc = false
+				break
+			}
+		}
+		if allDoc {
+			return "document"
+		}
 	}
 	if len(in.Files) > 1 {
 		return ""
@@ -56,6 +73,15 @@ func distributionKind(in Input) string {
 		}
 		return "linux"
 	}
+	if sourcePackage.MatchString(name) {
+		return "source-archive"
+	}
+	if macPackage.MatchString(name) {
+		return "macos"
+	}
+	if winPackage.MatchString(name) {
+		return "windows"
+	}
 	if !tarball.MatchString(name) && !strings.HasSuffix(name, ".zip") {
 		return ""
 	}
@@ -74,7 +100,7 @@ func distributionKind(in Input) string {
 	if strings.Contains(name, "platformfs-") || strings.Contains(name, "-uboot-") {
 		return "os-image"
 	}
-	if srcBuild.MatchString(name) || official && (strings.HasPrefix(name, "python-") || strings.HasPrefix(name, "curl-")) {
+	if srcBuild.MatchString(name) || sourcePreview.MatchString(name) || official && (strings.HasPrefix(name, "python-") || strings.HasPrefix(name, "curl-")) {
 		return "source-archive"
 	}
 	if official {

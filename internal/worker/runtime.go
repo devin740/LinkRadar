@@ -148,14 +148,16 @@ func (rt *Runtime) reclassifyOnRuleChange(ctx context.Context) {
 		if change.RowsAffected() > 0 {
 			rows, err := tx.Query(ctx, `WITH recent AS (
                 SELECT id FROM resources ORDER BY id DESC LIMIT 500
+            ), unresolved AS (
+                SELECT id FROM resources WHERE category='uncategorized' AND status='published' ORDER BY id DESC LIMIT 2000
             ), catalogues AS (
                 SELECT id FROM resources WHERE category IN ('course','windows','linux','macos')
                   AND status='published' AND meta->>'upstream_type' IN ('release:software','release:course')
                 ORDER BY (category='course') DESC, id DESC LIMIT 8000
             )
-            SELECT id FROM resources JOIN (SELECT id FROM recent UNION SELECT id FROM catalogues) batch USING(id)
+            SELECT id FROM resources JOIN (SELECT id FROM recent UNION SELECT id FROM catalogues UNION SELECT id FROM unresolved) batch USING(id)
             WHERE status='published' AND category<>'adult' AND NOT ('category'=ANY(manual_locks))
-            ORDER BY (category='course') DESC,id DESC`)
+            ORDER BY (category='uncategorized') DESC,(category='course') DESC,id DESC`)
 			if err != nil {
 				return err
 			}
@@ -249,6 +251,11 @@ func (rt *Runtime) Run(ctx context.Context) error {
 
 	rt.Event(ctx, "info", "worker_start", "", "worker started "+rt.Owner, map[string]any{"version": Version})
 	wg.Go(func() { rt.MonitorExit(ctx) })
+	if rt.Cfg.WorkersBackground > 0 {
+		for slot := range 2 {
+			wg.Go(func() { rt.submittedLoop(ctx, slot) })
+		}
+	}
 	lanes := rt.lanes()
 	for lane, n := range lanes {
 		for i := 0; i < n; i++ {
@@ -484,12 +491,16 @@ type periodic struct {
 	enabled func() bool
 }
 
+func checkSpec() jobs.Spec {
+	return jobs.Spec{Kind: "check_links", Lane: jobs.LaneCheck, DedupeKey: "check_links", MaxAttempts: 2}
+}
+
 func (rt *Runtime) periodics() []periodic {
 	always := func() bool { return true }
 	return []periodic{
 		{"saved_matches", time.Minute, jobs.Spec{Kind: "saved_matches", Lane: jobs.LaneMaintenance, DedupeKey: "saved_matches"}, always},
 		{"ingest_staged", time.Minute, jobs.Spec{Kind: "ingest_staged", Lane: jobs.LaneBackground, Priority: stagingPriority, DedupeKey: "ingest_staged"}, always},
-		{"check_links", 2 * time.Minute, jobs.Spec{Kind: "check_links", Lane: jobs.LaneCheck, DedupeKey: "check_links", MaxAttempts: 2}, always},
+		{"check_links", 15 * time.Second, checkSpec(), always},
 		{"retention", time.Hour, jobs.Spec{Kind: "retention", Lane: jobs.LaneMaintenance, DedupeKey: "retention", MaxAttempts: 2}, always},
 		{"backup", 15 * time.Minute, jobs.Spec{Kind: "backup", Lane: jobs.LaneMaintenance, DedupeKey: "backup", MaxAttempts: 1}, always},
 	}
