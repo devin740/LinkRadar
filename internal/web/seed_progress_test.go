@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/devin740/LinkRadar/internal/config"
 	"github.com/devin740/LinkRadar/internal/crawler"
@@ -78,7 +79,10 @@ func TestOperatorSeedProgress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.invalidate("seed-counts:")
+	// Simulate opening the page after the original zero-count snapshot expired.
+	s.cache.mu.Lock()
+	s.cache.m["seed-counts:"+seedRevision([]string{"docs.example.org"})].at = time.Now().Add(-time.Minute)
+	s.cache.mu.Unlock()
 	a = get()
 	if a.Stage != "已收录" || a.Directory != "已收录" || a.Resources != 1 || a.Valid != 1 || a.Pending != 1 || a.Unverified != 1 || a.Direct != 1 || a.Cloud != 1 || a.Magnet != 1 || a.Found != 6 {
 		t.Fatalf("%+v", a)
@@ -86,6 +90,19 @@ func TestOperatorSeedProgress(t *testing.T) {
 	if n, e := s.saveSeeds(req, urls, true); n != 0 || e != nil || get().Queued != 0 {
 		t.Fatal("duplicate restarted a completed job", n, e)
 	}
+	if _, err := db.Exec(ctx, `UPDATE crawl_frontier SET state='failed',http_status=404,found_links=0,fetched_at=now() WHERE url=$1`, urls[1]); err != nil {
+		t.Fatal(err)
+	}
+	if row := get(); row.Stage != "部分页面失败" || row.Resources != 1 || row.Failed != 1 || row.HTTP != 404 {
+		t.Fatalf("unexpected mixed state: %+v", row)
+	}
+	if _, err := db.Exec(ctx, `UPDATE crawl_frontier SET state='failed',http_status=404,found_links=0,fetched_at=now()`); err != nil {
+		t.Fatal(err)
+	}
+	if row := get(); row.Stage != "访问失败" {
+		t.Fatal(row.Stage)
+	}
+
 }
 
 func TestSeedInventoryPagination(t *testing.T) {

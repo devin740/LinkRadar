@@ -116,14 +116,14 @@ func (s *Server) loadSeedProgress(ctx context.Context, p *seedPanel, paused bool
 	// Directory entries use the registrable domain. Page history and occurrences
 	// are scoped to the actual publisher host, so sibling services stay distinct.
 	rows, err := s.Pool.Query(ctx, `SELECT h,coalesce(s.status,''),coalesce(d.reason,''),d.checked_at,
- a.pages,a.queued,a.failed,a.found,a.seen,a.due,coalesce(a.http,0),coalesce(a.state,''),coalesce(a.reason,''),
+ a.pages,a.queued,a.failed,a.succeeded,a.found,a.seen,a.due,coalesce(a.http,0),coalesce(a.state,''),coalesce(a.reason,''),
  EXISTS(SELECT FROM site_activity WHERE host=h AND engine='webcrawl' AND started_at>now()-interval '5 minutes') OR a.running,
  EXISTS(SELECT FROM site_activity WHERE host=h AND engine='directory' AND started_at>now()-interval '1 minute')
  FROM unnest($1::text[],$2::text[]) x(h,k)
  LEFT JOIN sites s ON s.host=k LEFT JOIN directory_frontier d ON d.host=k
  CROSS JOIN LATERAL (
  SELECT count(*) FILTER(WHERE fetched_at IS NOT NULL) pages,count(*) FILTER(WHERE state='queued') queued,
- count(*) FILTER(WHERE state='failed') failed,coalesce(sum(found_links),0) found,max(fetched_at) seen,
+ count(*) FILTER(WHERE state='failed') failed,count(*) FILTER(WHERE state='done') succeeded,coalesce(sum(found_links),0) found,max(fetched_at) seen,
  min(next_at) FILTER(WHERE state='queued' OR validator_profile='publisher-v2') due,
  (array_agg(http_status ORDER BY fetched_at DESC) FILTER(WHERE fetched_at IS NOT NULL))[1] http,
  (array_agg(state ORDER BY fetched_at DESC) FILTER(WHERE fetched_at IS NOT NULL))[1] state,
@@ -139,8 +139,9 @@ func (s *Server) loadSeedProgress(ctx context.Context, p *seedPanel, paused bool
 		var host, status, reason, state, failure string
 		var checked *time.Time
 		var running, probing bool
+		var succeeded int
 		var a seedRow
-		if err := rows.Scan(&host, &status, &reason, &checked, &a.Pages, &a.Queued, &a.Failed, &a.Found, &a.Seen, &a.Next, &a.HTTP, &state, &failure, &running, &probing); err != nil {
+		if err := rows.Scan(&host, &status, &reason, &checked, &a.Pages, &a.Queued, &a.Failed, &succeeded, &a.Found, &a.Seen, &a.Next, &a.HTTP, &state, &failure, &running, &probing); err != nil {
 			return err
 		}
 		old := byHost[host]
@@ -196,6 +197,8 @@ func (s *Server) loadSeedProgress(ctx context.Context, p *seedPanel, paused bool
 			a.Stage = "按 robots.txt 跳过"
 		case state == "skipped":
 			a.Stage = "已跳过"
+		case state == "failed" && succeeded > 0:
+			a.Stage = "部分页面失败"
 		case state == "failed":
 			a.Stage = "访问失败"
 			a.Level = "bad"
@@ -217,7 +220,9 @@ func (s *Server) loadSeedProgress(ctx context.Context, p *seedPanel, paused bool
 	}
 	// The small live view never scans the entire inventory. Reuse results for
 	// busy publisher sites across refreshes, keyed by the exact displayed hosts.
-	counts := cached(s, "seed-counts:"+seedRevision(hosts), 15*time.Second, func(ctx context.Context) (map[string]seedCounts, error) {
+	// An expired snapshot may predate a whole crawl. Refresh before displaying
+	// it so a completed harvest never appears empty until a second page visit.
+	counts := cachedSnapshot(s, "seed-counts:"+seedRevision(hosts), 5*time.Second, func(ctx context.Context) (map[string]seedCounts, error) {
 		return s.countSeedResources(ctx, hosts)
 	})
 	if counts == nil {
