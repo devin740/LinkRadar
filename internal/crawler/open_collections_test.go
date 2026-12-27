@@ -71,3 +71,38 @@ func TestHomeScope(t *testing.T) {
 		t.Fatal(e, c.items)
 	}
 }
+
+func TestPromotedCatalogueRechecksUnchangedHomepageOnce(t *testing.T) {
+	const raw = "https://rawtherapee.com/"
+	const plain = "https://www.fudan.edu.cn/"
+	if !HomepageSeed(plain) || HomepageSeed(raw) {
+		t.Fatal("invalid homepage fixtures")
+	}
+	old := visit{ETag: "v1", Modified: "before", Digest: "cached", Due: 99}
+	for _, tc := range []struct {
+		change func(*visit)
+		due    int64
+		keep   bool
+	}{
+		{func(*visit) {}, 0, false},
+		{func(v *visit) { v.Failures = 1 }, 99, false},
+		{func(v *visit) { v.Deferred = true }, 99, false},
+		{func(v *visit) { v.Offset = 120 }, 99, true},
+		{func(v *visit) { v.Catalogue = true }, 99, true},
+	} {
+		page := old
+		tc.change(&page)
+		v := visits{raw: page, plain: old, pgBooks: old}
+		v.refreshPromotedCatalogues()
+		got := v[raw]
+		if got.Due != tc.due || (got.Digest != "") != tc.keep || (got.ETag != "") != tc.keep || (got.Modified != "") != tc.keep || v[plain].Digest != "cached" || v[pgBooks].Digest != "cached" {
+			t.Fatal(v)
+		}
+		got.Digest = "reread"
+		v[raw] = got
+		v.refreshPromotedCatalogues()
+		if v[raw].Digest != "reread" {
+			t.Fatal("repeated invalidation")
+		}
+	}
+}

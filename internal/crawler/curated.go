@@ -62,6 +62,7 @@ func releaseCandidates(base *url.URL, body []byte) []ingest.Candidate {
 // A visit only points into a publisher manifest. Neither its map key nor an
 // entry from an earlier cursor is ever used directly as a request destination.
 type visit struct {
+	Catalogue  bool     `json:"catalogue,omitempty"`
 	Prefetched string   `json:"prefetched,omitempty"`
 	Deferred   bool     `json:"deferred,omitempty"`
 	Due        int64    `json:"due"`
@@ -214,6 +215,24 @@ func (c *Crawler) publisherSchedule(cursor publisherCursor, now time.Time, budge
 	return chosen, next, pending
 }
 
+// A homepage can become a dedicated catalogue in a later release. A
+// validator from the old reader would return 304 even if the new reader
+// can now identify files. Invalidate only these homepage validators once.
+// Keep page retries, per-host delays, robots exclusions and offsets intact.
+func (v visits) refreshPromotedCatalogues() {
+	for raw, page := range v {
+		if page.Catalogue || !isSiteRoot[raw] || HomepageSeed(raw) || page.Offset != 0 || page.Digest == "" {
+			continue
+		}
+		page.Digest, page.ETag, page.Modified = "", "", ""
+		page.Catalogue = true
+		if page.Failures == 0 && !page.Deferred {
+			page.Due = 0
+		}
+		v[raw] = page
+	}
+}
+
 func (c *Crawler) curated(ctx context.Context, env *sources.Env, cursor json.RawMessage) (*sources.Result, error) {
 	r := &sources.Result{ZeroReason: sources.ZeroNoUpdates}
 	r.Stats.WebYield = &sources.WebYield{}
@@ -235,6 +254,7 @@ func (c *Crawler) curated(ctx context.Context, env *sources.Env, cursor json.Raw
 	if v == nil && (json.Unmarshal(cursor, &v) != nil || v == nil) {
 		v = visits{}
 	}
+	v.refreshPromotedCatalogues()
 	checkpoint.Pages = v
 	if checkpoint.Hosts == nil {
 		checkpoint.Hosts = make(map[string]publisherDelay)
@@ -390,6 +410,7 @@ func (c *Crawler) readPublisher(ctx context.Context, out *publisherResult, iv ti
 			state = visit{}
 		}
 	}
+	state.Catalogue = isSiteRoot[raw] && !HomepageSeed(raw)
 	refresh := 12 * time.Hour
 	if raw == twIndex || worldIndexes[raw] != nil || raw == aozora || raw == fdroid || raw == pgBooks || raw == cran || raw == goDL || raw == rfcs || strings.HasPrefix(raw, gnu) {
 		refresh = 24 * time.Hour
