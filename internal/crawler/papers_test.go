@@ -88,7 +88,7 @@ func TestExpandedCatalogues(t *testing.T) {
 			t.Errorf("missing %s", raw)
 		}
 	}
-	for raw, file := range map[string]string{"https://download.geonames.org/export/dump/": "CN.zip", "https://www.unicode.org/Public/UCD/latest/ucd/": "Unihan.zip"} {
+	for raw, file := range map[string]string{"https://www.unicode.org/Public/security/latest/": "uts39-data-18.0.0.zip", "https://www.unicode.org/Public/UCD/latest/ucd/": "Unihan.zip"} {
 		u, _ := url.Parse(raw)
 		c, err := readCatalogue(u, []byte(`<a href="`+file+`">data</a><a href="https://elsewhere.example/CN.zip">external</a><a href="unknown.zip">unknown</a>`))
 		if err != nil || len(c.items) != 1 || c.items[0].Links[0].URI != raw+file || c.items[0].Meta.UpstreamType != "release:dataset" {

@@ -1126,6 +1126,8 @@ func (c *Crawler) robotsFor(ctx context.Context, u *url.URL, interval time.Durat
 	return r, nil
 }
 
+var errRobotsDisallow = errors.New("robots.txt disallows")
+
 // RobotsGate shares the crawler's policy and database cache with a single
 // adapter run. The in-memory policy is discarded at the end of the run.
 func RobotsGate(pool *pgxpool.Pool, f *fetch.Fetcher) func(context.Context, *url.URL, time.Duration) (time.Duration, error) {
@@ -1136,7 +1138,7 @@ func RobotsGate(pool *pgxpool.Pool, f *fetch.Fetcher) func(context.Context, *url
 			return 0, err
 		}
 		if !r.Allowed(u.RequestURI()) {
-			return 0, &fetch.Error{Kind: fetch.KindRestricted, Err: errors.New("robots.txt disallows")}
+			return 0, &fetch.Error{Kind: fetch.KindRestricted, Err: errRobotsDisallow}
 		}
 		return max(interval, r.CrawlDelay), nil
 	}

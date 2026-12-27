@@ -160,3 +160,26 @@ func TestBookSubjectUpgrade(t *testing.T) {
 		}
 	}
 }
+
+func TestPublisherSkipPreservesOperatorRows(t *testing.T) {
+	ctx := t.Context()
+	c := Crawler{Pool: testdb.New(t)}
+	u, _ := url.Parse("https://docs.example.org/archive/")
+	out := publisherResult{u: u, state: visit{Due: time.Now().Add(time.Hour).Unix()}}
+	if err := c.recordRobotsSkip(ctx, out); err != nil {
+		t.Fatal(err)
+	}
+	var ok bool
+	if err := c.Pool.QueryRow(ctx, `SELECT state='skipped' AND error LIKE 'robots%' AND fetched_at IS NULL FROM crawl_frontier WHERE url=$1`, u.String()).Scan(&ok); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if _, err := c.Pool.Exec(ctx, `UPDATE crawl_frontier SET state='queued',error='' WHERE url=$1`, u.String()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.recordRobotsSkip(ctx, out); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Pool.QueryRow(ctx, `SELECT state='queued' AND error='' FROM crawl_frontier WHERE url=$1`, u.String()).Scan(&ok); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+}

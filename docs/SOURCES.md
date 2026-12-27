@@ -107,7 +107,7 @@ pansou https://search.example.org/api/search MyChannel
 
 arXiv 与 Europe PMC 最新列表每 6 小时复查，Europe PMC 历史查询每 14 天复查。历史目录集中更新时，每小时新增量会出现峰值。重复项会跳过，来源运行记录中可查看跳过数。
 
-[GeoNames](https://download.geonames.org/export/dump/) 和 [Unicode](https://www.unicode.org/Public/UCD/latest/ucd/) 仅识别官方目录中指定名称的地理数据和字符数据压缩包，分类为数据集。
+[Unicode 字符数据库](https://www.unicode.org/Public/UCD/latest/ucd/)和[字符安全数据](https://www.unicode.org/Public/security/latest/)仅识别官方目录中指定名称的压缩包，分类为数据集。
 
 
 迁移 0068 后，文档页的「论文」入口沿用 `/c/paper`，报告可在 `/c/report` 浏览。迁移会保留手动锁定的分类。新增学术网站种子用于发现站点，只有下列专用解析器会按论文目录批量收录。条目链接到原站，LinkRadar 不托管全文。
@@ -120,4 +120,4 @@ arXiv 与 Europe PMC 最新列表每 6 小时复查，Europe PMC 历史查询每
 | [ACL Anthology](https://aclanthology.org/venues/acl/) | 从会议目录发现论文集，校验条目编号与 PDF 对应关系。 |
 | [PMLR](https://proceedings.mlr.press/) | 从卷目录发现论文集，读取提供 PDF 的论文详情页。 |
 
-采集器按站点限速，遵守 robots 规则。论文集卷页每 14 天复查，订阅和索引每日复查。语言以出版方元数据为准，中文论文可能使用英文题名。目录受站点可用性、采集预算和分页上限影响，不能作为完整的学术数据库使用。
+采集器按站点限速，遵守 robots 规则。论文集卷页每 14 天复查，其余未单列的论文索引每日复查。语言以出版方元数据为准，中文论文可能使用英文题名。目录受站点可用性、采集预算和分页上限影响，不能作为完整的学术数据库使用。

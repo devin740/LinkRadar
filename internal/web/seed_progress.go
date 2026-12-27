@@ -16,7 +16,7 @@ import (
 type seedRow struct {
 	Host, Domain                       string
 	Entries                            []string
-	Custom, Loading                    bool
+	Custom, Loading, Published         bool
 	Directory, Stage, Level            string
 	HTTP, Pages, Queued, Failed, Found int
 	Seen, Next                         *time.Time
@@ -145,6 +145,7 @@ func (s *Server) filterSeeds(ctx context.Context, p *seedPanel) error {
 	filtered := p.Rows[:0]
 	for _, row := range p.Rows {
 		has := found[row.Host]
+		row.Published = has
 		matchOrigin := p.Origin == "" || (p.Origin == "custom") == row.Custom
 		matchResource := p.Availability == "" || (p.Availability == "with") == has
 		if matchOrigin {
@@ -210,8 +211,8 @@ func (s *Server) loadSeedProgress(ctx context.Context, p *seedPanel, paused bool
  count(*) FILTER(WHERE state='failed') failed,count(*) FILTER(WHERE state='done') succeeded,coalesce(sum(found_links),0) found,max(fetched_at) seen,
  min(next_at) FILTER(WHERE state='queued' OR validator_profile='publisher-v2') due,
  (array_agg(http_status ORDER BY fetched_at DESC) FILTER(WHERE fetched_at IS NOT NULL))[1] http,
- (array_agg(state ORDER BY fetched_at DESC) FILTER(WHERE fetched_at IS NOT NULL))[1] state,
- (array_agg(left(error,32) ORDER BY fetched_at DESC) FILTER(WHERE fetched_at IS NOT NULL))[1] reason,
+ (array_agg(state ORDER BY fetched_at DESC NULLS LAST) FILTER(WHERE fetched_at IS NOT NULL OR state='skipped'))[1] state,
+ (array_agg(left(error,32) ORDER BY fetched_at DESC NULLS LAST) FILTER(WHERE fetched_at IS NOT NULL OR state='skipped'))[1] reason,
  coalesce(bool_or(state='running' AND lease_until>now()),false) running
  FROM crawl_frontier WHERE host=k AND regexp_replace(lower(split_part(url,'/',3)),'^www[.]','')=h
  ) a`, hosts, domains)
@@ -306,27 +307,43 @@ func (s *Server) loadSeedProgress(ctx context.Context, p *seedPanel, paused bool
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	// A custom site must not wait behind the largest built-in publishers.
-	// Keep the first built-in page stable even if new sites shift pagination.
-	if p.Availability == "without" {
-		return nil
+	s.inventoryCounts(ctx, p, byHost, hosts)
+	return nil
+}
+
+// The expensive first-page publisher totals are already warmed and persisted.
+// Reuse them for every overlapping view, including searches and filtered pages.
+// A live existence probe overrides a stale zero (or stale positive) snapshot.
+func (s *Server) inventoryCounts(ctx context.Context, p *seedPanel, byHost map[string]*seedRow, hosts []string) {
+	if p.Recent {
+		s.applySeedCounts(ctx, p, byHost, hosts, false)
+		return
 	}
-	var publishers, other []string
-	if !p.Recent && p.Query == "" && p.Page == 1 && p.Availability == "" && p.Origin != "custom" {
-		publishers = firstPublisherHosts()
-	}
+	publishers := firstPublisherHosts()
+	visible := make(map[string]*seedRow)
+	var other []string
 	for _, h := range hosts {
-		if byHost[h].Custom || !slices.Contains(publishers, h) {
+		row := byHost[h]
+		if !row.Published {
+			continue
+		}
+		if !row.Custom && slices.Contains(publishers, h) {
+			visible[h] = row
+		} else {
 			other = append(other, h)
 		}
 	}
-	if len(other) < len(hosts) {
-		s.applySeedCounts(ctx, p, byHost, publishers, true)
+	if len(visible) > 0 {
+		s.applySeedCounts(ctx, p, visible, publishers, true)
+		for _, h := range publishers {
+			if row := visible[h]; row != nil && !row.Loading && row.Resources == 0 {
+				other = append(other, h)
+			}
+		}
 	}
 	if len(other) > 0 {
 		s.applySeedCounts(ctx, p, byHost, other, false)
 	}
-	return nil
 }
 
 func firstPublisherHosts() []string {
@@ -353,8 +370,8 @@ func (s *Server) applySeedCounts(ctx context.Context, p *seedPanel, byHost map[s
 	}
 	revision := seedRevision(hosts)
 	key := "seed-counts:" + revision
-	if p.Availability == "with" {
-		key += "-with"
+	if !p.Recent {
+		key += "-visible"
 	}
 	if front {
 		key = "seed-counts:publishers"
@@ -370,7 +387,7 @@ func (s *Server) applySeedCounts(ctx context.Context, p *seedPanel, byHost map[s
 	s.cache.mu.Lock()
 	entry := s.cache.m[key]
 	var ready chan struct{}
-	if entry != nil && entry.refreshing {
+	if entry != nil && entry.refreshing && (!front || entry.v == nil) {
 		ready = entry.ready
 	}
 	s.cache.mu.Unlock()

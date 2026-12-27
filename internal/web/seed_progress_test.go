@@ -137,3 +137,17 @@ func TestResourceHours(t *testing.T) {
 		t.Fatal(all, filtered)
 	}
 }
+
+func TestFilteredCountsReusePublisherSnapshot(t *testing.T) {
+	hosts := firstPublisherHosts()[:2]
+	counts := map[string]seedCounts{hosts[0]: {Resources: 8}, hosts[1]: {Resources: 9}}
+	s := &Server{}
+	s.cache.m = map[string]*swrEntry{"seed-counts:publishers": {v: counts, at: time.Now(), ready: make(chan struct{})}}
+	close(s.cache.m["seed-counts:publishers"].ready)
+	rows := map[string]*seedRow{hosts[0]: {Published: true}, hosts[1]: {}}
+	p := seedPanel{Availability: "with", Origin: "builtin", Page: 1}
+	s.inventoryCounts(t.Context(), &p, rows, hosts)
+	if len(s.cache.m) != 1 || rows[hosts[0]].Resources != 8 || rows[hosts[1]].Resources != 0 || p.Refreshing {
+		t.Fatalf("stale or duplicate aggregation: %+v %+v", rows[hosts[0]], rows[hosts[1]])
+	}
+}

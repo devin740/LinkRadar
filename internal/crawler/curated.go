@@ -279,6 +279,19 @@ func (c *Crawler) curated(ctx context.Context, env *sources.Env, cursor json.Raw
 			v[out.u.String()] = out.state
 			continue
 		}
+		if errors.Is(out.err, errRobotsDisallow) {
+			// A policy decision is not a broken feed. Do not waste retry
+			// slots or put unrelated paths on the same host into cooldown.
+			out.state.Deferred = false
+			out.state.Failures = 0
+			out.state.Due = time.Now().Add(24 * time.Hour).Unix()
+			if err := c.recordRobotsSkip(ctx, out); err != nil {
+				return nil, err
+			}
+			r.Notes = append(r.Notes, fmt.Sprintf("%s: 按 robots.txt 跳过", out.u.Host))
+			v[out.u.String()] = out.state
+			continue
+		}
 		checkpoint.observeHost(out, time.Now())
 		out.state.Deferred = false
 		if out.requested {
@@ -568,6 +581,15 @@ func (c *Crawler) skipIndexed(ctx context.Context, r *sources.Result) error {
 
 // Only real network requests enter page metrics. Preserve manual site edits
 // and never take ownership of an operator's queued or running page.
+// Only update a built-in probe. A custom or in-flight crawl owns its row.
+func (c *Crawler) recordRobotsSkip(ctx context.Context, out publisherResult) error {
+	_, err := c.Pool.Exec(ctx, `INSERT INTO crawl_frontier(url,host,site_id,state,error,validator_profile,next_at)
+        VALUES ($1,$2,(SELECT id FROM sites WHERE host=$2),'skipped','robots.txt disallows','publisher-v2',to_timestamp($3::double precision))
+        ON CONFLICT(url) DO UPDATE SET state=excluded.state,error=excluded.error,next_at=excluded.next_at
+        WHERE crawl_frontier.validator_profile='publisher-v2' AND crawl_frontier.state NOT IN ('queued','running')`, out.u.String(), HostKey(out.u), out.state.Due)
+	return err
+}
+
 func (c *Crawler) observePublisher(ctx context.Context, out publisherResult) error {
 	status, state := "ok", "done"
 	if out.err != nil {
