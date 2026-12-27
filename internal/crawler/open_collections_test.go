@@ -14,6 +14,8 @@ func TestOpenCollectionBoundaries(t *testing.T) {
 		{statsYearbooks, `<a href="/sj/ndsj/2024/indexch.htm">2024年</a><a href="/sj/ndsj/2022/indexch.htm">2023年</a>`, "release:document", "zh"},
 		{whitePapers, `<a href="../202511/content_7047492.htm">环境白皮书</a><a href="/login">登录</a>`, "release:document", "zh"},
 		{"https://www.yearbook.gov.hk/2024/sc/", `<a href="pdf/SC01.pdf">行政</a><a href="pdf/Credits.pdf">鸣谢</a><a href="https://example.org/document.pdf">外部</a>`, "release:document", "zh"},
+		{"https://www.mot.gov.cn/shuju/", `<a href="./tongjishuju/minhang/202612/P020261221548096418240.pdf">中国民航主要生产指标统计</a><a href="./notice/202612/P020261221548096418240.pdf">统计</a>`, "release:document", "zh"},
+		{"https://www.nsfc.gov.cn/", `<a href="/u/cms/www/202601/190844586k0w.pdf">2026年度申请规定</a><a href="/u/cms/www/202601/190844586k0x.pdf">公告</a>`, "release:document", "zh"},
 		{"https://zh.d2l.ai/", `<a href="./pdf/Dive-into-Deep-Learning-pytorch.pdf">PyTorch</a><a href="/book.pdf">Other</a>`, "release:book", "zh"},
 		{"https://www.debian.org/doc/user-manuals.zh-cn.html", `<a href="manuals/refcard/refcard.zh_CN.pdf">PDF</a><a rel="NOFOLLOW" href="manuals/refcard/refcard.de.pdf">PDF</a>`, "release:document", "zh"},
 	} {
@@ -43,6 +45,15 @@ func TestDOAJRequiresFullTextAndJournalLanguage(t *testing.T) {
 		}
 	}
 }
+func TestRawTherapeeRelease(t *testing.T) {
+	u, _ := url.Parse("https://rawtherapee.com/")
+	const archive = "/shared/builds/mac/RawTherapee_MacOS_26.0_Universal_5.13.zip"
+	c, err := readCatalogue(u, []byte(`<a href="`+archive+`">macOS</a><a href="https://else.example`+archive+`">mirror</a><a href="/any.zip"></a>`))
+	if err != nil || len(c.items) != 1 || c.items[0].Meta.UpstreamType != "release:software" || HomepageSeed(u.String()) {
+		t.Fatalf("unexpected release: %v %v", c.items, err)
+	}
+}
+
 func TestHomeScope(t *testing.T) {
 	u, _ := url.Parse("https://www.gov.cn/")
 	for _, raw := range []string{"https://other.example/zh/", "http://www.gov.cn/en", "https://www.gov.cn/index.php?user=1", "https://www.gov.cn/blog/a", "https://user@www.gov.cn/en", "https://www.gov.cn/wiki/.."} {

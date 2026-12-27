@@ -119,8 +119,11 @@ var publisherPDF = regexp.MustCompile(`^https://(?:github[.]com/(?:krahets/hello
 // shared with the catalogue readers so a link cannot widen their scope.
 var openManualPDF = regexp.MustCompile(`^https://(?:zh[.]d2l[.]ai/pdf/Dive-into-Deep-Learning-(?:mxnet|tensorflow|pytorch|jax)|www[.]postgresql[.]org/files/documentation/pdf/[0-9]{2}/postgresql-[0-9]{2}-A4|www[.]debian[.]org/doc/manuals/[a-z0-9-]+/[A-Za-z0-9_.-]+|docs[.]gimp[.]org/[0-9][.][0-9]/pdf/gimp-keys-[A-Za-z_]+|www[.]gnu[.]org/software/(?:bash|make|coreutils|grep|sed)/manual/[a-z]+|www[.]chnmuseum[.]cn/shxg/zlxz/pdfdown/[0-9]{6}/P[0-9]{14,25}|www[.]yearbook[.]gov[.]hk/20[0-9]{2}/[st]c/pdf/(?:Facts|Events|Appendices|S?C[0-9]{2}))[.]pdf$`)
 
+// Limit official statistics and grant notices to their respective publication trees.
+var agencyPDF = regexp.MustCompile(`^https://(?:www[.]mot[.]gov[.]cn/shuju/(?:tongjishuju/(?:minhang|tielu)|fenxigongbao/hangyegongbao|yunjiazhishu/cjhangyunzsfx)/20[0-9]{4}/P[0-9]{20,24}|www[.]nsfc[.]gov[.]cn/u/cms/www/20[0-9]{4}/[0-9a-z]{8,22})[.]pdf$`)
+
 func PublisherPDF(raw string) bool {
-	return !strings.Contains(raw, "..") && (publisherPDF.MatchString(raw) || openManualPDF.MatchString(raw))
+	return !strings.Contains(raw, "..") && (publisherPDF.MatchString(raw) || openManualPDF.MatchString(raw) || agencyPDF.MatchString(raw))
 }
 
 func ArxivPDF(raw string) bool { return arxivPDF.MatchString(raw) }

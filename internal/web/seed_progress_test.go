@@ -101,6 +101,22 @@ func TestOperatorSeedProgress(t *testing.T) {
 			t.Fatalf("missing inventory count: %v %s", err, b.String())
 		}
 	}
+	for _, origin := range []string{"catalogue", "homepage", "builtin"} {
+		req := httptest.NewRequest("GET", "/admin/sources?origin="+origin+"&resources=without", nil)
+		p := s.seedProgress(req, false)
+		if p.Unavailable || p.Total == 0 || p.Catalogue == 0 || p.Homepage == 0 || p.Builtin != p.Catalogue+p.Homepage || p.Total != p.Without || p.Origin != origin {
+			t.Fatalf("unexpected %s counts %d %d %d", origin, p.Total, p.Catalogue, p.Homepage)
+		}
+		for _, row := range p.Rows {
+			if row.Custom || row.Published || origin == "catalogue" && row.Scope != "资源目录" || origin == "homepage" && row.Scope != "仅检查首页" {
+				t.Fatalf("%s included %s %s", origin, row.Host, row.Scope)
+			}
+		}
+		var b bytes.Buffer
+		if err := s.pages["zh-CN"]["status"].ExecuteTemplate(&b, "seed-inventory", p); err != nil || !strings.Contains(b.String(), "origin="+origin+"#seed-sites\" aria-current=\"page") {
+			t.Fatalf("inactive %s: %v", origin, err)
+		}
+	}
 	// Simulate opening the page after the original zero-count snapshot expired.
 	s.cache.mu.Lock()
 	s.cache.m["seed-counts:"+seedRevision([]string{"docs.example.org"})].at = time.Now().Add(-time.Minute)

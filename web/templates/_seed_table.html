@@ -44,7 +44,9 @@
 <nav aria-label="{{t "来源"}}"><span>{{t "来源"}}</span>
 <a href="?seed_q={{.Query}}&amp;resources={{.Availability}}&amp;origin=#seed-sites"{{if eq .Origin ""}} aria-current="page"{{end}}>{{t "全部"}}</a>
 <a href="?seed_q={{.Query}}&amp;resources={{.Availability}}&amp;origin=custom#seed-sites"{{if eq .Origin "custom"}} aria-current="page"{{end}}>{{t "用户添加"}} <small>{{.User}}</small></a>
-<a href="?seed_q={{.Query}}&amp;resources={{.Availability}}&amp;origin=builtin#seed-sites"{{if eq .Origin "builtin"}} aria-current="page"{{end}}>{{t "内置"}} <small>{{.Builtin}}</small></a>
+<a href="?seed_q={{.Query}}&amp;resources={{.Availability}}&amp;origin=catalogue#seed-sites"{{if eq .Origin "catalogue"}} aria-current="page"{{end}}>{{t "资源目录"}} <small>{{.Catalogue}}</small></a>
+<a href="?seed_q={{.Query}}&amp;resources={{.Availability}}&amp;origin=homepage#seed-sites"{{if eq .Origin "homepage"}} aria-current="page"{{end}}>{{t "仅检查首页"}} <small>{{.Homepage}}</small></a>
+{{if eq .Origin "builtin"}}<a href="?seed_q={{.Query}}&amp;resources={{.Availability}}&amp;origin=builtin#seed-sites" aria-current="page">{{t "内置"}} <small>{{.Builtin}}</small></a>{{end}}
 </nav>
 </div>
 {{if eq .Availability "without"}}<p class="seed-note">{{t "这里也包括尚未完成采集的网站，后续可能发现资源。"}}</p>{{end}}

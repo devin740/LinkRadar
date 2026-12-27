@@ -43,6 +43,7 @@ type seedCounts struct {
 type seedPanel struct {
 	Origin, Availability                     string
 	All, With, Without, User, Builtin, Pages int
+	Catalogue, Homepage                      int
 
 	Rows                            []seedRow
 	Total, Page, Prev, Next         int
@@ -55,7 +56,7 @@ func (s *Server) seedProgress(r *http.Request, recent bool) seedPanel {
 	if !recent {
 		q := r.URL.Query()
 		p.Query = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(q.Get("seed_q"))), "www.")
-		if v := q.Get("origin"); v == "custom" || v == "builtin" {
+		if v := q.Get("origin"); v == "custom" || v == "builtin" || v == "catalogue" || v == "homepage" {
 			p.Origin = v
 		}
 		if v := q.Get("resources"); v == "with" || v == "without" {
@@ -88,6 +89,16 @@ func seedHosts(p *seedPanel, cfg crawler.Config) {
 			i = len(p.Rows)
 			index[host] = i
 			p.Rows = append(p.Rows, seedRow{Host: host, Domain: crawler.HostKey(u), Custom: custom})
+		}
+		// A dedicated reader takes priority if a site also has a homepage
+		// probe. Operator entries always remain in the custom facet.
+		row := &p.Rows[i]
+		if !row.Custom {
+			if !crawler.HomepageSeed(raw) {
+				row.Scope = "资源目录"
+			} else if row.Scope == "" {
+				row.Scope = "仅检查首页"
+			}
 		}
 		// Paths and queries can contain credentials. Do not display them.
 		if !slices.Contains(p.Rows[i].Entries, raw) {
@@ -159,7 +170,11 @@ func (s *Server) filterSeeds(ctx context.Context, p *seedPanel) error {
 	for _, row := range p.Rows {
 		has := found[row.Host]
 		row.Published = has
-		matchOrigin := p.Origin == "" || (p.Origin == "custom") == row.Custom
+		matchOrigin := p.Origin == "" ||
+			p.Origin == "custom" && row.Custom ||
+			p.Origin == "builtin" && !row.Custom ||
+			p.Origin == "catalogue" && row.Scope == "资源目录" ||
+			p.Origin == "homepage" && row.Scope == "仅检查首页"
 		matchResource := p.Availability == "" || (p.Availability == "with") == has
 		if matchOrigin {
 			p.All++
@@ -174,6 +189,11 @@ func (s *Server) filterSeeds(ctx context.Context, p *seedPanel) error {
 				p.User++
 			} else {
 				p.Builtin++
+				if row.Scope == "资源目录" {
+					p.Catalogue++
+				} else {
+					p.Homepage++
+				}
 			}
 		}
 		if matchOrigin && matchResource {
@@ -246,13 +266,7 @@ func (s *Server) loadSeedProgress(ctx context.Context, p *seedPanel, paused bool
 		a.Host, a.Domain, a.Custom, a.Entries = host, old.Domain, old.Custom, old.Entries
 		a.Published = old.Published
 		if !a.Custom {
-			a.Scope = "仅检查首页"
-			for _, raw := range a.Entries {
-				if !crawler.HomepageSeed(raw) {
-					a.Scope = "资源目录"
-					break
-				}
-			}
+			a.Scope = old.Scope
 			if a.Found > 0 {
 				a.Publisher = feedPublisher[a.Host]
 			}

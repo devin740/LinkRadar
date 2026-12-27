@@ -47,8 +47,12 @@ func addOpenCollections(m map[string]func(*catalogue, []byte) error) {
 	m[statsBulletins] = collectionPage(statsBulletins, "statscn", "国民经济和社会发展统计公报", "document")
 	m[whitePapers] = collectionPage(whitePapers, "whitepaper", "中国政府白皮书", "document")
 	m[standards] = collectionPage(standards, "w3c", "W3C", "document")
+	m["https://rawtherapee.com/"] = (*catalogue).rawTherapee
 	manuals := map[string]string{
-		"https://zh.d2l.ai/": "动手学深度学习",
+		"https://www.mot.gov.cn/shuju/":                      "交通运输部",
+		"https://www.mot.gov.cn/shuju/tongjishuju/":          "交通运输部",
+		"https://www.nsfc.gov.cn/":                           "国家自然科学基金委员会",
+		"https://zh.d2l.ai/":                                 "动手学深度学习",
 		"https://www.debian.org/doc/user-manuals.zh-cn.html": "Debian",
 		"https://docs.gimp.org/":                             "GIMP",
 		"https://www.postgresql.org/docs/":                   "PostgreSQL",
@@ -204,6 +208,16 @@ func collectionPage(raw, provider, label, kind string) func(*catalogue, []byte) 
 			case linkid.Direct:
 				source = raw
 				switch base.Host {
+				case "www.mot.gov.cn":
+					if !strings.Contains(text, "统计") && !strings.Contains(text, "运价指数") && !strings.Contains(text, "公报") {
+						return
+					}
+					lang = "zh"
+				case "www.nsfc.gov.cn":
+					if !strings.Contains(text, "年度申请规定") {
+						return
+					}
+					lang = "zh"
 				case "www.chnmuseum.cn":
 					if !strings.Contains(text, "报告") {
 						return
@@ -229,6 +243,34 @@ func collectionPage(raw, provider, label, kind string) func(*catalogue, []byte) 
 		})
 		return nil
 	}
+}
+
+var rawTherapeeFile = regexp.MustCompile(`^https://rawtherapee[.]com/shared/builds/mac/RawTherapee_MacOS_[0-9.]+_Universal_([0-9]+(?:[.][0-9]+){1,2})[.]zip$`)
+
+func (l *catalogue) rawTherapee(body []byte) error {
+	const page = "https://rawtherapee.com/"
+	base, _ := url.Parse(page)
+	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	if policy := pageIndexPolicy(doc, nil); noIndex(policy) || strings.Contains(policy, "nofollow") {
+		l.validEmpty = true
+		return nil
+	}
+	doc.Find("a[href]").Each(func(_ int, a *goquery.Selection) {
+		if strings.Contains(strings.ToLower(a.AttrOr("rel", "")), "nofollow") {
+			return
+		}
+		target, e := base.Parse(a.AttrOr("href", ""))
+		if e != nil {
+			return
+		}
+		if matches := rawTherapeeFile.FindStringSubmatch(target.String()); matches != nil {
+			l.add(page, target.String(), "RawTherapee "+matches[1]+" · macOS", "RawTherapee", "software")
+		}
+	})
+	return nil
 }
 
 var zigStable = regexp.MustCompile(`^([0-9]{1,2})[.]([0-9]{1,2})[.]([0-9]{1,2})$`)
