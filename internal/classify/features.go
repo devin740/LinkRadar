@@ -46,7 +46,7 @@ var BuiltinParents = map[string]string{
 }
 
 // FeaturesVersion changes whenever features change, so stored classifications are redone.
-const FeaturesVersion = "features-v38"
+const FeaturesVersion = "features-v39"
 
 // A title can describe the packaged work directly. These signals should not
 // fire on a footer or a recommendation list copied into the description.
@@ -205,7 +205,7 @@ var features = []feature{
 	f("skill", 0.75, "生活技能", `健身|减肥|瘦身|减脂|瑜伽|塑形|轻食|养生|口才|演讲|沟通技巧|情商|人性弱点|销售技巧|谈判|穿搭|化妆|美妆|烹饪|厨艺|家常菜|书法|吉他教学|钢琴教学|绘画教程|手绘|育儿|理财`).unless(`小说|电影|剧|游戏|音乐|歌`),
 	f("course", 0.7, "速成", `\d+\s*(天|小时|分钟|节课|讲|堂课)\s*(精通|学会|入门|搞定|掌握|陪你|见证|速成|突破)|精通|速成|从零开始|零基础`).unless(`小说|电影|剧|游戏`),
 	// ---- books ----
-	f("book", 0.8, "电子书", `\.(epub|azw3|mobi|pdf|txt|djvu)\b|电子书|全本|完本|精校|kindle`).unless(`-multistream-index[0-9]*\.txt(?:-p[0-9]+p[0-9]+)?\.bz2$`),
+	f("book", 0.8, "电子书", `\.(epub|azw3|mobi|txt|djvu)\b|电子书|全本|完本|精校|kindle`).unless(`-multistream-index[0-9]*\.txt(?:-p[0-9]+p[0-9]+)?\.bz2$`),
 	f("novel", 0.6, "小说", `小说|网文|玄幻|仙侠|都市|言情|穿越|重生|txt全集|完结小说`).unless(`\d{1,2}\s*[(（](19|20)\d\d[)）]\s*$|蓝光|1080p|2160p`),
 	f("audiobook", 0.95, "有声", `有声剧|有声书|有声小说|多人有声|广播剧|评书|听书`),
 	f("comic", 0.8, "漫画", `漫画|连载|话\s*全|\bcomic\b|manga`).unless(`短剧|\d+\s*集|漫画软件|漫画app|日剧|韩剧|美剧|电视剧|剧集|电影|动画|番剧|全集`),

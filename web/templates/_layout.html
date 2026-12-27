@@ -346,7 +346,7 @@
       <div class="kpi"><div class="k-label">{{t "24 小时资源页"}}</div><div class="k-value">{{compact .ResourcePages24h}}</div><div class="k-foot"><span class="small">{{t "含网盘 / 磁力链接的页面"}}</span></div></div>
       <div class="kpi"><div class="k-label">{{t "待抓取队列"}}</div><div class="k-value">{{compact .CrawlQueue}}</div><div class="k-foot"><span class="small">{{t "按优先级逐步抓取"}}</span></div></div>
       <div class="kpi"><div class="k-label">{{t "24 小时搜索"}}</div><div class="k-value">{{compact .Searches24h}}</div><div class="k-foot"><span class="small">{{t "联网搜索任务"}} {{.SearchTasks24h}}</span></div></div>
-      <div class="kpi"><div class="k-label">DHT · {{t "24 小时新增"}}</div><div class="k-value">{{compact .DHTLinks24h}}</div><div class="k-foot"><span class="small">{{t "磁力链接"}}</span></div></div>
+      <div class="kpi"><div class="k-label">DHT · {{t "24 小时新增"}}</div><div class="k-value">{{compact .DHTLinks24h}}</div><div class="k-foot"><span class="small">{{t "最近一小时"}} · {{t "采样"}} {{compact .DHTHashes1h}} · {{t "已验证"}} {{compact .DHTVerified1h}} · {{t "新增"}} {{compact .DHTNew1h}}</span></div></div>
     </div>
     <div class="grid-2" style="margin-top:14px">
       <div>

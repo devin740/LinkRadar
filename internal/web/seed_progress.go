@@ -28,6 +28,9 @@ type seedCounts struct {
 }
 
 type seedPanel struct {
+	Origin, Availability                     string
+	All, With, Without, User, Builtin, Pages int
+
 	Rows                            []seedRow
 	Total, Page, Prev, Next         int
 	Query                           string
@@ -37,7 +40,14 @@ type seedPanel struct {
 func (s *Server) seedProgress(r *http.Request, recent bool) seedPanel {
 	p := seedPanel{Recent: recent, Page: 1}
 	if !recent {
-		p.Query = strings.ToLower(strings.TrimSpace(r.URL.Query().Get("seed_q")))
+		q := r.URL.Query()
+		p.Query = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(q.Get("seed_q"))), "www.")
+		if v := q.Get("origin"); v == "custom" || v == "builtin" {
+			p.Origin = v
+		}
+		if v := q.Get("resources"); v == "with" || v == "without" {
+			p.Availability = v
+		}
 		n, _ := strconv.Atoi(r.URL.Query().Get("seed_page"))
 		p.Page = max(1, n)
 	}
@@ -49,7 +59,7 @@ func (s *Server) seedProgress(r *http.Request, recent bool) seedPanel {
 	return p
 }
 
-func seedInventory(p *seedPanel, cfg crawler.Config) {
+func seedHosts(p *seedPanel, cfg crawler.Config) {
 	index := map[string]int{}
 	add := func(raw string, custom bool) {
 		u, err := url.Parse(raw)
@@ -74,15 +84,26 @@ func seedInventory(p *seedPanel, cfg crawler.Config) {
 	for i := len(cfg.Seeds) - 1; i >= 0; i-- {
 		add(cfg.Seeds[i], true)
 	}
-	size := 6
 	if !p.Recent {
-		size = 24
 		for _, raw := range crawler.DefaultSeeds {
 			add(raw, false)
 		}
 	}
+}
+
+func seedInventory(p *seedPanel, cfg crawler.Config) {
+	seedHosts(p, cfg)
+	p.paginate()
+}
+
+func (p *seedPanel) paginate() {
+	size := 24
+	if p.Recent {
+		size = 6
+	}
 	p.Total = len(p.Rows)
-	p.Page = min(p.Page, max(1, (p.Total+size-1)/size))
+	p.Pages = max(1, (p.Total+size-1)/size)
+	p.Page = min(max(1, p.Page), p.Pages)
 	if p.Page > 1 {
 		p.Prev = p.Page - 1
 	}
@@ -90,6 +111,63 @@ func seedInventory(p *seedPanel, cfg crawler.Config) {
 		p.Next = p.Page + 1
 	}
 	p.Rows = p.Rows[(p.Page-1)*size : min(p.Total, p.Page*size)]
+}
+
+// Use the same publisher and visibility rules as countSeedResources. Stop at
+// the first visible resource per host instead of counting the entire library.
+func (s *Server) filterSeeds(ctx context.Context, p *seedPanel) error {
+	hosts := make([]string, 0, len(p.Rows))
+	for _, r := range p.Rows {
+		hosts = append(hosts, r.Host)
+	}
+	rows, err := s.Pool.Query(ctx, `SELECT h FROM unnest($1::text[]) hosts(h) CROSS JOIN LATERAL (
+ SELECT 1 FROM link_occurrences o
+ CROSS JOIN LATERAL (SELECT resource_id FROM resource_links WHERE id=o.link_id AND status='active' LIMIT 1) l
+ CROSS JOIN LATERAL (SELECT 1 FROM resources WHERE id=l.resource_id AND status='published' LIMIT 1) r
+ WHERE (o.source_id='webcrawl' OR o.source_id LIKE 'web:%')
+ AND regexp_replace(lower(split_part(o.page_url,'/',3)),'^www[.]','')=h LIMIT 1
+) seen`, hosts)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	found := map[string]bool{}
+	for rows.Next() {
+		var host string
+		if err := rows.Scan(&host); err != nil {
+			return err
+		}
+		found[host] = true
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	filtered := p.Rows[:0]
+	for _, row := range p.Rows {
+		has := found[row.Host]
+		matchOrigin := p.Origin == "" || (p.Origin == "custom") == row.Custom
+		matchResource := p.Availability == "" || (p.Availability == "with") == has
+		if matchOrigin {
+			p.All++
+			if has {
+				p.With++
+			} else {
+				p.Without++
+			}
+		}
+		if matchResource {
+			if row.Custom {
+				p.User++
+			} else {
+				p.Builtin++
+			}
+		}
+		if matchOrigin && matchResource {
+			filtered = append(filtered, row)
+		}
+	}
+	p.Rows = filtered
+	return nil
 }
 
 func (s *Server) loadSeedProgress(ctx context.Context, p *seedPanel, paused bool) error {
@@ -100,7 +178,13 @@ func (s *Server) loadSeedProgress(ctx context.Context, p *seedPanel, paused bool
  FROM sources w LEFT JOIN sources d ON d.id='directory' WHERE w.id='webcrawl'`).Scan(&cfg, &enabled, &cooldown, &dir, &dirEnabled); err != nil {
 		return err
 	}
-	seedInventory(p, cfg)
+	seedHosts(p, cfg)
+	if !p.Recent {
+		if err := s.filterSeeds(ctx, p); err != nil {
+			return err
+		}
+	}
+	p.paginate()
 	if len(p.Rows) == 0 {
 		return nil
 	}
@@ -146,6 +230,10 @@ func (s *Server) loadSeedProgress(ctx context.Context, p *seedPanel, paused bool
 		}
 		old := byHost[host]
 		a.Host, a.Domain, a.Custom, a.Entries = host, old.Domain, old.Custom, old.Entries
+		if !a.Custom {
+			// Removed custom URLs can still exist in the historical frontier.
+			a.Queued = 0
+		}
 		switch {
 		case status == "hidden":
 			a.Directory = "已隐藏"
@@ -220,8 +308,11 @@ func (s *Server) loadSeedProgress(ctx context.Context, p *seedPanel, paused bool
 	}
 	// A custom site must not wait behind the largest built-in publishers.
 	// Keep the first built-in page stable even if new sites shift pagination.
+	if p.Availability == "without" {
+		return nil
+	}
 	var publishers, other []string
-	if !p.Recent && p.Query == "" && p.Page == 1 {
+	if !p.Recent && p.Query == "" && p.Page == 1 && p.Availability == "" && p.Origin != "custom" {
 		publishers = firstPublisherHosts()
 	}
 	for _, h := range hosts {
@@ -262,6 +353,9 @@ func (s *Server) applySeedCounts(ctx context.Context, p *seedPanel, byHost map[s
 	}
 	revision := seedRevision(hosts)
 	key := "seed-counts:" + revision
+	if p.Availability == "with" {
+		key += "-with"
+	}
 	if front {
 		key = "seed-counts:publishers"
 	}
@@ -377,5 +471,9 @@ func (s *Server) recentSeeds(w http.ResponseWriter, r *http.Request) {
 	lang, _ := s.uiLanguage(r)
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = s.pages[lang]["status"].ExecuteTemplate(w, "seed-table", s.seedProgress(r, r.URL.Query().Get("inventory") != "1"))
+	name := "seed-table"
+	if r.URL.Query().Get("inventory") == "1" {
+		name = "seed-inventory"
+	}
+	_ = s.pages[lang]["status"].ExecuteTemplate(w, name, s.seedProgress(r, name == "seed-table"))
 }

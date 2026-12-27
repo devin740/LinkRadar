@@ -315,6 +315,9 @@ func (c *Crawler) curated(ctx context.Context, env *sources.Env, cursor json.Raw
 	r.Cursor, _ = json.Marshal(checkpoint)
 	r.Stats.Candidates = len(r.Candidates)
 	r.Stats.Links = len(r.Candidates)
+	if r.Stats.ListPages > 0 || r.Stats.Skipped > 0 || r.Stats.Candidates > 0 {
+		r.Notes = append(r.Notes, fmt.Sprintf("内置目录读取 %d 页，跳过已收录 %d 条，待入库 %d 条", r.Stats.ListPages, r.Stats.Skipped, r.Stats.Candidates))
+	}
 	if len(r.Candidates) > 0 || r.Stats.DetailErrors > 0 {
 		r.ZeroReason = ""
 	}
@@ -369,7 +372,10 @@ func (c *Crawler) readPublisher(ctx context.Context, out *publisherResult, iv ti
 	if raw == twIndex || worldIndexes[raw] != nil || raw == aozora || raw == fdroid || raw == pgBooks || raw == cran || raw == goDL || raw == rfcs || strings.HasPrefix(raw, gnu) {
 		refresh = 24 * time.Hour
 	}
-	if strings.HasPrefix(raw, ocwBase) || strings.HasPrefix(raw, aclVolumesRoot) || strings.HasPrefix(raw, mlRoot+"v") {
+	if strings.HasPrefix(raw, arxivRoot) || (strings.HasPrefix(raw, "https://www.ebi.ac.uk/") && !strings.Contains(raw, "PUB_YEAR:")) {
+		refresh = 6 * time.Hour
+	}
+	if strings.Contains(raw, "PUB_YEAR:") || strings.HasPrefix(raw, ocwBase) || strings.HasPrefix(raw, aclVolumesRoot) || strings.HasPrefix(raw, mlRoot+"v") {
 		refresh = 14 * 24 * time.Hour
 	}
 	state.Due = time.Now().Add(refresh).Unix()

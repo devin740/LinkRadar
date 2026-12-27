@@ -284,7 +284,7 @@
       fetch(path, {credentials:"same-origin", cache:"no-store", redirect:"error"})
         .then(function (r) { if (!r.ok) throw Error(); return r.text(); })
         .then(function (html) {
-          if (html && !document.hidden && recentSeeds.innerHTML !== html) recentSeeds.innerHTML = html;
+          if (html && !document.hidden && !recentSeeds.contains(document.activeElement) && recentSeeds.innerHTML !== html) recentSeeds.innerHTML = html;
         }).catch(function () { /* retain the last snapshot on connection loss */ })
         .finally(function () { seedPending = false; });
     };
@@ -865,6 +865,80 @@
       if (location.hash !== a.hash) history.pushState(null, "", a.hash);
       showGroup();
     }));
+    // Search labels, never the values of tokens, URLs or administrator inputs.
+    const finder = prefs.querySelector("[data-pref-finder]");
+    if (finder) {
+      finder.hidden = false;
+      const input = finder.querySelector("input");
+      const results = finder.querySelector("#pref-results");
+      const entries = [];
+      prefs.querySelectorAll(".pref-pane .panel[id]").forEach(section => {
+        const title = section.querySelector("h2")?.textContent.trim();
+        if (!title) return;
+        const labels = new Set();
+        function add(text, el) {
+          text = text.replace(/\s+/g, " ").trim();
+          if (text && !labels.has(text)) {
+            entries.push({text, title, section, el});
+            labels.add(text);
+          }
+        }
+        add(title, section.querySelector("h2"));
+        section.querySelectorAll("summary strong, .sw-title, label:not(.switch)").forEach(el => {
+          const node = el.cloneNode(true);
+          node.querySelectorAll("select,textarea,input,small,.hint,[hidden]").forEach(x => x.remove());
+          add(node.textContent, el);
+        });
+      });
+      function hide() { results.hidden = true; }
+      function find() {
+        const query = input.value.trim().toLowerCase();
+        results.replaceChildren();
+        if (!query) return hide();
+        const matches = entries.filter(x => x.text.toLowerCase().includes(query));
+        if (!matches.length) results.textContent = results.dataset.empty;
+        for (const {text, title, section, el} of matches) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = text;
+          if (title !== text) {
+            const hint = document.createElement("small");
+            hint.textContent = title;
+            button.append(hint);
+          }
+          button.onclick = () => {
+            hide();
+            input.value = "";
+            if (location.hash !== "#" + section.id) history.pushState(null, "", "#" + section.id);
+            showGroup();
+            for (let d = el.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
+            const row = el.closest(".switch-row, label, summary, .panel-head") || el;
+            const field = el.control || row.querySelector("input:not([type=hidden]),select,textarea") || row;
+            if (field.tabIndex < 0) field.tabIndex = -1;
+            field.focus({preventScroll:true});
+            row.scrollIntoView({block:"center"});
+            row.classList.add("pref-match");
+            setTimeout(() => row.classList.remove("pref-match"), 2400);
+          };
+          results.append(button);
+        }
+        results.hidden = false;
+      }
+      input.addEventListener("input", find);
+      input.addEventListener("focus", find);
+      finder.addEventListener("focusout", event => { if (!finder.contains(event.relatedTarget)) hide(); });
+      finder.addEventListener("keydown", event => {
+        if (event.isComposing) return;
+        if (event.key === "Escape") { input.focus(); hide(); }
+        if (results.hidden) return;
+        if (event.key === "Enter" && event.target === input) { event.preventDefault(); results.querySelector("button")?.click(); }
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          const nodes = [input, ...results.querySelectorAll("button")];
+          nodes[(nodes.indexOf(event.target) + (event.key === "ArrowDown" ? 1 : -1) + nodes.length) % nodes.length].focus();
+        }
+      });
+    }
     // Native validation must be able to focus a field in a closed disclosure.
     prefs.addEventListener("invalid", event => {
       for (let fold=event.target.closest("details"); fold; fold=fold.parentElement.closest("details")) fold.open = true;

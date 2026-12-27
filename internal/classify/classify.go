@@ -474,6 +474,25 @@ func (e *Engine) Classify(in Input) Result {
 			res.Confidence = round(conf * 0.5)
 		}
 	}
+	// Only fall back to a format if no subject has convincing evidence.
+	// Never label a whole archive from an ancillary PDF or album cover.
+	if !e.site && res.Category == Uncategorized && (len(ranked) == 0 || ranked[0].v < Threshold) {
+		share := files.Shares
+		category, reason := "", ""
+		switch {
+		case share["pdf"] >= 0.95 && ext(strings.TrimSuffix(title, ".torrent")) == "pdf":
+			category, reason = "document", "PDF 文档"
+		case share["jpg"]+share["jpeg"]+share["png"]+share["webp"]+share["avif"] >= 0.95 && (files.PayloadCount >= 5 || (in.Profile != nil && len(in.Files) >= 5)):
+			category, reason = "material", "图片集"
+		case in.Profile != nil && share["mp4"]+share["mkv"]+share["webm"]+share["mov"] >= 0.65:
+			category, reason = "video", "视频主体"
+		}
+		if category != "" {
+			res.Category, res.BestGuess, res.Confidence = category, category, 0.7
+			res.Scores[category] = 0.7
+			res.Evidence = append(res.Evidence, Evidence{category, "files", reason, 0.7})
+		}
+	}
 	// Explicit age labels outrank general site, anime and codec clues.
 	// A site-derived hint may be stale after a directory correction.
 	ageReason := ""

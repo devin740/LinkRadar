@@ -409,6 +409,8 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, c
 		ListItems: int(st.newPages.Load())}
 	res.Notes = append(res.Notes, fmt.Sprintf("读取 %d 页（浏览器渲染 %d、失败 %d、robots 跳过 %d），含资源链接的页面 %d，链接 %d 条，新发现网站 %d 个，新入队页面 %d（其中来自 sitemap %d），未变化跳过 %d",
 		st.pages.Load(), st.rendered.Load(), st.failed.Load(), st.skipped.Load(), st.resourcePages.Load(), st.links.Load(), st.newSites.Load(), st.newPages.Load(), st.sitemapPages.Load(), st.notModified.Load()))
+	res.Stats.ListItems += curatedStats.ListItems
+	res.Stats.Skipped += curatedStats.Skipped
 	res.Stats.Requests += curatedStats.Requests
 	res.Stats.ListPages += curatedStats.ListPages
 	res.Stats.Candidates += curatedStats.Candidates

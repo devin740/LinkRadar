@@ -5,12 +5,18 @@
   <div><h1>{{t "采集设置"}}</h1><p class="sub">保存后从下一轮开始使用新设置。</p></div>
   <div class="row"><a href="/admin/registry">来源登记</a><a href="/admin/settings#collection">系统设置</a></div>
 </div>
+<div class="pref-tools">
+<div class="pref-finder" hidden data-pref-finder>
+  <input type="search" placeholder="{{t "查找设置"}}" aria-label="{{t "查找设置"}}" autocomplete="off" aria-controls="pref-results">
+  <div id="pref-results" hidden data-empty="{{t "没有匹配的设置"}}"></div>
+</div>
 <nav class="tabs pref-tabs" aria-label="设置分区">
   {{if .Crawler}}<a href="#seeds">{{t "网站与资源"}}</a>{{else if .Directory}}<a href="#directory">{{t "网站与资源"}}</a>{{end}}
   {{if .GitHub}}<a href="#github">代码项目</a>{{end}}
   <a href="#engines">搜索与关键词</a>
   <a href="#sites">其他来源</a>
 </nav>
+</div>
 <div class="pref-pane">
 {{if .Crawler}}
 <section class="panel section" id="seeds">
@@ -175,6 +181,10 @@
     <label class="stack">添加搜索来源
     <textarea name="custom_search" rows="4" spellcheck="false" placeholder="https://example.org/search?q={q}"></textarea></label>
     <p class="small">每行填写一个公开搜索网址，用 {q} 代表关键词。仅填域名时使用 ?s={q}。也可以粘贴搜索配置 TXT 的内容。请确认你有权向这些网站发送查询。</p>
+    <details class="pref-fold"><summary><strong>{{t "PanSou 公开频道搜索"}}</strong></summary>
+      <p class="small">{{t "仅配置你有权搜索的公开频道。联网搜索会把关键词发给指定服务，仅显示标题和原帖，不自动采集。"}}</p>
+      <code style="overflow-wrap:anywhere">pansou https://search.example.org/api/search MyChannel</code>
+    </details>
     <div class="table-wrap"><table><thead><tr><th>启用</th><th>引擎</th><th>移除</th><th>网站</th><th>状态</th><th>最近错误</th></tr></thead><tbody>
       {{range .Engines}}<tr>
         <td><input type="hidden" name="seen_{{.ID}}" value="1"><label class="switch"><input type="checkbox" name="engine_{{.ID}}" {{if .Enabled}}checked{{end}} aria-label="启用 {{.Name}}"><span></span></label></td>

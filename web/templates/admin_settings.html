@@ -3,7 +3,12 @@
 <div class="pref-page">
 <div class="pref-head">
   <div><h1>{{t "系统设置"}}</h1><p class="sub">保存后 10 秒内生效，无需重启。</p></div>
-  <div class="row"><a href="/admin/collect#seeds">{{t "网站与资源"}} →</a></div>
+  <div class="row"><a href="/admin/sources#seed-sites">{{t "种子网站"}}</a><a href="/admin/collect">{{t "采集设置"}} →</a></div>
+</div>
+<div class="pref-tools">
+<div class="pref-finder" hidden data-pref-finder>
+  <input type="search" placeholder="{{t "查找设置"}}" aria-label="{{t "查找设置"}}" autocomplete="off" aria-controls="pref-results">
+  <div id="pref-results" hidden data-empty="{{t "没有匹配的设置"}}"></div>
 </div>
 <nav class="tabs pref-tabs" aria-label="设置分区">
   <a href="#preferences">{{t "常规"}}</a>
@@ -11,6 +16,7 @@
   <a href="#statistics">运行与数据</a>
   <a href="#deployment">部署与重置</a>
 </nav>
+</div>
 <div class="pref-pane">
 <section class="panel" id="preferences">
   <div class="panel-head"><h2>{{t "语言偏好"}}</h2></div>
@@ -21,7 +27,7 @@
   </form>
 </section>
 <section class="panel" id="collection">
-  <div class="panel-head"><h2>{{t "采集与发布"}}</h2><a href="/admin/collect">{{t "采集设置"}}</a></div>
+  <div class="panel-head"><h2>{{t "采集与发布"}}</h2></div>
   {{if or $.OfferDHT $.DHTActive}}
   <form class="panel-body dht-form" method="post" action="/admin/preferences" data-dht-form>
     {{template "csrf" $}}<input type="hidden" name="ui" value="auto"><input type="hidden" name="discovery_only" value="1"><input type="hidden" name="next" value="/admin/settings">

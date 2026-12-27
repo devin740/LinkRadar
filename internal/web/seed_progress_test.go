@@ -79,6 +79,17 @@ func TestOperatorSeedProgress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, tc := range []struct{ filter, host string }{{"with", "docs.example.org"}, {"without", "empty.example.org"}} {
+		p := seedPanel{Page: 99, Origin: "custom", Availability: tc.filter}
+		seedHosts(&p, crawler.Config{Seeds: append(urls, "https://empty.example.org/")})
+		if err := s.filterSeeds(ctx, &p); err != nil {
+			t.Fatal(err)
+		}
+		p.paginate()
+		if p.Total != 1 || p.With != 1 || p.Without != 1 || p.User != 1 || p.Rows[0].Host != tc.host || p.Page != 1 {
+			t.Fatalf("filter %q: %+v", tc.filter, p)
+		}
+	}
 	// Simulate opening the page after the original zero-count snapshot expired.
 	s.cache.mu.Lock()
 	s.cache.m["seed-counts:"+seedRevision([]string{"docs.example.org"})].at = time.Now().Add(-time.Minute)

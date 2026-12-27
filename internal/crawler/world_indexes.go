@@ -35,6 +35,10 @@ var worldIndexes = worldPages()
 
 func worldPages() map[string]func(*catalogue, []byte) error {
 	m := map[string]func(*catalogue, []byte) error{cbeta: (*catalogue).sutras}
+	const geo = "https://download.geonames.org/export/dump/"
+	const ucd = "https://www.unicode.org/Public/UCD/latest/ucd/"
+	m[geo] = directory(geo, "", "GeoNames", "dataset", regexp.MustCompile(`^(?:[A-Z]{2}|cities(?:500|1000|5000|15000)|allCountries|alternateNamesV2|hierarchy)[.]zip$`))
+	m[ucd] = directory(ucd, "", "Unicode", "dataset", regexp.MustCompile(`^(?:UCD|Unihan)[.]zip$`))
 	addPaperFeeds(m)
 	addFreeCatalogues(m)
 	addLearningPages(m)

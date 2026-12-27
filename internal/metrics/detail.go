@@ -21,6 +21,7 @@ type Detail struct {
 
 	Pages1h, Pages24h, NewSites24h, ResourcePages24h, CrawlQueue, CrawlDone int
 	Failures                                                                []NamedCount
+	DHTHashes1h, DHTVerified1h, DHTNew1h                                    int
 	DHTLinks24h                                                             int
 	Origins                                                                 []OriginDay
 	Checks7d                                                                []NamedCount
@@ -49,9 +50,14 @@ type frontierTotals struct{ hour, day, hits, queued, done int }
 func frontier(ctx context.Context, p inventoryReader) (*frontierTotals, error) {
 	var f frontierTotals
 	err := p.QueryRow(ctx, `SELECT count(*) FILTER (WHERE fetched_at > now() - interval '1 hour'), count(*) FILTER (WHERE fetched_at > now() - interval '24 hours'),
-		count(*) FILTER (WHERE fetched_at > now() - interval '24 hours' AND found_links > 0), count(*) FILTER (WHERE state='queued'), count(*) FILTER (WHERE state='done')
-		FROM (SELECT fetched_at,found_links,state FROM crawl_frontier UNION ALL
- SELECT fetched_at,0,CASE WHEN next_at<=now() THEN 'queued' WHEN fetched_at IS NOT NULL THEN 'done' ELSE 'failed' END FROM directory_frontier) AS frontier`).Scan(&f.hour, &f.day, &f.hits, &f.queued, &f.done)
+		count(*) FILTER (WHERE fetched_at > now() - interval '24 hours' AND found_links > 0), count(*) FILTER (WHERE state='queued' AND active), count(*) FILTER (WHERE state='done')
+		FROM (SELECT fetched_at,found_links,state,
+ CASE WHEN state='queued' THEN lower(split_part(url,'/',3)) IN (
+   SELECT lower(split_part(seed,'/',3)) FROM sources s
+   CROSS JOIN LATERAL jsonb_array_elements_text(coalesce(nullif(s.config->'seeds','null'::jsonb),'[]')) AS seeds(seed)
+   WHERE s.id='webcrawl' AND s.enabled) ELSE false END AS active
+ FROM crawl_frontier UNION ALL
+ SELECT fetched_at,0,CASE WHEN next_at<=now() THEN 'queued' WHEN fetched_at IS NOT NULL THEN 'done' ELSE 'failed' END, true FROM directory_frontier) AS frontier`).Scan(&f.hour, &f.day, &f.hits, &f.queued, &f.done)
 	if err != nil {
 		return nil, err
 	}
@@ -133,8 +139,11 @@ func (c *Collector) Detail(ctx context.Context) *Detail {
 		}
 		rows.Close()
 	}
-	_ = p.QueryRow(ctx, `SELECT coalesce(sum((stats->>'new_links')::bigint),0)
-        FROM crawl_runs WHERE source_id='native-dht' AND started_at > now() - interval '24 hours'`).Scan(&d.DHTLinks24h)
+	_ = p.QueryRow(ctx, `SELECT coalesce(sum((stats->>'new_links')::bigint),0),
+        coalesce(sum((stats#>>'{dht,Hashes}')::bigint) FILTER (WHERE finished_at>now()-interval '1 hour'),0),
+        coalesce(sum((stats#>>'{dht,Verified}')::bigint) FILTER (WHERE finished_at>now()-interval '1 hour'),0),
+        coalesce(sum((stats->>'new_links')::bigint) FILTER (WHERE finished_at>now()-interval '1 hour'),0)
+        FROM crawl_runs WHERE source_id='native-dht' AND finished_at > now() - interval '24 hours'`).Scan(&d.DHTLinks24h, &d.DHTHashes1h, &d.DHTVerified1h, &d.DHTNew1h)
 	if rows, err := p.Query(ctx, `SELECT date_trunc('day', created_at, 'Asia/Shanghai'),
 		count(*) FILTER (WHERE origin_source NOT LIKE 'web:%' AND origin_source NOT LIKE 'search-%' AND origin_source NOT IN ('import','dht','native-dht')),
 		count(*) FILTER (WHERE origin_source LIKE 'web:%'), count(*) FILTER (WHERE origin_source LIKE 'search-%'),

@@ -63,6 +63,13 @@ func ParseSource(line string) (UserSource, error) {
 }
 
 func (cfg UserSource) Engine() Engine {
+	if cfg.Profile == "pansou" {
+		u, err := url.Parse(cfg.URL)
+		if err != nil || !publicEndpoint(cfg.URL) || u.Scheme != "https" || u.User != nil || u.EscapedPath() != "/api/search" || u.RawQuery != "" || u.ForceQuery || !publicChannel.MatchString(cfg.API) {
+			return nil
+		}
+		return &panSouEngine{endpoint: cfg.URL, host: u.Hostname(), channel: strings.ToLower(cfg.API)}
+	}
 	if cfg.Profile == "html" {
 		if strings.Count(cfg.URL, "{q}") != 1 || !publicEndpoint(cfg.URL) || cfg.API != "" {
 			return nil
