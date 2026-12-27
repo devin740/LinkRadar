@@ -90,6 +90,17 @@ func TestOperatorSeedProgress(t *testing.T) {
 			t.Fatalf("filter %q: %+v", tc.filter, p)
 		}
 	}
+	for _, query := range []string{"resources=with&origin=custom", "seed_q=docs.example.org"} {
+		r := httptest.NewRequest("GET", "/admin/sources?"+query, nil)
+		p := s.seedProgress(r, false)
+		if p.Unavailable || p.Total != 1 || p.Rows[0].Resources != 1 || !p.Rows[0].Published {
+			t.Fatalf("lost published count on %s: %+v", query, p)
+		}
+		var b bytes.Buffer
+		if err := s.pages["zh-CN"]["status"].ExecuteTemplate(&b, "seed-inventory", p); err != nil || !strings.Contains(b.String(), `class="seed-total seed-positive">1</strong>`) {
+			t.Fatalf("missing inventory count: %v %s", err, b.String())
+		}
+	}
 	// Simulate opening the page after the original zero-count snapshot expired.
 	s.cache.mu.Lock()
 	s.cache.m["seed-counts:"+seedRevision([]string{"docs.example.org"})].at = time.Now().Add(-time.Minute)

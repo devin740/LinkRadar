@@ -231,6 +231,7 @@ func (s *Server) loadSeedProgress(ctx context.Context, p *seedPanel, paused bool
 		}
 		old := byHost[host]
 		a.Host, a.Domain, a.Custom, a.Entries = host, old.Domain, old.Custom, old.Entries
+		a.Published = old.Published
 		if !a.Custom {
 			// Removed custom URLs can still exist in the historical frontier.
 			a.Queued = 0
