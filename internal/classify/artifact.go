@@ -47,6 +47,9 @@ func distributionKind(in Input) string {
 		}
 	}
 	if len(in.Files) > 1 {
+		if (typ == "" || typ == "release:sourcecode") && sourceBundle(in.Files) {
+			return "source-archive"
+		}
 		return ""
 	}
 	title := strings.ToLower(strings.TrimSpace(in.Title))
@@ -108,7 +111,7 @@ func distributionKind(in Input) string {
 	if strings.Contains(name, "platformfs-") || strings.Contains(name, "-uboot-") {
 		return "os-image"
 	}
-	if strings.HasPrefix(title, "code to ") || strings.Contains(title, "source code") || strings.Contains(title, "源代码") {
+	if strings.HasPrefix(title, "code to ") || strings.Contains(title, "source code") || strings.Contains(title, "源代码") || strings.HasSuffix(title, "git repository") {
 		return "source-archive"
 	}
 	if srcBuild.MatchString(name) || sourcePreview.MatchString(name) || official && (strings.HasPrefix(name, "python-") || strings.HasPrefix(name, "curl-")) {
@@ -118,4 +121,42 @@ func distributionKind(in Input) string {
 		return "binary-archive"
 	}
 	return ""
+}
+
+// Source directories often list one release in several compression formats
+// next to its manuals. Require a versioned source archive and matching stems
+// for every other file. A mixed collection is not a software release.
+func sourceBundle(files []File) bool {
+	var stem string
+	for _, file := range files {
+		name := strings.ToLower(path.Base(file.Path))
+		if !tarball.MatchString(name) {
+			continue
+		}
+		if distributionKind(Input{Title: name}) != "source-archive" {
+			return false
+		}
+		base := tarball.ReplaceAllString(name, "")
+		if stem != "" && stem != base {
+			return false
+		}
+		stem = base
+	}
+	if stem == "" {
+		return false
+	}
+	for _, file := range files {
+		name := strings.ToLower(path.Base(file.Path))
+		if tarball.MatchString(name) || name == stem+".zip" || name == stem+".7z" {
+			continue
+		}
+		if !compressedDoc.MatchString(name) && !strings.HasSuffix(name, ".pdf") {
+			return false
+		}
+		base, _, _ := strings.Cut(name, ".")
+		if len(base) < 2 || (!strings.HasPrefix(stem, base+"-") && !strings.HasPrefix(stem, base+"_")) {
+			return false
+		}
+	}
+	return true
 }

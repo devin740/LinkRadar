@@ -31,6 +31,12 @@ func TestDocumentationAndToolBundles(t *testing.T) {
 		names []string
 		want  string
 	}{
+		{"MPFR - Git Repository", []string{"mpfr-conversion.tar.xz"}, "source-archive"},
+		{"GNU MPFR", []string{"mpfr-4.2.2.tar.xz", "mpfr-4.2.2.tar.bz2", "mpfr-4.2.2.tar.gz", "mpfr-4.2.2.zip", "mpfr.dvi.gz", "mpfr.ps.gz"}, "source-archive"},
+		{"Other work", []string{"tool-1.2.tar.gz", "other-3.0.tar.xz"}, ""},
+		{"Other manual", []string{"tool-1.2.tar.gz", "travel.pdf"}, ""},
+		{"Backup", []string{"backup-1.2.tar.gz", "backup-1.2.zip"}, ""},
+		{"Other media", []string{"tool-1.2.tar.gz", "tool.mp4"}, ""},
 		{"Documentation", []string{"pm.errata.gz"}, "document"},
 		{"Code to merge multiple zip files", []string{"zipknit17.tar.gz"}, "source-archive"},
 		{"Tools", []string{"zlibdll.zip", "zlibtool.zip"}, "windows"},

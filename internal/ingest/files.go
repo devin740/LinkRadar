@@ -21,6 +21,22 @@ func inferFileMetadata(m *Meta, links []parsedLink) {
 	if len(m.Files) > 0 {
 		return
 	}
+	// linkid.Parse matches canonical paper landing pages by host and path.
+	// A reference in a mixed collection does not describe the whole work.
+	if m.UpstreamType == "" && len(links) > 0 && len(links) <= 100 {
+		papers := true
+		for _, p := range links {
+			switch p.l.Provider {
+			case "arxiv", "hal", "europepmc", "acl", "pmlr":
+			default:
+				papers = false
+			}
+		}
+		if papers {
+			m.UpstreamType = "release:paper"
+			return
+		}
+	}
 	for _, p := range links {
 		var name string
 		var size int64
@@ -66,7 +82,7 @@ func FillFileHints(ctx context.Context, tx pgx.Tx, id int64, meta *Meta) error {
 		return nil
 	}
 	rows, err := tx.Query(ctx, `SELECT raw_uri FROM resource_links WHERE resource_id=$1
-        AND provider IN ('direct','ed2k','magnet') AND status='active' ORDER BY id LIMIT 100`, id)
+        AND status='active' ORDER BY id LIMIT 101`, id)
 	if err != nil {
 		return err
 	}
@@ -84,12 +100,12 @@ func FillFileHints(ctx context.Context, tx pgx.Tx, id int64, meta *Meta) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	before := meta.Size
+	before, previousType := meta.Size, meta.UpstreamType
 	inferFileMetadata(meta, links)
-	if len(meta.Files) == 0 && meta.Size == before {
+	if len(meta.Files) == 0 && meta.Size == before && previousType == meta.UpstreamType {
 		return nil
 	}
-	patch, _ := json.Marshal(Meta{Files: meta.Files, Size: meta.Size})
+	patch, _ := json.Marshal(Meta{Files: meta.Files, Size: meta.Size, UpstreamType: meta.UpstreamType})
 	_, err = tx.Exec(ctx, `UPDATE resources SET meta=meta || $2::jsonb WHERE id=$1`, id, patch)
 	return err
 }
