@@ -24,3 +24,26 @@ func TestArchiveEvidence(t *testing.T) {
 		t.Error("book overridden")
 	}
 }
+
+func TestDocumentationAndToolBundles(t *testing.T) {
+	for _, tc := range []struct {
+		title string
+		names []string
+		want  string
+	}{
+		{"Documentation", []string{"pm.errata.gz"}, "document"},
+		{"Code to merge multiple zip files", []string{"zipknit17.tar.gz"}, "source-archive"},
+		{"Tools", []string{"zlibdll.zip", "zlibtool.zip"}, "windows"},
+		{"Mixed", []string{"zlibdll.zip", "other.mp4"}, ""},
+		{"Tools", []string{"tool.zip"}, ""},
+		{"Object files", []string{"jdosaobj.zip"}, "binary-archive"},
+	} {
+		in := Input{Title: tc.title}
+		for _, name := range tc.names {
+			in.Files = append(in.Files, File{Path: name})
+		}
+		if got := distributionKind(in); got != tc.want {
+			t.Errorf("%v: %q want %q", tc.names, got, tc.want)
+		}
+	}
+}

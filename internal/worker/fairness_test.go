@@ -213,3 +213,34 @@ func TestOperatorCheckShare(t *testing.T) {
 		t.Fatal(n, recent, rows.Err())
 	}
 }
+
+func TestFirstChecksSkipLeasedAndOlderLinks(t *testing.T) {
+	db := testdb.New(t)
+	ctx := t.Context()
+	_, err := db.Exec(ctx, `WITH r AS (INSERT INTO resources(title) VALUES('Fixture') RETURNING id),
+ links AS (INSERT INTO resource_links(resource_id,provider,identity,canonical_url,raw_uri,check_due_at)
+ SELECT r.id,'direct',i::text,'https://h'||i||'.example/a.zip','',now()+ CASE WHEN i=1 THEN interval '1 hour' ELSE interval '-1 hour' END
+ FROM r CROSS JOIN generate_series(1,4)i RETURNING id,identity)
+ INSERT INTO link_occurrences(link_id,source_id,page_url,raw_uri,first_seen_at)
+ SELECT id,CASE WHEN identity='2' THEN 'webcrawl' ELSE 'web:test.example' END,'https://test.example/','test',now()-CASE WHEN identity='3' THEN interval '1 day' ELSE interval '1 minute' END FROM links`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	var d dueLink
+	if err := tx.QueryRow(ctx, firstChecksSQL, []string{"direct"}, 8).Scan(&d.id, &d.provider, &d.url, &d.raw, &d.code); err != nil || d.url != "https://h4.example/a.zip" {
+		t.Fatal(err, d.url)
+	}
+	rows, err := db.Query(ctx, firstChecksSQL, []string{"direct"}, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	if rows.Next() || rows.Err() != nil {
+		t.Fatal("double claim", rows.Err())
+	}
+}

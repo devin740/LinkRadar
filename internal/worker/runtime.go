@@ -251,6 +251,9 @@ func (rt *Runtime) Run(ctx context.Context) error {
 
 	rt.Event(ctx, "info", "worker_start", "", "worker started "+rt.Owner, map[string]any{"version": Version})
 	wg.Go(func() { rt.MonitorExit(ctx) })
+	if rt.Cfg.WorkersCheck > 0 {
+		wg.Go(func() { rt.firstCheckLoop(ctx) })
+	}
 	if rt.Cfg.WorkersBackground > 0 {
 		for slot := range 2 {
 			wg.Go(func() { rt.submittedLoop(ctx, slot) })

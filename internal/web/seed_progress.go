@@ -28,10 +28,10 @@ type seedCounts struct {
 }
 
 type seedPanel struct {
-	Rows                         []seedRow
-	Total, Page, Prev, Next      int
-	Query                        string
-	Recent, Unavailable, Loading bool
+	Rows                                     []seedRow
+	Total, Page, Prev, Next                  int
+	Query                                    string
+	Recent, Unavailable, Loading, Refreshing bool
 }
 
 func (s *Server) seedProgress(r *http.Request, recent bool) seedPanel {
@@ -246,7 +246,8 @@ func (s *Server) loadSeedProgress(ctx context.Context, p *seedPanel, paused bool
 	s.cache.mu.Lock()
 	if e := s.cache.m[key]; e != nil {
 		counts, _ = e.v.(map[string]seedCounts)
-		p.Loading = e.refreshing
+		p.Loading = e.refreshing && counts == nil
+		p.Refreshing = e.refreshing
 	}
 	s.cache.mu.Unlock()
 	if counts == nil {
@@ -289,8 +290,11 @@ func (s *Server) countSeedResources(ctx context.Context, hosts []string) (map[st
  count(*) FILTER(WHERE provider=ANY($2)),count(*) FILTER(WHERE provider='magnet'),count(*),
  count(*) FILTER(WHERE check_state='valid'),count(*) FILTER(WHERE check_state='invalid'),
  count(*) FILTER(WHERE check_state='unchecked' AND provider<>'magnet')
- FROM origins o JOIN resource_links l ON l.id=o.link_id JOIN resources r ON r.id=l.resource_id
- WHERE l.status='active' AND r.status='published' GROUP BY h`, hosts, drives)
+ FROM origins o
+ CROSS JOIN LATERAL (SELECT resource_id,provider,check_state FROM resource_links
+                     WHERE id=o.link_id AND status='active' LIMIT 1) l
+ CROSS JOIN LATERAL (SELECT id FROM resources WHERE id=l.resource_id AND status='published' LIMIT 1) r
+ GROUP BY h`, hosts, drives)
 	if err != nil {
 		return nil, err
 	}

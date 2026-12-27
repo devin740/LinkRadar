@@ -73,7 +73,10 @@ func (s *Server) repoStats() repoSnapshot {
 	return cached(s, "codecounts", 2*time.Minute, func(ctx context.Context) (repoSnapshot, error) {
 		var stats repoSnapshot
 		rows, err := s.Pool.Query(ctx, `
-			SELECT p, -1, count(*) FROM repos, unnest(cat_path) p WHERE NOT is_fork GROUP BY p
+			WITH paths AS (
+				SELECT cat_path,count(*) n FROM repos WHERE NOT is_fork GROUP BY cat_path
+			)
+			SELECT p, -1, sum(n)::bigint FROM paths CROSS JOIN LATERAL unnest(cat_path) p GROUP BY p
 			UNION ALL
 			SELECT '', CASE WHEN first_seen_at > now()-interval '24 hours' AND first_seen_at <= now()
 				THEN 23-floor(extract(epoch FROM (now()-first_seen_at))/3600)::int ELSE -1 END,

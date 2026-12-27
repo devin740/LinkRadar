@@ -11,7 +11,7 @@ var (
 	linuxPkg      = regexp.MustCompile(`\.(?:deb|rpm|appimage|flatpak|flatpakref|snap|pkg\.tar\.(?:xz|zst))$`)
 	tarball       = regexp.MustCompile(`\.(?:tgz|tbz2|txz|tar\.(?:gz|bz2|xz|zst))$`)
 	linuxBuild    = regexp.MustCompile(`(?:^|[._-])linux[._-](?:amd64|x64|arm|aarch|386|x86|ppc|riscv|s390|mips|loong)|(?:^|[._-])(?:amd64|arm64|x86_64|aarch64)[._-]linux`)
-	compressedDoc = regexp.MustCompile(`\.(?:ps|pdf|djvu|dvi|txt|documents)\.(?:gz|xz|bz2|zst)$`)
+	compressedDoc = regexp.MustCompile(`\.(?:ps|pdf|djvu|dvi|txt|documents|errata)\.(?:gz|xz|bz2|zst)$`)
 	sourcePackage = regexp.MustCompile(`^(?:jpegsrc\.v\d+[a-z]?\.tar\.gz|jpegsr\d+[a-z]?\.zip|lua-all\.tar\.gz|lzma\d{3,5}\.7z)$`)
 	macPackage    = regexp.MustCompile(`[-_.](?:mac|macos|darwin)(?:[-_.](?:x64|arm64|universal))?\.tar\.(?:xz|gz|bz2)$`)
 	winPackage    = regexp.MustCompile(`^(?:7z\d{3,5}-extra\.7z|[a-z0-9_-]+dll\.zip)$`)
@@ -31,12 +31,16 @@ func distributionKind(in Input) string {
 		return ""
 	}
 	if typ == "" && len(in.Files) > 0 {
-		allDoc := true
+		allDoc, allWin, hasDLL := true, true, false
 		for _, f := range in.Files {
-			if !compressedDoc.MatchString(strings.ToLower(f.Path)) {
-				allDoc = false
-				break
-			}
+			base := strings.ToLower(path.Base(f.Path))
+			allDoc = allDoc && compressedDoc.MatchString(base)
+			dll := winPackage.MatchString(base)
+			hasDLL = hasDLL || dll
+			allWin = allWin && (dll || strings.HasSuffix(base, "tool.zip"))
+		}
+		if hasDLL && allWin {
+			return "windows"
 		}
 		if allDoc {
 			return "document"
@@ -73,6 +77,10 @@ func distributionKind(in Input) string {
 		}
 		return "linux"
 	}
+	// DOS assembler object bundles are precompiled binaries.
+	if strings.HasSuffix(name, "dosaobj.zip") {
+		return "binary-archive"
+	}
 	if sourcePackage.MatchString(name) {
 		return "source-archive"
 	}
@@ -99,6 +107,9 @@ func distributionKind(in Input) string {
 	}
 	if strings.Contains(name, "platformfs-") || strings.Contains(name, "-uboot-") {
 		return "os-image"
+	}
+	if strings.HasPrefix(title, "code to ") || strings.Contains(title, "source code") || strings.Contains(title, "源代码") {
+		return "source-archive"
 	}
 	if srcBuild.MatchString(name) || sourcePreview.MatchString(name) || official && (strings.HasPrefix(name, "python-") || strings.HasPrefix(name, "curl-")) {
 		return "source-archive"

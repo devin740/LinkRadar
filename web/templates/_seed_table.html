@@ -2,7 +2,7 @@
 {{if .Unavailable}}<p class="panel-body faint">{{t "暂时无法读取采集进度"}}</p>
 {{else if not .Rows}}<p class="panel-body faint">{{if .Recent}}{{t "添加网站后，可在这里查看采集进度。"}}{{else}}{{t "暂无"}}{{end}}</p>
 {{else}}
-<div class="seed-grid"{{if .Loading}} data-counts-pending aria-busy="true"{{end}}>
+<div class="seed-grid"{{if .Refreshing}} data-counts-pending aria-busy="true"{{end}}>
   <div class="seed-head" aria-hidden="true"><span>{{t "网站"}}</span><span>{{t "网址库"}}</span><span>{{t "采集状态"}}</span><span>{{t "已收录资源"}}</span><span>{{t "资源链接"}}</span><span>{{t "链接检查"}}</span></div>
   {{range .Rows}}
   <article class="seed-line">
