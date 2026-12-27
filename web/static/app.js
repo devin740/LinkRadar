@@ -865,6 +865,29 @@
       if (location.hash !== a.hash) history.pushState(null, "", a.hash);
       showGroup();
     }));
+    const reasons = prefs.querySelector("[data-directory-reasons]");
+    if (reasons) {
+      const report = reasons.querySelector("[data-reasons-output]");
+      async function loadReport() {
+        if (!reasons.open || report.hasAttribute("aria-busy") || report.dataset.ready) return;
+        report.setAttribute("aria-busy", "true");
+        report.textContent = "…";
+        try {
+          const response = await fetch("/admin/collect/reasons", {credentials:"same-origin", redirect:"error", cache:"no-store"});
+          if (!response.ok) throw Error();
+          const html = await response.text();
+          if (!html) throw Error();
+          report.innerHTML = html;
+          report.dataset.ready = "1";
+        } catch {
+          report.textContent = report.dataset.error;
+        } finally {
+          report.removeAttribute("aria-busy");
+        }
+      }
+      reasons.addEventListener("toggle", loadReport);
+      loadReport();
+    }
     // Search labels, never the values of tokens, URLs or administrator inputs.
     const finder = prefs.querySelector("[data-pref-finder]");
     if (finder) {

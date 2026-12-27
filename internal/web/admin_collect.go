@@ -1,12 +1,14 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/devin740/LinkRadar/internal/crawler"
 	"github.com/devin740/LinkRadar/internal/netsearch"
@@ -66,6 +68,38 @@ func (s *Server) loadCollectSources(r *http.Request) (map[string]*collectSource,
 	return byID, engines, sites
 }
 
+func (s *Server) directoryReasons() map[string]int {
+	return cached(s, "directory-reasons", time.Minute, func(ctx context.Context) (map[string]int, error) {
+		rows, err := s.Pool.Query(ctx, `SELECT reason,count(*) FROM directory_frontier WHERE checked_at>now()-interval '24 hours' AND reason<>'' GROUP BY 1`)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		reasons := map[string]int{}
+		for rows.Next() {
+			var reason string
+			var n int
+			if err := rows.Scan(&reason, &n); err != nil {
+				return nil, err
+			}
+			reasons[reason] = n
+		}
+		return reasons, rows.Err()
+	})
+}
+
+func (s *Server) adminDirectoryReasons(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	reasons := s.directoryReasons()
+	if reasons == nil {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	lang, _ := s.uiLanguage(r)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_ = s.pages[lang]["admin_collect"].ExecuteTemplate(w, "directory-reasons", reasons)
+}
+
 func (s *Server) adminCollect(w http.ResponseWriter, r *http.Request) {
 	byID, engines, sites := s.loadCollectSources(r)
 	paging := workbenchPaging(r)
@@ -90,16 +124,13 @@ func (s *Server) adminCollect(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(b, &dc)
 	}
 	dc.Defaults()
-	reasons := map[string]int{}
-	if rows, e := s.Pool.Query(r.Context(), `SELECT reason,count(*) FROM directory_frontier WHERE checked_at>now()-interval '24 hours' AND reason<>'' GROUP BY 1`); e == nil {
-		for rows.Next() {
-			var key string
-			var n int
-			if rows.Scan(&key, &n) == nil {
-				reasons[key] = n
-			}
-		}
-		rows.Close()
+	// This report scans the last day of the discovery queue. Browser
+	// settings do not need it until the disclosure is opened. The native
+	// workbench and no-script fallback render the report in one response.
+	var reasons map[string]int
+	inlineReasons := isNative(r.Context()) || r.URL.Query().Get("reasons") == "1"
+	if inlineReasons {
+		reasons = s.directoryReasons()
 	}
 	var pending int
 	_ = s.Pool.QueryRow(r.Context(), "SELECT count(*) FROM repo_discoveries").Scan(&pending)
@@ -120,7 +151,7 @@ func (s *Server) adminCollect(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "admin_collect", "采集设置", map[string]any{
 		"BuiltinRev": builtinRevision(cc.NoBuiltinSeeds, dc.NoBuiltinSeeds), "MixedBuiltin": byID["directory"] != nil && cc.NoBuiltinSeeds != dc.NoBuiltinSeeds,
 		"Paging": paging, "MissingRenderer": isNative(r.Context()) && s.Cfg.BrowserURL == "", "Crawler": byID["webcrawl"], "CC": eff, "Seeds": strings.Join(cc.CustomSeeds(), "\n"), "Exclude": strings.Join(cc.ExcludeHosts, "\n"),
-		"SearxReady": netsearch.SearxReady(), "TorznabReady": netsearch.TorznabURL() != "", "OnlineEnabled": s.st(r.Context()).OnlineSearchEnabled, "DC": dc, "Directory": byID["directory"], "PendingRepos": pending, "DirectoryReasons": reasons, "DirectoryExclude": strings.Join(dc.ExcludeHosts, "\n"), "DownloadPaths": strings.Join(cc.DownloadPaths, "\n"), "Revision": seedRevision(cc.Seeds), "Builtin": len(crawler.DefaultSeeds), "GitHub": byID["github"], "Harvest": byID["netsearch"], "Topics": topics, "Engines": engines, "Sites": sites,
+		"SearxReady": netsearch.SearxReady(), "TorznabReady": netsearch.TorznabURL() != "", "OnlineEnabled": s.st(r.Context()).OnlineSearchEnabled, "DC": dc, "Directory": byID["directory"], "PendingRepos": pending, "DirectoryReasons": reasons, "InlineReasons": inlineReasons, "DirectoryExclude": strings.Join(dc.ExcludeHosts, "\n"), "DownloadPaths": strings.Join(cc.DownloadPaths, "\n"), "Revision": seedRevision(cc.Seeds), "Builtin": len(crawler.DefaultSeeds), "GitHub": byID["github"], "Harvest": byID["netsearch"], "Topics": topics, "Engines": engines, "Sites": sites,
 	})
 }
 

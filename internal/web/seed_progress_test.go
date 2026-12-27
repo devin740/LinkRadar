@@ -162,3 +162,27 @@ func TestFilteredCountsReusePublisherSnapshot(t *testing.T) {
 		t.Fatalf("stale or duplicate aggregation: %+v %+v", rows[hosts[0]], rows[hosts[1]])
 	}
 }
+
+func TestDirectoryReasonsReport(t *testing.T) {
+	pool := testdb.New(t)
+	s, err := New(pool, &config.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = pool.Exec(t.Context(), `INSERT INTO directory_frontier(host,url,origin,priority,checked_at,reason)
+ VALUES('docs.example.org','https://docs.example.org/','seed',50,now(),'robots'),('old.example.org','https://old.example.org/','seed',50,now()-interval '26 hours','quality')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("GET", "/admin/collect/reasons", nil)
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, req)
+	if w.Code == 200 {
+		t.Fatal("report must require admin")
+	}
+	w = httptest.NewRecorder()
+	s.adminDirectoryReasons(w, req)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "站点访问限制") || strings.Contains(w.Body.String(), "质量不足") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}

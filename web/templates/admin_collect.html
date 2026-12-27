@@ -74,12 +74,13 @@
     </div>
       </div>
     </details>
-    {{with $.Data.DirectoryReasons}}
-    <details class="pref-fold">
+    <details class="pref-fold" {{if $.Data.InlineReasons}}open{{else}}data-directory-reasons{{end}}>
       <summary><strong>未收录原因</strong><span>最近 24 小时</span></summary>
-      <div class="pref-reasons">{{range $reason,$count := .}}<div>{{if eq $reason "robots"}}站点访问限制{{else if eq $reason "unavailable"}}无法访问{{else if eq $reason "quality"}}质量不足{{else if eq $reason "noindex"}}禁止索引{{else if eq $reason "duplicate"}}重复内容{{else if eq $reason "http"}}HTTP 异常{{else}}{{$reason}}{{end}} <strong>{{$count}}</strong></div>{{end}}</div>
+      {{if $.Data.InlineReasons}}{{template "directory-reasons" $.Data.DirectoryReasons}}{{else}}
+      <div class="small" role="status" data-reasons-output data-error="{{t "暂时无法访问"}}">…</div>
+      <noscript><a href="/admin/collect?reasons=1#directory">未收录原因</a></noscript>
+      {{end}}
     </details>
-    {{end}}
     <button type="submit" class="primary">保存网站发现设置</button>
   </form>
   </div>
@@ -257,3 +258,5 @@
 </div>
 {{end}}
 {{template "bottom" .}}{{end}}
+
+{{define "directory-reasons"}}{{if .}}<div class="pref-reasons">{{range $reason,$count := .}}<div>{{if eq $reason "robots"}}站点访问限制{{else if eq $reason "unavailable"}}无法访问{{else if eq $reason "quality"}}质量不足{{else if eq $reason "noindex"}}禁止索引{{else if eq $reason "duplicate"}}重复内容{{else if eq $reason "http"}}HTTP 异常{{else}}{{$reason}}{{end}} <strong>{{$count}}</strong></div>{{end}}</div>{{else}}<p class="hint">{{t "暂无数据"}}</p>{{end}}{{end}}
