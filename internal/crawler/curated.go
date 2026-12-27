@@ -88,6 +88,8 @@ type publisherResult struct {
 	state      visit
 	status     int
 	requested  bool
+	redirected bool
+	gateFailed bool
 	unchanged  bool
 	count      int
 	candidates []ingest.Candidate
@@ -296,6 +298,9 @@ func (c *Crawler) curated(ctx context.Context, env *sources.Env, cursor json.Raw
 		out.state.Deferred = false
 		if out.requested {
 			r.Stats.Requests++
+			if out.redirected {
+				r.Stats.Requests++
+			}
 		}
 		if out.err != nil {
 			r.Stats.DetailErrors++
@@ -310,7 +315,11 @@ func (c *Crawler) curated(ctx context.Context, env *sources.Env, cursor json.Raw
 			}
 			r.Candidates = append(r.Candidates, out.candidates...)
 		}
-		if out.requested {
+		if out.gateFailed {
+			if err := c.recordGateFailure(ctx, out); err != nil {
+				return nil, err
+			}
+		} else if out.requested {
 			if err := c.observePublisher(ctx, out); err != nil {
 				return nil, err
 			}
@@ -388,13 +397,15 @@ func (c *Crawler) readPublisher(ctx context.Context, out *publisherResult, iv ti
 	if strings.HasPrefix(raw, arxivRoot) || (strings.HasPrefix(raw, "https://www.ebi.ac.uk/") && !strings.Contains(raw, "PUB_YEAR:")) {
 		refresh = 6 * time.Hour
 	}
-	if strings.Contains(raw, "PUB_YEAR:") || strings.HasPrefix(raw, ocwBase) || strings.HasPrefix(raw, aclVolumesRoot) || strings.HasPrefix(raw, mlRoot+"v") {
+	if (strings.HasPrefix(raw, doajFeed) && !strings.HasSuffix(raw, "page=1")) || strings.Contains(raw, "PUB_YEAR:") || strings.HasPrefix(raw, ocwBase) || strings.HasPrefix(raw, aclVolumesRoot) || strings.HasPrefix(raw, mlRoot+"v") {
 		refresh = 14 * 24 * time.Hour
 	}
 	state.Due = time.Now().Add(refresh).Unix()
 	if body == nil {
-		interval, err := RobotsGate(c.Pool, c.Fetch)(ctx, u, iv)
+		gate := RobotsGate(c.Pool, c.Fetch)
+		interval, err := gate(ctx, u, iv)
 		if err != nil {
+			out.gateFailed = true
 			return err
 		}
 		h := http.Header{}
@@ -415,7 +426,29 @@ func (c *Crawler) readPublisher(ctx context.Context, out *publisherResult, iv ti
 		if raw == flatIndex {
 			maxBytes = 16 << 20
 		}
-		resp, err := c.Fetch.Do(ctx, raw, fetch.Options{AllowedHosts: []string{u.Host}, NoRedirect: true, RequestInterval: interval, MaxWait: 12 * time.Second, Timeout: timeout, MaxBytes: maxBytes, Header: h})
+		options := fetch.Options{AllowedHosts: []string{u.Host}, NoRedirect: true, RequestInterval: interval, MaxWait: 12 * time.Second, Timeout: timeout, MaxBytes: maxBytes, Header: h}
+		// Handle exactly one same-origin homepage redirect, e.g. / to /zh/.
+		// Recheck policy and pace the second request independently. Never
+		// follow arbitrary links or change the base of a curated parser.
+		var target *url.URL
+		if HomepageSeed(raw) {
+			options.NoRedirect = false
+			options.RedirectAllowed = func(next *url.URL) bool {
+				if safeHomeRedirect(u, next) {
+					target = next
+				}
+				return false
+			}
+		}
+		resp, err := c.Fetch.Do(ctx, raw, options)
+		if target != nil && err != nil {
+			if _, e := gate(ctx, target, iv); e != nil {
+				return e
+			}
+			out.redirected = true
+			options.NoRedirect, options.RedirectAllowed = true, nil
+			resp, err = c.Fetch.Do(ctx, target.String(), options)
+		}
 		if resp != nil {
 			out.status = resp.Status
 		}
@@ -430,6 +463,32 @@ func (c *Crawler) readPublisher(ctx context.Context, out *publisherResult, iv ti
 			return fmt.Errorf("unexpected response %d", resp.Status)
 		}
 		body = resp.Body
+		if policy := strings.ToLower(strings.Join(resp.Header.Values("X-Robots-Tag"), ",")); noIndex(policy) || strings.Contains(policy, "nofollow") {
+			state.Digest, state.ETag, state.Modified = "", "", ""
+			out.state = state
+			return nil
+		}
+		if HomepageSeed(raw) {
+			base := u
+			if target != nil {
+				base = target
+			}
+			doc, e := goquery.NewDocumentFromReader(bytes.NewReader(body))
+			if e != nil {
+				return e
+			}
+			policy := pageIndexPolicy(doc, resp.Header)
+			var home catalogue
+			home.seen = map[string]bool{}
+			if !noIndex(policy) && !strings.Contains(policy, "nofollow") {
+				home.rootDownloads(base, doc)
+			}
+			out.count, out.candidates = len(home.items), home.items
+			state.ETag, state.Modified = resp.Header.Get("ETag"), resp.Header.Get("Last-Modified")
+			state.Digest = fmt.Sprintf("%x", sha256.Sum256(body))
+			out.state = state
+			return nil
+		}
 		if raw == twIndex {
 			body, err = compactTW(body)
 			if err != nil {
@@ -590,6 +649,16 @@ func (c *Crawler) recordRobotsSkip(ctx context.Context, out publisherResult) err
 	return err
 }
 
+// No page was fetched. Expose the policy lookup failure without counting a
+// successful request, inventing an HTTP status or replacing a custom job.
+func (c *Crawler) recordGateFailure(ctx context.Context, out publisherResult) error {
+	_, err := c.Pool.Exec(ctx, `INSERT INTO crawl_frontier(url,host,site_id,state,error,validator_profile,next_at)
+        VALUES ($1,$2,(SELECT id FROM sites WHERE host=$2),'failed','robots fetch failed','publisher-v2',to_timestamp($3::double precision))
+        ON CONFLICT(url) DO UPDATE SET state=excluded.state,error=excluded.error,next_at=excluded.next_at
+        WHERE crawl_frontier.validator_profile='publisher-v2' AND crawl_frontier.state NOT IN ('queued','running')`, out.u.String(), HostKey(out.u), out.state.Due)
+	return err
+}
+
 func (c *Crawler) observePublisher(ctx context.Context, out publisherResult) error {
 	status, state := "ok", "done"
 	if out.err != nil {
@@ -602,8 +671,9 @@ func (c *Crawler) observePublisher(ctx context.Context, out publisherResult) err
 		_, err := c.Pool.Exec(ctx, `INSERT INTO crawl_frontier(url,host,site_id,state,http_status,fetched_at,validator_profile,next_at)
         VALUES ($1,$2,(SELECT id FROM sites WHERE host=$2),$3,$4,now(),'publisher-v2',to_timestamp($5::double precision))
         ON CONFLICT(url) DO UPDATE SET state=excluded.state,http_status=excluded.http_status,
-        fetched_at=now(),next_at=excluded.next_at
-        WHERE crawl_frontier.validator_profile='publisher-v2' AND crawl_frontier.state NOT IN ('queued','running')`, out.u.String(), host, state, out.status, out.state.Due)
+        error='',fetched_at=now(),next_at=excluded.next_at,
+        found_links=CASE WHEN excluded.http_status=200 AND NOT $6 THEN 0 ELSE crawl_frontier.found_links END
+        WHERE crawl_frontier.validator_profile='publisher-v2' AND crawl_frontier.state NOT IN ('queued','running')`, out.u.String(), host, state, out.status, out.state.Due, out.unchanged)
 		return err
 	}
 	_, err := c.Pool.Exec(ctx, `WITH site AS (
@@ -616,9 +686,17 @@ func (c *Crawler) observePublisher(ctx context.Context, out publisherResult) err
  RETURNING id)
  INSERT INTO crawl_frontier(url,host,site_id,state,http_status,found_links,fetched_at,validator_profile,next_at)
  SELECT $6,$1,id,$7,$4,$5,now(),'publisher-v2',to_timestamp($8::double precision) FROM site
- ON CONFLICT(url) DO UPDATE SET state=excluded.state,http_status=excluded.http_status,fetched_at=now(),
+ ON CONFLICT(url) DO UPDATE SET state=excluded.state,error='',http_status=excluded.http_status,fetched_at=now(),
  next_at=excluded.next_at,found_links=CASE WHEN excluded.http_status=304 OR (excluded.http_status=200 AND excluded.found_links=0 AND $9) THEN crawl_frontier.found_links ELSE excluded.found_links END
  WHERE crawl_frontier.validator_profile='publisher-v2' AND crawl_frontier.state NOT IN ('queued','running')`,
 		host, "https://"+out.u.Host+"/", status, out.status, out.count, out.u.String(), state, out.state.Due, out.unchanged)
 	return err
+}
+
+// Homepage aliases may resolve to a localized index, never to another
+// origin, a query, an account route, or a file.
+var homeIndex = regexp.MustCompile(`(?i)^/(?:[a-z]{2,3}(?:[-_][a-z]{2,4})?/?|(?:[a-z]{2,3}(?:[-_][a-z]{2,4})?/)?(?:home|index|main)(?:[.](?:s?html?|php|aspx?))?/?|wiki/[^/]{1,90})$`)
+
+func safeHomeRedirect(from, to *url.URL) bool {
+	return to.Scheme == "https" && to.Host == from.Host && to.User == nil && to.RawQuery == "" && to.Fragment == "" && !strings.ContainsAny(to.Path, "\\?#") && !strings.Contains(to.Path, "..") && !strings.Contains(strings.ToLower(to.RawPath), "%2f") && homeIndex.MatchString(to.Path)
 }

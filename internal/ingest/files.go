@@ -27,7 +27,7 @@ func inferFileMetadata(m *Meta, links []parsedLink) {
 		papers := true
 		for _, p := range links {
 			switch p.l.Provider {
-			case "arxiv", "hal", "europepmc", "acl", "pmlr":
+			case "arxiv", "hal", "europepmc", "acl", "pmlr", "jmlr":
 			default:
 				papers = false
 			}

@@ -15,12 +15,25 @@ import (
 
 type seedRow struct {
 	Host, Domain                       string
+	Scope, Publisher                   string
 	Entries                            []string
 	Custom, Loading, Published         bool
 	Directory, Stage, Level            string
 	HTTP, Pages, Queued, Failed, Found int
 	Seen, Next                         *time.Time
 	seedCounts
+}
+
+// The catalogue endpoint can be distinct from the publisher on a
+// resource's source link. Label that relationship without double counting.
+var feedPublisher = map[string]string{
+	"api.github.com":                "github.com",
+	"dl.flathub.org":                "flathub.org",
+	"edgeupdates.microsoft.com":     "microsoft.com",
+	"naturalearth.s3.amazonaws.com": "naturalearthdata.com",
+	"ebi.ac.uk":                     "europepmc.org",
+	"rss.arxiv.org":                 "arxiv.org",
+	"api.archives-ouvertes.fr":      "hal.science",
 }
 
 type seedCounts struct {
@@ -211,8 +224,8 @@ func (s *Server) loadSeedProgress(ctx context.Context, p *seedPanel, paused bool
  count(*) FILTER(WHERE state='failed') failed,count(*) FILTER(WHERE state='done') succeeded,coalesce(sum(found_links),0) found,max(fetched_at) seen,
  min(next_at) FILTER(WHERE state='queued' OR validator_profile='publisher-v2') due,
  (array_agg(http_status ORDER BY fetched_at DESC) FILTER(WHERE fetched_at IS NOT NULL))[1] http,
- (array_agg(state ORDER BY fetched_at DESC NULLS LAST) FILTER(WHERE fetched_at IS NOT NULL OR state='skipped'))[1] state,
- (array_agg(left(error,32) ORDER BY fetched_at DESC NULLS LAST) FILTER(WHERE fetched_at IS NOT NULL OR state='skipped'))[1] reason,
+ (array_agg(state ORDER BY fetched_at DESC NULLS LAST) FILTER(WHERE fetched_at IS NOT NULL OR state IN ('skipped','failed')))[1] state,
+ (array_agg(left(error,32) ORDER BY fetched_at DESC NULLS LAST) FILTER(WHERE fetched_at IS NOT NULL OR state IN ('skipped','failed')))[1] reason,
  coalesce(bool_or(state='running' AND lease_until>now()),false) running
  FROM crawl_frontier WHERE host=k AND regexp_replace(lower(split_part(url,'/',3)),'^www[.]','')=h
  ) a`, hosts, domains)
@@ -233,6 +246,16 @@ func (s *Server) loadSeedProgress(ctx context.Context, p *seedPanel, paused bool
 		a.Host, a.Domain, a.Custom, a.Entries = host, old.Domain, old.Custom, old.Entries
 		a.Published = old.Published
 		if !a.Custom {
+			a.Scope = "仅检查首页"
+			for _, raw := range a.Entries {
+				if !crawler.HomepageSeed(raw) {
+					a.Scope = "资源目录"
+					break
+				}
+			}
+			if a.Found > 0 {
+				a.Publisher = feedPublisher[a.Host]
+			}
 			// Removed custom URLs can still exist in the historical frontier.
 			a.Queued = 0
 		}
@@ -287,6 +310,9 @@ func (s *Server) loadSeedProgress(ctx context.Context, p *seedPanel, paused bool
 			a.Stage = "按 robots.txt 跳过"
 		case state == "skipped":
 			a.Stage = "已跳过"
+		case state == "failed" && failure == "robots fetch failed" && succeeded == 0:
+			a.Stage = "robots.txt 读取失败"
+			a.Level = "bad"
 		case state == "failed" && succeeded > 0:
 			a.Stage = "部分页面失败"
 		case state == "failed":

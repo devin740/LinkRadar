@@ -1,4 +1,7 @@
 {
+ "仅检查首页": "Homepage only",
+ "资源目录": "Resource catalog",
+ "资源归属": "Indexed under",
  "查看每个网站的采集进度和已收录资源。": "See crawl progress and indexed resources for each site.",
  "搜索域名": "Search domains",
  "管理种子网站": "Manage seeds",

@@ -6,7 +6,8 @@
   <div class="seed-head" aria-hidden="true"><span>{{t "网站"}}</span><span>{{t "网址库"}}</span><span>{{t "采集状态"}}</span><span>{{t "已收录资源"}}</span><span>{{t "资源链接"}}</span><span>{{t "链接检查"}}</span></div>
   {{range .Rows}}
   <article class="seed-line{{if .Custom}} seed-own{{end}}">
-    <div><strong>{{.Host}}</strong><small>{{if .Custom}}{{t "用户添加"}}{{else}}{{t "内置"}}{{end}} · {{t "种子网址"}} {{len .Entries}}</small></div>
+    <div><strong>{{.Host}}</strong><small>{{if .Custom}}{{t "用户添加"}}{{else}}{{t "内置"}}{{end}} · {{t "种子网址"}} {{len .Entries}}</small>
+      {{if .Scope}}<small>{{t .Scope}}</small>{{end}}</div>
     <div><span class="seed-label">{{t "网址库"}}</span>{{t .Directory}}</div>
     <div><span class="seed-label">{{t "采集状态"}}</span><strong class="seed-stage {{.Level}}">{{t .Stage}}</strong>
       <small>{{t "抓取页数"}} {{.Pages}}{{if .Queued}} · {{t "待处理"}} {{.Queued}}{{end}}{{if .Failed}} · {{t "失败"}} {{.Failed}}{{end}}</small>
@@ -18,7 +19,8 @@
     <div>{{t "页面发现"}} {{.Found}}</div>
     <div><span class="seed-label">{{t "链接检查"}}</span>…</div>
     {{else}}
-    <div><span class="seed-label">{{t "已收录资源"}}</span><strong class="seed-total{{if .Resources}} seed-positive{{end}}">{{.Resources}}</strong></div>
+    <div><span class="seed-label">{{t "已收录资源"}}</span><strong class="seed-total{{if .Resources}} seed-positive{{end}}">{{.Resources}}</strong>
+      {{if .Publisher}}<small>{{t "资源归属"}} · {{.Publisher}}</small>{{end}}</div>
     <div><span class="seed-label">{{t "资源链接"}}</span>{{t "直链"}} {{.Direct}} · {{t "网盘"}} {{.Cloud}} · {{t "磁力"}} {{.Magnet}}{{if .Other}} · {{t "其他"}} {{.Other}}{{end}}
       <small>{{t "页面发现"}} {{.Found}}</small></div>
     <div><span class="seed-label">{{t "链接检查"}}</span>{{t "有效"}} {{.Valid}} · {{t "失效"}} {{.Invalid}}

@@ -127,7 +127,7 @@ func crawl(ctx context.Context, opts Options, cur *Cursor, allow func(netip.Addr
 	now := time.Now().Unix()
 	for _, hint := range cur.Routes {
 		id, err := hex.DecodeString(hint.ID)
-		if err != nil || len(id) != 20 || !allow(hint.Addr) || hint.Seen < now-1800 || hint.Seen > now {
+		if err != nil || len(id) != 20 || !allow(hint.Addr) || hint.Seen < now-routeLifetime(hint) || hint.Seen > now {
 			continue
 		}
 		ip := hint.Addr.Addr()
@@ -193,7 +193,10 @@ func crawl(ctx context.Context, opts Options, cur *Cursor, allow func(netip.Addr
 	}
 	// At high volume many responsive nodes are still cooling down, or
 	// cannot sample. Refresh referrals without resampling those nodes.
-	if limit > 128 && stats.Reused >= 8 && fresh < limit {
+	// Persisted sampler cooldowns aren't in cur.Cooldown. A full routing
+	// table can still have zero eligible nodes. Refresh referrals before
+	// spending a batch querying only the previous round's responders.
+	if (limit > 128 || (opts.Cooling != nil && limit >= 32)) && stats.Reused >= 8 && fresh < limit {
 		find(c.nearest(random(20), nil, 8))
 	} else if available < 4 && stats.Reused >= 8 && fresh < limit {
 		near := c.closest(random(20), nil)
@@ -280,13 +283,22 @@ func crawl(ctx context.Context, opts Options, cur *Cursor, allow func(netip.Addr
 	return out, stats, nil
 }
 
+// A 30-minute sample interval plus the guard second used to outlive
+// the route itself. Give verified samplers a short reuse window.
+func routeLifetime(h routeHint) int64 {
+	if h.Sampler && h.Productive {
+		return 2100
+	}
+	return 1800
+}
+
 // Save up to a quarter of the routing table for productive samplers
-// that will be eligible again within the 30-minute hint lifetime. Otherwise
+// that will be eligible again within the hint lifetime. Otherwise
 // get_peers traffic can evict them before their BEP 51 interval expires.
 func (cur *Cursor) retainRoutes(routes map[netip.Addr]routeHint) {
 	var proven, recent []routeHint
 	for ip, h := range routes {
-		if h.Sampler && h.Productive && cur.Cooldown[routerKey(ip)] <= h.Seen+1800 {
+		if h.Sampler && h.Productive && cur.Cooldown[routerKey(ip)] <= h.Seen+routeLifetime(h) {
 			proven = append(proven, h)
 		} else {
 			recent = append(recent, h)
@@ -518,11 +530,12 @@ func trimRetries(queue []pending, limit int) ([]pending, int) {
 	return keep, len(queue) - len(keep)
 }
 
-// At most two staggered connections per hash, four attempts in total.
+// At most two staggered connections per hash. Extra alternatives share
+// the same dial clock and only run after earlier attempts fail.
 // A stalled handshake need not consume the whole lookup budget. Always
 // join both attempts before moving on and count only the winning metadata.
 func (c *client) fetchFromPeers(ctx context.Context, peers []netip.AddrPort, hash string) (Metadata, bool) {
-	peers = peers[:min(4, len(peers))]
+	peers = peers[:min(peerLimit, len(peers))]
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type attempt struct {
@@ -658,7 +671,9 @@ func (c *client) sample(ctx context.Context, budget int, cur *Cursor, seen map[s
 		}
 		// Small serial rounds otherwise wait an entire UDP timeout for
 		// every group of four, leaving no time for live peer transfers.
-		width := min(32, max(4, (goal-len(cur.Queue)+11)/12))
+		// Fan out enough to cover a typical sparse sampler population
+		// without serial UDP timeouts. The per-run node cap still applies.
+		width := min(32, max(4, (goal-len(cur.Queue)+5)/6))
 		batch = append(batch, c.nearest(target, asked, width)...)
 		eligible := batch[:0]
 		for _, n := range batch {

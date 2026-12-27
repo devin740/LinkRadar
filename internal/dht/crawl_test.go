@@ -761,3 +761,41 @@ func TestPersistedSamplerCooldown(t *testing.T) {
 		t.Fatal("queried without cooldown state", err)
 	}
 }
+
+func TestSamplerGuardDoesNotExpireProductiveRoute(t *testing.T) {
+	proven := routeHint{Sampler: true, Productive: true}
+	if routeLifetime(proven) <= 1801 || routeLifetime(routeHint{Sampler: true}) != 1800 {
+		t.Fatal("incorrect reuse window")
+	}
+}
+
+func TestMetadataUsesFifthAlternative(t *testing.T) {
+	raw := encode(dict{"name": "Public dataset", "piece length": 16384, "length": 20, "pieces": strings.Repeat("x", 20), "padding": strings.Repeat("x", blockSize)})
+	sum := sha1.Sum(raw)
+	hash := string(sum[:])
+	var peers []netip.AddrPort
+	for i := 0; i < 5; i++ {
+		listener, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { listener.Close() })
+		peers = append(peers, listener.Addr().(*net.TCPAddr).AddrPort())
+		if i == 4 {
+			go func() { _ = fakePeer(listener, hash, raw) }()
+		} else {
+			go func() {
+				if c, e := listener.Accept(); e == nil {
+					c.Close()
+				}
+			}()
+		}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	c := client{allow: func(ap netip.AddrPort) bool { return ap.Addr().IsLoopback() }, stats: &Stats{}}
+	m, ok := c.fetchFromPeers(ctx, peers, hash)
+	if !ok || m.Hash != hex.EncodeToString(sum[:]) || c.stats.Connections != 5 {
+		t.Fatalf("lost verified alternate: %+v", c.stats)
+	}
+}

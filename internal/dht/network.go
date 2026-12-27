@@ -32,6 +32,10 @@ type answer struct {
 	r      dict
 	target string
 }
+// Keep additional distinct IPs from the sampler's original reply. This
+// costs no additional UDP requests and avoids retrying dead peers first.
+const peerLimit = 8
+
 type client struct {
 	conn          *net.UDPConn
 	id            string
@@ -378,7 +382,7 @@ func (c *client) lookup(ctx context.Context, tasks []pending, ready func(pending
 			}
 			values, _ := ans.r["values"].([]any)
 			for _, v := range values {
-				if len(peers[key]) >= 4 {
+				if len(peers[key]) >= peerLimit {
 					break
 				}
 				s, _ := v.(string)
@@ -403,7 +407,7 @@ func (c *client) lookup(ctx context.Context, tasks []pending, ready func(pending
 			if len(peers[key]) > 0 && byHash[key].From == ans.addr {
 				c.stats.SamplerHits++
 			}
-			if len(peers[key]) >= 4 || len(asked[key]) == 1 {
+			if len(peers[key]) >= peerLimit || len(asked[key]) == 1 {
 				deliver(key)
 			}
 		})

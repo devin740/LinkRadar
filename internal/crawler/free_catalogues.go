@@ -274,11 +274,11 @@ func (l *catalogue) standardBooks(page string, b []byte) error {
 
 // A directory seed can contain official downloads, but is not an open proxy
 // for other hosts, user uploads, tracking redirects or arbitrary attachments.
-var freeOffer = regexp.MustCompile(`(?i)免费下载|免費下載|免费软件|開源軟體|开源软件|自由软件|free download|download for free|free software|open.source|public domain|creative commons|無料ダウンロード|무료 다운로드|kostenlos herunterladen|téléchargement gratuit|descarga gratuita|download gratuito|скачать бесплатно|ดาวน์โหลดฟรี`)
+var freeOffer = regexp.MustCompile(`(?i)免费下载|免費下載|开放数据集|開放資料集|open dataset|免费软件|開源軟體|开源软件|自由软件|free download|download for free|free software|open.source|public domain|creative commons|無料ダウンロード|무료 다운로드|kostenlos herunterladen|téléchargement gratuit|descarga gratuita|download gratuito|скачать бесплатно|ดาวน์โหลดฟรี`)
 var rejectOffer = regexp.MustCompile(`(?i)破解|盗版|激活码|注册机|crack|keygen|repack|trial|/uploads?/|/user/|/forum/|/comments?/`)
 
 func (l *catalogue) rootDownloads(u *url.URL, doc *goquery.Document) {
-	if doc.Find(`meta[name="robots"][content*="noindex"],meta[name="robots"][content*="nofollow"]`).Length() > 0 {
+	if policy := pageIndexPolicy(doc, nil); noIndex(policy) || strings.Contains(policy, "nofollow") {
 		return
 	}
 	doc.Find("a[href]").Each(func(_ int, a *goquery.Selection) {
@@ -287,7 +287,7 @@ func (l *catalogue) rootDownloads(u *url.URL, doc *goquery.Document) {
 		}
 		label := strings.TrimSpace(a.Text() + " " + a.AttrOr("title", ""))
 		href := a.AttrOr("href", "")
-		if !freeOffer.MatchString(label) || rejectOffer.MatchString(label+" "+href) || strings.ContainsAny(href, "?#%\\") || strings.Contains(href, "..") || strings.Contains(a.AttrOr("rel", ""), "nofollow") {
+		if !freeOffer.MatchString(label) || rejectOffer.MatchString(label+" "+href) || strings.ContainsAny(href, "?#%\\") || strings.Contains(href, "..") || strings.Contains(strings.ToLower(a.AttrOr("rel", "")), "nofollow") {
 			return
 		}
 		link, e := u.Parse(href)
@@ -299,13 +299,17 @@ func (l *catalogue) rootDownloads(u *url.URL, doc *goquery.Document) {
 		}
 		kind := ""
 		switch strings.ToLower(path.Ext(link.Path)) {
-		case ".epub", ".mobi":
+		case ".pdf":
+			kind = "document"
+		case ".epub", ".mobi", ".azw3", ".djvu":
 			kind = "book"
-		case ".mp4", ".webm", ".mov":
+		case ".mp4", ".webm", ".mov", ".m4v", ".ogv":
 			kind = "video"
-		case ".mp3", ".flac", ".ogg":
+		case ".mp3", ".flac", ".ogg", ".opus", ".wav":
 			kind = "music"
-		case ".exe", ".msi", ".dmg", ".pkg", ".appimage", ".deb", ".rpm", ".apk":
+		case ".geojson", ".parquet", ".jsonl", ".ndjson", ".gpkg":
+			kind = "dataset"
+		case ".exe", ".msi", ".dmg", ".pkg", ".appimage", ".deb", ".rpm", ".apk", ".flatpak", ".msix":
 			kind = "software"
 		default:
 			return

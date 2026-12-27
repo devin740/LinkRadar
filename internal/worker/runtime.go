@@ -458,7 +458,10 @@ func (rt *Runtime) WakeScheduler() {
 }
 
 func (rt *Runtime) schedulerLoop(ctx context.Context) {
-	t := time.NewTicker(10 * time.Second)
+	// Schedule from the completed transaction. With a wall-clock ticker an
+	// early tick can miss a 20s next_run_at by milliseconds and waste 10s.
+	const period = 10 * time.Second
+	t := time.NewTimer(period)
 	defer t.Stop()
 	rulesAt := time.Now()
 	for {
@@ -471,6 +474,7 @@ func (rt *Runtime) schedulerLoop(ctx context.Context) {
 				rulesAt = time.Now()
 			}
 		}
+		t.Reset(period)
 		select {
 		case <-ctx.Done():
 			return

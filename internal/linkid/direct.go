@@ -30,6 +30,13 @@ var landingPages = []struct {
 	provider, prefix string
 	pattern          *regexp.Regexp
 }{
+	{"doi", "doi", regexp.MustCompile(`^https://doi[.]org/(10[.][0-9]{4,9}/[a-z0-9][a-z0-9._/-]{1,155})$`)},
+	{"jmlr", "jmlr", regexp.MustCompile(`^https://www[.]jmlr[.]org/papers/(v[1-9][0-9]?/[a-z0-9-]{2,55})[.]html$`)},
+	{"ntuocw", "ntuocw", regexp.MustCompile(`^https://ocw[.]aca[.]ntu[.]edu[.]tw/courses/([0-9]{2,3}[A-Z][0-9]{3}[A-Z]?)$`)},
+	{"nthuocw", "nthuocw", regexp.MustCompile(`^https://ocw[.]nthu[.]edu[.]tw/courses/([1-9][0-9]{0,4})$`)},
+	{"statscn", "statscn", regexp.MustCompile(`^https://www[.]stats[.]gov[.]cn/sj/(ndsj/20[0-9]{2}/indexch[.]htm|zxfb/20[0-9]{4}/t20[0-9]{6}_[0-9]{5,9}[.]html)$`)},
+	{"whitepaper", "whitepaper", regexp.MustCompile(`^https://www[.]gov[.]cn/zhengce/(20[0-9]{4}/content_[0-9]{5,9})[.]htm$`)},
+	{"w3c", "w3c", regexp.MustCompile(`^https://www[.]w3[.]org/TR/([A-Za-z0-9][A-Za-z0-9._-]{1,100})/$`)},
 	{"arxiv", "arxiv", regexp.MustCompile(`^https://arxiv[.]org/abs/([0-9]{4}[.][0-9]{4,5})$`)},
 	{"europepmc", "epmc", regexp.MustCompile(`^https://europepmc[.]org/articles/(PMC[1-9][0-9]{0,9})$`)},
 	{"hal", "hal", regexp.MustCompile(`^https://hal[.]science/([a-z][a-z0-9-]{0,39}-[0-9]{8})$`)},
@@ -40,7 +47,7 @@ var landingPages = []struct {
 	{Gutenberg, "pg", regexp.MustCompile(`^https://www\.gutenberg\.org/ebooks/([1-9][0-9]{0,6})$`)},
 	{Prelinger, "prelinger", regexp.MustCompile(`^https://archive\.org/details/([a-zA-Z0-9][a-zA-Z0-9_.-]{0,99})$`)},
 	{LibriVox, "lv", regexp.MustCompile(`^https://librivox\.org/([a-z0-9][a-z0-9_-]{1,200})/$`)},
-	{OpenData, "data", regexp.MustCompile(`^https://(data\.gov\.tw/dataset/[1-9][0-9]{0,9}|(?:data\.gov\.hk/tc-data/dataset/|data\.gov\.au/data/dataset/|data\.gov\.lv/dati/dataset/)[A-Za-z0-9_-]{2,160})$`)},
+	{OpenData, "data", regexp.MustCompile(`^https://(data\.gov\.tw/dataset/[1-9][0-9]{0,9}|(?:data\.gov\.hk/tc-data/dataset/|data\.gov\.au/data/dataset/|data\.gov\.lv/dati/dataset/|data\.gov\.mk/dataset/|data\.gov\.ua/dataset/)[A-Za-z0-9_-]{2,160})$`)},
 	{Steam, "steam", regexp.MustCompile(`^https://store\.steampowered\.com/app/([1-9][0-9]{0,9})/$`)},
 	{Luanti, "luanti", regexp.MustCompile(`^https://content\.luanti\.org/packages/([A-Za-z0-9_-]+/[a-z0-9_]+)/$`)},
 }
@@ -54,6 +61,13 @@ func IsLandingPage(provider string) bool {
 	return false
 }
 func init() {
+	ProviderNames["doi"] = "DOI"
+	ProviderNames["jmlr"] = "JMLR"
+	ProviderNames["ntuocw"] = "NTU OCW"
+	ProviderNames["nthuocw"] = "NTHU OCW"
+	ProviderNames["statscn"] = "国家统计局"
+	ProviderNames["whitepaper"] = "中国政府网"
+	ProviderNames["w3c"] = "W3C"
 	ProviderNames["arxiv"] = "arXiv"
 	ProviderNames["europepmc"] = "Europe PMC"
 	ProviderNames["hal"] = "HAL"
@@ -101,8 +115,12 @@ var arxivPDF = regexp.MustCompile(`^https://arxiv[.]org/pdf/[0-9]{4}[.][0-9]{4,5
 // broaden ordinary page extraction to arbitrary PDF attachments.
 var publisherPDF = regexp.MustCompile(`^https://(?:github[.]com/(?:krahets/hello-algo|d2l-ai/d2l-(?:zh|en)|progit/progit2(?:-zh|-fr|-ja|-es)?)/releases/download/[A-Za-z0-9._+-]+/[A-Za-z0-9_.+-]+[.]pdf|assets\.openstax\.org/oscms-prodcms/media/documents/[a-zA-Z0-9_().-]+\.pdf|documents\.worldbank\.org/curated/en/[0-9]{12,22}/pdf/[a-zA-Z0-9_.-]+\.pdf|www\.storybookscanada\.ca/pdf/[a-z]{2}/[a-z]{2}-[0-9]{4}_read\.pdf|www\.rfc-editor\.org/rfc/rfc[1-9][0-9]{0,4}\.pdf)$`)
 
+// Exact publisher-owned public document directories. These rules are
+// shared with the catalogue readers so a link cannot widen their scope.
+var openManualPDF = regexp.MustCompile(`^https://(?:zh[.]d2l[.]ai/pdf/Dive-into-Deep-Learning-(?:mxnet|tensorflow|pytorch|jax)|www[.]postgresql[.]org/files/documentation/pdf/[0-9]{2}/postgresql-[0-9]{2}-A4|www[.]debian[.]org/doc/manuals/[a-z0-9-]+/[A-Za-z0-9_.-]+|docs[.]gimp[.]org/[0-9][.][0-9]/pdf/gimp-keys-[A-Za-z_]+|www[.]gnu[.]org/software/(?:bash|make|coreutils|grep|sed)/manual/[a-z]+|www[.]chnmuseum[.]cn/shxg/zlxz/pdfdown/[0-9]{6}/P[0-9]{14,25}|www[.]yearbook[.]gov[.]hk/20[0-9]{2}/[st]c/pdf/(?:Facts|Events|Appendices|S?C[0-9]{2}))[.]pdf$`)
+
 func PublisherPDF(raw string) bool {
-	return !strings.Contains(raw, "..") && publisherPDF.MatchString(raw)
+	return !strings.Contains(raw, "..") && (publisherPDF.MatchString(raw) || openManualPDF.MatchString(raw))
 }
 
 func ArxivPDF(raw string) bool { return arxivPDF.MatchString(raw) }

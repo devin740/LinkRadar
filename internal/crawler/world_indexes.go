@@ -42,6 +42,7 @@ func worldPages() map[string]func(*catalogue, []byte) error {
 	addPaperFeeds(m)
 	addFreeCatalogues(m)
 	addLearningPages(m)
+	addOpenCollections(m)
 	for i := 0; i < 110; i++ {
 		m[steamPage(i, false)] = steamGames(false)
 		if i < 30 {
@@ -210,6 +211,8 @@ var portals = []portal{
 	{hkAPI, hkAPI + "/dataset/", 40},
 	{"data.gov.au/data", "data.gov.au/data/dataset/", 6},
 	{"data.gov.lv/dati", "data.gov.lv/dati/dataset/", 2},
+	{"data.gov.mk", "data.gov.mk/dataset/", 1},
+	{"data.gov.ua", "data.gov.ua/dataset/", 4},
 }
 var datasetID = regexp.MustCompile(`^[a-zA-Z0-9_-]{2,160}$`)
 
@@ -238,7 +241,7 @@ func (p portal) read(l *catalogue, b []byte) error {
 			continue
 		}
 		switch strings.ToLower(r.License) {
-		case "cc0-1.0", "cc-by-4.0", "cc-by-4", "cc-zero-1.0", "cc-by", "cc-by-sa-4.0", "odc-uy":
+		case "cc0-1.0", "cc-by-4.0", "cc-by-4", "cc-zero-1.0", "cc-zero", "cc-by", "cc-by-sa-4.0", "odc-uy":
 		case "":
 			if p.api != hkAPI {
 				continue

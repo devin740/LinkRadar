@@ -399,8 +399,8 @@ func (s *Server) adminSourceUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if id == "native-dht" {
 		minInterval = 10
-		spacing = num("request_interval_ms", 125, dht.MinSpacingMS, 600000)
-		pages, items, timeout = num("page_budget", 24, 1, dht.MaxSamplers), num("item_budget", 32, 1, dht.MaxLookups), num("timeout_seconds", 50, 5, 120)
+		spacing = num("request_interval_ms", 50, dht.MinSpacingMS, 600000)
+		pages, items, timeout = num("page_budget", 24, 1, dht.MaxSamplers), num("item_budget", 96, 1, dht.MaxLookups), num("timeout_seconds", 30, 5, 120)
 	}
 	_, err := s.Pool.Exec(ctx, `UPDATE sources SET name=$2, enabled=$3, interval_seconds=$4, backfill_enabled=$5, backfill_interval_seconds=$6,
 		request_interval_ms=$7, page_budget=$8, item_budget=$9, timeout_seconds=$10, max_retries=$11, cooldown_seconds=$12, max_concurrency=$13, config=CASE WHEN $15 THEN config||$14::jsonb ELSE $14::jsonb END, updated_at=now()
