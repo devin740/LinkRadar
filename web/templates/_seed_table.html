@@ -13,7 +13,7 @@
       {{if .Seen}}<small title="{{datetime .Seen}}">{{t "最近抓取"}} {{since .Seen}}{{if .HTTP}} · HTTP {{.HTTP}}{{end}}</small>{{end}}
       {{if and .Next (gt .Queued 0)}}<small>{{t "下次运行"}} {{datetime .Next}}</small>{{end}}
     </div>
-    {{if $.Loading}}
+    {{if .Loading}}
     <div><span class="seed-label">{{t "已收录资源"}}</span>…</div>
     <div>{{t "页面发现"}} {{.Found}}</div>
     <div><span class="seed-label">{{t "链接检查"}}</span>…</div>

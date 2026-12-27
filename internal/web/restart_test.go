@@ -133,3 +133,27 @@ func TestObservedStarChanges(t *testing.T) {
 	}
 	check(0)
 }
+
+func TestPublisherRestartKeepsCustomRowsIndependent(t *testing.T) {
+	ctx := t.Context()
+	pool := testdb.New(t)
+	src := &Server{Pool: pool}
+	hosts := firstPublisherHosts()
+	counts := map[string]seedCounts{hosts[0]: {Resources: 42}, hosts[1]: {Resources: 1}}
+	now := time.Now().Add(-time.Second)
+	src.saveDashboard(ctx, "publishers", now, publisherSnapshot{seedRevision(hosts), counts})
+	dst := &Server{Pool: pool}
+	dst.restoreDashboard(ctx)
+	rows := map[string]*seedRow{hosts[0]: {}, hosts[1]: {Custom: true}}
+	p := seedPanel{}
+	dst.applySeedCounts(ctx, &p, rows, hosts, true)
+	if rows[hosts[0]].Resources != 42 || rows[hosts[1]].Resources != 0 || p.Refreshing {
+		t.Fatal("publisher counts missed or overwrote user site")
+	}
+	src.saveDashboard(ctx, "publishers", time.Now(), publisherSnapshot{"out-of-date", counts})
+	fresh := &Server{Pool: pool}
+	fresh.restoreDashboard(ctx)
+	if len(fresh.cache.m) != 0 {
+		t.Fatal("obsolete publisher list retained")
+	}
+}

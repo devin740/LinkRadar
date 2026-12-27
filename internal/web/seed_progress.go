@@ -16,7 +16,7 @@ import (
 type seedRow struct {
 	Host, Domain                       string
 	Entries                            []string
-	Custom                             bool
+	Custom, Loading                    bool
 	Directory, Stage, Level            string
 	HTTP, Pages, Queued, Failed, Found int
 	Seen, Next                         *time.Time
@@ -28,10 +28,10 @@ type seedCounts struct {
 }
 
 type seedPanel struct {
-	Rows                                     []seedRow
-	Total, Page, Prev, Next                  int
-	Query                                    string
-	Recent, Unavailable, Loading, Refreshing bool
+	Rows                            []seedRow
+	Total, Page, Prev, Next         int
+	Query                           string
+	Recent, Unavailable, Refreshing bool
 }
 
 func (s *Server) seedProgress(r *http.Request, recent bool) seedPanel {
@@ -218,16 +218,60 @@ func (s *Server) loadSeedProgress(ctx context.Context, p *seedPanel, paused bool
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	// Keep live page state independent of the heavier distinct-resource scan.
-	// On a cold page wait briefly for small hosts. The same authenticated
-	// fragment refreshes slow results without inventing zero counts.
+	// A custom site must not wait behind the largest built-in publishers.
+	// Keep the first built-in page stable even if new sites shift pagination.
+	var publishers, other []string
+	if !p.Recent && p.Query == "" && p.Page == 1 {
+		publishers = firstPublisherHosts()
+	}
+	for _, h := range hosts {
+		if byHost[h].Custom || !slices.Contains(publishers, h) {
+			other = append(other, h)
+		}
+	}
+	if len(other) < len(hosts) {
+		s.applySeedCounts(ctx, p, byHost, publishers, true)
+	}
+	if len(other) > 0 {
+		s.applySeedCounts(ctx, p, byHost, other, false)
+	}
+	return nil
+}
+
+func firstPublisherHosts() []string {
+	p := seedPanel{Page: 1}
+	seedInventory(&p, crawler.Config{})
+	hosts := make([]string, 0, len(p.Rows))
+	for _, row := range p.Rows {
+		hosts = append(hosts, row.Host)
+	}
+	return hosts
+}
+
+// Only this fixed list of built-in publishers is persisted. Never include a
+// submitted URL, an administrator's filter or a list of private seed hosts.
+type publisherSnapshot struct {
+	Revision string
+	Counts   map[string]seedCounts
+}
+
+func (s *Server) applySeedCounts(ctx context.Context, p *seedPanel, byHost map[string]*seedRow, hosts []string, front bool) {
 	ttl := 5 * time.Second
 	if !p.Recent && len(hosts) > 6 {
 		ttl = time.Minute
 	}
-	key := "seed-counts:" + seedRevision(hosts)
-	counts := cachedValue(s, key, ttl, false, true, func(ctx context.Context) (map[string]seedCounts, error) {
-		return s.countSeedResources(ctx, hosts)
+	revision := seedRevision(hosts)
+	key := "seed-counts:" + revision
+	if front {
+		key = "seed-counts:publishers"
+	}
+	cachedValue(s, key, ttl, false, true, func(ctx context.Context) (map[string]seedCounts, error) {
+		at := time.Now()
+		counts, err := s.countSeedResources(ctx, hosts)
+		if front && err == nil {
+			s.saveDashboard(ctx, "publishers", at, publisherSnapshot{revision, counts})
+		}
+		return counts, err
 	})
 	s.cache.mu.Lock()
 	entry := s.cache.m[key]
@@ -243,25 +287,33 @@ func (s *Server) loadSeedProgress(ctx context.Context, p *seedPanel, paused bool
 		case <-time.After(180 * time.Millisecond):
 		}
 	}
+	var counts map[string]seedCounts
+	var pending bool
 	s.cache.mu.Lock()
 	if e := s.cache.m[key]; e != nil {
 		counts, _ = e.v.(map[string]seedCounts)
-		p.Loading = e.refreshing && counts == nil
-		p.Refreshing = e.refreshing
+		pending = e.refreshing
 	}
 	s.cache.mu.Unlock()
-	if counts == nil {
-		p.Unavailable = !p.Loading
-		return nil
-	}
-	for host, row := range byHost {
+	p.Refreshing = p.Refreshing || pending
+	for _, host := range hosts {
+		row := byHost[host]
+		if row == nil || front && row.Custom {
+			continue
+		}
+		if counts == nil {
+			row.Loading = true
+			if !pending {
+				row.Stage = "暂时无法读取采集进度"
+			}
+			continue
+		}
 		row.seedCounts = counts[host]
 		if row.Resources > 0 && (row.Stage == "已发现链接" || row.Stage == "未发现资源链接" || row.Stage == "待检查") {
 			row.Stage = "已收录"
 			row.Level = "good"
 		}
 	}
-	return nil
 }
 
 func excludedSeed(a seedRow, cfg crawler.Config) bool {
@@ -280,6 +332,16 @@ func (s *Server) countSeedResources(ctx context.Context, hosts []string) (map[st
 			drives = append(drives, provider)
 		}
 	}
+	// Small batches need point lookups. Large inventories can account for
+	// most of a library, so allow a single hash or merge join instead.
+	joins := ` JOIN resource_links l ON l.id=o.link_id AND l.status='active'
+	JOIN resources r ON r.id=l.resource_id AND r.status='published'`
+	if len(hosts) <= 6 {
+		joins = ` CROSS JOIN LATERAL (SELECT resource_id,provider,check_state FROM resource_links
+                     WHERE id=o.link_id AND status='active' LIMIT 1) l
+ CROSS JOIN LATERAL (SELECT id FROM resources WHERE id=l.resource_id AND status='published' LIMIT 1) r
+`
+	}
 	rows, err := s.Pool.Query(ctx, `WITH origins AS MATERIALIZED (
  SELECT h,l.link_id FROM unnest($1::text[]) AS hosts(h)
  CROSS JOIN LATERAL (
@@ -291,10 +353,7 @@ func (s *Server) countSeedResources(ctx context.Context, hosts []string) (map[st
  count(*) FILTER(WHERE check_state='valid'),count(*) FILTER(WHERE check_state='invalid'),
  count(*) FILTER(WHERE check_state='unchecked' AND provider<>'magnet')
  FROM origins o
- CROSS JOIN LATERAL (SELECT resource_id,provider,check_state FROM resource_links
-                     WHERE id=o.link_id AND status='active' LIMIT 1) l
- CROSS JOIN LATERAL (SELECT id FROM resources WHERE id=l.resource_id AND status='published' LIMIT 1) r
- GROUP BY h`, hosts, drives)
+`+joins+` GROUP BY h`, hosts, drives)
 	if err != nil {
 		return nil, err
 	}
