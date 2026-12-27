@@ -157,3 +157,13 @@ func TestPublisherRestartKeepsCustomRowsIndependent(t *testing.T) {
 		t.Fatal("obsolete publisher list retained")
 	}
 }
+
+func TestSavingSettingsDuringPublisherScan(t *testing.T) {
+	bulk := &swrEntry{ready: make(chan struct{}), refreshing: true}
+	s := &Server{}
+	s.cache.m = map[string]*swrEntry{"seed-counts:publishers": bulk, "seed-counts:user": {refreshing: true}}
+	s.invalidate("")
+	if len(s.cache.m) != 1 || s.cache.m["seed-counts:publishers"] != bulk {
+		t.Fatal("lost in-flight publisher scan or kept a user-specific result")
+	}
+}

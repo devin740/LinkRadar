@@ -128,7 +128,7 @@ func refreshEntry[T any](c *swrCache, e *swrEntry, key string, f func(ctx contex
 	// A cold overview includes several complete aggregates. Do not keep
 	// restarting it halfway through on small hosts. Page reads remain nonblocking.
 	budget := 30 * time.Second
-	if strings.HasPrefix(key, "overview:") || strings.HasPrefix(key, "seed-counts:") || key == "codecounts" || key == "resource-distribution" || key == "detail" {
+	if strings.HasPrefix(key, "overview:") || strings.HasPrefix(key, "seed-counts:") || key == "codecounts" || key == "menu" || key == "menu:filtered" || key == "resource-distribution" || key == "detail" {
 		budget = 90 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), budget)
@@ -171,6 +171,12 @@ func (s *Server) invalidate(prefix string) {
 			// Keep the last good aggregates visible during a refresh. Each
 			// adult-filter and pause state already has its own cache key.
 			entry := s.cache.m[k]
+			// The built-in list is independent of administrator edits. Keep
+			// its in-flight scan shared, even before the first result exists.
+			// User rows have separate keys and still invalidate immediately.
+			if k == "seed-counts:publishers" && entry.refreshing {
+				continue
+			}
 			if entry.v != nil && (k == "seed-counts:publishers" || k == "menu" || k == "menu:filtered" || strings.HasPrefix(k, "overview:") || k == "cats:" || k == "codecounts" || k == "resource-distribution" || k == "detail" || k == "collectsites") {
 				entry.at = time.Unix(1, 0)
 				continue
