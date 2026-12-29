@@ -30,7 +30,6 @@ function mount(route: string, controls: Control[]) {
       close={() => {}}
       changed={() => {}}
       goNative={() => {}}
-      goSaved={() => {}}
     />,
   );
 }
@@ -109,7 +108,13 @@ it("protects earlier group edits when saving the last group edited", async () =>
     { role: "form", target: route, value: "apply", parent: -1 },
     { role: "textarea", name: "seeds", parent: 0 },
     { role: "form", target: route, value: "apply", parent: -1 },
-    { role: "input", name: "auto_sites", style: "number", value: "24", parent: 2 },
+    {
+      role: "input",
+      name: "auto_sites",
+      style: "number",
+      value: "24",
+      parent: 2,
+    },
     { role: "submit", text: "保存自主爬虫设置", parent: 2 },
   ]);
   const seeds = await screen.findByRole("textbox");
@@ -123,4 +128,105 @@ it("protects earlier group edits when saving the last group edited", async () =>
   fireEvent.click(save);
   expect(confirm).toHaveBeenCalledTimes(1);
   expect(api.Workbench).toHaveBeenCalledTimes(2);
+});
+
+it("preserves changed sibling fields, without replaying stale revisions", async () => {
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const route = "/admin/collect";
+  const controls = (revision: string): Control[] => [
+    { role: "form", target: route, value: "apply", parent: -1 },
+    {
+      role: "input",
+      name: "section",
+      style: "hidden",
+      value: "crawler",
+      parent: 0,
+    },
+    {
+      role: "input",
+      name: "revision",
+      style: "hidden",
+      value: revision,
+      parent: 0,
+    },
+    { role: "textarea", name: "seeds", parent: 0 },
+    { role: "input", name: "enabled", style: "checkbox", parent: 0 },
+    { role: "form", target: route, value: "apply", parent: -1 },
+    {
+      role: "input",
+      name: "section",
+      style: "hidden",
+      value: "automatic",
+      parent: 5,
+    },
+    { role: "submit", text: "保存自主爬虫设置", parent: 5 },
+  ];
+  mount(route, controls("old"));
+  fireEvent.change(await screen.findByRole("textbox"), {
+    target: { value: "my edit" },
+  });
+  fireEvent.click(screen.getByRole("checkbox"));
+  vi.mocked(api.Workbench).mockResolvedValueOnce({
+    route,
+    controls: controls("new"),
+  } as Page);
+  fireEvent.click(screen.getByText("保存自主爬虫设置"));
+  await screen.findByText("操作已完成");
+  expect(confirm).not.toHaveBeenCalled();
+  expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe(
+    "my edit",
+  );
+  expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(true);
+  expect(
+    document.querySelector<HTMLInputElement>('[name="revision"]')?.value,
+  ).toBe("new");
+  expect(document.querySelectorAll("form[data-pending]")).toHaveLength(1);
+});
+
+it("places seed search parameters before the navigation anchor", async () => {
+  mount("/admin/sources", [
+    { role: "form", target: "/admin/sources#seed-sites", parent: -1 },
+    { role: "input", name: "seed_q", style: "text", parent: 0 },
+    { role: "submit", text: "搜索种子", parent: 0 },
+  ]);
+  fireEvent.change(await screen.findByRole("textbox"), {
+    target: { value: "test.org" },
+  });
+  fireEvent.click(screen.getByText("搜索种子"));
+  expect(api.Workbench).toHaveBeenLastCalledWith(
+    "first",
+    "/admin/sources?seed_q=test.org#seed-sites",
+    "zh-CN",
+    false,
+    [],
+  );
+});
+
+it("finds settings in collapsed and adjacent panels, excluding control values", async () => {
+  const page = (name: string, text: string): Control[] => [
+    { parent: -1, role: "group", name, style: "panel" },
+    { parent: 0, role: "details" },
+    { parent: 1, role: "heading" },
+    { parent: 2, role: "text", text },
+    {
+      parent: 1,
+      role: "input",
+      style: "hidden",
+      name: "revision",
+      value: "secret-value",
+    },
+  ];
+  mount("/admin/settings", page("proxy", "配置代理"));
+  const query = await screen.findByRole("searchbox");
+  vi.mocked(api.Workbench).mockResolvedValueOnce({
+    route: "/admin/collect",
+    controls: page("automatic", "配置自主爬虫"),
+  } as Page);
+  fireEvent.change(query, { target: { value: "配置" } });
+  await screen.findByRole("button", { name: /配置自主爬虫/ });
+  fireEvent.change(query, { target: { value: "secret-value" } });
+  expect(screen.getByText("没有匹配的设置")).toBeTruthy();
+  fireEvent.change(query, { target: { value: "代理" } });
+  fireEvent.keyDown(query, { key: "Enter" });
+  expect(document.querySelector("details")?.open).toBe(true);
 });

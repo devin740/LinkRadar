@@ -32,6 +32,7 @@ export function OriginNav({
   category,
   select,
   configure,
+  progress,
   independent,
   online,
   collect,
@@ -44,6 +45,7 @@ export function OriginNav({
   category: string;
   select: (key: string) => void;
   configure: (id: string) => void;
+  progress?: () => void;
   independent: boolean;
   online: boolean;
   collect?: (section: string) => void;
@@ -67,14 +69,15 @@ export function OriginNav({
     <section className="origins">
       <div className="inventory">
         <Globe2 />
-        {t("收录来源")} <strong>{i?.total.toLocaleString() ?? "—"}</strong>
+        {t("收录来源")} <strong>{i?.total?.toLocaleString() ?? "—"}</strong>
         <Radio />
         {t("已启用采集器")}{" "}
-        <strong>{i?.sources.toLocaleString() ?? "—"}</strong>
+        <strong>{i?.sources?.toLocaleString() ?? "—"}</strong>
         <Sprout />
-        {t("配置种子")} <strong>{i?.configured.toLocaleString() ?? "—"}</strong>
+        {t("配置种子")} <strong>{i?.configured?.toLocaleString() ?? "—"}</strong>
         {manage && (
           <div>
+            {progress && <button onClick={progress}>{t("采集进度")}</button>}
             <button onClick={() => configure("webcrawl")}>
               <Settings2 />
               {t("种子设置")}

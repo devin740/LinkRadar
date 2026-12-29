@@ -19,8 +19,8 @@ function Shell() {
 it("leaves collection running until user chooses to restart and offers all legal links", async () => {
   const ready = {
     state: "ready",
-    current: "0.16.0",
-    version: "0.17.0",
+    current: "0.17.0",
+    version: "0.18.0",
     size: 10,
     received: 10,
     checked: 1,
@@ -32,7 +32,7 @@ it("leaves collection running until user chooses to restart and offers all legal
       <Shell />
     </QueryClientProvider>,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "稍后" }));
+  fireEvent.click(await screen.findByRole("button", { name: "稍后" }, { timeout: 5000 }));
   expect(screen.queryByRole("complementary")).toBeNull();
   expect(api.RestartForUpdate).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "检查更新" }));

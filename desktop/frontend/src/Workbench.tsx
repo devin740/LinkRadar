@@ -39,6 +39,8 @@ import {
 } from "./bridge";
 import type { Translate } from "./i18n";
 import { RegistryActions } from "./RegistryActions";
+import { SettingsFinder } from "./SettingsFinder";
+import { captureDrafts, restoreDrafts, type Drafts } from "./settingDrafts";
 import "./workbench.css";
 
 const destinations = [
@@ -89,7 +91,9 @@ function hasChanges(form: HTMLFormElement) {
     if (node instanceof HTMLTextAreaElement)
       return node.value !== node.defaultValue;
     if (node instanceof HTMLSelectElement) {
-      const initial = Array.from(node.options).findIndex((o) => o.defaultSelected);
+      const initial = Array.from(node.options).findIndex(
+        (o) => o.defaultSelected,
+      );
       return node.selectedIndex !== Math.max(0, initial);
     }
     return false;
@@ -149,9 +153,29 @@ export function Workbench({
     input.focus({ preventScroll: true });
   }, [guideField, initial, page, pending]);
   const tickPath = route.split(/[?#]/)[0];
-  const interval =
-    ["/admin/jobs", "/admin/events", "/admin/backups"].includes(tickPath) ||
-    tickPath.startsWith("/admin/runs/")
+  const prefs = ["/admin/settings", "/admin/collect"].includes(tickPath);
+  const seedView =
+    tickPath === "/admin/sources" || tickPath === "/admin/add-site";
+  const restoring = useRef<Drafts | undefined>(undefined);
+  function track(form: HTMLFormElement) {
+    if (hasChanges(form)) {
+      editing.current.add(form);
+      form.dataset.pending = t("未保存");
+    } else {
+      editing.current.delete(form);
+      delete form.dataset.pending;
+    }
+  }
+  useLayoutEffect(() => {
+    const drafts = restoring.current;
+    restoring.current = undefined;
+    if (drafts && panel.current && !restoreDrafts(panel.current, drafts, track))
+      fail(t("设置项已变化，请检查未保存的内容"));
+  }, [render]);
+  const interval = seedView
+    ? 15
+    : ["/admin/jobs", "/admin/events", "/admin/backups"].includes(tickPath) ||
+        tickPath.startsWith("/admin/runs/")
       ? 10
       : ["/admin", "/status"].includes(tickPath)
         ? 30
@@ -175,6 +199,9 @@ export function Workbench({
         (v) => v.dataset.anchor === anchor,
       );
     if (el) {
+      for (let p = el.parentElement; p && p !== box; p = p.parentElement) {
+        if (p instanceof HTMLDetailsElement) p.open = true;
+      }
       const fold = el.querySelector(":scope > details");
       if (fold instanceof HTMLDetailsElement) fold.open = true;
       el.scrollIntoView({ block: "start" });
@@ -184,6 +211,7 @@ export function Workbench({
     target: string,
     mode: "open" | "back" | "refresh" | "apply" | "auto" | "first" = "open",
     fields: Field[] = [],
+    drafts?: Drafts,
   ) {
     if (mode === "open" && target.startsWith("#")) {
       if (!pending) jump(target, 0);
@@ -248,7 +276,12 @@ export function Workbench({
       );
       if (
         sequence.current !== ticket ||
-        (passive && (editing.current.size > 0 || document.hidden))
+        (passive &&
+          (editing.current.size > 0 ||
+            (seedView && Array.from(panel.current?.querySelectorAll("form") || []).some(hasChanges)) ||
+            document.hidden ||
+            (panel.current?.contains(document.activeElement) &&
+              document.activeElement?.matches("input,textarea,select"))))
       )
         return;
       if (result.status === "invalid")
@@ -272,6 +305,7 @@ export function Workbench({
             : mode === "refresh" || (mode === "apply" && route === next)
               ? y
               : 0;
+      restoring.current = drafts;
       editing.current.clear();
       setPage(result);
       setRoute(next);
@@ -324,7 +358,17 @@ export function Workbench({
       const focused =
         panel.current?.contains(document.activeElement) &&
         document.activeElement?.matches("input,textarea,select");
-      if (refreshing || editing.current.size > 0 || document.hidden || focused) return;
+      if (
+        refreshing ||
+        editing.current.size > 0 ||
+        document.hidden ||
+        focused ||
+        (seedView &&
+          Array.from(panel.current?.querySelectorAll("form") || []).some(
+            hasChanges,
+          ))
+      )
+        return;
       refreshing = true;
       try {
         await load(route, "auto");
@@ -360,8 +404,13 @@ export function Workbench({
     e.preventDefault();
     const button = (e.nativeEvent as SubmitEvent)
       .submitter as HTMLButtonElement | null;
+    const drafts =
+      prefs && c.value === "apply"
+        ? captureDrafts(editing.current, e.currentTarget)
+        : undefined;
     if (
       c.value === "apply" &&
+      !drafts &&
       [...editing.current].some((form) => form !== e.currentTarget) &&
       !allowLeave()
     )
@@ -374,7 +423,8 @@ export function Workbench({
     if (c.value !== "apply") {
       const q = new URLSearchParams();
       fields.forEach((x) => q.append(x.key, x.value));
-      void load(target.split("?")[0] + "?" + q);
+      const [path, hash] = target.split("#");
+      void load(path.split("?")[0] + "?" + q + (hash ? "#" + hash : ""));
       return;
     }
     if (target === "/admin/resources/bulk" && !data.getAll("id").length) {
@@ -407,7 +457,7 @@ export function Workbench({
       return;
     if (target === "/admin/categories" || target === "/admin/collect")
       fields.push({ key: "_view", value: route });
-    void load(target, "apply", fields);
+    void load(target, "apply", fields, drafts);
   }
 
   function renderNode(i: number, depth = 0): ReactNode {
@@ -504,7 +554,11 @@ export function Workbench({
           </div>
         );
       case "bold":
-        return <strong key={i}>{children()}</strong>;
+        return (
+          <strong key={i} className={cls}>
+            {children()}
+          </strong>
+        );
       case "inline":
         return (
           <span
@@ -522,7 +576,7 @@ export function Workbench({
         return <pre key={i}>{c.text}</pre>;
       case "details":
         return (
-          <details key={i} open={c.checked}>
+          <details key={i} className={cls} open={c.checked}>
             {children()}
           </details>
         );
@@ -668,14 +722,7 @@ export function Workbench({
             onSubmit={(e) => submit(e, c)}
             onChange={(e) => {
               if (c.value === "apply" && c.target !== "/admin/resources/bulk") {
-                const form = e.currentTarget;
-                if (hasChanges(form)) {
-                  editing.current.add(form);
-                  form.dataset.pending = t("未保存");
-                } else {
-                  editing.current.delete(form);
-                  delete form.dataset.pending;
-                }
+                track(e.currentTarget);
               }
             }}
           >
@@ -967,6 +1014,17 @@ export function Workbench({
         </div>
       )}
       <div className="wb-stage">
+        {prefs && page && (
+          <SettingsFinder
+            key={[epoch, locale, tickPath].join(":")}
+            t={t}
+            route={tickPath}
+            controls={all}
+            epoch={epoch}
+            locale={locale}
+            open={(to) => void load(to)}
+          />
+        )}
         {(error || notice) && (
           <div className="wb-message" role={error ? "alert" : "status"}>
             {error ? <CircleAlert /> : <Check />}

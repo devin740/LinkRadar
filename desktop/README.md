@@ -1,6 +1,6 @@
 # LinkRadar Desktop
 
-[Download 0.15.0](https://linkradar.net/app/) for Windows x64, macOS 14+ on Apple Silicon or Ubuntu x64. Keep a backup before upgrading. A signed version manifest covers the three downloads. Windows and Mac packages do not have commercial distribution signatures or Apple notarization. Verify the checksums before installation. See [updating and publishing](../docs/desktop/UPDATES.md).
+[Download 0.18.0](https://linkradar.net/app/) for Windows x64, macOS 14+ on Apple Silicon or Intel, or Ubuntu x64. Keep a backup before upgrading. A signed version manifest covers all four downloads. Windows and Mac packages do not have commercial distribution signatures or Apple notarization. Verify the checksums before installation. See [updating and publishing](../docs/desktop/UPDATES.md).
 
 Choose a language on first launch. In local mode this sets initial UI and resource preferences, which can be changed separately in Settings. New local libraries default to automatic collection. Closing a connected window keeps the agent active. Use the tray menu to quit.
 
@@ -12,7 +12,7 @@ The Wails host embeds React and talks to one instance. Local mode starts a separ
 
 From this directory, run `wails3 generate bindings -ts -i`, `go test ./...`, `go vet ./...` and `node build/protocol.mjs --check`. Run `npm ci`, `npm test` and `npm run build` inside frontend. Windows requires PowerShell 7, NSIS 3 and WebView2. Run `./build/windows.ps1` or `bash build/unix.sh` on the target OS. Artifacts are written to build/out. Never distribute builds with the radartest build tag.
 
-Desktop 0.17.0 is based on upstream 522a12b. Website discovery and resource collection now share one seed list. Native macOS builds support Apple Silicon and Intel on macOS 14 or newer. Publish both DMGs and sign all four installers. The signed darwin-amd64 field is separate so older clients can still verify the original three entries. Back up your library before starting it. The agent applies the same database migrations as the Web service. Do not use an older agent on a migrated database.
+Desktop 0.18.0 is based on upstream 722681b and applies database migrations through 0074. Recursive discovery is opt-in. Use Sources to view per-site crawl progress and resource totals. In system or collection settings, Ctrl+F or ⌘F finds groups on either page. Saving one group preserves edits to other named groups. Unsaved secrets require confirmation before leaving. Native macOS builds support Apple Silicon and Intel on macOS 14 or newer. Publish both DMGs and sign all four installers. The signed darwin-amd64 field is separate so older clients can still verify the original three entries. Back up your library before starting it. The agent applies the same database migrations as the Web service. Do not use an older agent on a migrated database.
 
 Website discovery, resource collection and GitHub indexing now have independent settings under Sources. New libraries start with all three enabled unless collection is paused. An upgrade preserves the library, pauses legacy custom seeds and requires a new opt-in for some sources. Review previous public URLs under Sources → Seed settings, select entries and save.
 

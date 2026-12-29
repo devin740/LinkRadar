@@ -60,7 +60,6 @@ map("桌面原生入口", [
   "GET /admin/samples/{id}",
 ]);
 map("Web 表单与局部刷新", [
-  "POST /r/{id}/feedback",
   "POST /personal/titles",
   "GET /admin/seed-progress",
   "GET /admin/collect/reasons",

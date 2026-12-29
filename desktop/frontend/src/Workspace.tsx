@@ -1025,7 +1025,10 @@ export function Workspace({
           remember((prev) => [q, ...prev.filter((x) => x !== q)].slice(0, 6));
       }
     } catch (e) {
-      if (n === seq.current) handle(e);
+      if (n === seq.current) {
+        last.current = { value: "", at: 0 };
+        handle(e);
+      }
     } finally {
       if (n === seq.current) wait(false);
     }
@@ -2036,6 +2039,7 @@ export function Workspace({
             )}
             {tab === "sources" && (
               <OriginNav
+                progress={manageCollection ? () => tools("/admin/sources#seed-sites") : undefined}
                 collect={
                   instance.independent_sources && manageCollection
                     ? openCollection

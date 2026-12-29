@@ -148,6 +148,7 @@ function mount(empty = true, admin = true) {
     revision: "1",
     paused: true,
     indexed_search: true,
+    hybrid_default: !empty,
     app_store: true,
     hot: [],
     permissions: [
@@ -197,7 +198,7 @@ function mount(empty = true, admin = true) {
         });
       case "preferences":
         return result({
-          items: [{ id: "online_search_enabled", enabled: false }],
+          items: [{ id: "online_search_enabled", enabled: !empty }],
         });
       case "origins":
         return result({ inventory: { available: 0, adapters: 2 } });

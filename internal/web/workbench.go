@@ -90,6 +90,7 @@ func (s *Server) Workbench(local bool) clientapi.Workbench {
 		mux.HandleFunc("GET "+p, h)
 	}
 	writes := map[string]http.HandlerFunc{
+		"/r/{id}/feedback":      s.resourceFeedback,
 		"/admin/resources/{id}": s.adminResourceUpdate, "/admin/resources/{id}/split": s.adminResourceSplit,
 		"/admin/resources/bulk": s.adminResourcesBulk, "/admin/links/{id}": s.adminLinkUpdate,
 		"/admin/categories": s.adminCategoriesUpdate, "/admin/sites": s.adminSitesUpdate,

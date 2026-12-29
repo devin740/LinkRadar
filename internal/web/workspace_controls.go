@@ -46,6 +46,9 @@ func words(n *html.Node) string {
 
 func semanticStyle(n *html.Node) string {
 	classes := strings.Fields(attr(n, "class"))
+	if n.Data == "a" && attr(n, "aria-current") != "" && attr(n, "aria-current") != "false" {
+		return "active"
+	}
 	// Keep structural roles even when a meter or badge has a severity class.
 	for _, k := range classes {
 		if k == "gauge" || k == "live-badge" || k == "disk-alert" {
@@ -60,6 +63,8 @@ func semanticStyle(n *html.Node) string {
 	}
 	for _, k := range classes {
 		switch k {
+		case "seed-grid", "seed-filters", "seed-head", "seed-line", "seed-positive", "seed-label", "seed-pages", "seed-search", "seed-note", "seed-stage", "pref-state", "pref-fold", "pref-head", "pref-tools", "pref-warning", "pref-progress", "detail-tools":
+			return k
 		case "console", "console-main", "console-head", "console-rate", "console-cols", "console-col", "console-side", "live-badge", "feed", "feed-text", "feed-sub", "run", "spinner", "gauges-row", "gauge", "gauge-ring", "gauge-label", "gauge-sub", "side-facts", "sf", "sf-ico", "disk-alert":
 			return k
 		case "kv", "lr-breakdown", "overall", "o-title", "o-sub", "hc-kpis", "hc-kpi", "hc-kl", "hc-cols", "hc-x", "hbars", "hb-label", "hb-value", "kpis", "kpi", "k-label", "k-value", "k-foot", "panel", "panel-head", "panel-body", "hint", "muted", "small", "faint", "sub", "switch-row", "switch", "actions", "stack", "grid-form", "form-grid", "inline", "inline-row", "wide", "filters", "tabs", "bulk-bar", "row", "page-head", "section-head", "badge", "tag", "num", "banner", "board-tabs", "rank-list", "board-project", "board-row", "facet-row", "facet-chips", "dir-side", "dir-layout", "code-switch", "dir-main", "sort-tabs", "project-tags", "history-axis", "chip", "code-activity", "grid-3", "grid-2", "table-wrap", "empty", "section", "facts", "check-inline", "slug", "pager", "page-size", "tags", "uri", "pre", "page-links", "link-head", "grid-main-side", "detail-title", "source-health", "info-list", "kpi-label", "kpi-value", "kpi-sub", "rank", "repo-metrics", "check", "catalog-head", "mini-sites", "site-head", "notice":
@@ -101,7 +106,7 @@ func workspaceControls(body io.Reader, base *url.URL, local, full bool) ([]wire.
 		if n.Type != html.ElementNode {
 			return
 		}
-		if n.Data == "span" && present(n, "data-paused") && present(n, "hidden") {
+		if present(n, "data-pref-finder") || n.Data == "span" && present(n, "data-paused") && present(n, "hidden") {
 			return
 		}
 		// Web toggles these hidden series with app.js. Send the already
@@ -327,6 +332,9 @@ func workspaceControls(body io.Reader, base *url.URL, local, full bool) ([]wire.
 			c.Role = "bold"
 		case "span", "small", "em", "time", "code", "i", "mark", "kbd", "abbr":
 			c.Role = "inline"
+			if n.Data == "small" && c.Style == "" {
+				c.Style = "small"
+			}
 		case "p", "ul", "ol", "li", "dl", "dt", "dd", "article", "section", "nav", "div", "footer", "header", "aside", "fieldset", "figure", "figcaption":
 			c.Role = "group"
 		}
