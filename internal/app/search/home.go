@@ -2,10 +2,12 @@ package search
 
 import (
 	"context"
+	"crypto/sha256"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/devin740/LinkRadar/internal/classify"
@@ -52,6 +54,32 @@ func previewSource(source, key, provider string) string {
 		return source
 	}
 	return provider
+}
+
+// The live feed and both home lists often classify the same hundreds of
+// titles and descriptions within seconds. Reuse only the deterministic text
+// check. Status, visibility, link state and language come from the current
+// transaction every time. Keep a bounded set of digests, never the text.
+type previewDigest [4][sha256.Size]byte
+type previewCheck struct {
+	sync.Mutex
+	key     previewDigest
+	allowed bool
+}
+
+var previewChecks [2048]previewCheck
+
+func previewTextAllowed(id int64, title, kind, filename, summary string) bool {
+	key := previewDigest{sha256.Sum256([]byte(title)), sha256.Sum256([]byte(kind)),
+		sha256.Sum256([]byte(filename)), sha256.Sum256([]byte(summary))}
+	slot := &previewChecks[uint64(id)%uint64(len(previewChecks))]
+	slot.Lock()
+	defer slot.Unlock()
+	if slot.key != key {
+		slot.allowed = readableTitle(title) && cardRating(title, kind, filename) == "" && classify.TitleRating(summary) == ""
+		slot.key = key
+	}
+	return slot.allowed
 }
 
 // Always opt in to the stricter recommendation policy, even if explicit
@@ -110,8 +138,7 @@ func (l *Listing) homeIDs(ctx context.Context, tx pgx.Tx) ([]int64, error) {
 		}
 		// A verified torrent dictionary alone does not establish a reliable
 		// publisher or safe contents. It remains available via normal search.
-		if magnetOnly || upstream == "native-dht" || !readableTitle(title) ||
-			cardRating(title, kind, filename) != "" || classify.TitleRating(summary) != "" {
+		if magnetOnly || upstream == "native-dht" || !previewTextAllowed(id, title, kind, filename, summary) {
 			continue
 		}
 		quality := 0

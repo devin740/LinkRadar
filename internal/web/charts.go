@@ -212,8 +212,10 @@ func hourlyChart(tr func(string) string, formatCount func(int) string, points []
 		cls := ""
 		if local.Hour() == 0 {
 			label, cls = local.Format("01-02"), ` class="d"`
+		} else if local.Hour()%12 != 0 {
+			cls = ` class="minor"`
 		}
-		fmt.Fprintf(&b, `<span%s style="left:%.3f%%">%s</span>`, cls, 100*(float64(i)+0.5)/float64(n), label)
+		fmt.Fprintf(&b, `<span%s style="left:clamp(18px,%.3f%%,100%% - 18px)">%s</span>`, cls, 100*(float64(i)+0.5)/float64(n), label)
 	}
 	b.WriteString(`</div></div><div class="hc-tip" hidden></div></div>`)
 	return template.HTML(b.String())

@@ -74,7 +74,8 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	if st.PublicStatus {
 		data["Overview"] = s.homeOverview(ctx, st.CollectionPaused)
 		data["Paused"] = st.CollectionPaused
-		data["Activity"] = s.activity(ctx).Localized(lang)
+		ui, _ := s.uiLanguage(r)
+		data["Activity"] = s.activity(ctx).Localized(ui)
 		data["Collect"] = s.collectStats(ctx)
 	}
 	if !s.Cfg.DemoMode {

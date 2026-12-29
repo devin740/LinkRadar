@@ -663,6 +663,9 @@ a.pg:hover, button.pg:hover { border-color: var(--accent); color: var(--accent);
 @container (max-width: 460px) {
   .hc-kpi:nth-child(n+3) { display: none; }
   .hc-kpis { grid-template-columns: 1fr 1fr; }
+  .hc-kpi { padding-inline: 10px; }
+  .hc-kpi small { text-wrap: balance; word-break: keep-all; }
+  .hc-x span.minor { display: none; }
   .hc-body { grid-template-rows: 150px 26px; grid-template-columns: 38px 1fr; }
 }
 

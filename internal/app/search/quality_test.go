@@ -10,6 +10,16 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+func TestPreviewCheckFollowsContentEdits(t *testing.T) {
+	const title = "Public astronomy guide"
+	for _, id := range []int64{1, 1 + int64(len(previewChecks)), 1} {
+		if !previewTextAllowed(id, title, "", "", "") || previewTextAllowed(id, "untitled", "", "", "") ||
+			previewTextAllowed(id, title, "adult", "", "") || !previewTextAllowed(id, title, "", "", "") {
+			t.Fatalf("stale recommendation after content edit for %d", id)
+		}
+	}
+}
+
 func TestHomeSourceDiversityAndLegacySafety(t *testing.T) {
 	ctx, db := t.Context(), testdb.New(t)
 	_, err := db.Exec(ctx, `INSERT INTO resources(title,origin_source,origin_key,category,meta)

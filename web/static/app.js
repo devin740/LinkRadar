@@ -527,7 +527,7 @@
         if (isHome) {
           [["home-overview", "home-stats"], ["home-charts", "home-graphs"]].forEach(function (pair) {
             var block = document.getElementById(pair[0]);
-            if (!block || !d[pair[1]] || block.contains(document.activeElement) || block.querySelector("details[open]")) return;
+            if (!block || !d[pair[1]] || block.contains(document.activeElement) || block.querySelector("details[open], .hc-col.on")) return;
             block.innerHTML = d[pair[1]]; // Same-origin, escaped Go templates.
           });
         }
@@ -684,7 +684,13 @@
     toggle.addEventListener("change", selectSeries);
     selectSeries();
   }
-  document.querySelectorAll(".hchart").forEach(function (chart) {
+  // The homepage periodically replaces the trend chart, including after a
+  // cold start. Bind on first entry so a replacement keeps its tooltip.
+  var bound = new WeakSet();
+  document.addEventListener("mouseover", function (event) {
+    var chart = event.target.closest && event.target.closest(".hchart");
+    if (!chart || bound.has(chart)) return;
+    bound.add(chart);
     var tip = chart.querySelector(".hc-tip"), cur = null;
     function esc(s) { var d = document.createElement("span"); d.textContent = s; return d.innerHTML; }
     function hide() { if (cur) cur.classList.remove("on"); cur = null; tip.hidden = true; }
