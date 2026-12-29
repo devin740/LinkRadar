@@ -85,3 +85,33 @@ func TestSharedInventory(t *testing.T) {
 		}
 	}
 }
+
+func TestSourceHealthDoesNotHidePartialFailures(t *testing.T) {
+	now := time.Now()
+	wait := sourceLevel(SourceHealth{Enabled: true, Status: "idle"})
+	partial := sourceLevel(SourceHealth{Enabled: true, Status: "degraded", LastRun: &now, LastSuccess: &now})
+	if wait != Idle || partial != Warning {
+		t.Fatalf("waiting=%s partial=%s", wait, partial)
+	}
+	for _, test := range []struct {
+		levels         []string
+		ok             int
+		level, summary string
+	}{
+		{nil, 0, Idle, "未启用来源"},
+		{[]string{Idle}, 0, Idle, "等待首次运行"},
+		{[]string{Good, Good, Warning}, 2, Warning, "部分来源降级"},
+		{[]string{Serious, Warning, Warning}, 0, Warning, "部分来源降级"},
+		{[]string{Serious, Serious, Good}, 1, Serious, "采集异常"},
+		{[]string{Good, Good}, 2, Good, "采集运行正常"},
+	} {
+		o := Overview{WorkersAlive: 1, Sources: []SourceHealth{{Enabled: false, Level: Idle}}}
+		for _, lv := range test.levels {
+			o.Sources = append(o.Sources, SourceHealth{Enabled: true, Level: lv})
+		}
+		o.summarizeHealth()
+		if o.Level != test.level || o.LevelText != test.summary || o.SourcesOK != test.ok || o.SourcesTotal != len(test.levels) {
+			t.Errorf("%v: %d/%d %s %s", test.levels, o.SourcesOK, o.SourcesTotal, o.Level, o.LevelText)
+		}
+	}
+}

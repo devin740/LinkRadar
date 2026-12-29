@@ -6,6 +6,7 @@
       <h1>{{template "icon-github"}}{{t "开源项目"}}</h1>
     </div>
     <p class="code-activity">{{tf "共 %s 个项目" (number .All)}}
+      {{if not .Activity.GeneratedAt.IsZero}}<small class="faint" title="{{datetime .Activity.GeneratedAt}}">{{t "数据更新于"}} {{ago .Activity.GeneratedAt}}</small>{{end}}
       {{with .Activity}}<a href="/code?sort=discovered" title="{{t "最新收录"}}">{{t "24 小时新增"}} <strong>{{number .Total}}</strong>{{sparkline .Hourly (t "24 小时新增")}}</a>{{end}}
     </p>
   </div>
