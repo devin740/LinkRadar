@@ -99,7 +99,8 @@
       if (!title) continue;
       const seen = new Set();
       for (const el of section.querySelectorAll("h2, summary strong, .sw-title, label:not(.switch)")) {
-        if (el.closest("table, noscript, [hidden]")) continue;
+        // Inactive tabs hide their pane while their settings remain searchable.
+        if (el.closest("table, noscript, [hidden]:not(.pref-pane)")) continue;
         const label = el.cloneNode(true);
         label.querySelectorAll("select, textarea, input, small, .hint, [hidden]").forEach(x => x.remove());
         const text = label.textContent.replace(/\s+/g, " ").trim();
