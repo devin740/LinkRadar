@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/devin740/LinkRadar/internal/ingest"
@@ -96,15 +97,29 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 	// interface language: browser preference, then an explicit choice (cookie), then back to automatic
 	langGet := func(path, accept string) string {
 		t.Helper()
-		req, _ := http.NewRequest("GET", srv.URL+path, nil)
-		req.Header.Set("Accept-Language", accept)
-		resp, err := c.Do(req)
-		if err != nil {
-			t.Fatal(err)
+		// Match app.js: a cold /status renders live activity first. Only the
+		// explicit pending response may be retried, never a missing label.
+		deadline := time.Now().Add(30 * time.Second)
+		for {
+			req, _ := http.NewRequestWithContext(t.Context(), "GET", srv.URL+path, nil)
+			req.Header.Set("Accept-Language", accept)
+			resp, err := c.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if err != nil || resp.StatusCode != http.StatusOK {
+				t.Fatalf("%s: %s, %v", path, resp.Status, err)
+			}
+			if resp.Request.URL.Path != "/status" || resp.Header.Get("X-LR-Pending") != "1" {
+				return string(b)
+			}
+			if !strings.Contains(string(b), "data-dashboard-pending") || time.Now().After(deadline) {
+				t.Fatalf("%s: missing pending marker or statistics did not finish", path)
+			}
+			time.Sleep(300 * time.Millisecond)
 		}
-		defer resp.Body.Close()
-		b, _ := io.ReadAll(resp.Body)
-		return string(b)
 	}
 	// Mobile status rows repeat the table headers in the selected language.
 	if b := langGet("/status", "en"); !strings.Contains(b, `class="source-health"`) ||
