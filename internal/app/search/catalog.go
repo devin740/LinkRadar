@@ -3,23 +3,27 @@ package search
 import (
 	"context"
 	"fmt"
+	"github.com/devin740/LinkRadar/internal/classify"
+	"github.com/devin740/LinkRadar/internal/ingest"
 	"github.com/devin740/LinkRadar/internal/linkid"
 	"github.com/devin740/LinkRadar/internal/textsearch"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
 
 type Card struct {
-	Members                                 []Card     `json:"-"`
-	Chapters                                int        `json:"-"`
-	Origin                                  string     `json:"-"`
-	Observed                                *time.Time `json:"-"`
-	NativeVerified                          bool       `json:"-"`
+	contentRating                           classify.Rating
+	LanguageInfo                            ingest.LanguageInfo `json:"-"`
+	Created                                 time.Time           `json:"-"`
+	Members                                 []Card              `json:"-"`
+	Chapters                                int                 `json:"-"`
+	Origin                                  string              `json:"-"`
+	Observed                                *time.Time          `json:"-"`
+	NativeVerified                          bool                `json:"-"`
 	Languages                               []string
 	TaskID                                  string `json:"-"`
 	Version                                 int64  `json:"-"`
@@ -119,25 +123,26 @@ type Filter struct {
 	Language                         string // UI language for public relevance and discovery ordering
 	BrowseCategory                   bool   // category pages can browse all matching resources
 
-	Query        string
-	Category     string
-	Tag          string
-	Level        string
-	Genre        string // facet tags (题材 / 地区 / 年份)
-	Region       string
-	Year         string
-	Format       string // facet tag of the 版本/格式/特性 row
-	Provider     string
-	Check        string
-	Days         int
-	Sort         string // new | updated | relevance
-	Page         int
-	PerPage      int
-	Statuses     []string // default published
-	TaskID       string
-	Version      int64
-	Public       bool   // visitor-facing listing: honours the "hide adult content" setting
-	OriginSource string // resources created from this source (e.g. "web:<host>")
+	Query          string
+	Category       string
+	Tag            string
+	Level          string
+	Genre          string // facet tags (题材 / 地区 / 年份)
+	Region         string
+	Year           string
+	Format         string // facet tag of the 版本/格式/特性 row
+	Provider       string
+	Check          string
+	Days           int
+	Sort           string // new | updated | relevance
+	Page           int
+	PerPage        int
+	Statuses       []string // default published
+	TaskID         string
+	Version        int64
+	Public         bool     // visitor-facing listing: honours the "hide adult content" setting
+	OriginSource   string   // resources created from this source (e.g. "web:<host>")
+	PublisherHosts []string `json:"-"` // site detail, including publishers reached through shared readers
 }
 
 type CategoryCount struct {
@@ -154,6 +159,7 @@ type Listing struct {
 	Cards             []Card
 	Total             int
 	Capped            bool
+	FacetsCapped      bool
 	Page              int
 	Pages             int
 	Filter            Filter
@@ -164,7 +170,8 @@ const CardCols = `r.id, r.title, r.category, c.name, r.tags, coalesce((r.meta->>
 	r.source_published_at, r.is_test_data, r.status,
 	lc.providers, lc.valid, lc.invalid, lc.states, lc.active, lc.checked_at, left(r.description, 400),coalesce(r.meta->>'page_language',''),coalesce(r.meta->>'title_language',''),false AS alias_match,'' AS source_host, '' AS card_origin, coalesce(nullif((SELECT codes FROM resource_languages WHERE resource_id=r.id),'{}'),
  CASE WHEN r.meta->'languages' @> '[{"source":"opds_language","aspect":"catalog","language":"mul"}]'
- OR r.meta->'languages' @> '[{"source":"publisher_filename","aspect":"resource","language":"mul"}]' THEN ARRAY['mul'] END)`
+ OR r.meta->'languages' @> '[{"source":"publisher_filename","aspect":"resource","language":"mul"}]' THEN ARRAY['mul'] END),r.meta->'languages',r.created_at,
+ coalesce(r.meta->>'upstream_type',''),coalesce(nullif(r.meta->'file_profile'->>'representative',''),r.meta->'files'->0->>'path','')`
 
 const LinkSummary = ` CROSS JOIN LATERAL (
  SELECT coalesce(array_agg(DISTINCT provider ORDER BY provider),'{}') providers,
@@ -181,11 +188,16 @@ func ScanCards(rows interface {
 	var out []Card
 	for rows.Next() {
 		var c Card
+		var m ingest.Meta
+		var filename string
 		if err := rows.Scan(&c.ID, &c.Title, &c.Category, &c.CategoryName, &c.Tags, &c.Size, &c.FirstSeen, &c.Updated, &c.SourcePublished, &c.IsTest, &c.Status,
-			&c.Providers, &c.Valid, &c.Invalid, &c.States, &c.Active, &c.CheckedAt, &c.Summary, &c.PageLanguage, &c.TitleLanguage, &c.CrossLanguage, &c.SourceHost, &c.Origin, &c.Languages); err != nil {
+			&c.Providers, &c.Valid, &c.Invalid, &c.States, &c.Active, &c.CheckedAt, &c.Summary, &c.PageLanguage, &c.TitleLanguage, &c.CrossLanguage, &c.SourceHost, &c.Origin, &c.Languages, &m.Languages, &c.Created, &m.UpstreamType, &filename); err != nil {
 			return nil, err
 		}
 
+		m.TitleLanguage, m.PageLanguage = c.TitleLanguage, c.PageLanguage
+		c.LanguageInfo = m.LanguageInfo(c.Title, c.Summary, c.Languages)
+		c.contentRating = cardRating(c.Title, m.UpstreamType, filename)
 		c.Summary = CardSummary(c.Summary, c.Title)
 		out = append(out, c)
 	}
@@ -226,12 +238,6 @@ const WithoutDeadResources = `r.id NOT IN (
  AND NOT EXISTS (SELECT FROM resource_links mirror WHERE mirror.resource_id=bad.resource_id
  AND mirror.status='active' AND mirror.check_state<>'invalid'))`
 
-// Home reads only the newest rows. Probe each selected resource's links by
-// resource_id instead of collecting all dead links for each preview. As in
-// withoutDeadResources, a resource with no active links remains visible.
-const homeVisibleLinks = `coalesce((SELECT bool_or(link.check_state <> 'invalid')
- FROM resource_links link WHERE link.resource_id=r.id AND link.status='active'),true)`
-
 // Keep untested resources and resources with any surviving mirror. The
 // small invalid set is hashed once instead of probing the entire catalog.
 const withoutDeadResources = `r.id NOT IN (
@@ -252,11 +258,7 @@ func selection(f Filter, hideAdult bool) (prefix, w, baseWhere, categorySet, ran
 	if len(f.Statuses) == 0 {
 		where = append(where, "r.status='published'")
 		if f.Check == "" && f.TaskID == "" && f.HybridTask == "" {
-			if f.HomePreview {
-				where = append(where, homeVisibleLinks)
-			} else {
-				where = append(where, WithoutDeadResources)
-			}
+			where = append(where, WithoutDeadResources)
 		}
 	} else {
 		where = append(where, "r.status = ANY("+arg(f.Statuses)+")")
@@ -335,8 +337,37 @@ func selection(f Filter, hideAdult bool) (prefix, w, baseWhere, categorySet, ran
 	if f.OriginSource != "" {
 		where = append(where, "r.origin_source = "+arg(f.OriginSource))
 	}
-	if f.Public && hideAdult {
-		where = append(where, "r.category <> 'adult'")
+	if len(f.PublisherHosts) > 0 {
+		var hosts, origins []string
+		for _, host := range f.PublisherHosts {
+			host = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(host)), "www.")
+			if host != "" && !slices.Contains(hosts, host) {
+				hosts = append(hosts, host)
+				origins = append(origins, "web:"+host)
+			}
+		}
+		// Reuse occurrence_site_link, including resources first discovered
+		// elsewhere. A search-engine observation is not a site publication.
+		// Apply check and provider to the actual referring mirror too.
+		match := "l.status='active'"
+		if f.Check != "" {
+			match += " AND l.check_state=" + arg(f.Check)
+		} else if len(f.Statuses) == 0 {
+			match += " AND l.check_state<>'invalid'"
+		}
+		if f.Provider != "" {
+			match += " AND l.provider=" + arg(f.Provider)
+		}
+		where = append(where, `r.id IN (
+ SELECT l.resource_id FROM link_occurrences o JOIN resource_links l ON l.id=o.link_id
+ WHERE (o.source_id='webcrawl' OR o.source_id LIKE 'web:%')
+ AND regexp_replace(lower(split_part(o.page_url,'/',3)), '^www[.]', '')=ANY(`+arg(hosts)+`::text[])
+ AND `+match+`
+ UNION ALL
+ SELECT x.id FROM resources x WHERE x.origin_source=ANY(`+arg(origins)+`::text[]) AND x.origin_key<>'')`)
+	}
+	if f.Public {
+		where = append(where, PublicVisibility(hideAdult || f.HomePreview))
 	}
 	for _, t := range []string{f.Tag, f.Level, f.Genre, f.Region, f.Year, f.Format} {
 		if t != "" {
@@ -410,19 +441,6 @@ func List(ctx context.Context, pool *pgxpool.Pool, hideAdult bool, f Filter) (*L
 		return res, nil
 	}
 	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
-	// Only the title, URL and timestamp appear in the home sidebar.
-	if f.HomePreview && f.Sort == "updated" {
-		rows, err := pool.Query(ctx, "SELECT r.id,r.title,r.content_updated_at FROM resources r WHERE "+w+" ORDER BY r.content_updated_at DESC, r.id DESC LIMIT "+strconv.Itoa(f.PerPage), args...)
-		if err != nil {
-			return nil, err
-		}
-		res.Cards, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (Card, error) {
-			var c Card
-			err := row.Scan(&c.ID, &c.Title, &c.Updated)
-			return c, err
-		})
-		return res, err
-	}
 	order := "r.created_at DESC, r.id DESC"
 	switch f.Sort {
 	case "updated":
@@ -435,8 +453,10 @@ func List(ctx context.Context, pool *pgxpool.Pool, hideAdult bool, f Filter) (*L
 	// Cap broad searches, but keep every page reachable when browsing a category.
 	const capN = 2000
 	countSQL := `SELECT count(*) FROM resources r WHERE ` + w
-	plainBrowse := f.BrowseCategory && categorySet != "" && f.TaskID == "" && len(args) == 1
-	if plainBrowse {
+	plainBrowse := f.BrowseCategory && categorySet != "" && f.TaskID == "" && f.Query == "" &&
+		f.OriginSource == "" && len(f.PublisherHosts) == 0 && f.Check == "" && f.Provider == "" && f.Days == 0 && !f.NativeDHT &&
+		f.Tag == "" && f.Genre == "" && f.Format == "" && f.Year == "" && f.Level == "" && f.Region == "" && len(f.Statuses) == 0
+	if plainBrowse && f.ResourceLanguage == "" {
 		// Unfiltered browsing has just the category array. Count the disjoint
 		// ranges through the same narrow per-category index as the card query,
 		// instead of walking every published row for a small section.
@@ -450,27 +470,38 @@ func List(ctx context.Context, pool *pgxpool.Pool, hideAdult bool, f Filter) (*L
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	if f.WithFacets && f.HybridTask != "" {
-		base := Filter{Public: f.Public, HybridTask: f.HybridTask, Version: f.Version, Before: f.Before, Query: f.Query, Language: f.Language}
-		_, facetWhere, _, _, _, _, facetArgs, _ := selection(base, hideAdult)
-		if facetWhere != "" {
-			rows, err := tx.Query(ctx, `WITH hits AS MATERIALIZED (
- SELECT r.id,r.category FROM resources r WHERE `+facetWhere+`
- AND EXISTS (SELECT FROM resource_links l WHERE l.resource_id=r.id AND l.status='active' AND l.check_state<>'invalid')
- ORDER BY r.id DESC LIMIT 4000
-)
- SELECT coalesce(c.parent,c.slug),coalesce(p.name,c.name),count(distinct h.id),array_agg(distinct l.provider)
- FROM hits h JOIN categories c ON c.slug=h.category LEFT JOIN categories p ON p.slug=c.parent
- JOIN resource_links l ON l.resource_id=h.id WHERE l.status='active' AND l.check_state<>'invalid'
- GROUP BY 1,2 ORDER BY 3 DESC,1`, append([]any{pgx.QueryExecModeExec}, facetArgs...)...)
-			if err != nil {
-				return nil, err
-			}
-			res.Categories, res.Providers, err = ScanSearchFacets(rows)
-			if err != nil {
-				return nil, err
-			}
+	if f.WithFacets && f.Public && f.TaskID == "" {
+		// Keep every active refinement except category when calculating
+		// alternative category counts. Retain native/hybrid evidence scopes.
+		base := f
+		base.Category = ""
+		lead, facetWhere, _, _, _, _, facetArgs, _ := selection(base, hideAdult)
+		if lead == "" {
+			lead = "WITH "
+		} else {
+			lead += ", "
 		}
+		// Bound broad queries independently from the 2,000-card cap.
+		// A LEFT JOIN keeps resources without a link in the same counts.
+		rows, err := tx.Query(ctx, lead+`hits AS MATERIALIZED (
+ SELECT r.id,r.category FROM resources r WHERE `+facetWhere+` ORDER BY r.id DESC LIMIT 4001
+)
+ SELECT coalesce(c.parent,c.slug),coalesce(p.name,c.name),count(distinct h.id),array_remove(array_agg(distinct l.provider),NULL)
+ FROM hits h JOIN categories c ON c.slug=h.category LEFT JOIN categories p ON p.slug=c.parent
+ LEFT JOIN resource_links l ON l.resource_id=h.id AND l.status='active'
+ GROUP BY 1,2 ORDER BY 3 DESC,1`, append([]any{pgx.QueryExecModeExec}, facetArgs...)...)
+		if err != nil {
+			return nil, err
+		}
+		res.Categories, res.Providers, err = ScanSearchFacets(rows)
+		if err != nil {
+			return nil, err
+		}
+		matched := 0
+		for _, c := range res.Categories {
+			matched += c.Count
+		}
+		res.FacetsCapped = matched > 4000
 	}
 	// Keep matched rows inside one statement. Count and rank the same bounded
 	// set, then read mirrors only for the requested page in this snapshot.
@@ -492,7 +523,11 @@ func List(ctx context.Context, pool *pgxpool.Pool, hideAdult bool, f Filter) (*L
 		const verified = `EXISTS (SELECT FROM resource_links ck WHERE ck.resource_id=r.id
           AND ck.status='active' AND ck.check_state='valid') DESC, `
 		prefixMatch := "starts_with(lower(r.title),lower(" + q + ")) DESC, "
-		priority := titlePriority(q, queryTitle) + languageOrder(queryTitle, f.Language, arg) + verified + prefixMatch + fresh + order
+		priority := titlePriority(q, queryTitle)
+		if f.Category == "paper" {
+			priority += paperEvidence
+		}
+		priority += languageOrder(queryTitle, f.Language, arg) + verified + prefixMatch + fresh + order
 		// If the leading rows already contain enough first editions with a
 		// title match, later rows cannot enter this page. Check that the
 		// preview really is a prefix by position, independent of CTE scan
@@ -609,8 +644,11 @@ func List(ctx context.Context, pool *pgxpool.Pool, hideAdult bool, f Filter) (*L
 	var groups []workGroup
 	// Keep unbounded category and update streams individually pageable.
 	project := f.Group && res.Total > 0 && res.Total <= capN && (f.Sort != "language" || f.BrowseCategory) && f.Sort != "updated" && !exactPart(f.Query)
-	home := f.Group && f.Sort == "language" && !f.BrowseCategory && f.TaskID == "" && f.Query == "" && f.Page == 1
-	if softwareBrowse(f) {
+	home := f.HomePreview
+	if paperBrowse(f) {
+		project = false
+		cardsSQL += "JOIN (" + paperWindow(f, res.Page, w, arg) + ") p ON p.id=r.id ORDER BY p.pos"
+	} else if softwareBrowse(f) {
 		localized := order
 		if f.ResourceLanguage == "" {
 			localized = languageOrder("", f.Language, arg) + order
@@ -621,13 +659,8 @@ func List(ctx context.Context, pool *pgxpool.Pool, hideAdult bool, f Filter) (*L
 		cardsSQL += "JOIN (" + sql + ") p ON p.id=r.id ORDER BY p.pos"
 	} else if home || project {
 		if home {
-			// Rank the same bounded recent window as language browsing. Page by
-			// work before fetching card summaries so a chapter burst cannot
-			// consume all 30 places. Expand only when the first batch falls short.
-			localized := languageOrder("", f.Language, arg) + order
-			q := "SELECT ARRAY(SELECT r.id FROM (" + dateWindow(0, 600) +
-				") ids JOIN resources r ON r.id=ids.id ORDER BY " + localized + ")"
-			if err := tx.QueryRow(ctx, q, args...).Scan(&ids); err != nil {
+			ids, err = res.homeIDs(ctx, tx)
+			if err != nil {
 				return nil, err
 			}
 		} else if !ranked {
@@ -693,6 +726,11 @@ func List(ctx context.Context, pool *pgxpool.Pool, hideAdult bool, f Filter) (*L
 		cardsSQL = strings.Replace(cardsSQL, "false AS alias_match,'' AS source_host", `(select min(variant)>0 from resource_links where resource_id=r.id), (select host from resource_links where resource_id=r.id order by variant,trust desc,host limit 1)`, 1)
 		cardsSQL = strings.Replace(cardsSQL, "r.first_seen_at,", "(select min(seen) from resource_links where resource_id=r.id),", 1)
 	}
+	if f.ResourceLanguage != "" {
+		// Re-plan for the selected language: a common language and a rare
+		// one can require opposite join orders.
+		args = append([]any{pgx.QueryExecModeExec}, args...)
+	}
 	rows, err := tx.Query(ctx, prefix+cardsSQL, args...)
 	if err != nil {
 		return nil, err
@@ -722,12 +760,15 @@ func List(ctx context.Context, pool *pgxpool.Pool, hideAdult bool, f Filter) (*L
 	if err == nil && len(groups) > 0 {
 		res.fold(groups)
 	}
+	if err == nil && f.Public && !home {
+		res.filterLegacy(hideAdult)
+	}
 	return res, err
 }
 
 func FacetRows(ctx context.Context, pool *pgxpool.Pool, hideAdult bool, f Filter) (pgx.Rows, error) {
 	cats := PublicMembers(strings.Split(f.Category, ","), hideAdult)
-	base := Filter{Public: true, HybridTask: f.HybridTask, Before: f.Before, Language: f.Language, NativeDHT: f.NativeDHT, Query: f.Query, TaskID: f.TaskID, Version: f.Version, Engine: f.Engine, OriginSource: f.OriginSource}
+	base := Filter{Public: true, HybridTask: f.HybridTask, Before: f.Before, Language: f.Language, NativeDHT: f.NativeDHT, Query: f.Query, TaskID: f.TaskID, Version: f.Version, Engine: f.Engine, OriginSource: f.OriginSource, PublisherHosts: f.PublisherHosts}
 	prefix, w, _, _, _, _, args, empty := selection(base, hideAdult)
 	if empty {
 		w = "false"

@@ -1,0 +1,36 @@
+{{/* Keep resubmissions local. Never persist or replay a task token or a page number. */}}
+{{define "saved-hidden"}}
+<input type="hidden" name="q" value="{{.Query}}">
+<input type="hidden" name="cat" value="{{.Category}}">
+<input type="hidden" name="origin" value="{{.OriginSource}}">
+<input type="hidden" name="resource_lang" value="{{.ResourceLanguage}}">
+<input type="hidden" name="provider" value="{{.Provider}}">
+<input type="hidden" name="check" value="{{.Check}}">
+{{if .Days}}<input type="hidden" name="days" value="{{.Days}}">{{end}}
+<input type="hidden" name="tag" value="{{.Tag}}">
+<input type="hidden" name="level" value="{{.Level}}">
+<input type="hidden" name="genre" value="{{.Genre}}">
+<input type="hidden" name="region" value="{{.Region}}">
+<input type="hidden" name="year" value="{{.Year}}">
+<input type="hidden" name="fmt" value="{{.Format}}">
+{{end}}
+
+{{define "save-current"}}
+{{if and .PrefCSRF .Data.CanSave (not .Demo)}}
+<form method="post" action="/admin/saved" class="saved-current">
+ <input type="hidden" name="csrf" value="{{.PrefCSRF}}">
+ {{template "saved-hidden" .Data.Filter}}
+ <button class="btn ghost sm" name="action" value="create" title="{{t "仅匹配本机收录的资源"}}">{{t "保存当前搜索"}}</button>
+</form>
+{{end}}
+{{end}}
+
+{{define "saved-choice"}}
+<label>{{.Title}}
+ <select name="{{.Name}}">
+  <option value="">{{t "不限"}}</option>
+  {{if and .Value (ne (.Choices.Resolve .Value) .Value)}}<option value="{{.Value}}" selected>{{.Value}}</option>{{end}}
+  {{range .Choices}}<option value="{{.Value}}"{{if eq $.Value .Value}} selected{{end}}>{{t .Label}}</option>{{end}}
+ </select>
+</label>
+{{end}}

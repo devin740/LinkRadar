@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -148,7 +149,17 @@ func (s *Server) requireAdmin(h http.HandlerFunc) http.HandlerFunc {
 		a := s.currentAdmin(r)
 		if a == nil {
 			if r.Method == http.MethodGet {
-				http.Redirect(w, r, "/admin/login?next="+r.URL.Path, http.StatusSeeOther)
+				next := r.URL.EscapedPath()
+				if r.URL.RawQuery != "" {
+					next = url.QueryEscape(r.URL.RequestURI())
+				}
+				http.Redirect(w, r, "/admin/login?next="+next, http.StatusSeeOther)
+				return
+			}
+			if strings.Contains(r.Header.Get("Accept"), "text/html") {
+				w.Header().Set("Cache-Control", "no-store")
+				w.WriteHeader(http.StatusUnauthorized)
+				s.render(w, r, "login", "管理员登录", map[string]any{"Next": "/admin", "Error": "登录已过期，本次操作未保存，请重新登录。"})
 				return
 			}
 			http.Error(w, "unauthorized", http.StatusUnauthorized)

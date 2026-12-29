@@ -65,6 +65,10 @@ type Meta struct {
 	Upstream          string     `json:"upstream,omitempty"` // upstream system that supplied the metadata
 }
 
+func (m Meta) ContentRating(title string) classify.Rating {
+	return classify.ContentRating(classify.Input{Title: title, UpstreamType: m.UpstreamType, Profile: m.Profile, Files: m.Files})
+}
+
 // ItemResult is the per-item outcome; batch callers must inspect each one.
 type ItemResult struct {
 	LinkIDs       []int64  `json:"-"`

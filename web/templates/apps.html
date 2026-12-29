@@ -1,15 +1,15 @@
 {{define "os-icon"}}{{if eq . "Windows"}}<svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true" fill="currentColor"><path d="M1 3l7-1v7H1zm8-1.1L19 .5V9H9zM1 10h7v8l-7-1zm8 0h10v9.5L9 18z"/></svg>{{else}}<img class="os-icon" width="18" height="18" alt="" src="/static/apps/{{if eq . "macOS"}}apple{{else if eq . "Linux"}}linux{{else}}android{{end}}.svg">{{end}}{{end}}
 {{define "app-icon"}}<span class="app-mark" data-kind="{{.Cat}}" aria-hidden="true">{{if .Icon}}<img width="32" height="32" src="/static/apps/{{.Icon}}.svg" alt="" loading="lazy">{{else}}{{.Initial}}{{end}}</span>{{end}}
 {{define "apps.html"}}{{template "top" .}}
-{{if .Data.Detail}}{{template "software-tabs" true}}{{end}}
+{{if .Data.Detail}}{{template "software-tabs" (dict "Store" true "Q" $.Data.Search "Count" $.Data.SoftwareMatches)}}{{end}}
 {{with .Data}}
 {{if .Detail}}{{with .Detail}}
-<a class="store-back" href="/apps">‹ {{t "开源软件"}}</a>
+<a class="store-back" href="/apps{{qs $.Query}}">‹ {{t "开源软件"}}</a>
 <article class="app-detail">
  <header class="app-name">{{template "app-icon" .}}<div><h1>{{.Name}}</h1>
  <a href="https://github.com/{{.Repo}}" rel="noreferrer">{{.Repo}} ↗</a></div><span class="stars">★ {{compact .Stars}}</span></header>
  <p>{{.Description}}</p>
- <div class="app-tags"><a class="chip" href="/apps?cat={{.Cat}}">{{t .Category}}</a><a href="/code/{{.Repo}}">{{t "开源项目"}}</a><span>{{if .License}}{{.License}}{{else}}{{t "未知"}}{{end}}</span>{{if .Alt}}<span>{{t "可替代"}} {{.Alt}}</span>{{end}}</div>
+ <div class="app-tags"><a class="chip" href="/apps?cat={{.Cat}}">{{t .Category}}</a>{{if $.Data.HasRepository}}<a href="/code/{{.Repo}}">{{t "开源项目"}}</a>{{end}}<span>{{if .License}}{{.License}}{{else}}{{t "未知"}}{{end}}</span>{{if .Alt}}<span>{{t "可替代"}} {{.Alt}}</span>{{end}}</div>
  <p class="app-tags">{{range .Topics}}<a href="/apps?q={{.}}">#{{.}}</a>{{end}}</p>
  <h2>{{t "安装包"}}</h2><p class="small faint">{{t "下载地址可响应不代表已验证签名。"}}</p>
  <div class="app-tags"><a href="https://github.com/{{.Repo}}/releases/tag/{{.Version}}" rel="noreferrer">GitHub Releases · {{.Version}} ↗</a><time>{{.Published}}</time></div>
@@ -17,7 +17,7 @@
  {{$app:=.}}{{range .Choices}}{{$os:=.OS}}
  <section class="app-files panel" id="{{.OS}}"><h3 class="panel-head">{{template "os-icon" .OS}} {{.OS}}</h3>
  {{range $app.Packages}}{{if eq .OS $os}}
- <div class="app-file"><div><strong>{{.File}}</strong><small>{{.Arch}} · {{.MB}}</small>
+ <div class="app-file"><div><strong>{{.File}}</strong><small>{{if eq $os "macOS"}}{{if eq .Arch "ARM64"}}Apple Silicon · {{else if eq .Arch "x64"}}Intel · {{end}}{{end}}{{if .Arch}}{{.Arch}} · {{end}}{{.MB}}</small>
  {{if .Digest}}<details><summary>SHA-256</summary><code>{{.Digest}}</code></details>{{else}}<small>SHA-256 · {{t "未知"}}</small>{{end}}</div>
  <a class="btn primary" href="{{.URL}}" rel="noreferrer nofollow" download="{{.File}}">{{t "下载"}}</a></div>
  {{end}}{{end}}</section>{{end}}
@@ -39,25 +39,28 @@
  {{range .Filters}}<a class="chip{{if eq $.Data.Category .Key}} active{{end}}" href="{{qs $.Query "cat" .Key "page" ""}}">{{t .Label}} <small>{{.Count}}</small></a>{{end}}
  {{if or .Category .OS .Search}}<a href="/apps">{{t "清除筛选"}}</a>{{end}}
 </nav>
-{{template "software-tabs" true}}
+{{template "software-tabs" (dict "Store" true "Q" $.Data.Search "Count" $.Data.SoftwareMatches)}}
 <div class="app-grid" data-os="{{.OS}}">
  {{range .Apps}}{{$app:=.}}
  <article class="app-cell">
   <header class="app-name">{{template "app-icon" .}}
-   <div><h2><a href="/apps/{{.Repo}}">{{.Name}}</a></h2><small title="{{.Version}}">{{t .Category}} · {{.Version}}</small></div>
+   <div><h2><a href="/apps/{{.Repo}}{{qs $.Query}}">{{.Name}}</a></h2><small title="{{.Version}}">{{t .Category}} · {{.Version}}</small></div>
    <span class="stars">★ {{compact .Stars}}</span>
   </header>
   {{if .Alt}}<div class="app-alt">{{t "可替代"}} <b>{{.Alt}}</b></div>{{end}}
   <p>{{.Description}}</p>
   <div class="app-topics">{{range .Tags}}<a href="/apps?q={{.}}">#{{.}}</a>{{end}}<small>{{.License}}</small></div>
   <footer><div role="group" aria-label="{{t "平台"}}">{{range .Choices}}
-   <a class="app-os" href="{{.URL}}" aria-label="{{.OS}}" title="{{.File}}" data-system="{{.OS}}" data-arch="{{.Arch}}" aria-current="{{if eq .OS $app.Selected.OS}}true{{else}}false{{end}}" download="{{.File}}" rel="noreferrer nofollow">{{template "os-icon" .OS}}</a>
+   <a class="app-os" {{if $app.Multiple .OS}}href="/apps/{{$app.Repo}}{{qs $.Query}}#{{.OS}}" title="{{t "选择版本"}}"{{else}}href="{{.URL}}" download="{{.File}}" title="{{.File}}"{{end}} aria-label="{{.OS}}" data-system="{{.OS}}" data-arch="{{if not ($app.Multiple .OS)}}{{.Arch}}{{end}}" aria-current="{{if eq .OS $app.Selected.OS}}true{{else}}false{{end}}" rel="noreferrer nofollow">{{template "os-icon" .OS}}</a>
    {{end}}</div>
-   <a class="btn primary app-download" href="{{.Selected.URL}}" download="{{.Selected.File}}" title="{{.Selected.File}}" rel="noreferrer nofollow">↓ {{t "下载"}}</a>
+   <a class="btn primary app-download" data-choose="{{t "选择版本"}}" data-download="↓ {{t "下载"}}" rel="noreferrer nofollow" {{if .Multiple .Selected.OS}}href="/apps/{{.Repo}}{{qs $.Query}}#{{.Selected.OS}}">{{t "选择版本"}}{{else}}href="{{.Selected.URL}}" download="{{.Selected.File}}" title="{{.Selected.File}}">↓ {{t "下载"}}{{end}}</a>
   </footer>
-  <a class="app-version" href="/apps/{{.Repo}}#{{.Selected.OS}}"><span>{{.Selected.OS}} {{.Selected.Arch}}</span> · {{t "安装包"}} ↗</a>
+  <a class="app-version" href="/apps/{{.Repo}}{{qs $.Query}}#{{.Selected.OS}}"><span>{{.Selected.OS}} {{.Selected.Arch}}</span> · {{t "安装包"}} ↗</a>
  </article>
- {{else}}<p class="empty">{{t "没有找到匹配的资源"}} <a href="/apps">{{t "清除筛选"}}</a></p>{{end}}
+ {{else}}<div class="empty search-empty"><p>{{t "开源软件"}} · {{if .Search}}「{{.Search}}」{{end}}{{t "没有找到匹配的资源"}}</p>
+ {{if .Search}}{{template "library-switch" (dict "Q" .Search "Cat" "software" "Title" (t "软件资源") "Count" .SoftwareMatches)}}
+ {{template "library-switch" (dict "Q" .Search "Cat" "" "Title" (t "全部资源") "Count" .AllMatches)}}{{end}}
+ <a href="/apps{{if and .Search (or .Category .OS)}}?q={{.Search}}{{end}}">{{if or .Category .OS}}{{t "清除筛选"}}{{else}}{{t "查看全部"}}{{end}}</a></div>{{end}}
 </div>
 {{if .Total}}{{template "pagenav" (dict "Q" $.Query "Page" .Page "Pages" .Pages "Size" .Size)}}{{end}}
 {{end}}{{end}}

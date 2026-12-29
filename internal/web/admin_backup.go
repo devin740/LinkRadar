@@ -29,7 +29,7 @@ func (s *Server) adminBackups(w http.ResponseWriter, r *http.Request) {
 	_ = s.Pool.QueryRow(r.Context(), `SELECT pg_database_size(current_database())`).Scan(&dbSize)
 	s.render(w, r, "admin_backups", "数据备份", map[string]any{
 		"List": backup.List(), "Available": backup.Available(), "Dir": backup.Dir(), "Free": backup.DiskFree(), "DBSize": dbSize,
-		"Running": running, "Started": started, "LastErr": lastErr, "LastOK": lastOK, "S": s.Settings.Get(r.Context()),
+		"Running": running, "Started": &started, "LastErr": lastErr, "LastOK": lastOK, "S": s.Settings.Get(r.Context()),
 	})
 }
 
@@ -71,7 +71,8 @@ func (s *Server) adminBackupsUpdate(w http.ResponseWriter, r *http.Request) {
 			s.bk.lastOK = fmt.Sprintf("%s（%.1f MB）", info.Name, float64(info.Size)/(1<<20))
 			s.event(context.Background(), "backup_done", "", "手动备份完成："+info.Name, nil)
 		}()
-		msg = "备份已开始，完成后刷新本页即可下载"
+		http.Redirect(w, r, "/admin/backups", http.StatusSeeOther)
+		return
 	case "delete":
 		if r.FormValue("confirm_delete") != "yes" {
 			msg = "请先核对文件和预计释放空间，勾选后再删除"

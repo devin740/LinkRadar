@@ -11,6 +11,7 @@ import (
 	"github.com/devin740/LinkRadar/internal/app/search"
 	"github.com/devin740/LinkRadar/internal/classify"
 	"github.com/devin740/LinkRadar/internal/textsearch"
+	"github.com/jackc/pgx/v5"
 )
 
 type Card = search.Card
@@ -22,6 +23,7 @@ const cardCols = search.CardCols
 var scanCards = search.ScanCards
 var cardSummary = search.CardSummary
 var linkQuery = search.LinkQuery
+var publicVisibility = search.PublicVisibility
 
 func localOnly(q string) bool {
 	if _, ok := linkQuery(q); ok {
@@ -48,11 +50,11 @@ const facetLanguage = `($1::text='' OR ($1='und' AND NOT EXISTS
 
 // categoryCounts returns top-level categories (with their subcategories nested) and counts
 // of published resources; a top-level count includes its subcategories.
-func (s *Server) categoryCountsDB(ctx context.Context, lang string) ([]CategoryCount, error) {
+func (s *Server) categoryCountsDB(ctx context.Context, lang, visibility string) ([]CategoryCount, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT c.slug,c.name,coalesce(c.parent,''),coalesce(n.total,0)
  FROM categories c LEFT JOIN (SELECT r.category,count(*) total FROM resources r
- WHERE r.status='published' AND `+withoutDeadResources+` AND `+facetLanguage+` GROUP BY r.category) n ON n.category=c.slug
- ORDER BY c.sort,c.slug`, lang)
+ WHERE r.status='published' AND `+visibility+` AND `+withoutDeadResources+` AND `+facetLanguage+` GROUP BY r.category) n ON n.category=c.slug
+ ORDER BY c.sort,c.slug`, pgx.QueryExecModeExec, lang)
 	if err != nil {
 		return nil, err
 	}
@@ -96,11 +98,8 @@ func (s *Server) publicCategories(ctx context.Context) ([]CategoryCount, error) 
 }
 
 func (s *Server) publicCategoriesFor(ctx context.Context, lang string) ([]CategoryCount, error) {
-	cats, err := s.categoryCountsFor(ctx, lang)
-	if err != nil {
-		return nil, err
-	}
-	return publicTree(cats, s.st(ctx).HideAdult), nil
+	hide := s.st(ctx).HideAdult
+	return publicTree(s.loadPublicCounts(lang, true, hide), hide), nil
 }
 
 func publicTree(cats []CategoryCount, hide bool) []CategoryCount {
@@ -154,8 +153,8 @@ func sectionFor(slug string) string {
 // dimensions; tags of other sections never appear.
 func (s *Server) facetGroupsDB(ctx context.Context, section string, slugs []string, lang string) []FacetGroup {
 	rows, err := s.Pool.Query(ctx, `SELECT t, count(*) FROM (SELECT unnest(tags) t FROM resources r
-		WHERE status='published' AND `+facetLanguage+` AND category IN (SELECT slug FROM categories WHERE slug = ANY($2) OR parent = ANY($2))) x
-		GROUP BY t ORDER BY 2 DESC, t LIMIT 400`, lang, slugs)
+		WHERE status='published' AND `+publicVisibility(s.st(ctx).HideAdult)+` AND `+withoutDeadResources+` AND `+facetLanguage+` AND category IN (SELECT slug FROM categories WHERE slug = ANY($2) OR parent = ANY($2))) x
+		GROUP BY t ORDER BY 2 DESC, t LIMIT 400`, pgx.QueryExecModeExec, lang, slugs)
 	if err != nil {
 		return nil
 	}

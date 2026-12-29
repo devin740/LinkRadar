@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -90,16 +91,44 @@ func scanSites(rows pgx.Rows) ([]SiteCard, error) {
 			&c.ResourceLinks, &c.ResourcePages, &c.FirstSeen, &c.LastCrawled, &c.Status, &c.Tags); err != nil {
 			return nil, err
 		}
+		c.Tags = siteTags(c.Tags)
+		c.Description = siteDescription(c.Description)
 		out = append(out, c)
 	}
 	return out, rows.Err()
 }
 
-func (s *Server) siteList(ctx context.Context, f SiteFilter) (*SiteListing, error) {
-	if f.PerPage <= 0 || f.PerPage > 200 {
-		f.PerPage = 30
+var siteBoilerplate = regexp.MustCompile(`(?i)^(?:首页|登录|注册|导航|网站地图|联系我们|返回顶部|跳转到内容|home|menu|sign in|sign up|log in|register|login|skip to (?:main )?content|contact us|privacy policy)(?:$|\s*[:：])|^(?:©|copyright\b)|(?:锟斤拷|Ã.|â€|Â |�){2,}`)
+var siteBreaks = regexp.MustCompile(`[|｜\r\n•]+|\s{3,}`)
+
+func normalizeSiteTag(t string) string { return strings.ToLower(strings.Trim(t, " #")) }
+func siteTags(tags []string) []string {
+	seen := make(map[string]bool)
+	var res []string
+	for _, tag := range tags {
+		key := normalizeSiteTag(tag)
+		if key != "" && !seen[key] {
+			res = append(res, key)
+			seen[key] = true
+		}
 	}
-	f.Page = max(1, f.Page)
+	return res
+}
+func siteDescription(raw string) string {
+	var summary []string
+	parts := siteBreaks.Split(raw, -1)
+	for _, v := range parts {
+		v = strings.Join(strings.Fields(v), " ")
+		if v == "" || siteBoilerplate.MatchString(v) || strings.Count(v, "�") >= 2 || len(parts) >= 4 && utf8.RuneCountInString(v) < 10 {
+			continue
+		}
+		summary = append(summary, v)
+	}
+	return strings.Join(summary, " · ")
+}
+
+// Use exactly the listing's scope for tag counts, except the selected tag.
+func (s *Server) sitePredicate(ctx context.Context, f SiteFilter) (string, []any, string) {
 	var where []string
 	var args []any
 	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
@@ -111,7 +140,7 @@ func (s *Server) siteList(ctx context.Context, f SiteFilter) (*SiteListing, erro
 	if q := strings.TrimSpace(f.Query); q != "" {
 		pq := textsearch.ParseQuery(q)
 		if pq.Empty() {
-			return &SiteListing{Filter: f, Page: 1}, nil
+			return "false", nil, ""
 		}
 		p := arg(pq.TSQuery())
 		where = append(where, "(s.search_tsv @@ "+p+"::tsquery OR s.host ILIKE "+arg("%"+strings.ToLower(q)+"%")+")")
@@ -121,7 +150,7 @@ func (s *Server) siteList(ctx context.Context, f SiteFilter) (*SiteListing, erro
 		where = append(where, "s.category IN (SELECT slug FROM site_categories WHERE slug="+arg(f.Category)+" OR parent=$"+fmt.Sprint(len(args))+")")
 	}
 	if f.Tag != "" {
-		where = append(where, "s.tags @> ARRAY["+arg(f.Tag)+"]::text[]")
+		where = append(where, "EXISTS (SELECT FROM unnest(s.tags) tag WHERE lower(btrim(tag,' #'))="+arg(normalizeSiteTag(f.Tag))+")")
 	}
 	if f.Resource {
 		where = append(where, "s.resource_pages > 0")
@@ -130,7 +159,16 @@ func (s *Server) siteList(ctx context.Context, f SiteFilter) (*SiteListing, erro
 		where = append(where, "s.category <> 'adult'")
 	}
 	w := strings.Join(where, " AND ")
-	order := rank + "s.inbound DESC, s.resource_pages DESC, s.id"
+	return w, args, rank
+}
+
+func (s *Server) siteList(ctx context.Context, f SiteFilter) (*SiteListing, error) {
+	if f.PerPage <= 0 || f.PerPage > 200 {
+		f.PerPage = 30
+	}
+	f.Page = max(1, f.Page)
+	w, args, rank := s.sitePredicate(ctx, f)
+	order := "s.inbound DESC, s.resource_pages DESC, s.id"
 	switch f.Sort {
 	case "new":
 		order = "s.first_seen_at DESC, s.id DESC"
@@ -148,7 +186,14 @@ func (s *Server) siteList(ctx context.Context, f SiteFilter) (*SiteListing, erro
 		res.Page = min(res.Page, max(1, res.Pages))
 	}
 	if f.Preferred != "" && (f.Sort == "" || f.preview) && f.Query == "" {
-		order = "(split_part(lower(replace(s.lang,'_','-')),'-',1)=" + arg(f.Preferred) + ") DESC, " + order
+		args = append(args, f.Preferred)
+		order = "(split_part(lower(replace(s.lang,'_','-')),'-',1)=" + fmt.Sprintf("$%d", len(args)) + ") DESC, " + order
+	}
+	if f.Sort != "new" && f.Sort != "resource" {
+		if !f.Resource {
+			order = "(s.resource_pages>0) DESC, " + order
+		}
+		order = rank + order
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT `+siteCols+` FROM sites s JOIN site_categories c ON c.slug=s.category WHERE `+w+
 		` ORDER BY `+order+fmt.Sprintf(" LIMIT %d OFFSET %d", f.PerPage, (res.Page-1)*f.PerPage), args...)
@@ -221,9 +266,17 @@ func (s *Server) siteCategoriesDB(ctx context.Context, hide bool) ([]SiteCategor
 
 // siteTagCounts returns the most used website tags (optionally within a category).
 func (s *Server) siteTagCountsDB(ctx context.Context, cat string, n int) []Facet {
-	rows, err := s.Pool.Query(ctx, `SELECT t, count(*) FROM (SELECT unnest(tags) t FROM sites WHERE status='ok' AND NOT ($3 AND category='adult')
-		AND ($1='' OR category IN (SELECT slug FROM site_categories WHERE slug=$1 OR parent=$1))) x
-		GROUP BY t HAVING count(*) > 1 ORDER BY 2 DESC LIMIT $2`, cat, n, s.st(ctx).HideAdult)
+	return s.scopedSiteTags(ctx, SiteFilter{Public: true, Category: cat}, n)
+}
+
+func (s *Server) scopedSiteTags(ctx context.Context, filter SiteFilter, n int) []Facet {
+	filter.Tag = ""
+	where, args, _ := s.sitePredicate(ctx, filter)
+	ctx, cancel := context.WithTimeout(ctx, 950*time.Millisecond)
+	defer cancel()
+	rows, err := s.Pool.Query(ctx, `SELECT t,count(*) FROM sites s CROSS JOIN LATERAL
+ (SELECT DISTINCT lower(btrim(tag,' #')) AS t FROM unnest(s.tags) tag) tags
+ WHERE t<>'' AND `+where+fmt.Sprintf(" GROUP BY t ORDER BY 2 DESC,t LIMIT %d", n), args...)
 	if err != nil {
 		return nil
 	}
@@ -257,7 +310,7 @@ func (s *Server) handleSites(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	f := SiteFilter{Preferred: collectionLanguage(s.displayLanguage(r)), Query: strings.TrimSpace(q.Get("q")), Category: q.Get("cat"), Tag: q.Get("tag"), Sort: q.Get("sort"), Resource: q.Get("resource") == "1",
+	f := SiteFilter{Preferred: collectionLanguage(s.displayLanguage(r)), Query: strings.TrimSpace(q.Get("q")), Category: q.Get("cat"), Tag: normalizeSiteTag(q.Get("tag")), Sort: q.Get("sort"), Resource: q.Get("resource") == "1",
 		PerPage: pageSize(r, 24), Page: atoiDefault(q.Get("page"), 1), Public: true}
 	if utf8.RuneCountInString(f.Query) > 60 {
 		f.Query = string([]rune(f.Query)[:60])
@@ -291,7 +344,7 @@ func (s *Server) handleSites(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		data["Tags"] = s.siteTagCounts(ctx, f.Category, 24)
+		data["Tags"] = s.scopedSiteTags(ctx, f, 24)
 	} else {
 		for _, section := range []struct {
 			key    string
@@ -358,13 +411,39 @@ func (s *Server) handleSite(w http.ResponseWriter, r *http.Request) {
 	if extra.From != "" && extra.From != "seed" {
 		_ = s.Pool.QueryRow(ctx, `SELECT id FROM sites WHERE host=$1`, extra.From).Scan(&fromID)
 	}
-	resources, err := s.list(ctx, Filter{Public: true, Sort: "new", PerPage: 12, OriginSource: "web:" + site.Host})
+	hosts := []string{site.Host}
+	if other := feedPublisher[site.Host]; other != "" {
+		hosts = append(hosts, other)
+	}
+	base := Filter{Public: true, BrowseCategory: true, Sort: "new", PerPage: 12, PublisherHosts: hosts, Page: atoiDefault(r.URL.Query().Get("page"), 1)}
+	if r.URL.Query().Get("check") == "valid" {
+		base.Check = "valid"
+	}
+	resources, err := s.list(ctx, base)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	totals := map[string]int{base.Check: resources.Total}
+	other := base
+	other.Page, other.PerPage = 1, 1
+	if base.Check == "" {
+		other.Check = "valid"
+	} else {
+		other.Check = ""
+	}
+	if resources.Total == 0 && base.Check == "" {
+		totals["valid"] = 0
+	} else {
+		short, cancel := context.WithTimeout(ctx, time.Second)
+		if l, err := s.list(short, other); err == nil {
+			totals[other.Check] = l.Total
+		}
+		cancel()
+	}
 	s.render(w, r, "site", site.Name(), map[string]any{
-		"S": site, "X": extra, "FromID": fromID,
+		"Totals": totals,
+		"S":      site, "X": extra, "FromID": fromID,
 		"LinksIn":   related(`JOIN site_links l ON l.from_site=s.id WHERE l.to_site=$1`),
 		"LinksOut":  related(`JOIN site_links l ON l.to_site=s.id WHERE l.from_site=$1`),
 		"SameCat":   related(`WHERE s.category=(SELECT category FROM sites WHERE id=$1) AND s.category<>'uncategorized' AND s.id<>$1`),

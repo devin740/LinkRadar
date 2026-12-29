@@ -18,7 +18,7 @@ type seedRow struct {
 	Scope, Publisher                   string
 	Entries                            []string
 	Custom, Loading, Published         bool
-	Directory, Stage, Level            string
+	Directory, Stage, Level, Failure   string
 	HTTP, Pages, Queued, Failed, Found int
 	Seen, Next                         *time.Time
 	seedCounts
@@ -47,14 +47,18 @@ type seedPanel struct {
 
 	Rows                            []seedRow
 	Total, Page, Prev, Next         int
-	Query                           string
+	Query, Batch                    string
+	Stale, Waiting, Paused          bool
 	Recent, Unavailable, Refreshing bool
 }
 
 func (s *Server) seedProgress(r *http.Request, recent bool) seedPanel {
 	p := seedPanel{Recent: recent, Page: 1}
+	q := r.URL.Query()
+	if recent && (r.URL.Path == "/admin/add-site" || r.URL.Path == "/admin/seed-progress") {
+		p.Batch = q.Get("batch")
+	}
 	if !recent {
-		q := r.URL.Query()
 		p.Query = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(q.Get("seed_q"))), "www.")
 		if v := q.Get("origin"); v == "custom" || v == "builtin" || v == "catalogue" || v == "homepage" {
 			p.Origin = v
@@ -62,13 +66,17 @@ func (s *Server) seedProgress(r *http.Request, recent bool) seedPanel {
 		if v := q.Get("resources"); v == "with" || v == "without" {
 			p.Availability = v
 		}
-		n, _ := strconv.Atoi(r.URL.Query().Get("seed_page"))
+	}
+	if !recent || p.Batch != "" {
+		n, _ := strconv.Atoi(q.Get("seed_page"))
 		p.Page = max(1, n)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	if err := s.loadSeedProgress(ctx, &p, s.st(ctx).CollectionPaused); err != nil {
+		p.Stale = err == errStaleSeeds
 		p.Unavailable = true
+		p.Batch = ""
 	}
 	return p
 }
@@ -205,13 +213,22 @@ func (s *Server) filterSeeds(ctx context.Context, p *seedPanel) error {
 }
 
 func (s *Server) loadSeedProgress(ctx context.Context, p *seedPanel, paused bool) error {
+	p.Paused = paused
 	var cfg, dir crawler.Config
 	var enabled, dirEnabled bool
-	var cooldown *time.Time
-	if err := s.Pool.QueryRow(ctx, `SELECT w.config,w.enabled,w.cooldown_until,coalesce(d.config,'{}'::jsonb),coalesce(d.enabled,false)
- FROM sources w LEFT JOIN sources d ON d.id='directory' WHERE w.id='webcrawl'`).Scan(&cfg, &enabled, &cooldown, &dir, &dirEnabled); err != nil {
+	var cooldown, nextRun *time.Time
+	if err := s.Pool.QueryRow(ctx, `SELECT w.config,w.enabled,w.cooldown_until,w.next_run_at,coalesce(d.config,'{}'::jsonb),coalesce(d.enabled,false)
+ FROM sources w LEFT JOIN sources d ON d.id='directory' WHERE w.id='webcrawl'`).Scan(&cfg, &enabled, &cooldown, &nextRun, &dir, &dirEnabled); err != nil {
 		return err
 	}
+	if p.Batch != "" {
+		selected, err := batchSeeds(cfg.Seeds, p.Batch)
+		if err != nil {
+			return err
+		}
+		cfg.Seeds = selected
+	}
+	now := time.Now()
 	seedHosts(p, cfg)
 	if !p.Recent {
 		if err := s.filterSeeds(ctx, p); err != nil {
@@ -243,9 +260,9 @@ func (s *Server) loadSeedProgress(ctx context.Context, p *seedPanel, paused bool
  SELECT count(*) FILTER(WHERE fetched_at IS NOT NULL) pages,count(*) FILTER(WHERE state='queued') queued,
  count(*) FILTER(WHERE state='failed') failed,count(*) FILTER(WHERE state='done') succeeded,coalesce(sum(found_links),0) found,max(fetched_at) seen,
  min(next_at) FILTER(WHERE state='queued' OR validator_profile='publisher-v2') due,
- (array_agg(http_status ORDER BY fetched_at DESC) FILTER(WHERE fetched_at IS NOT NULL))[1] http,
- (array_agg(state ORDER BY fetched_at DESC NULLS LAST) FILTER(WHERE fetched_at IS NOT NULL OR state IN ('skipped','failed')))[1] state,
- (array_agg(left(error,32) ORDER BY fetched_at DESC NULLS LAST) FILTER(WHERE fetched_at IS NOT NULL OR state IN ('skipped','failed')))[1] reason,
+ (array_agg(http_status ORDER BY fetched_at DESC NULLS LAST) FILTER(WHERE fetched_at IS NOT NULL OR error<>''))[1] http,
+ (array_agg(state ORDER BY fetched_at DESC NULLS LAST) FILTER(WHERE fetched_at IS NOT NULL OR state IN ('skipped','failed') OR error<>''))[1] state,
+ (array_agg(left(error,300) ORDER BY fetched_at DESC NULLS LAST) FILTER(WHERE fetched_at IS NOT NULL OR state IN ('skipped','failed') OR error<>''))[1] reason,
  coalesce(bool_or(state='running' AND lease_until>now()),false) running
  FROM crawl_frontier WHERE host=k AND regexp_replace(lower(split_part(url,'/',3)),'^www[.]','')=h
  ) a`, hosts, domains)
@@ -313,9 +330,8 @@ func (s *Server) loadSeedProgress(ctx context.Context, p *seedPanel, paused bool
 			a.Stage = "已暂停"
 		case !enabled || cfg.NoExtract || (!a.Custom && cfg.NoBuiltinSeeds):
 			a.Stage = "已停用"
-		case cooldown != nil && cooldown.After(time.Now()):
+		case cooldown != nil && cooldown.After(now):
 			a.Stage = "冷却中"
-			a.Next = cooldown
 		case a.Queued > 0:
 			a.Stage = "排队中"
 		case state == "skipped" && failure == "noindex":
@@ -340,7 +356,23 @@ func (s *Server) loadSeedProgress(ctx context.Context, p *seedPanel, paused bool
 			a.Stage = "已发现链接"
 			a.Level = "good"
 		}
-		if a.Next != nil && !a.Next.After(time.Now()) {
+		if state == "failed" || state == "queued" || state == "skipped" {
+			a.Failure = seedFailure(failure)
+			if a.Failure == a.Stage {
+				a.Failure = ""
+			}
+		}
+		if a.Stage == "排队中" || a.Stage == "冷却中" {
+			p.Waiting = true
+			for _, due := range []*time.Time{nextRun, cooldown} {
+				if due != nil && (a.Next == nil || due.After(*a.Next)) {
+					a.Next = due
+				}
+			}
+		} else {
+			a.Next = nil
+		}
+		if a.Next != nil && !a.Next.After(now) {
 			a.Next = nil
 		}
 		*old = a
@@ -350,6 +382,27 @@ func (s *Server) loadSeedProgress(ctx context.Context, p *seedPanel, paused bool
 	}
 	s.inventoryCounts(ctx, p, byHost, hosts)
 	return nil
+}
+
+// Fetch errors may include a full URL, tokens and local network details.
+// Render only a known reason and the numeric HTTP status.
+func seedFailure(raw string) string {
+	msg := strings.ToLower(raw)
+	switch {
+	case strings.Contains(msg, "robots.txt disallows"):
+		return "按 robots.txt 跳过"
+	case strings.HasPrefix(msg, "robots"):
+		return "robots.txt 读取失败"
+	case strings.Contains(msg, "timeout"), strings.Contains(msg, "deadline exceeded"):
+		return "访问超时"
+	case strings.Contains(msg, "no such host"), strings.Contains(msg, "dns"):
+		return "域名解析失败"
+	case strings.Contains(msg, "certificate"), strings.Contains(msg, "x509"):
+		return "证书验证失败"
+	case strings.Contains(msg, "connection refused"), strings.Contains(msg, "connection reset"), strings.Contains(msg, "network is unreachable"):
+		return "网络连接失败"
+	}
+	return ""
 }
 
 // The expensive first-page publisher totals are already warmed and persisted.

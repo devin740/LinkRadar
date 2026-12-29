@@ -70,7 +70,7 @@ func (s *Server) adminEvents(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	level := r.URL.Query().Get("level")
 	kind := r.URL.Query().Get("kind")
-	rows, err := s.Pool.Query(ctx, `SELECT id, level, kind, source_id, message, created_at FROM events
+	rows, err := s.Pool.Query(ctx, `SELECT id, level, kind, source_id, message, created_at,coalesce(data->>'resource_id','') FROM events
 		WHERE ($1='' OR level=$1) AND ($2='' OR kind=$2) ORDER BY id DESC LIMIT 300`, level, kind)
 	if err != nil {
 		s.fail(w, r, err)
@@ -79,7 +79,7 @@ func (s *Server) adminEvents(w http.ResponseWriter, r *http.Request) {
 	var list []EventRow
 	for rows.Next() {
 		var e EventRow
-		_ = rows.Scan(&e.ID, &e.Level, &e.Kind, &e.Source, &e.Message, &e.Created)
+		_ = rows.Scan(&e.ID, &e.Level, &e.Kind, &e.Source, &e.Message, &e.Created, &e.ResourceID)
 		list = append(list, e)
 	}
 	rows.Close()

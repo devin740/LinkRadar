@@ -54,6 +54,15 @@ const languages: Record<string, string> = {
 };
 export const drive: Record<string, string> = {
   direct: "直接下载",
+  doi: "DOI",
+  arxiv: "arXiv",
+  europepmc: "Europe PMC",
+  jmlr: "JMLR",
+  pmlr: "PMLR",
+  acl: "ACL Anthology",
+  gutenberg: "Project Gutenberg",
+  standardebooks: "Standard Ebooks",
+  librivox: "LibriVox",
   quark: "夸克网盘",
   baidu: "百度网盘",
   aliyun: "阿里云盘",
@@ -120,7 +129,7 @@ const keys = [
   "engine",
 ] as const;
 export function hasFilters(f: Filter) {
-  return !!f.topic || keys.some((k) => f[k]);
+  return !!f.topic || !!f.kind || keys.some((k) => f[k]);
 }
 export function ViewTools({
   filter,

@@ -794,31 +794,7 @@ body:has(.welcome[open]) {overflow:hidden}
   .pulsebar .item:first-child { grid-column: 1 / -1; }
   .pulsebar .item { font-size: .78rem; gap: 5px; flex-wrap: wrap; }
   .pulsebar .item:first-child { font-size: .84rem; gap: 8px; }
-  #lr-search-form {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    padding: 6px;
-    border-radius: 20px;
-    gap: 6px;
-  }
-  #lr-search-form > svg { top: 18px; left: 16px; width: 19px; height: 19px; }
-  #lr-search-form input[type=search] {
-    grid-column: 1 / -1;
-    padding-inline: 36px 10px;
-    width: 100%;
-    height: 42px;
-    font-size: 16px;
-  }
-  #lr-search-form select.search-scope {
-    font-size: 16px;
-    width: 100%;
-    max-width: 100%;
-    height: 42px;
-    padding-inline: 10px;
-    background: var(--surface-2);
-    color: var(--text);
-  }
-  #lr-search-form button { border-radius: 13px; min-width: 84px; height: 42px; }
+
 }
 
 /* Published resources and calendar intervals on the status page. */

@@ -113,7 +113,11 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 			w.Header().Set("Retry-After", "60")
 		}
 		if r.URL.Path == "/search" {
-			http.Error(w, msg, code)
+			q := r.PostForm.Get("q")
+			if !safeKeyword(q) {
+				q = ""
+			}
+			s.searchError(w, r, code, msg, q)
 		} else {
 			writeJSON(w, code, map[string]string{"error": msg})
 		}
@@ -147,8 +151,11 @@ func (s *Server) handleOnlineSearchCreate(w http.ResponseWriter, r *http.Request
 		b.Category = r.PostFormValue("category")
 		b.Platform = r.PostFormValue("platform")
 		b.Q = r.PostFormValue("q")
+		if base := strings.TrimSpace(r.PostFormValue("within")); base != "" && safeKeyword(base) && b.Scope == "library" {
+			b.Q = base + " " + b.Q
+		}
 		b.ID = r.PostFormValue("request_id")
-		for _, k := range []string{"cat", "provider", "check", "days", "sort", "genre", "region", "year", "tag", "fmt", "resource_lang", "per_page"} {
+		for _, k := range []string{"cat", "provider", "check", "days", "sort", "genre", "region", "year", "tag", "fmt", "resource_lang", "per_page", "level", "origin"} {
 			if val := r.PostFormValue(k); val != "" {
 				v.Set(k, val)
 			}
@@ -202,6 +209,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	v := r.URL.Query()
 	f := filterFromQuery(v)
 	f.ResourceLanguage = categoryLanguage(v.Get("resource_lang"))
+	f.OriginSource = v.Get("origin")
 	api := r.PathValue("id") != ""
 	f.Language = s.displayLanguage(r)
 	if f.Query == "" && f.Sort == "" && !v.Has("task") && !v.Has("view") && !api {
@@ -222,6 +230,17 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	deny := func(code int) {
+		if !api && !partial {
+			message := "无法读取该搜索，请重新提交"
+			if code == 429 {
+				message = "搜索过于频繁，请稍后再试。"
+			}
+			if code == 410 || code == 404 {
+				message = "该搜索已失效，请重新搜索"
+			}
+			s.searchError(w, r, code, message, f.Query)
+			return
+		}
 		writeJSON(w, code, map[string]string{"error": "无法读取该搜索，请重新提交"})
 	}
 	if o.TaskID != "" {
@@ -309,6 +328,10 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if !validSavedOrigin(v.Get("origin")) || !validSavedLevel(v.Get("level")) {
+		deny(400)
+		return
+	}
 	if partial && !api && o.TaskID == "" && o.Scope != "offline" {
 		deny(400)
 		return
@@ -338,6 +361,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	merged := v.Get("scope") != "online" && (o.Hybrid || (!api && o.Scope == "online" && v.Get("mix") == "1"))
 	if o.Scope != "prefill" {
 		view := f
+		view.WithFacets = !api && f.TaskID == "" && (f.Query != "" || hasRefinements(v))
 		view.Group = !api && !merged && !f.NativeDHT && o.Scope != "exact" && (f.Query != "" || f.TaskID != "")
 		if merged {
 			if o.Hybrid {
@@ -396,7 +420,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 			o.Indexed.References = matches
 		}
 	}
-	if !partial && (o.Scope == "library" || o.Scope == "offline") && v.Get("fixed") != "1" && v.Get("ref_page") == "" {
+	if !partial && (o.Scope == "library" || o.Scope == "offline" || strings.HasPrefix(o.Scope, "local_")) && v.Get("fixed") != "1" && v.Get("ref_page") == "" {
 		o.Catalog = search.LocalCatalog(ctx, s.Pool, f, st.HideAdult)
 	}
 	o.describe()
@@ -410,7 +434,10 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, o)
 		return
 	}
-	data := map[string]any{"HybridDefault": st.HybridDefault, "Listing": l, "Filter": f, "Online": o, "OnlineSearch": st.OnlineSearchEnabled}
+	data := map[string]any{"HybridDefault": st.HybridDefault, "Listing": l, "Filter": f, "Online": o, "OnlineSearch": s.canSearchOnline(ctx, st.OnlineSearchEnabled)}
+	data["CanSave"] = l != nil && canSaveSearch(f)
+	s.decorateResults(ctx, r, data, l, f, o, merged)
+
 	{
 		data["CanMix"] = o.Hybrid || (o.Scope == "online" && v.Get("mix") == "1")
 		if merged && l != nil && f.TaskID != "" {
@@ -421,6 +448,8 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 			}
 			data["Merged"], data["LiveCount"], data["HistoricCount"] = true, strict.Total, max(0, l.Total-strict.Total)
 
+			data["Categories"], data["Providers"] = l.Categories, l.Providers
+		} else if f.TaskID == "" && l != nil && (f.Query != "" || hasRefinements(v)) {
 			data["Categories"], data["Providers"] = l.Categories, l.Providers
 		} else if f.TaskID == "" {
 			data["Categories"], _ = s.publicCategories(ctx)
@@ -518,7 +547,7 @@ func (o *searchView) describe() {
 func (s *Server) taskFacets(ctx context.Context, f Filter) ([]CategoryCount, []string, error) {
 	rows, err := s.Pool.Query(ctx, `SELECT coalesce(c.parent,c.slug),coalesce(p.name,c.name),count(distinct r.id),array_agg(distinct l.provider)
  FROM search_evidence e JOIN resource_links l ON l.id=e.link_id JOIN resources r ON r.id=l.resource_id JOIN categories c ON c.slug=r.category LEFT JOIN categories p ON p.slug=c.parent
- WHERE e.task_id=$1 AND e.version<=$2 AND l.status='active' AND l.check_state<>'invalid' AND r.status='published' AND NOT ($3 AND r.category='adult') GROUP BY 1,2 ORDER BY 3 DESC`, f.TaskID, f.Version, s.st(ctx).HideAdult)
+ WHERE e.task_id=$1 AND e.version<=$2 AND l.status='active' AND l.check_state<>'invalid' AND r.status='published' AND resource_content_visible(r,$3) GROUP BY 1,2 ORDER BY 3 DESC`, f.TaskID, f.Version, s.st(ctx).HideAdult)
 	if err != nil {
 		return nil, nil, err
 	}

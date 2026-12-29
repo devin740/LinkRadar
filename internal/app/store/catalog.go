@@ -24,17 +24,34 @@ type Card struct {
 	Selected                shop.Package
 	Tags                    []string
 }
+
+// Multiple means the user must choose an architecture or package format.
+func (c Card) Multiple(os string) bool {
+	found := false
+	for _, pkg := range c.Packages {
+		if pkg.OS == os {
+			if found {
+				return true
+			}
+			found = true
+		}
+	}
+	return false
+}
+
 type appFilter struct {
 	Key, Label string
 	Count      int
 }
 type Page struct {
-	OS, Category, Search     string
-	Filters                  []appFilter
-	Systems                  []string
-	Apps                     []Card
-	Detail                   *Card
-	Page, Pages, Size, Total int
+	HasRepository               bool
+	SoftwareMatches, AllMatches string
+	OS, Category, Search        string
+	Filters                     []appFilter
+	Systems                     []string
+	Apps                        []Card
+	Detail                      *Card
+	Page, Pages, Size, Total    int
 }
 
 func Load(ctx context.Context, pool *pgxpool.Pool) ([]shop.App, error) {

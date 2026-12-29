@@ -50,9 +50,9 @@ func (a *API) applications(ctx context.Context, f wire.Filter) (out wire.Page, e
 	}
 	toWire := func(c store.Card, detail bool) wire.StoreApp {
 		x := wire.StoreApp{Repo: c.Repo, Name: c.Name, Icon: c.Icon, Category: c.Cat, Label: c.Category, License: c.License, Description: c.Description, Version: c.Version, Published: c.Published, Stars: c.Stars, Alt: c.Alt, Tags: c.Tags}
-		packages := c.Choices
+		// Clients select the architecture locally. A platform can have multiple builds.
+		packages := c.Packages
 		if detail {
-			packages = c.Packages
 			x.Tags = c.Topics
 		}
 		for _, p := range packages {

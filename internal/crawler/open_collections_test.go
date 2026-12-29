@@ -40,7 +40,7 @@ func TestDOAJRequiresFullTextAndJournalLanguage(t *testing.T) {
 		if e != nil || len(c.items) != tc.n {
 			t.Fatalf("got %v %d", e, len(c.items))
 		}
-		if tc.n == 1 && (c.items[0].ItemKey != "https://doi.org/10.1234/item.08" || c.items[0].Meta.Languages[0].Language != "zh" || c.items[0].Meta.UpstreamType != "release:paper") {
+		if tc.n == 1 && (c.items[0].ItemKey != "https://doi.org/10.1234/item.08" || len(c.items[0].Meta.Languages) != 1 || c.items[0].Meta.Languages[0].Language != "zh" || c.items[0].Meta.Languages[0].Aspect != "journal" || c.items[0].Meta.UpstreamType != "release:paper") {
 			t.Fatal(c.items[0])
 		}
 	}

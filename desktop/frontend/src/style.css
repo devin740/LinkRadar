@@ -5,7 +5,7 @@
   --panel: #161618;
   --line: #353437;
   --ink: #f7f7f8;
-  --muted: #aaa9ad;
+  --muted: #bcbcc1;
   --accent: #ff5919;
   --signal: var(--accent);
   --wash: #341d13;
@@ -24,7 +24,7 @@
   --panel: #f1f1f2;
   --line: #d8d7d6;
   --ink: #171718;
-  --muted: #646467;
+  --muted: #58585e;
   --wash: #ffebe2;
   --signal: #ba3806;
 }

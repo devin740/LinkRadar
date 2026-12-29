@@ -206,7 +206,14 @@ func (s *Server) categoryCountsFor(ctx context.Context, lang string) ([]Category
 }
 
 func (s *Server) loadCategoryCounts(lang string, wait bool) []CategoryCount {
-	return loadCached(s, "cats:"+lang, 30*time.Second, wait, func(ctx context.Context) ([]CategoryCount, error) { return s.categoryCountsDB(ctx, lang) })
+	return loadCached(s, "cats:"+lang, 30*time.Second, wait, func(ctx context.Context) ([]CategoryCount, error) { return s.categoryCountsDB(ctx, lang, "true") })
+}
+
+func (s *Server) loadPublicCounts(lang string, wait, hide bool) []CategoryCount {
+	key := "cats:public:" + strconv.FormatBool(hide) + ":" + lang
+	return loadCached(s, key, 30*time.Second, wait, func(ctx context.Context) ([]CategoryCount, error) {
+		return s.categoryCountsDB(ctx, lang, publicVisibility(hide))
+	})
 }
 
 type facetSet struct{ g, r, y []Facet }
@@ -224,7 +231,7 @@ func (s *Server) providers(ctx context.Context) []string {
 }
 
 func (s *Server) topTags(ctx context.Context, cats []string, lang string) []string {
-	return cached(s, "toptags:"+lang+":"+strings.Join(cats, ","), 5*time.Minute, func(ctx context.Context) ([]string, error) { return s.topTagsDB(ctx, cats, lang), nil })
+	return cached(s, "toptags:"+strconv.FormatBool(s.st(ctx).HideAdult)+":"+lang+":"+strings.Join(cats, ","), 5*time.Minute, func(ctx context.Context) ([]string, error) { return s.topTagsDB(ctx, cats, lang), nil })
 }
 
 func (s *Server) siteTagCounts(ctx context.Context, cat string, n int) []Facet {
@@ -393,7 +400,7 @@ func (s *Server) seedCounts() map[string]int {
 }
 
 func (s *Server) facetGroups(ctx context.Context, section string, slugs []string, lang string) []FacetGroup {
-	return cached(s, "fg:"+lang+":"+section+":"+strings.Join(slugs, ","), 2*time.Minute, func(ctx context.Context) ([]FacetGroup, error) {
+	return cached(s, "fg:"+strconv.FormatBool(s.st(ctx).HideAdult)+":"+lang+":"+section+":"+strings.Join(slugs, ","), 2*time.Minute, func(ctx context.Context) ([]FacetGroup, error) {
 		return s.facetGroupsDB(ctx, section, slugs, lang), nil
 	})
 }

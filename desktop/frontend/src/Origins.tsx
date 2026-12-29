@@ -1,7 +1,7 @@
 import { Avatar } from "./Avatar";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, Globe2, Radio, Settings2, Sprout } from "lucide-react";
+import { ArrowUpRight, Settings2, Sprout } from "lucide-react";
 import {
   api,
   type Filter,
@@ -15,8 +15,8 @@ import { reason } from "./ui";
 export const siteTypes = ["resources", "seeds", "websites"];
 export const seedTypes = ["inventory", "custom"];
 const descriptions: Record<string, string> = {
-  "": "采集器与站点合并计数，同一站点只计一次。下方列出可管理的来源。",
-  scheduled: "采集器定期运行。启用数量不含即时搜索引擎。",
+  "": "来源开关决定是否参与采集或搜索，运行状态由任务单独显示。",
+  scheduled: "定时来源包括已启用和已停用的来源，不含即时搜索引擎。",
   search: "原站搜索使用爬虫找到的公开页面。",
   rss: "包括手动添加和自动发现的 RSS 订阅。",
   auto: "爬虫发现的 RSS 订阅，已计入 RSS 总数。",
@@ -47,10 +47,10 @@ export function OriginNav({
 }) {
   const tabs = [
     ["", "全部来源", undefined],
-    ["scheduled", "定时采集", i?.scheduled],
-    ["search", "即时搜索", i?.engines],
-    ["rss", "RSS", i?.rss],
-    ["auto", "自动订阅", i?.feeds],
+    ["scheduled", "定时采集", undefined],
+    ["search", "即时搜索", undefined],
+    ["rss", "RSS", undefined],
+    ["auto", "自动订阅", undefined],
     ["resources", "资源站", i?.resources],
     ["seeds", "种子站", i?.seeds],
     ["websites", "发现网站", i?.websites],
@@ -59,26 +59,28 @@ export function OriginNav({
   ] as const;
   return (
     <section className="origins">
-      <div className="inventory">
-        <Globe2 />
-        {t("收录来源")} <strong>{i?.total.toLocaleString() ?? "—"}</strong>
-        <Radio />
-        {t("已启用采集器")}{" "}
-        <strong>{i?.sources.toLocaleString() ?? "—"}</strong>
-        <Sprout />
-        {t("配置种子")} <strong>{i?.configured.toLocaleString() ?? "—"}</strong>
-        {manage && (
-          <div>
-            <button onClick={() => configure("webcrawl")}>
-              <Settings2 />
-              {t("种子设置")}
-            </button>
-            <button onClick={() => configure("netsearch")}>
-              {t("采集主题")}
-            </button>
-          </div>
-        )}
-      </div>
+      {(manage || seedTypes.includes(category)) && (
+        <div className="inventory">
+          {seedTypes.includes(category) && (
+            <>
+              <Sprout />
+              {t("配置种子")}{" "}
+              <strong>{i?.configured.toLocaleString() ?? "—"}</strong>
+            </>
+          )}
+          {manage && (
+            <div>
+              <button onClick={() => configure("webcrawl")}>
+                <Settings2 />
+                {t("种子设置")}
+              </button>
+              <button onClick={() => configure("netsearch")}>
+                {t("采集主题")}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       <div className="sourceTabs">
         {tabs.map(([k, title, n]) => (
           <button
@@ -105,8 +107,6 @@ export function OriginNav({
             )}
           </>
         )}
-        {["scheduled", "rss", "auto"].includes(category) &&
-          " " + t("页签数字为启用数，列表包含已停用来源。")}
         {category === "inventory" && i && (
           <>
             {" "}

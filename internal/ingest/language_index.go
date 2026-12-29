@@ -101,7 +101,7 @@ func languageCodes(title string, m Meta) []string {
 		if export && e.Source == "publisher_filename" {
 			continue
 		}
-		if e.Aspect == "resource" || e.Aspect == "audio" {
+		if e.Aspect == "resource" || e.Aspect == "audio" || e.Aspect == "journal" {
 			add(e.Language)
 		}
 	}
@@ -159,68 +159,81 @@ func languageCodes(title string, m Meta) []string {
 		}
 	}
 	if len(out) == 0 {
-		// No explicit evidence. A useful title is a weaker, searchable signal.
-		var han, kana, hangul, thai, cyrillic, latin int
-		for _, r := range title {
-			switch {
-			case unicode.In(r, unicode.Hiragana, unicode.Katakana):
-				kana++
-			case unicode.Is(unicode.Han, r):
-				han++
-			case unicode.Is(unicode.Hangul, r):
-				hangul++
-			case unicode.Is(unicode.Thai, r):
-				thai++
-			case unicode.Is(unicode.Cyrillic, r):
-				cyrillic++
-			case unicode.Is(unicode.Latin, r):
-				latin++
-			}
-		}
-		if kana > 0 {
-			add("ja")
-		}
-		if hangul >= 2 {
-			add("ko")
-		}
-		if thai >= 3 {
-			add("th")
-		}
-		if han > 0 && kana == 0 && hangul == 0 && (han >= 5 || (han >= 2 && zhClues.MatchString(title))) {
-			add("zh")
-		}
-		if len(out) == 0 && sceneMetadata.MatchString(title) {
-			// A detector trained on prose misreads long strings of release
-			// groups and codecs. Keep explicit audio and script evidence above.
-			if latin >= 9 {
-				add(ShortTitleLanguage(title))
-			}
-			if cyrillic == 0 {
-				return out
-			}
-		}
-		if len(out) == 0 {
-			if cyrillic >= 4 && strings.ContainsAny(title, "їЇєЄґҐ") {
-				add("uk")
-			}
-			if cyrillic >= 4 && strings.ContainsAny(title, "ўЎ") {
-				add("be")
-			}
-			if len(out) == 0 {
-				add(m.TitleLanguage)
-			}
-			if len(out) == 0 {
-				add(textsearch.ProseLanguage(title))
-			}
-			if len(out) == 0 && cyrillic >= 4 && !strings.ContainsAny(title, "іІїЇєЄґҐўЎ") {
-				add("ru")
-			}
-			if len(out) == 0 && latin >= 9 {
-				add(ShortTitleLanguage(title))
-			}
-		}
+		out = titleCodes(title, m.TitleLanguage)
 	}
 	slices.Sort(out)
+	return out
+}
+
+// Detect the displayed title independently of the publication record. These
+// estimates are only used for ordering and to explain the language filter.
+func titleCodes(title, previous string) []string {
+	out := []string{}
+	add := func(code string) {
+		if code = languageCode(code); code != "" && !slices.Contains(out, code) {
+			out = append(out, code)
+		}
+	}
+	// No explicit evidence. A useful title is a weaker, searchable signal.
+	var han, kana, hangul, thai, cyrillic, latin int
+	for _, r := range title {
+		switch {
+		case unicode.In(r, unicode.Hiragana, unicode.Katakana):
+			kana++
+		case unicode.Is(unicode.Han, r):
+			han++
+		case unicode.Is(unicode.Hangul, r):
+			hangul++
+		case unicode.Is(unicode.Thai, r):
+			thai++
+		case unicode.Is(unicode.Cyrillic, r):
+			cyrillic++
+		case unicode.Is(unicode.Latin, r):
+			latin++
+		}
+	}
+	if kana > 0 {
+		add("ja")
+	}
+	if hangul >= 2 {
+		add("ko")
+	}
+	if thai >= 3 {
+		add("th")
+	}
+	if han > 0 && kana == 0 && hangul == 0 && (han >= 5 || (han >= 2 && zhClues.MatchString(title))) {
+		add("zh")
+	}
+	if len(out) == 0 && sceneMetadata.MatchString(title) {
+		// A detector trained on prose misreads long strings of release
+		// groups and codecs. Keep explicit audio and script evidence above.
+		if latin >= 9 {
+			add(ShortTitleLanguage(title))
+		}
+		if cyrillic == 0 {
+			return out
+		}
+	}
+	if len(out) == 0 {
+		if cyrillic >= 4 && strings.ContainsAny(title, "їЇєЄґҐ") {
+			add("uk")
+		}
+		if cyrillic >= 4 && strings.ContainsAny(title, "ўЎ") {
+			add("be")
+		}
+		if len(out) == 0 {
+			add(previous)
+		}
+		if len(out) == 0 {
+			add(textsearch.ProseLanguage(title))
+		}
+		if len(out) == 0 && cyrillic >= 4 && !strings.ContainsAny(title, "іІїЇєЄґҐўЎ") {
+			add("ru")
+		}
+		if len(out) == 0 && latin >= 9 {
+			add(ShortTitleLanguage(title))
+		}
+	}
 	return out
 }
 

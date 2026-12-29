@@ -80,7 +80,12 @@ export function DirectoryFilters({
               onClick={() => choose(x.value === selected ? base : x.value)}
             >
               {t(x.label || x.value)}
-              {x.count > 0 && <small>{x.count.toLocaleString()}</small>}
+              {x.count > 0 &&
+                !filter.provider &&
+                !filter.check &&
+                !filter.tag &&
+                !filter.topic &&
+                !filter.kind && <small>{x.count.toLocaleString()}</small>}
             </button>
           ))}
         </div>
@@ -139,6 +144,14 @@ export function DirectoryFilters({
           value={text}
           placeholder={t(code ? "搜索项目" : "搜索网站")}
           onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (
+              e.key === "Enter" &&
+              !e.nativeEvent.isComposing &&
+              e.keyCode !== 229
+            )
+              change({ provider: text.trim() });
+          }}
         />
         {expanded && code && (
           <input

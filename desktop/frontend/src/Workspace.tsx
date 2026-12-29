@@ -23,9 +23,11 @@ import { saveLocalLanguage } from "./Welcome";
 import {
   contentLanguages,
   PlanControls,
+  SearchTargets,
   References,
   usePlan,
   scopes,
+  type Plan,
 } from "./SearchPlan";
 import { LocalAccess } from "./LocalAccess";
 import { Workbench } from "./Workbench";
@@ -33,6 +35,7 @@ import { TaskCenter } from "./TaskCenter";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Bookmark,
   PackageOpen,
   House,
   Activity as ActivityIcon,
@@ -64,7 +67,16 @@ import {
 } from "./bridge";
 import { languages, type Translate } from "./i18n";
 import { DirectoryFilters } from "./DirectoryFilters";
-import { Dashboard } from "./Dashboard";
+import { Dashboard, Metrics } from "./Dashboard";
+import { Bookmarks, shortcut, useBookmarks } from "./Bookmarks";
+import {
+  AppMatches,
+  EmptyLibrary,
+  SearchTabs,
+  plainKeyword,
+  useMatches,
+  type Destination,
+} from "./Discovery";
 import { appCount, Software } from "./Software";
 import { useDesktopUpdates } from "./Updates";
 import { Store } from "./Store";
@@ -274,6 +286,8 @@ export function Workspace({
     [term, submitted] = useState(""),
     [pending, wait] = useState(false);
   const [tool, tools] = useState("");
+  const [storeQuery, setStoreQuery] = useState("");
+  const [storeRepo, setStoreRepo] = useState("");
   const [checking, setChecking] = useState("");
   const [checked, verified] = useState<{ title: string; rows: Item[] }>();
   const [editor, setEditor] = useState("");
@@ -285,7 +299,7 @@ export function Workspace({
   const [review, setReview] = useState(false);
   const previousFocus = useRef<HTMLElement | null>(null);
   const [recent, remember] = useState<string[]>([]);
-  const [plan, changePlan] = usePlan(
+  const [plan, changePlan, selectPlan] = usePlan(
     session.instance_id,
     !!session.local || session.hybrid_default,
     session.local
@@ -302,6 +316,9 @@ export function Workspace({
   const [error, fail] = useState(""),
     [note, report] = useState(""),
     [savingLanguage, saving] = useState(false);
+  const bookmarks = useBookmarks(session.instance_id, () =>
+    fail(t("无法保存到本机")),
+  );
   const field = useRef<HTMLInputElement>(null),
     seq = useRef(0),
     recovered = useRef(""),
@@ -342,7 +359,7 @@ export function Workspace({
   const networkPaused = activity.data?.activity?.network_paused ?? false;
   const paused = activity.data?.activity?.paused ?? instance.paused;
   const search = tab === "searches",
-    home = search && !task && !pending,
+    home = search && !term && !pending,
     directory = tab === "sites" || tab === "code",
     resources = search || tab === "catalog";
   const section = sections.find((s) => s[0] === tab)!,
@@ -472,6 +489,75 @@ export function Workspace({
               ? 15000
               : 5000,
   });
+  const total = overview.data?.items?.find((x) => x.id === "catalog")?.count;
+  const emptyLibrary = total === 0 && !overview.error && !items.length;
+  const keyword = (
+    directory
+      ? filter.provider
+      : tab === "software"
+        ? storeQuery
+        : search
+          ? term
+          : ""
+  ).trim();
+  const discover =
+    allowed &&
+    can("catalog:read") &&
+    can("search:execute") &&
+    plainKeyword(keyword);
+  const sharedKeyword = discover && keyword === term ? keyword : "";
+  const matches = useMatches(
+    epoch,
+    lang,
+    sharedKeyword,
+    !!instance.app_store,
+    initial,
+  );
+  const allFilter = { ...initial, per_page: pageSize() };
+  const comparingApps = !!sharedKeyword && !!task && tab === "software";
+  const softwareHits = useQuery({
+    queryKey: [...prefix, "softwareHits", task, lastPlan.language, locale],
+    queryFn: () =>
+      api.List(epoch, "searches", task, {
+        ...initial,
+        category: "software",
+        per_page: 1,
+        prefer: lastPlan.language || locale,
+      }),
+    enabled: comparingApps,
+    staleTime: 30_000,
+  });
+  const allResults = useQuery({
+    queryKey: [
+      ...prefix,
+      "list",
+      JSON.stringify([session.instance_id, epoch, "searches", task, false]),
+      allFilter,
+      locale,
+      lastPlan.language,
+    ],
+    queryFn: () =>
+      api.List(epoch, "searches", task, {
+        ...allFilter,
+        prefer: lastPlan.language || locale,
+      }),
+    enabled:
+      comparingApps ||
+      (!!sharedKeyword &&
+        !!task &&
+        !items.length &&
+        !list.isPlaceholderData &&
+        search &&
+        !!page &&
+        !active(page) &&
+        hasFilters(filter)),
+    staleTime: 30_000,
+  });
+  const resultCount = sharedKeyword
+    ? search && !list.isPlaceholderData && !hasFilters(filter)
+      ? page?.visible_total
+      : allResults.data?.visible_total
+    : undefined;
 
   const group = directory ? tab : "catalog";
   const scope = search ? page?.result_version || filter.version : "";
@@ -652,14 +738,26 @@ export function Workspace({
     clear: clearCatalog,
     options: sectionOptions || [],
   };
+  const preferences = useQuery({
+    queryKey: [...prefix, "controls", "preferences"],
+    queryFn: () => api.List(epoch, "preferences", "", initial),
+    enabled: !!can("preferences:manage") && (search || tab === "sources"),
+    staleTime: 30_000,
+  });
+  const online = preferences.data?.items?.find(
+    (x) => x.id === "online_search_enabled",
+  );
   const coverage = useQuery({
     queryKey: [...prefix, "origins"],
     queryFn: () => api.List(epoch, "origins", "", initial),
     enabled:
       (tab === "sources" && !!allowed) ||
-      (search && !!task && !!can("operations:read")),
-    refetchInterval: 12000,
+      (search && (!!task || !!online?.enabled) && !!can("operations:read")),
+    staleTime: 12_000,
+    refetchInterval: home ? 60_000 : 12_000,
   });
+  const onlineUnavailable =
+    online?.enabled === false || coverage.data?.inventory?.available === 0;
   const storage = useQuery({
     queryKey: [...prefix, "storage"],
     enabled: tab === "settings" && instance.local && !!can("backup:create"),
@@ -746,6 +844,10 @@ export function Workspace({
     focusJob("");
     setTab(s);
     select(undefined);
+    if (s === "software") {
+      setStoreQuery("");
+      setStoreRepo("");
+    }
 
     update(
       ["searches", "catalog", "code", "sites"].includes(s)
@@ -755,11 +857,34 @@ export function Workspace({
             sort: s === "catalog" ? "language" : "",
             per_page: pageSize(),
           }
-        : initial,
+        : { ...initial, category },
     );
     expand(false);
     fail("");
     if (s === "searches") requestAnimationFrame(() => field.current?.focus());
+  }
+  function switchResults(destination: Destination, category = "", repo = "") {
+    if (destination === "searches") {
+      if (keyword === term && task) {
+        navigate("searches", category);
+        input(term);
+      } else {
+        void submit(
+          keyword,
+          category ? { ...allFilter, category } : undefined,
+          false,
+          "library",
+        );
+      }
+    } else {
+      navigate(destination);
+      if (destination === "software") {
+        setStoreQuery(keyword);
+        setStoreRepo(repo);
+      } else {
+        update({ ...allFilter, provider: keyword });
+      }
+    }
   }
   function viewCollection(where: string) {
     if (where === "network") {
@@ -778,11 +903,21 @@ export function Workspace({
     navigate("sources");
     if (where === "issues") update({ ...initial, check: "issues" });
   }
-  async function submit(value: string, criteria?: Filter, reveal = true) {
+  async function submit(
+    value: string,
+    criteria?: Filter,
+    reveal = true,
+    scope?: Plan["scope"],
+  ) {
     const q = value.trim();
     if (!q || ime.current) return;
+    const intent = scope
+      ? { ...plan, scope, category: "", provider: "" }
+      : plan.scope === "online" && onlineUnavailable
+        ? { ...plan, scope: "library" as const, category: "", provider: "" }
+        : plan;
     const now = Date.now();
-    const fingerprint = JSON.stringify([q, plan, criteria]);
+    const fingerprint = JSON.stringify([q, intent, criteria]);
     if (
       last.current.value === fingerprint &&
       (pending || (now - last.current.at < 400 && (!page || active(page))))
@@ -793,7 +928,8 @@ export function Workspace({
     setTask("");
     input(q);
     submitted(q);
-    rememberPlan(plan);
+    if (intent !== plan) selectPlan(intent);
+    rememberPlan(intent);
     wait(true);
     navigate("searches");
     if (criteria) {
@@ -805,27 +941,24 @@ export function Workspace({
         epoch,
         crypto.randomUUID(),
         q,
-        plan.scope,
+        intent.scope,
         {
           ...initial,
           prefer: locale,
-          language: plan.language,
+          language: intent.language,
           category:
-            plan.scope === "online" || plan.scope === "hybrid"
-              ? plan.category
+            intent.scope === "online" || intent.scope === "hybrid"
+              ? intent.category
               : "",
           provider:
-            plan.scope === "online" || plan.scope === "hybrid"
-              ? plan.provider
+            intent.scope === "online" || intent.scope === "hybrid"
+              ? intent.provider
               : "",
         },
       );
       if (n === seq.current) {
         setTask(result.search_id);
-        if (
-          (result.scope === "online" || result.scope === "hybrid") &&
-          !/(?:[a-z]+:|[a-f0-9]{32}|\/\/)/i.test(q)
-        )
+        if (result.scope !== "exact" && plainKeyword(q))
           remember((prev) => [q, ...prev.filter((x) => x !== q)].slice(0, 6));
       }
     } catch (e) {
@@ -867,18 +1000,31 @@ export function Workspace({
         e.target instanceof HTMLSelectElement
       )
         return;
-      if (e.ctrlKey || e.metaKey) {
+      const slash =
+        e.key === "/" &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !(
+          e.target instanceof Element &&
+          e.target.closest("input, textarea, [contenteditable]")
+        );
+      if (e.ctrlKey || e.metaKey || slash) {
         switch (e.key.toLowerCase()) {
+          case "/":
           case "k":
             {
+              if (!can("search:execute")) return;
               const inline = document.querySelector<HTMLInputElement>(
                 "main:not([inert]) .quickSearch input, main.storeView:not([inert]) .storeFilters input",
               );
               if (inline) {
                 inline.focus();
                 inline.select();
-              } else if (search && !viewing) field.current?.focus();
-              else navigate("searches");
+              } else if (search && !viewing) {
+                field.current?.focus();
+                field.current?.select();
+              } else navigate("searches");
             }
             break;
           case ",":
@@ -1006,6 +1152,7 @@ export function Workspace({
   function show(v: Item) {
     previousFocus.current = document.activeElement as HTMLElement;
     if (!resources && cards && window.innerWidth < 1080) expand(false);
+    if (resources && !pendingList) bookmarks.remember(v.id);
     select(v);
   }
   function browseOrigin(v: Item) {
@@ -1015,12 +1162,20 @@ export function Workspace({
   const ops = tab === "sources";
   const live = activity.error ? undefined : activity.data?.activity;
   const loading = (search && pending) || (list.isLoading && !!allowed);
+  const waiting = loading || active(page) || list.isPlaceholderData;
+  const filtered = hasFilters(filter);
+  const explainEmpty =
+    !waiting &&
+    !error &&
+    !pendingList &&
+    emptyLibrary &&
+    (search || tab === "catalog");
   const hint = error
     ? ""
     : loading
       ? "等待首批结果"
       : search && !task
-        ? "开始搜索"
+        ? "搜索失败"
         : active(page)
           ? "等待首批结果"
           : search && (page?.status === "failed" || page?.status === "timeout")
@@ -1028,7 +1183,7 @@ export function Workspace({
             : hasFilters(filter)
               ? "筛选后没有结果"
               : search && page?.status === "completed"
-                ? "本轮没有命中"
+                ? "没有找到匹配的资源"
                 : "暂无记录";
   const directoryPage =
     directory && item && instance.workbench
@@ -1049,14 +1204,15 @@ export function Workspace({
 
   const [jobFocus, focusJob] = useState("");
   const dashboard = useQuery({
-    queryKey: [...prefix, "operations", "home"],
+    queryKey: [...prefix, "operations", "status"],
     queryFn: () =>
       api.List(epoch, "jobs", "", {
         ...initial,
         category: "metrics",
         per_page: 24,
       }),
-    enabled: home && !!can("operations:read") && !viewing,
+    enabled:
+      tab === "status" && !instance.workbench && !!can("operations:read"),
     staleTime: 10000,
     refetchInterval: (q) =>
       !q.state.data?.options?.some((x) => x.kind === "provider") &&
@@ -1077,7 +1233,13 @@ export function Workspace({
       onSubmit={(e) => {
         e.preventDefault();
         const q = String(new FormData(e.currentTarget).get("q") || "").trim();
-        if (q) void submit(q);
+        if (q)
+          void submit(
+            q,
+            undefined,
+            false,
+            plan.scope === "hybrid" ? "hybrid" : "library",
+          );
       }}
     >
       <Search />
@@ -1086,7 +1248,7 @@ export function Workspace({
         name="q"
         aria-label={t("搜索资源…")}
         placeholder={t("搜索资源…")}
-        defaultValue={search ? term : ""}
+        defaultValue={keyword}
         onKeyDown={(e) => {
           if (
             e.key === "Enter" &&
@@ -1103,47 +1265,98 @@ export function Workspace({
   const networkScope =
     search && !!task && page && ["hybrid", "online"].includes(page.scope);
   const searchBox = (
-    <form
-      className="search"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void submit(text);
-      }}
-    >
-      <div>
-        <Search />
-        <input
-          autoFocus
-          ref={field}
-          aria-label={t("输入关键词")}
-          value={text}
-          onCompositionStart={() => (ime.current = true)}
-          onCompositionEnd={() => (ime.current = false)}
-          onKeyDown={(e) => {
-            if (
-              e.key === "Enter" &&
-              (e.nativeEvent.isComposing || e.keyCode === 229)
-            )
-              e.preventDefault();
-          }}
-          onChange={(e) => input(e.target.value)}
-          placeholder={t(home ? "输入片名、软件名、课程名…" : "输入关键词")}
+    <>
+      <form
+        className="search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit(text);
+        }}
+      >
+        <div>
+          <Search />
+          <input
+            autoFocus
+            ref={field}
+            aria-label={t("输入关键词")}
+            value={text}
+            onCompositionStart={() => (ime.current = true)}
+            onCompositionEnd={() => (ime.current = false)}
+            onKeyDown={(e) => {
+              if (
+                e.key === "Enter" &&
+                (e.nativeEvent.isComposing || e.keyCode === 229)
+              )
+                e.preventDefault();
+            }}
+            onChange={(e) => input(e.target.value)}
+            placeholder={t(home ? "输入片名、软件名、课程名…" : "输入关键词")}
+          />
+          <kbd>{isMac ? "⌘ K" : "Ctrl K"}</kbd>
+        </div>
+        <PlanControls
+          indexed={!!instance.indexed_search}
+          onlineUnavailable={onlineUnavailable}
+          plan={plan}
+          change={changePlan}
+          t={t}
         />
-        <kbd>{isMac ? "⌘ K" : "Ctrl K"}</kbd>
-      </div>
-      <PlanControls
-        indexed={!!instance.indexed_search}
-        plan={plan}
-        change={changePlan}
-        t={t}
-      />
-      <button className="primary">{t("搜索")}</button>
-    </form>
+        <button className="primary">{t("搜索")}</button>
+      </form>
+      <SearchTargets plan={plan} change={changePlan} t={t} />
+    </>
   );
+  const configureSearch =
+    can("sources:manage") && can("operations:read")
+      ? () => navigate("sources", "search")
+      : undefined;
+  const libraryGuide = emptyLibrary && (
+    <EmptyLibrary
+      t={t}
+      local={instance.local}
+      activity={live}
+      paused={paused}
+      status={state}
+      action={viewCollection}
+      canResume={!!can("collection:manage")}
+      canInspect={!!can("operations:read")}
+      configure={configureSearch}
+    />
+  );
+  const softwareResources = () => switchResults("searches", "software");
+  const savable =
+    search &&
+    task &&
+    page &&
+    !active(page) &&
+    !list.isPlaceholderData &&
+    !["dht", "exact"].includes(page.scope)
+      ? shortcut(term, filter)
+      : undefined;
+  const showRelated = !!discover && (search || directory || tab === "software");
+  const visit = (dest: Section, category?: string) => {
+    navigate(dest, dest === "catalog" ? category : "");
+    if (dest === "jobs") focusJob(category || "");
+  };
 
   return (
     <div className="app">
       {updates.prompt}
+      {bookmarks.visible && (
+        <Bookmarks
+          {...{ t, epoch, bookmarks, recent }}
+          categories={sizes || []}
+          clearRecent={() => remember([])}
+          show={(v) => {
+            if (!home) navigate("catalog");
+            bookmarks.remember(v.id);
+            select(v);
+          }}
+          search={({ query, criteria }) =>
+            void submit(query, { ...allFilter, ...criteria }, false, "library")
+          }
+        />
+      )}
       {tool && (
         <Workbench
           initial={tool}
@@ -1229,7 +1442,9 @@ export function Workspace({
                 aria-label={t(label)}
                 data-group={category}
                 aria-current={
-                  (key === tab && (!category || category === rootCategory)) ||
+                  (key === tab &&
+                    (key !== "searches" || home) &&
+                    (!category || category === rootCategory)) ||
                   (tab === "software" && category === "software")
                     ? "page"
                     : undefined
@@ -1248,12 +1463,35 @@ export function Workspace({
               >
                 <Icon />
                 <span>{t(label)}</span>
-                {(category || ["sites", "code"].includes(key)) && (
-                  <small aria-hidden="true">{counter(key, category)}</small>
-                )}
+                {!showRelated &&
+                  (category || ["sites", "code"].includes(key)) &&
+                  Number(totals.get(category || "nav-" + key)) > 0 && (
+                    <small aria-hidden="true">{counter(key, category)}</small>
+                  )}
                 {key === "jobs" && !!live?.active && (
                   <b className="taskBadge">{live.active}</b>
                 )}
+              </button>
+            )}
+            {key === "searches" && !!term && can("search:execute") && (
+              <button
+                aria-label={t("搜索结果")}
+                title={plainKeyword(term) ? term : t("搜索结果")}
+                aria-current={search ? "page" : undefined}
+                onClick={() => {
+                  if (!search) navigate("searches");
+                  input(term);
+                  field.current?.focus();
+                }}
+              >
+                <Search />
+                <span>{t("搜索结果")}</span>
+              </button>
+            )}
+            {key === "searches" && tab === "catalog" && !rootCategory && (
+              <button aria-current="page" onClick={() => navigate("catalog")}>
+                <Layers />
+                <span>{t(pendingList ? "待审核" : "资源库")}</span>
               </button>
             )}
           </div>
@@ -1264,7 +1502,7 @@ export function Workspace({
         className={
           (tab === "settings" || tab === "status") && instance.workbench
             ? "embeddedView"
-            : home
+            : home || tab === "status"
               ? "dashboardView"
               : tab === "software"
                 ? "storeView"
@@ -1282,8 +1520,18 @@ export function Workspace({
             <h1>
               {t(search && !home ? "搜索" : activeCategory?.[1] || section[1])}
             </h1>{" "}
-            {tab === "catalog" && quickSearch}
+            {(tab === "catalog" || directory) && quickSearch}
             <div className="actions headerTools">
+              {search && can("catalog:read") && (
+                <button
+                  onClick={() => bookmarks.open(true)}
+                  aria-label={t("收藏与历史")}
+                  title={t("收藏与历史")}
+                >
+                  <Bookmark />
+                  {home && t("收藏与历史")}
+                </button>
+              )}
               {instance.workbench && tab === "code" && (
                 <button onClick={() => tools("/code/rank")}>
                   {t("开源排行")}
@@ -1310,24 +1558,20 @@ export function Workspace({
                     {t("采集配置")}
                   </button>
                 )}
-              {can("operations:read") && (
+              {can("operations:read") && !ops && (
                 <button
                   className="live"
                   data-state={state}
                   title={t("运行状态")}
                   onClick={() =>
-                    navigate(
-                      instance.workbench && can("catalog:read")
-                        ? "status"
-                        : "sources",
-                    )
+                    navigate(can("catalog:read") ? "status" : "sources")
                   }
                 >
                   <Radio />
                   {collectionLabel(state, t)}
                 </button>
               )}
-              {search && task && (
+              {search && term && !pending && (
                 <button
                   onClick={() => {
                     last.current = { value: "", at: 0 };
@@ -1353,34 +1597,37 @@ export function Workspace({
             </div>
           </header>
         )}
-        {(tab === "software" || rootCategory === "software") && (
-          <div className="softwareTabs" role="group" aria-label={t("软件")}>
-            <button
-              aria-pressed={tab === "catalog"}
-              onClick={() => {
-                if (tab === "catalog") return;
-                navigate("catalog", "software");
-                if (softwareFilter.current) update(softwareFilter.current);
-              }}
-            >
-              {t("软件资源")}
-              <small aria-hidden="true">{counter("catalog", "software")}</small>
-            </button>
-            <button
-              aria-pressed={tab === "software"}
-              onClick={() => {
-                if (tab === "software") return;
-                softwareFilter.current = filter;
-                navigate("software");
-              }}
-            >
-              {t("开源软件")}
-              <small aria-hidden="true">
-                {storeCount?.toLocaleString(lang) ?? "—"}
-              </small>
-            </button>
-          </div>
-        )}
+        {!showRelated &&
+          (tab === "software" || rootCategory === "software") && (
+            <div className="softwareTabs" role="group" aria-label={t("软件")}>
+              <button
+                aria-pressed={tab === "catalog"}
+                onClick={() => {
+                  if (tab === "catalog") return;
+                  navigate("catalog", "software");
+                  if (softwareFilter.current) update(softwareFilter.current);
+                }}
+              >
+                {t("软件资源")}
+                <small aria-hidden="true">
+                  {counter("catalog", "software")}
+                </small>
+              </button>
+              <button
+                aria-pressed={tab === "software"}
+                onClick={() => {
+                  if (tab === "software") return;
+                  softwareFilter.current = filter;
+                  navigate("software");
+                }}
+              >
+                {t("开源软件")}
+                <small aria-hidden="true">
+                  {storeCount?.toLocaleString(lang) ?? "—"}
+                </small>
+              </button>
+            </div>
+          )}
         <Message error={error} dismiss={() => fail("")} t={t} />
         {note && (
           <div role="status" className="toast">
@@ -1388,52 +1635,67 @@ export function Workspace({
           </div>
         )}
         {search && !home && searchBox}
+        {showRelated && (
+          <SearchTabs
+            t={t}
+            current={
+              directory ? tab : tab === "software" ? "software" : "searches"
+            }
+            select={(key) => switchResults(key)}
+            counts={matches}
+            resources={resultCount}
+            softwareResources={softwareResources}
+            softwareTotal={
+              comparingApps ? softwareHits.data?.visible_total : undefined
+            }
+          />
+        )}
+        {search &&
+          showRelated &&
+          filter.page === 1 &&
+          !filtered &&
+          !!matches.apps?.apps?.length && (
+            <AppMatches
+              t={t}
+              apps={
+                items.length
+                  ? matches.apps.apps.filter(
+                      (app) => app.name.toLowerCase() === keyword.toLowerCase(),
+                    )
+                  : matches.apps.apps
+              }
+              select={(repo) => switchResults("software", "", repo)}
+            />
+          )}
         {!allowed ? (
           <p>{t("未授权")}</p>
         ) : home ? (
           <Dashboard
-            {...{
-              t,
-              lang,
-              live,
-              clock,
-              bytes,
-              describe,
-              state,
-              recent,
-              searchBox,
-            }}
+            {...{ t, lang, recent, searchBox, visit }}
             hot={instance.hot || []}
             overview={overview.data}
-            metrics={dashboard.data}
-            action={viewCollection}
-            resume={!!can("collection:manage")}
-            sensors={activity.data?.options || []}
-            statsError={!!dashboard.error}
-            retry={() => void dashboard.refetch()}
-            canMonitor={!!can("operations:read")}
+            empty={libraryGuide}
             canBrowse={!!can("catalog:read")}
             options={counts.data?.options || []}
             show={show}
-            visit={(dest, category) => {
-              navigate(dest);
-              if (dest === "catalog" && category)
-                update({
-                  ...initial,
-                  category,
-                  sort: "language",
-                  per_page: pageSize(),
-                });
-              if (dest === "jobs") focusJob(category || "");
-            }}
             search={(q) => void submit(q)}
             clear={() => remember([])}
           />
         ) : tab === "software" ? (
           instance.app_store ? (
-            <Store {...{ t, epoch, open, copy, initial, lang, quickSearch }} />
+            <Store
+              {...{ t, epoch, open, copy, initial, lang, quickSearch }}
+              keyword={storeQuery}
+              input={setStoreQuery}
+              initialRepo={storeRepo}
+              searchResources={softwareResources}
+            />
           ) : (
-            <Software {...{ t, open, quickSearch }} />
+            <Software
+              {...{ t, open, quickSearch }}
+              keyword={storeQuery}
+              input={setStoreQuery}
+            />
           )
         ) : tab === "jobs" ? (
           <TaskCenter
@@ -1471,7 +1733,18 @@ export function Workspace({
               initial="/status"
             />
           ) : (
-            <p>{t("需要更新服务端")}</p>
+            <Metrics
+              {...{ t, lang, live, clock, bytes, describe, state, visit }}
+              overview={overview.data}
+              metrics={dashboard.data}
+              action={viewCollection}
+              resume={!!can("collection:manage")}
+              sensors={activity.data?.options || []}
+              statsError={!!dashboard.error}
+              retry={() => void dashboard.refetch()}
+              canMonitor={!!can("operations:read")}
+              canBrowse={!!can("catalog:read")}
+            />
           )
         ) : tab === "settings" ? (
           <DeviceSettings {...embeddedProps}>
@@ -1684,6 +1957,7 @@ export function Workspace({
                 t={t}
                 date={date}
                 action={viewCollection}
+                resume={!!can("collection:manage")}
               />
             )}
             {tab === "sources" && (
@@ -1710,6 +1984,27 @@ export function Workspace({
             )}
             {ops && (
               <div className="bar filters opsFilters">
+                {filter.category === "search" &&
+                  online &&
+                  can("preferences:manage") && (
+                    <button
+                      aria-pressed={online.enabled}
+                      onClick={() => {
+                        if (
+                          !instance.local &&
+                          !confirm(t("会更改服务器上所有用户的设置，继续吗？"))
+                        )
+                          return;
+                        void run("preference", undefined, {
+                          enabled: !online.enabled,
+                          name: "online_search_enabled",
+                          q: "",
+                        });
+                      }}
+                    >
+                      {t(online.enabled ? "关闭联网搜索" : "启用联网搜索")}
+                    </button>
+                  )}
                 <input
                   type="search"
                   placeholder={t("筛选名称")}
@@ -1775,27 +2070,31 @@ export function Workspace({
                     {t("清除筛选")}
                   </button>
                 )}
-                {tab === "sources" && can("sources:manage") && (
-                  <button
-                    onClick={() => {
-                      fail("");
-                      editFeed(true);
-                    }}
-                  >
-                    ＋ {t("添加 RSS 来源")}
-                  </button>
-                )}
-                {can("collection:manage") && (
-                  <button
-                    onClick={() =>
-                      void run("collection", undefined, {
-                        enabled: paused,
-                      })
-                    }
-                  >
-                    {t(paused ? "恢复采集" : "暂停采集")}
-                  </button>
-                )}
+                {tab === "sources" &&
+                  filter.category !== "search" &&
+                  can("sources:manage") && (
+                    <button
+                      onClick={() => {
+                        fail("");
+                        editFeed(true);
+                      }}
+                    >
+                      ＋ {t("添加 RSS 来源")}
+                    </button>
+                  )}
+                {can("collection:manage") &&
+                  !networkPaused &&
+                  filter.category !== "search" && (
+                    <button
+                      onClick={() =>
+                        void run("collection", undefined, {
+                          enabled: paused,
+                        })
+                      }
+                    >
+                      {t(paused ? "恢复采集" : "暂停采集")}
+                    </button>
+                  )}
               </div>
             )}
             {catalog &&
@@ -1830,23 +2129,25 @@ export function Workspace({
               <div className="bar browseTools">
                 {search && page && (
                   <>
-                    <strong>
-                      {t(
-                        page.scope.startsWith("local_")
-                          ? page.scope === "local_limited"
-                            ? "联网受限 · 已收录资源"
-                            : page.scope === "local_empty"
-                              ? "无可用引擎 · 已收录资源"
-                              : "联网关闭 · 已收录资源"
-                          : page.scope === "offline"
-                            ? "离线 · 已收录资源"
-                            : page.scope === "library" || page.scope === "dht"
-                              ? scopes[page.scope]
-                              : page.scope === "exact"
-                                ? "精确匹配"
-                                : status[page.status] || page.status,
-                      )}
-                    </strong>
+                    {!(explainEmpty && page.scope.startsWith("local_")) && (
+                      <strong>
+                        {t(
+                          page.scope.startsWith("local_")
+                            ? page.scope === "local_limited"
+                              ? "联网受限 · 已收录资源"
+                              : page.scope === "local_empty"
+                                ? "无可用引擎 · 已收录资源"
+                                : "联网关闭 · 已收录资源"
+                            : page.scope === "offline"
+                              ? "离线 · 已收录资源"
+                              : page.scope === "library" || page.scope === "dht"
+                                ? scopes[page.scope]
+                                : page.scope === "exact"
+                                  ? "精确匹配"
+                                  : status[page.status] || page.status,
+                        )}
+                      </strong>
+                    )}
                     {lastPlan.scope === "hybrid" &&
                       (page.scope === "online" || page.scope === "hybrid") && (
                         <button
@@ -1908,6 +2209,18 @@ export function Workspace({
                     )}
                   </>
                 )}
+                {savable && (
+                  <button
+                    aria-pressed={bookmarks.includes(savable)}
+                    title={t(
+                      "仅保存在本机。保存的搜索只查询收录库，不会发送通知。",
+                    )}
+                    onClick={() => bookmarks.toggleShortcut(savable)}
+                  >
+                    <Bookmark />
+                    {t(bookmarks.includes(savable) ? "取消保存" : "保存搜索")}
+                  </button>
+                )}
                 <button
                   aria-expanded={filters}
                   onClick={() => expand(!filters)}
@@ -1915,8 +2228,8 @@ export function Workspace({
                   <FilterIcon />
                   {t("筛选")}
                 </button>
-                {page && (
-                  <span>
+                {page && !list.isPlaceholderData && (
+                  <span aria-live="polite">
                     {page.visible_total} {t("条结果")}
                   </span>
                 )}
@@ -2034,8 +2347,72 @@ export function Workspace({
               )}
               {!items.length ? (
                 <section className="empty">
-                  {loading ? <LoaderCircle className="spin" /> : <Folder />}
-                  <h2>{t(hint)}</h2>
+                  {!explainEmpty &&
+                    (waiting ? <LoaderCircle className="spin" /> : <Folder />)}
+                  {!explainEmpty && hint && <h2>{t(hint)}</h2>}
+                  {explainEmpty && libraryGuide}
+                  {!waiting &&
+                    !pendingList &&
+                    filtered &&
+                    (catalog || directory) && (
+                      <button
+                        onClick={() => {
+                          if (
+                            directory &&
+                            filter.provider &&
+                            hasFilters({ ...filter, provider: "" })
+                          ) {
+                            update({ ...allFilter, provider: filter.provider });
+                          } else if (
+                            tab === "catalog" &&
+                            !hasFilters({ ...filter, category: "" })
+                          ) {
+                            navigate("catalog");
+                          } else {
+                            clearCatalog();
+                          }
+                        }}
+                      >
+                        {t(search && resultCount ? "查看全部结果" : "清除筛选")}
+                        {search && resultCount
+                          ? " · " + resultCount.toLocaleString(lang)
+                          : ""}
+                      </button>
+                    )}
+                  {search && !waiting && !filtered && (
+                    <div className="emptyActions">
+                      {(!task ||
+                        lastPlan.scope === "online" ||
+                        page?.scope === "dht") && (
+                        <button
+                          onClick={() =>
+                            void submit(term, undefined, false, "library")
+                          }
+                        >
+                          {t("搜索收录库")}
+                        </button>
+                      )}
+                      {!explainEmpty &&
+                        configureSearch &&
+                        (error ||
+                          onlineUnavailable ||
+                          page?.scope.startsWith("local_")) && (
+                          <button onClick={configureSearch}>
+                            {t("配置联网搜索")}
+                          </button>
+                        )}
+                      {task && !emptyLibrary && !error && (
+                        <button
+                          onClick={() => {
+                            field.current?.focus();
+                            field.current?.select();
+                          }}
+                        >
+                          {t("修改关键词")}
+                        </button>
+                      )}
+                    </div>
+                  )}
                   {search &&
                     !loading &&
                     page?.reason_code === "origin_no_routes" && (
@@ -2065,7 +2442,8 @@ export function Workspace({
                       {t("仅检索当前实例已收录的 DHT 资源，不会启动节点。")}
                     </p>
                   )}
-                  {!loading &&
+                  {!waiting &&
+                    !explainEmpty &&
                     (tab === "catalog" || directory) &&
                     !pendingList &&
                     hint === "暂无记录" &&
@@ -2156,7 +2534,7 @@ export function Workspace({
 
                               bytes(v.size),
                               tab === "sources"
-                                ? t(v.enabled ? "已启用" : "已停用")
+                                ? t(v.enabled ? "来源已启用" : "已停用")
                                 : "",
                               v.date?.slice(0, 10),
                             ]
@@ -2404,6 +2782,12 @@ export function Workspace({
       )}
       {viewing && item && resources && (
         <ResourceView
+          favorite={bookmarks.ids.includes(item.id)}
+          toggleFavorite={
+            !pendingList && details.data?.resource
+              ? () => bookmarks.toggleId(item.id)
+              : undefined
+          }
           edition={(id, title) =>
             select({
               ...item,

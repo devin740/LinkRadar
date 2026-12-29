@@ -1,0 +1,12 @@
+{{define "search_error.html"}}{{template "top" .}}
+<section class="search-hero">
+<h1>{{t "资源搜索"}}</h1>
+<p class="banner warn" role="alert">{{t .Data.Message}}</p>
+<form class="search-box" action="/search" method="post" role="search">
+  <input type="hidden" name="request_id" value="{{intent}}"><input type="hidden" name="scope" value="library">
+  {{template "icon-search"}}<input type="search" name="q" id="sq" value="{{.Data.Keyword}}" required aria-label="{{t "搜索资源"}}" maxlength="4096" autocomplete="off">
+  <button class="primary">{{t "本地搜索"}}</button>
+</form>
+<p><a href="/">{{t "返回首页"}}</a>{{if and .PrefCSRF .Data.Configure}} · <a href="/admin/collect#engines">{{t "配置搜索引擎"}}</a>{{end}}</p>
+</section>
+{{template "bottom" .}}{{end}}

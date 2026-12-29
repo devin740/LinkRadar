@@ -72,10 +72,8 @@ export function CollectionSummary({
             {t("等待入库")} {v.staged}
           </span>
         )}
-        {!home && (
-          <span>
-            {t("定时采集")} {v.enabled}
-          </span>
+        {!home && (v.paused || v.network_paused) && (
+          <span>{t("暂停期间保留来源设置。")}</span>
         )}
         {(!home || !active) && v.last_success && (
           <span>
@@ -98,7 +96,7 @@ export function CollectionSummary({
             {t("待审核")} {v.review}
           </button>
         )}
-        {v.network_paused && (
+        {v.network_paused && resume && (
           <button className="resume" onClick={() => action("network")}>
             {t("恢复后台联网")}
           </button>
@@ -171,12 +169,9 @@ export function Latest({
         >
           <FileText size={16} />
           <strong>{v.title}</strong>
-          <span>{v.info}</span>
+          <span>{t(v.info)}</span>
           <time dateTime={v.date}>
-            {new Date(v.date).toLocaleTimeString(lang, {
-              hour: "2-digit",
-              minute: "2-digit",
-            })}
+            {new Date(v.date).toLocaleDateString(lang, {month: "short", day: "numeric"})}
           </time>
           <ArrowUpRight size={15} />
         </button>

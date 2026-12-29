@@ -50,6 +50,7 @@ type File struct {
 type Input struct {
 	Title        string       `json:"title"`
 	Description  string       `json:"description"`
+	NativeDHT    bool         `json:"native_dht,omitempty"`
 	SourceHints  []string     `json:"source_hints,omitempty"`
 	UpstreamType string       `json:"upstream_type,omitempty"`
 	Files        []File       `json:"files,omitempty"`
@@ -317,6 +318,11 @@ func (e *Engine) Classify(in Input) Result {
 	}
 	for _, r := range e.rules {
 		var s float64
+		// The DHT has no publisher-supplied subject headings. A stale
+		// catalogue hint or an incidental PDF cannot establish a paper.
+		if in.NativeDHT && r.Category == "paper" && (r.Kind == "source_hint" || r.Kind == "extension") {
+			continue
+		}
 		switch r.Kind {
 		case "keyword":
 			if r.Category == "adult" && (r.Pattern == "成人" || r.Pattern == "sex") && (education || educationContext.MatchString(desc) || educationExam.MatchString(desc)) {
@@ -405,7 +411,10 @@ func (e *Engine) Classify(in Input) Result {
 			ev = append(ev, v)
 		}
 	}
-	if in.LibraryCategory != "" && in.LibraryCategory != Uncategorized {
+	// Short names such as "old" or "sleep" collide with publication
+	// titles. A name match is not scholarly evidence. For DHT metadata
+	// in particular, require the content to support its own subject.
+	if in.LibraryCategory != "" && in.LibraryCategory != Uncategorized && in.LibraryCategory != "paper" && !in.NativeDHT {
 		scores[in.LibraryCategory] += LibraryWeight
 		ev = append(ev, Evidence{Category: in.LibraryCategory, Kind: "library", Pattern: "同名作品", Score: LibraryWeight})
 	}

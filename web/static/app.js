@@ -84,7 +84,7 @@
     }
     function step(sources) {
       languageStep.hidden = sources;
-      sourceStep.hidden = !sources;
+      if (sourceStep) sourceStep.hidden = !sources;
       welcome.setAttribute("aria-labelledby", sources ? "sources-title" : "welcome-title");
       welcome.setAttribute("aria-describedby", sources ? "sources-text" : "welcome-text");
       authState();
@@ -101,7 +101,7 @@
     });
     prefForm.addEventListener("submit", function (e) {
       e.preventDefault();
-      if (!languageStep.hidden) step(true);
+      if (sourceStep && !languageStep.hidden) step(true);
       else save(false);
     });
     async function save(skip) {
@@ -276,6 +276,7 @@
       if (document.hidden || seedPending) return;
       seedPending = true;
       var path = "/admin/seed-progress";
+      if (recentSeeds.dataset.batch) path += "?batch=" + encodeURIComponent(recentSeeds.dataset.batch) + "&seed_page=" + encodeURIComponent(recentSeeds.dataset.page);
       if (inventory) {
         var params = new URLSearchParams(location.search);
         params.set("inventory", "1");
@@ -386,7 +387,7 @@
               {duration:160, easing:"cubic-bezier(.23,1,.32,1)"});
           }
         });
-        $$("[data-view]", box).forEach(function (b) { b.classList.toggle("on", b === btn); });
+        $$("[data-view]", box).forEach(function (b) { b.classList.toggle("on", b === btn); b.setAttribute("aria-pressed", String(b === btn)); });
       });
     });
   });
@@ -895,14 +896,25 @@
       const input = finder.querySelector("input");
       const results = finder.querySelector("#pref-results");
       const entries = [];
-      prefs.querySelectorAll(".pref-pane .panel[id]").forEach(section => {
+      const relatedPath = location.pathname === "/admin/settings" ? "/admin/collect" : "/admin/settings";
+      const synonyms = {
+        seeds:"seed custom url crawler 网站 网址 种子 采集 自定义种子网址 添加网站 采集源",
+        engines:"engine online 联网 引擎 搜索源",
+        proxy:"proxy 代理 网络",
+        check:"validation 检测 校验 链接检查",
+        backup:"backup pg_dump 备份 恢复",
+        collection:"pause stop 暂停 开关 停止采集",
+        preferences:"language theme 语言 主题 外观"
+      };
+      function indexSections(container, path) {
+      container.querySelectorAll(".pref-pane .panel[id]").forEach(section => {
         const title = section.querySelector("h2")?.textContent.trim();
         if (!title) return;
         const labels = new Set();
         function add(text, el) {
           text = text.replace(/\s+/g, " ").trim();
           if (text && !labels.has(text)) {
-            entries.push({text, title, section, el});
+            entries.push({text, title, section, el, path, keywords:text === title ? synonyms[section.id] || "" : ""});
             labels.add(text);
           }
         }
@@ -913,17 +925,28 @@
           add(node.textContent, el);
         });
       });
+      }
+      indexSections(prefs, "");
+      input.addEventListener("focus", async () => {
+        try {
+          const response = await fetch(relatedPath, {credentials:"same-origin", redirect:"error", cache:"no-store"});
+          if (!response.ok) return;
+          const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+          indexSections(doc, relatedPath);
+          if (document.activeElement === input) find();
+        } catch { /* Local labels still work if the related page is unavailable. */ }
+      }, {once:true});
       function hide() { results.hidden = true; }
       function find() {
         const query = input.value.trim().toLowerCase();
         results.replaceChildren();
         if (!query) return hide();
-        const matches = entries.filter(x => x.text.toLowerCase().includes(query));
+        const matches = entries.filter(x => (x.text + " " + x.keywords).toLowerCase().includes(query));
         if (!matches.length) results.textContent = results.dataset.empty;
-        for (const {text, title, section, el} of matches) {
+        for (const {text, title, section, el, path} of matches) {
           const button = document.createElement("button");
           button.type = "button";
-          button.textContent = text;
+          button.textContent = text + (path ? " ↗" : "");
           if (title !== text) {
             const hint = document.createElement("small");
             hint.textContent = title;
@@ -932,6 +955,7 @@
           button.onclick = () => {
             hide();
             input.value = "";
+            if (path) { location.assign(path + "#" + section.id); return; }
             if (location.hash !== "#" + section.id) history.pushState(null, "", "#" + section.id);
             showGroup();
             for (let d = el.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
@@ -985,7 +1009,10 @@
       a.setAttribute("aria-pressed", String(a === link));
     });
     download.href = link.href;
-    download.download = download.title = link.download;
+    download.title = link.title;
+    if (link.hasAttribute("download")) download.download = link.download;
+    else download.removeAttribute("download");
+    download.textContent = link.hasAttribute("download") ? download.dataset.download : download.dataset.choose;
     var version = cell.querySelector(".app-version");
     version.hash = link.dataset.system;
     version.querySelector("span").textContent = link.dataset.system + " " + link.dataset.arch;
@@ -1038,10 +1065,10 @@
 (function () {
   if (typeof document === "undefined") return;
   const hero = document.querySelector("#bq"), quick = document.querySelector(".quick-search");
-  const primary = hero || document.querySelector("#sq");
+  const primary = hero || document.querySelector("#sq, #cq, .store-top input[type=search]");
   if (!quick) return;
   const compact = quick.querySelector("#hq");
-  if (primary) {
+  if (primary && primary.form.elements.scope) {
     const mode = primary.form.elements.scope;
     const sync = () => {
       compact.value = primary.value;
@@ -1058,6 +1085,7 @@
         e.target.isContentEditable || e.target.closest("input, select, textarea, [role=textbox], dialog") ||
         document.querySelector("dialog[open]")) return;
     const field = primary || compact;
+    if (!field.getClientRects().length && field === compact) document.querySelector("[data-search-toggle]")?.click();
     if (field.getClientRects().length) { e.preventDefault(); field.focus(); }
   });
 })();
@@ -1081,6 +1109,21 @@
 })();
 
 (() => {
+  const submit = document.querySelector('[data-adding]');
+  if (submit) {
+    const label = submit.textContent;
+    submit.form.addEventListener('submit', e => {
+      if (e.defaultPrevented) return;
+      submit.disabled = true;
+      submit.textContent = submit.dataset.adding + '…';
+      submit.form.setAttribute('aria-busy', 'true');
+    });
+    window.addEventListener('pageshow', () => {
+      submit.disabled = false;
+      submit.textContent = label;
+      submit.form.removeAttribute('aria-busy');
+    });
+  }
   const dialog = document.querySelector('#add-site-dialog');
   if (!dialog || !dialog.showModal) return;
   document.querySelectorAll('[data-add-site]').forEach(link => link.addEventListener('click', e => {

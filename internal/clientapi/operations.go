@@ -94,7 +94,7 @@ func (a *API) operations(ctx context.Context, f search.Filter, hide bool) (out w
  'detail',res.title,'job',jsonb_build_object('run_id',st.run_id::text,'scheduled',st.next_attempt_at,'resource_id',res.id::text)),count(*) OVER()
  FROM staged_items st LEFT JOIN sources s ON s.id=st.source_id
  LEFT JOIN resources res ON res.id=CASE WHEN st.result->>'resource_id' ~ '^[1-9][0-9]{0,17}$' THEN (st.result->>'resource_id')::bigint END
- AND res.status='published' AND NOT ($7 AND res.category='adult')
+ AND res.status='published' AND resource_content_visible(res,$7)
  WHERE ($3='' OR st.state=$3)
  AND ($4='' OR strpos(lower(coalesce(s.name,st.source_id)||' '||st.id::text),lower($4))>0)
  AND ($5='' OR st.source_id=$5) AND ($6::bigint=0 OR st.run_id=$6)

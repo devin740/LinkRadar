@@ -8,6 +8,7 @@
   <form class="dir-search" action="/sites" method="get" role="search">
     <label class="sr" for="sq">{{t "搜索网站"}}</label>
     <input id="sq" type="search" name="q" value="{{.Filter.Query}}" placeholder="{{t "搜索网站名称、域名、简介…"}}" maxlength="60">
+    {{if .Filter.Tag}}<input type="hidden" name="tag" value="{{.Filter.Tag}}">{{end}}
     {{if .Filter.Resource}}<input type="hidden" name="resource" value="1">{{end}}
     {{if .Filter.Category}}<input type="hidden" name="cat" value="{{.Filter.Category}}">{{end}}
     <button class="primary" type="submit">{{t "搜索"}}</button>
@@ -39,8 +40,15 @@
       <a href="{{qs $.Query "cat" .Slug "page" ""}}" class="chip{{if eq .Slug $.Data.Filter.Category}} active{{end}}">{{t "全部"}}</a>
       {{range .Children}}{{if .Count}}<a href="{{qs $.Query "cat" .Slug "page" ""}}" class="chip{{if eq .Slug $.Data.Filter.Category}} active{{end}}">{{t .Name}} <small>{{.Count}}</small></a>{{end}}{{end}}
     </div>{{end}}{{end}}
-    {{if .Tags}}<div class="facet-chips tag-cloud" style="margin-bottom:14px">{{range .Tags}}<a href="{{qs $.Query "tag" .Value "page" ""}}" class="chip{{if eq $.Data.Filter.Tag .Value}} active{{end}}">#{{.Value}} <small>{{.Count}}</small></a>{{end}}{{if .Filter.Tag}}<a class="chip" href="{{qs $.Query "tag" "" "page" ""}}">{{t "清除标签"}} ×</a>{{end}}</div>{{end}}
-    {{template "sitecards" .Listing.Cards}}
+    {{if or .Filter.Resource .Filter.Tag .Filter.Category .Filter.Query}}<div class="applied-filters">
+      {{if .Filter.Resource}}<a class="chip active" href="{{qs $.Query "resource" "" "page" ""}}">{{t "有资源链接的网站"}} ×</a>{{end}}
+      {{if .Filter.Tag}}<a class="chip active" href="{{qs $.Query "tag" "" "page" ""}}">#{{.Filter.Tag}} ×</a>{{end}}
+      {{if .Filter.Category}}<a class="chip active" href="{{qs $.Query "cat" "" "page" ""}}">{{t .CatName}} ×</a>{{end}}
+      <a href="/sites">{{t "清除筛选"}}</a></div>{{end}}
+    {{if .Tags}}<div class="facet-chips tag-cloud" style="margin-bottom:14px">{{range .Tags}}<a href="{{qs $.Query "tag" .Value "page" ""}}" class="chip{{if eq $.Data.Filter.Tag .Value}} active{{end}}">#{{.Value}} <small>{{.Count}}</small></a>{{end}}</div>{{end}}
+    {{if .Listing.Cards}}{{template "sitecards" .Listing.Cards}}{{else}}
+    <div class="empty search-empty"><p>{{t "当前筛选下没有结果"}}</p><a href="/sites" class="btn">{{t "清除筛选"}}</a>
+    {{if .Filter.Query}}{{template "library-switch" (dict "Q" .Filter.Query "Title" (t "全部资源"))}}{{end}}</div>{{end}}
     {{template "pager" (dict_pager .Listing $.Query)}}
   {{else}}
     {{if .Tags}}<section class="section" style="margin-top:0"><div class="section-head"><h2>{{t "热门标签"}}</h2></div>

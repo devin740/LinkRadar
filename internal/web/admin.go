@@ -152,12 +152,13 @@ func (s *Server) workers(ctx context.Context) []WorkerRow {
 }
 
 type EventRow struct {
-	ID      int64
-	Level   string
-	Kind    string
-	Source  string
-	Message string
-	Created time.Time
+	ResourceID string
+	ID         int64
+	Level      string
+	Kind       string
+	Source     string
+	Message    string
+	Created    time.Time
 }
 
 func (s *Server) recentEvents(ctx context.Context, n int) []EventRow {

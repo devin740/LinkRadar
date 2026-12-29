@@ -10,12 +10,15 @@ import {
   Languages,
   LoaderCircle,
   FileText,
+  Bookmark,
 } from "lucide-react";
 import type { Page, Item, Filter } from "./bridge";
 import { label } from "./Catalog";
 import type { Translate } from "./i18n";
 
 type Props = {
+  favorite?: boolean;
+  toggleFavorite?: () => void;
   quickSearch?: React.ReactNode;
   item: Item;
   edition: (id: string, title: string) => void;
@@ -42,7 +45,46 @@ type Props = {
   manage?: () => void;
   full?: () => void;
 };
+export function resourceAction(
+  category: string,
+  provider: string,
+  url: string,
+) {
+  if (/^magnet:/i.test(url) || provider === "magnet") return "复制磁力链接";
+  if (
+    /^(?:quark|baidu|aliyun|pikpak|mobile|guangya|weiyun|jianguoyun|ctfile|wenshushu|cowtransfer|feiji|feimao|unicom|onedrive|mega|dropbox|uc|xunlei|lanzou|gdrive|115|123|tianyi)$/.test(
+      provider,
+    )
+  )
+    return "打开分享页";
+  if (
+    /^https:\/\/(github\.com|gitlab\.com|codeberg\.org)\/[^/]+\/[^/]+\/?$/i.test(
+      url,
+    )
+  )
+    return "查看代码仓库";
+  if (
+    category === "paper" ||
+    /^(doi|arxiv|europepmc|hal|jmlr|acl|pmlr)$/.test(provider)
+  )
+    return "查看论文";
+  if (/^(software|windows|macos|android|ios|linux)$/.test(category)) {
+    if (/^https:\/\/([\w.-]+\.)?flathub\.org\//i.test(url))
+      return "查看安装方式";
+    return provider === "direct" ? "下载安装包" : "查看软件";
+  }
+  if (/^(course|exam|programming|language)$/.test(category)) return "访问课程";
+  if (
+    /^(book|literature|techbook)$/.test(category) ||
+    /^(gutenberg|standardebooks)$/.test(provider)
+  )
+    return "查看电子书";
+  return provider === "direct" ? "下载文件" : "打开链接";
+}
+
 export function ResourceView({
+  favorite,
+  toggleFavorite,
   quickSearch,
   edition,
   item,
@@ -116,7 +158,15 @@ export function ResourceView({
               ),
             )}
           </div>
-          <h1>{v.title}</h1>
+          <div className="resourceTitle">
+            <h1>{v.title}</h1>
+            {toggleFavorite && (
+              <button aria-pressed={favorite} onClick={toggleFavorite}>
+                <Bookmark fill={favorite ? "currentColor" : "none"} />
+                {t(favorite ? "取消收藏" : "收藏")}
+              </button>
+            )}
+          </div>
           {!!item.editions?.length && (
             <label className="editionPicker">
               {t(item.chapters ? "章节与版本" : "其他版本")}
@@ -162,6 +212,11 @@ export function ResourceView({
               </button>
             )}
           </div>
+          {v.detail === "paper" && !!langs.length && (
+            <p className="languageHint">
+              {t("语言来自来源标注、期刊信息或标题推测，正文未核实。")}
+            </p>
+          )}
           {v.description && (
             <section className="abstract">
               <h3>
@@ -192,50 +247,64 @@ export function ResourceView({
                     )}{" "}
                     <small>{group.length}</small>
                   </h3>
-                  {group.map((l) => (
-                    <div key={l.id} className="link">
-                      <div>
-                        <strong data-drive={l.title}>
-                          {label("provider", l.title, t)}
-                        </strong>
-                        <small className={l.state}>
-                          {label("check", l.state, t)} {l.info} {date(l.date)}
-                        </small>
-                      </div>
-                      <code>{l.url}</code>
-                      <div className="actions">
-                        {l.code && (
-                          <button onClick={() => copy(l.code)}>
-                            <Copy />
-                            {t("提取码")} {l.code}
-                          </button>
-                        )}
-                        <button
-                          onClick={() =>
-                            copy([l.url, l.code].filter(Boolean).join(" "))
-                          }
-                        >
-                          <Copy />
-                          {t("复制")}
-                        </button>
-                        {check && (
-                          <button onClick={() => check(l)}>
-                            <RefreshCw />
-                            {t("复查")}
-                          </button>
-                        )}
-                        {/^https?:/.test(l.url) && (
+                  {group.map((l) => {
+                    const action = resourceAction(v.detail, l.title, l.url);
+                    const doi = l.url.match(
+                      /^https:\/\/doi\.org\/(10\.\d{4,9}\/[^?#]+)$/i,
+                    )?.[1];
+                    const magnet = action === "复制磁力链接";
+                    return (
+                      <div key={l.id} className="link">
+                        <div>
+                          <strong data-drive={l.title}>
+                            {label("provider", l.title, t)}
+                          </strong>
+                          <small className={l.state}>
+                            {label("check", l.state, t)} {l.info} {date(l.date)}
+                          </small>
+                        </div>
+                        <code>{l.url}</code>
+                        <div className="actions">
+                          {l.code && (
+                            <button onClick={() => copy(l.code)}>
+                              <Copy />
+                              {t("复制提取码")} {l.code}
+                            </button>
+                          )}
                           <button
-                            className="primary"
-                            onClick={() => open(l.url)}
+                            className={magnet ? "primary" : undefined}
+                            onClick={() =>
+                              copy([l.url, l.code].filter(Boolean).join(" "))
+                            }
                           >
-                            <ExternalLink />
-                            {t("打开")}
+                            <Copy />
+                            {t(magnet ? action : "复制")}
                           </button>
-                        )}
+                          {doi && (
+                            <button onClick={() => copy(doi)}>
+                              <Copy />
+                              {t("复制 DOI")}
+                            </button>
+                          )}
+                          {check && (
+                            <button onClick={() => check(l)}>
+                              <RefreshCw />
+                              {t("复查")}
+                            </button>
+                          )}
+                          {/^https?:/.test(l.url) && (
+                            <button
+                              className="primary"
+                              onClick={() => open(l.url)}
+                            >
+                              <ExternalLink />
+                              {t(action)}
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </section>
               )
             );

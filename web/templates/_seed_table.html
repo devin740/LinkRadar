@@ -1,5 +1,5 @@
 {{define "seed-table"}}
-{{if .Unavailable}}<p class="panel-body faint">{{t "暂时无法读取采集进度"}}</p>
+{{if .Unavailable}}<p class="panel-body faint">{{if .Stale}}{{t "网站列表已更改，请刷新后重试"}}{{else}}{{t "暂时无法读取采集进度"}}{{end}}</p>
 {{else if not .Rows}}<p class="panel-body faint">{{if .Recent}}{{t "添加网站后，可在这里查看采集进度。"}}{{else}}{{t "没有符合筛选条件的网站"}} · <a href="/admin/sources#seed-sites">{{t "重置筛选"}}</a>{{end}}</p>
 {{else}}
 <div class="seed-grid"{{if .Refreshing}} data-counts-pending aria-busy="true"{{end}}>
@@ -7,19 +7,25 @@
   {{range .Rows}}
   <article class="seed-line{{if .Custom}} seed-own{{end}}">
     <div><strong>{{.Host}}</strong><small>{{if .Custom}}{{t "用户添加"}}{{else}}{{t "内置"}}{{end}} · {{t "种子网址"}} {{len .Entries}}</small>
-      {{if .Scope}}<small>{{t .Scope}}</small>{{end}}</div>
+      {{if .Scope}}<small>{{t .Scope}}</small>{{end}}
+      {{if .Custom}}<small><a href="/admin/sites?q={{.Domain}}">{{t "查看网站"}}</a></small>{{end}}</div>
     <div><span class="seed-label">{{t "网址库"}}</span>{{t .Directory}}</div>
     <div><span class="seed-label">{{t "采集状态"}}</span><strong class="seed-stage {{.Level}}">{{t .Stage}}</strong>
       <small>{{t "抓取页数"}} {{.Pages}}{{if .Queued}} · {{t "待处理"}} {{.Queued}}{{end}}{{if .Failed}} · {{t "失败"}} {{.Failed}}{{end}}</small>
       {{if .Seen}}<small title="{{datetime .Seen}}">{{t "最近抓取"}} {{since .Seen}}{{if .HTTP}} · HTTP {{.HTTP}}{{end}}</small>{{end}}
-      {{if and .Next (gt .Queued 0)}}<small>{{t "下次运行"}} {{datetime .Next}}</small>{{end}}
+      {{if and (not .Seen) .HTTP}}<small>HTTP {{.HTTP}}</small>{{end}}
+      {{if .Failure}}<small>{{t .Failure}}</small>{{end}}
+      {{if .Next}}<small>{{t "下次运行"}} {{datetime .Next}}</small>
+      {{else if eq .Stage "排队中"}}<small>{{t "等待后台调度"}}</small>
+      {{else if eq .Stage "已暂停"}}<small><a href="/admin/settings#collection">{{t "采集已暂停"}}</a></small>
+      {{else if eq .Stage "已停用"}}<small><a href="/admin/collect#crawler">{{t "资源采集已停用"}}</a></small>{{end}}
     </div>
     {{if .Loading}}
     <div><span class="seed-label">{{t "已收录资源"}}</span>…</div>
     <div>{{t "页面发现"}} {{.Found}}</div>
     <div><span class="seed-label">{{t "链接检查"}}</span>…</div>
     {{else}}
-    <div><span class="seed-label">{{t "已收录资源"}}</span><strong class="seed-total{{if .Resources}} seed-positive{{end}}">{{.Resources}}</strong>
+    <div><span class="seed-label">{{t "已收录资源"}}</span>{{if and (not .Resources) (not .Seen) (not .Failed) (not .Failure) (not .HTTP) (not .Found)}}<span class="faint">{{t "尚未抓取"}}</span>{{else}}<strong class="seed-total{{if .Resources}} seed-positive{{end}}">{{.Resources}}</strong>{{end}}
       {{if .Publisher}}<small>{{t "资源归属"}} · {{.Publisher}}</small>{{end}}</div>
     <div><span class="seed-label">{{t "资源链接"}}</span>{{t "直链"}} {{.Direct}} · {{t "网盘"}} {{.Cloud}} · {{t "磁力"}} {{.Magnet}}{{if .Other}} · {{t "其他"}} {{.Other}}{{end}}
       <small>{{t "页面发现"}} {{.Found}}</small></div>
@@ -29,7 +35,14 @@
   </article>
   {{end}}
 </div>
-<p class="seed-note">{{t "按来源域名去重统计已发布资源及其链接。页面发现数可能含重复项。磁力链接不做在线有效性检查。"}}{{if .Recent}} {{t "仅显示最近添加的 6 个网站。"}}{{end}}</p>
+{{if .Batch}}
+{{if .Waiting}}<p class="seed-note">{{t "排队中的网址会在采集器可用后处理。下次运行时间是最早可开始的时间。"}}</p>{{end}}
+{{if or .Prev .Next}}<nav class="seed-pages">
+  {{if .Prev}}<a class="btn" href="/admin/add-site?batch={{.Batch}}&amp;seed_page={{.Prev}}">← {{t "上一页"}}</a>{{end}}
+  <span>{{.Page}} / {{.Pages}}</span>
+  {{if .Next}}<a class="btn" href="/admin/add-site?batch={{.Batch}}&amp;seed_page={{.Next}}">{{t "下一页"}} →</a>{{end}}
+</nav>{{end}}
+{{else}}<p class="seed-note">{{t "按来源域名去重统计已发布资源及其链接。页面发现数可能含重复项。磁力链接不做在线有效性检查。"}}{{if .Recent}} {{t "仅显示最近添加的 6 个网站。"}}{{end}}</p>{{end}}
 {{end}}
 {{end}}
 

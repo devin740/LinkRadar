@@ -2,6 +2,7 @@ package web
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -61,11 +62,57 @@ func parseSeeds(value string) ([]string, error) {
 var errStaleSeeds = errors.New("网站列表已更改，请刷新后重试")
 var errSeedLimit = errors.New("种子网址最多 2000 个")
 
+// The receipt follows a submission across the redirect and subsequent polls.
+// Only positions in the managed list and their revision travel in the URL.
+// Appends leave it valid, while edits must never silently show other hosts.
+func seedBatch(all, submitted []string) string {
+	selected := make(map[string]bool, len(submitted))
+	for _, u := range submitted {
+		selected[u] = true
+	}
+	mask := make([]byte, (len(all)+7)/8)
+	var entries []string
+	for i, u := range all {
+		if selected[u] {
+			mask[i/8] |= 1 << (i % 8)
+			entries = append(entries, u)
+		}
+	}
+	return base64.RawURLEncoding.EncodeToString(mask) + "." + seedRevision(entries)
+}
+
+func batchSeeds(all []string, batch string) ([]string, error) {
+	raw, revision, ok := strings.Cut(batch, ".")
+	if !ok || len(raw) > base64.RawURLEncoding.EncodedLen((crawler.ManagedSeedLimit+7)/8) {
+		return nil, errStaleSeeds
+	}
+	mask, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil {
+		return nil, errStaleSeeds
+	}
+	var entries []string
+	for i, u := range all {
+		if i/8 < len(mask) && mask[i/8]&(1<<(i%8)) != 0 {
+			entries = append(entries, u)
+		}
+	}
+	if len(entries) == 0 || revision != seedRevision(entries) {
+		return nil, errStaleSeeds
+	}
+	return entries, nil
+}
+
+func (s *Server) saveSeeds(r *http.Request, seeds []string, appendOnly bool) (int, error) {
+	n, _, err := s.saveSeedBatch(r, seeds, appendOnly)
+	return n, err
+}
+
 // Lock the canonical row before appending. A stale bulk editor must never
 // overwrite a concurrent quick add. Do not resume paused or disabled jobs.
-func (s *Server) saveSeeds(r *http.Request, seeds []string, appendOnly bool) (int, error) {
+func (s *Server) saveSeedBatch(r *http.Request, seeds []string, appendOnly bool) (int, string, error) {
 	ctx := r.Context()
 	added := 0
+	var batch string
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		var prev []string
 		if err := tx.QueryRow(ctx, "SELECT config->'seeds' FROM sources WHERE id='webcrawl' FOR UPDATE").Scan(&prev); err != nil {
@@ -85,8 +132,10 @@ func (s *Server) saveSeeds(r *http.Request, seeds []string, appendOnly bool) (in
 				}
 			}
 			if added == 0 {
+				batch = seedBatch(prev, seeds)
 				return nil
 			}
+			batch = seedBatch(prev, prev[len(before):])
 			seeds = prev
 		} else if r.PostFormValue("revision") != seedRevision(prev) {
 			return errStaleSeeds
@@ -144,12 +193,22 @@ func (s *Server) saveSeeds(r *http.Request, seeds []string, appendOnly bool) (in
 
 		return err
 	})
-	return added, err
+	return added, batch, err
+}
+
+type addSiteData struct {
+	Raw, Error string
+	Seeds      *seedPanel
 }
 
 func (s *Server) addSite(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
-		s.render(w, r, "add_site", "添加网站", nil)
+		data := addSiteData{}
+		if r.URL.Query().Get("batch") != "" {
+			panel := s.seedProgress(r, true)
+			data.Seeds = &panel
+		}
+		s.render(w, r, "add_site", "添加网站", data)
 		return
 	}
 	if err := r.ParseForm(); err != nil {
@@ -159,7 +218,7 @@ func (s *Server) addSite(w http.ResponseWriter, r *http.Request) {
 	raw := r.PostFormValue("url")
 	lang, _ := s.uiLanguage(r)
 	showError := func(msg string) {
-		s.render(w, r, "add_site", "添加网站", map[string]string{"Raw": raw, "Error": msg})
+		s.render(w, r, "add_site", "添加网站", addSiteData{Raw: raw, Error: msg})
 	}
 	seeds, err := parseSeeds(raw)
 	if err != nil || len(seeds) == 0 {
@@ -172,7 +231,7 @@ func (s *Server) addSite(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	added, err := s.saveSeeds(r, seeds, true)
+	added, batch, err := s.saveSeedBatch(r, seeds, true)
 	if err != nil {
 		if errors.Is(err, errSeedLimit) {
 			showError(i18n.T(lang, err.Error()))
@@ -186,9 +245,5 @@ func (s *Server) addSite(w http.ResponseWriter, r *http.Request) {
 	if added > 0 {
 		s.event(r.Context(), "collect_settings", "", "管理员添加网站", map[string]any{"by": adminName(r), "count": added})
 	}
-	if !isNative(r.Context()) {
-		redirectFlash(w, r, "/status#seed-progress", msg)
-		return
-	}
-	redirectFlash(w, r, "/admin/add-site", msg)
+	redirectFlash(w, r, "/admin/add-site?batch="+url.QueryEscape(batch), msg)
 }

@@ -191,6 +191,7 @@ func TestDirectoryReasonsReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest("GET", "/admin/collect/reasons", nil)
+	req.Header.Set("Accept-Language", "zh-CN")
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, req)
 	if w.Code == 200 {
@@ -200,5 +201,32 @@ func TestDirectoryReasonsReport(t *testing.T) {
 	s.adminDirectoryReasons(w, req)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "站点访问限制") || strings.Contains(w.Body.String(), "质量不足") {
 		t.Fatal(w.Code, w.Body.String())
+	}
+}
+
+func TestSourceProgressUsesLiveScheduling(t *testing.T) {
+	row := SourceRow{NextRun: time.Now().Add(-time.Hour)}
+	health := metrics.SourceHealth{Enabled: true, Level: metrics.Good, LevelText: "正常"}
+	if p := row.Progress(false, health); p.Text != "已停用" || p.Next != nil {
+		t.Fatal(p)
+	}
+	row.Enabled = true
+	if p := row.Progress(false, health); p.Text != "等待首次运行" || p.Next != nil {
+		t.Fatal(p)
+	}
+	next := time.Now().Add(time.Hour)
+	row.CooldownUntil = &next
+	if p := row.Progress(false, health); p.Text != "冷却中" || p.Next == nil || !p.Next.Equal(next) {
+		t.Fatal(p)
+	}
+	if p := row.Progress(true, health); p.Text != "采集已暂停" || p.Next != nil {
+		t.Fatal(p)
+	}
+	past := time.Now().Add(-time.Minute)
+	row.CooldownUntil, row.LastRun = &past, &past
+	row.NextRun = next
+	row.Status = "error"
+	if p := row.Progress(false, health); p.Text != "异常" || p.Next == nil || !p.Next.Equal(next) {
+		t.Fatal(p)
 	}
 }

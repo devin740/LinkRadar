@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/devin740/LinkRadar/internal/app/search"
 	"github.com/devin740/LinkRadar/internal/clientapi/wire"
+	"github.com/devin740/LinkRadar/internal/ingest"
 	"github.com/devin740/LinkRadar/internal/netsearch"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -319,7 +320,7 @@ func (a *API) detail(ctx context.Context, id string, f search.Filter, hide bool)
 	}
 	rows, e := a.Pool.Query(ctx, `SELECT l.id::text,l.provider,l.canonical_url,l.share_code,l.check_state,coalesce(to_char(l.checked_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),''),
  EXISTS(SELECT FROM search_evidence e WHERE e.link_id=l.id AND e.task_id=nullif($3,'')::uuid AND e.version<=$4),coalesce((SELECT string_agg(DISTINCT e.engine,', ') FROM search_evidence e WHERE e.link_id=l.id AND e.task_id=nullif($3,'')::uuid AND e.version<=$4 AND ($5='' OR e.engine=$5)),'')
- FROM resource_links l JOIN resources r ON r.id=l.resource_id WHERE r.id=$1 AND r.status='published' AND l.status='active' AND NOT ($2 AND r.category='adult') AND ($5='' OR EXISTS(SELECT FROM search_evidence e WHERE e.link_id=l.id AND e.task_id=nullif($3,'')::uuid AND e.version<=$4 AND e.engine=$5)) AND (NOT $6 OR EXISTS(SELECT FROM link_occurrences o WHERE o.link_id=l.id AND o.source_id='native-dht')) ORDER BY 7 DESC,l.id`, n, hide, task, f.Version, f.Engine, f.NativeDHT)
+ FROM resource_links l JOIN resources r ON r.id=l.resource_id WHERE r.id=$1 AND r.status='published' AND l.status='active' AND resource_content_visible(r,$2) AND ($5='' OR EXISTS(SELECT FROM search_evidence e WHERE e.link_id=l.id AND e.task_id=nullif($3,'')::uuid AND e.version<=$4 AND e.engine=$5)) AND (NOT $6 OR EXISTS(SELECT FROM link_occurrences o WHERE o.link_id=l.id AND o.source_id='native-dht')) ORDER BY 7 DESC,l.id`, n, hide, task, f.Version, f.Engine, f.NativeDHT)
 	if e != nil {
 		return out, e
 	}
@@ -339,11 +340,15 @@ func (a *API) detail(ctx context.Context, id string, f search.Filter, hide bool)
 	}
 	// Read details only after verifying visibility and the selected search evidence.
 	var r wire.Item
+	var meta ingest.Meta
 	e = a.Pool.QueryRow(ctx, `SELECT r.id::text,r.title,c.name,r.category,left(r.description,64000),r.tags,coalesce(r.meta->>'size',''),coalesce(r.origin_source,''),to_char(r.first_seen_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),to_char(r.content_updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),
- (SELECT codes FROM resource_languages WHERE resource_id=r.id)
+ (SELECT codes FROM resource_languages WHERE resource_id=r.id),r.meta
  FROM resources r JOIN categories c ON c.slug=r.category
- WHERE r.id=$1 AND r.status='published' AND NOT ($2 AND r.category='adult')`, n, hide).Scan(&r.ID, &r.Title, &r.Info, &r.Detail, &r.Description, &r.Tags, &r.Size, &r.Origin, &r.Date, &r.Updated, &r.Languages)
+ WHERE r.id=$1 AND r.status='published' AND resource_content_visible(r,$2)`, n, hide).Scan(&r.ID, &r.Title, &r.Info, &r.Detail, &r.Description, &r.Tags, &r.Size, &r.Origin, &r.Date, &r.Updated, &r.Languages, &meta)
 	if e == nil {
+		if meta.ContentRating(r.Title).Hidden(hide) {
+			return wire.Page{}, pgx.ErrNoRows
+		}
 		out.Resource = &r
 	}
 	return

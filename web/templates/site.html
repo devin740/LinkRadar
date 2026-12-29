@@ -10,7 +10,9 @@
     <div class="site-meta">
       <a class="badge cat" href="/sites?cat={{$s.Category}}">{{$s.CategoryIcon}} {{t $s.CategoryName}}</a>
       {{if ne $s.Status "ok"}}<span class="badge warn">{{if eq $s.Status "blocked"}}{{t "禁止抓取或访问受限"}}{{else}}{{t "暂时无法访问"}}{{end}}</span>{{end}}
-      {{if gt $s.ResourceLinks 0}}<span class="badge ok-badge">{{tf "发现资源链接 %d 条" $s.ResourceLinks}}</span>{{end}}
+      {{if gt $s.ResourceLinks 0}}<a class="badge" href="#resources">{{tf "发现资源链接 %d 条" $s.ResourceLinks}}</a>{{end}}
+      <a class="chip{{if not .Resources.Filter.Check}} active{{end}}" href="/sites/{{$s.ID}}#resources">{{t "已收入资源库"}}{{range $k,$n:=.Totals}}{{if eq $k ""}} · {{$n}}{{end}}{{end}}</a>
+      <a class="chip{{if .Resources.Filter.Check}} active{{end}}" href="?check=valid#resources">{{t "有效"}}{{range $k,$n:=.Totals}}{{if eq $k "valid"}} · {{$n}}{{end}}{{end}}</a>
     </div>
     {{if $s.Tags}}<div class="facet-chips" style="margin-top:10px">{{range $s.Tags}}<a class="chip" href="/sites?tag={{.}}">#{{.}}</a>{{end}}</div>{{end}}
   </div>
@@ -19,10 +21,13 @@
 
 <div class="grid-main-side" style="margin-top:18px">
   <div class="stack" style="gap:18px">
-    {{if .Resources.Cards}}
-    <section class="panel"><div class="panel-head"><h2>{{t "在该网站发现的资源"}}</h2><span class="sub">{{t "已收入资源库"}}</span></div>
-      <div class="panel-body">{{template "cards" .Resources.Cards}}</div></section>
-    {{end}}
+    <section class="panel" id="resources"><div class="panel-head"><h2>{{t "在该网站发现的资源"}}</h2><span class="sub">{{if .Resources.Filter.Check}}{{t "有效"}}{{else}}{{t "已收入资源库"}}{{end}} · {{.Resources.Total}}</span></div>
+      <div class="panel-body">{{if .Resources.Cards}}{{template "cards" .Resources.Cards}}
+        {{template "pager" (dict_pager .Resources $.Query)}}
+        {{else if .Resources.Filter.Check}}<p>{{t "当前筛选下没有结果"}} · <a href="/sites/{{$s.ID}}#resources">{{t "清除筛选"}}</a></p>
+        {{else}}<p>{{t "暂无公开收录的资源"}}</p><a href="/sites?resource=1">{{t "有资源链接的网站"}} →</a>{{end}}
+        {{if $s.ResourceLinks}}<p class="small muted">{{t "发现数包含重复和未收录的链接，有效数仅统计已通过检查的资源。"}}</p>{{end}}
+      </div></section>
     {{if .SameCat}}<section class="panel"><div class="panel-head"><h2>{{t "同类网站"}}</h2></div><div class="panel-body">{{template "sitecards" .SameCat}}</div></section>{{end}}
   </div>
   <aside class="stack" style="gap:18px">

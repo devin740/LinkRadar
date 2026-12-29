@@ -2,36 +2,36 @@
 {{with .Data}}
 <div class="pref-page">
 <div class="pref-head">
-  <div><h1>{{t "采集设置"}}</h1><p class="sub">保存后从下一轮开始使用新设置。</p></div>
-  <div class="row"><a href="/admin/registry">来源登记</a><a href="/admin/settings#collection">系统设置</a></div>
+  <div><h1>{{t "采集设置"}}</h1><p class="sub">{{t "保存后从下一轮开始使用新设置。"}}</p></div>
+  <div class="row"><a href="/admin/registry">{{t "来源登记"}}</a><a href="/admin/settings#collection">{{t "系统设置"}}</a></div>
 </div>
 <div class="pref-tools">
 <div class="pref-finder" hidden data-pref-finder>
   <input type="search" placeholder="{{t "查找设置"}}" aria-label="{{t "查找设置"}}" autocomplete="off" aria-controls="pref-results">
   <div id="pref-results" hidden data-empty="{{t "没有匹配的设置"}}"></div>
 </div>
-<nav class="tabs pref-tabs" aria-label="设置分区">
+<nav class="tabs pref-tabs" aria-label="{{t "设置分区"}}">
   {{if .Crawler}}<a href="#seeds">{{t "网站与资源"}}</a>{{else if .Directory}}<a href="#directory">{{t "网站与资源"}}</a>{{end}}
-  {{if .GitHub}}<a href="#github">代码项目</a>{{end}}
-  <a href="#engines">搜索与关键词</a>
-  <a href="#sites">其他来源</a>
+  {{if .GitHub}}<a href="#github">{{t "代码项目"}}</a>{{end}}
+  <a href="#engines">{{t "搜索与关键词"}}</a>
+  <a href="#sites">{{t "其他来源"}}</a>
 </nav>
 </div>
 <div class="pref-pane">
 {{if .Crawler}}
 <section class="panel section" id="seeds">
-  <div class="panel-head"><h2>{{t "种子网站"}}</h2><span class="sub">添加一次，同时发现网站和公开资源链接。</span></div>
+  <div class="panel-head"><h2>{{t "种子网站"}}</h2><span class="sub">{{t "添加一次，同时发现网站和公开资源链接。"}}</span></div>
   <form method="post" action="/admin/collect" class="panel-body settings-form">{{template "csrf" $}}
     <input type="hidden" name="section" value="seeds"><input type="hidden" name="revision" value="{{.Revision}}">
     <div class="switch-row">
-      <div class="sw-text"><div class="sw-title">{{t "内置种子网站"}}</div><div class="hint">{{.Builtin}} 个入口 · 与下方{{t "自定义网址"}}一起使用</div></div>
+      <div class="sw-text"><div class="sw-title">{{t "内置种子网站"}}</div><div class="hint">{{tf "%d 个入口 · 与下方自定义网址一起使用" .Builtin}}</div></div>
       <input type="hidden" name="builtin_revision" value="{{.BuiltinRev}}">
-      {{if .MixedBuiltin}}<select name="builtin_mode" aria-label="{{t "内置种子网站"}}"><option value="keep">保留原有分项设置</option><option value="on">全部开启</option><option value="off">全部关闭</option></select>
+      {{if .MixedBuiltin}}<select name="builtin_mode" aria-label="{{t "内置种子网站"}}"><option value="keep">{{t "保留原有分项设置"}}</option><option value="on">{{t "全部开启"}}</option><option value="off">{{t "全部关闭"}}</option></select>
       {{else}}<label class="switch"><input type="checkbox" name="builtin_mode" {{if not .CC.NoBuiltinSeeds}}checked{{end}} aria-label="{{t "内置种子网站"}}"><span></span></label>{{end}}
     </div>
     <label class="seed-label">{{t "自定义网址"}} <span class="hint">{{t "每行一个网址，自动去重"}}</span><textarea name="seeds" rows="5" placeholder="https://example.org/downloads/&#10;https://example.net/" spellcheck="false">{{.Seeds}}</textarea></label>
-    <p class="hint">网站目录从首页发现新站，资源链接从填写的页面开始采集。请只添加允许采集的公开网站。</p>
-    <div class="seed-tools"><div class="row"><label>导入 TXT <input type="file" accept=".txt,text/plain" data-dir-import></label><button type="button" data-dir-export>导出 TXT</button></div>
+    <p class="hint">{{template "mname" (list (lang) "网站目录从首页发现新站，资源链接从填写的页面开始采集。请只添加允许采集的公开网站。" "The directory discovers sites from homepages. Resource collection starts at the pages you enter. Only add public websites you have permission to crawl.")}}</p>
+    <div class="seed-tools"><div class="row"><label>{{t "导入 TXT"}} <input type="file" accept=".txt,text/plain" data-dir-import></label><button type="button" data-dir-export>{{t "导出 TXT"}}</button></div>
     <button type="submit" class="primary">{{t "保存种子网站"}}</button></div>
   </form>
 </section>
@@ -39,49 +39,49 @@
 {{with .Directory}}{{$dc := $.Data.DC}}
 <section class="panel section" id="directory">
   <details class="pref-more">
-  <summary class="panel-head"><h2>网站发现</h2><span class="sub">跨域发现、排除域名与质量标准</span><span class="pref-state {{if .Enabled}}on{{end}}">{{if .Enabled}}已启用{{else}}已关闭{{end}}</span></summary>
+  <summary class="panel-head"><h2>{{t "网站发现"}}</h2><span class="sub">{{t "跨域发现、排除域名与质量标准"}}</span><span class="pref-state {{if .Enabled}}on{{end}}">{{if .Enabled}}{{t "已启用"}}{{else}}{{t "已关闭"}}{{end}}</span></summary>
   <div class="panel-body">
   <form method="post" action="/admin/collect" class="settings-form">{{template "csrf" $}}<input type="hidden" name="section" value="directory">
-    <div class="switch-row"><div class="sw-text"><div class="sw-title">网站目录自动发现</div><div class="hint">关闭后保留历史网站和待处理队列。</div></div>
-    <label class="switch"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}} aria-label="网站目录自动发现"><span></span></label></div>
+    <div class="switch-row"><div class="sw-text"><div class="sw-title">{{t "网站目录自动发现"}}</div><div class="hint">{{t "关闭后保留历史网站和待处理队列。"}}</div></div>
+    <label class="switch"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}} aria-label="{{t "网站目录自动发现"}}"><span></span></label></div>
     <div class="form-grid">
-      <label class="check-inline"><input type="checkbox" name="projects" {{if not $dc.NoProjects}}checked{{end}}> 从公开项目官网发现网站</label>
-      <label class="check-inline"><input type="checkbox" name="cross" {{if not $dc.NoCross}}checked{{end}}> 跨域发现</label>
+      <label class="check-inline"><input type="checkbox" name="projects" {{if not $dc.NoProjects}}checked{{end}}> {{t "从公开项目官网发现网站"}}</label>
+      <label class="check-inline"><input type="checkbox" name="cross" {{if not $dc.NoCross}}checked{{end}}> {{t "跨域发现"}}</label>
     </div>
     <details class="pref-fold">
-      <summary><strong>网站排除规则</strong><span>按域名排除网站</span></summary>
+      <summary><strong>{{t "网站排除规则"}}</strong><span>{{t "按域名排除网站"}}</span></summary>
       <div class="pref-fields">
     <div class="form-grid two">
-      <label>排除的域名（每行一个，含子域名）<textarea name="exclude" rows="6" spellcheck="false">{{$.Data.DirectoryExclude}}</textarea></label>
+      <label>{{t "排除的域名（每行一个，含子域名）"}}<textarea name="exclude" rows="6" spellcheck="false">{{$.Data.DirectoryExclude}}</textarea></label>
     </div>
 
       </div>
     </details>
     <details class="pref-fold">
-      <summary><strong>速度与质量</strong><span>并发 {{.Concurrency}} · 每站 {{$dc.SitePages}} 页 · 深度 {{$dc.MaxDepth}}</span></summary>
+      <summary><strong>{{t "速度与质量"}}</strong><span>{{tf "并发 %d · 每站 %d 页 · 深度 %d" .Concurrency $dc.SitePages $dc.MaxDepth}}</span></summary>
       <div class="pref-fields">
     <div class="form-grid">
-      <label>并发数 <input type="number" name="concurrency" value="{{.Concurrency}}" min="1" max="24"></label>
-      <label>每轮最多页数 <input type="number" name="pages_per_run" value="{{.PageBudget}}" min="1" max="1000"></label>
-      <label>调度间隔（秒） <input type="number" name="run_interval" value="{{mul .IntervalMin 60}}" min="60" max="3600"></label>
-      <label>同一网站请求间隔（毫秒） <input type="number" name="host_interval_ms" value="{{.RequestMS}}" min="1000" max="60000"></label>
-      <label>每站页数 <input name="site_pages" type="number" min="1" max="4" value="{{$dc.SitePages}}"></label>
-      <label>最大跨域深度 <input name="max_depth" type="number" min="1" max="12" value="{{$dc.MaxDepth}}"></label>
-      <label>每站最多发现 <input name="breadth" type="number" min="1" max="100" value="{{$dc.NewHostsPerPage}}"></label>
-      <label>最低质量分 <input name="min_quality" type="number" min="1" max="100" value="{{or $dc.MinQuality 30}}"></label>
-      <label>回访周期（小时） <input name="recrawl_hours" type="number" min="6" max="8760" value="{{$dc.RecrawlHours}}"></label>
-      <label>待核验队列上限 <input name="queue_cap" type="number" min="1000" max="1000000" value="{{$dc.QueueCap}}"></label>
+      <label>{{t "并发数"}} <input type="number" name="concurrency" value="{{.Concurrency}}" min="1" max="24"></label>
+      <label>{{t "每轮最多页数"}} <input type="number" name="pages_per_run" value="{{.PageBudget}}" min="1" max="1000"></label>
+      <label>{{t "调度间隔（秒）"}} <input type="number" name="run_interval" value="{{mul .IntervalMin 60}}" min="60" max="3600"></label>
+      <label>{{t "同一网站请求间隔（毫秒）"}} <input type="number" name="host_interval_ms" value="{{.RequestMS}}" min="1000" max="60000"></label>
+      <label>{{t "每站页数"}} <input name="site_pages" type="number" min="1" max="4" value="{{$dc.SitePages}}"></label>
+      <label>{{t "最大跨域深度"}} <input name="max_depth" type="number" min="1" max="12" value="{{$dc.MaxDepth}}"></label>
+      <label>{{t "每站最多发现"}} <input name="breadth" type="number" min="1" max="100" value="{{$dc.NewHostsPerPage}}"></label>
+      <label>{{t "最低质量分"}} <input name="min_quality" type="number" min="1" max="100" value="{{or $dc.MinQuality 30}}"></label>
+      <label>{{t "回访周期（小时）"}} <input name="recrawl_hours" type="number" min="6" max="8760" value="{{$dc.RecrawlHours}}"></label>
+      <label>{{t "待核验队列上限"}} <input name="queue_cap" type="number" min="1000" max="1000000" value="{{$dc.QueueCap}}"></label>
     </div>
       </div>
     </details>
     <details class="pref-fold" {{if $.Data.InlineReasons}}open{{else}}data-directory-reasons{{end}}>
-      <summary><strong>未收录原因</strong><span>最近 24 小时</span></summary>
+      <summary><strong>{{t "未收录原因"}}</strong><span>{{t "最近 24 小时"}}</span></summary>
       {{if $.Data.InlineReasons}}{{template "directory-reasons" $.Data.DirectoryReasons}}{{else}}
       <div class="small" role="status" data-reasons-output data-error="{{t "暂时无法访问"}}">…</div>
-      <noscript><a href="/admin/collect?reasons=1#directory">未收录原因</a></noscript>
+      <noscript><a href="/admin/collect?reasons=1#directory">{{t "未收录原因"}}</a></noscript>
       {{end}}
     </details>
-    <button type="submit" class="primary">保存网站发现设置</button>
+    <button type="submit" class="primary">{{t "保存网站发现设置"}}</button>
   </form>
   </div>
   </details>
@@ -90,54 +90,54 @@
 {{with .Crawler}}{{$cc := $.Data.CC}}
 <section class="panel section" id="crawler">
   <details class="pref-more">
-  <summary class="panel-head"><h2>资源采集</h2><span class="sub">下载路径、入库审核与抓取速度</span><span class="pref-state {{if .Enabled}}on{{end}}">{{if .Enabled}}已启用{{else}}已关闭{{end}}</span></summary>
+  <summary class="panel-head"><h2>{{t "资源采集"}}</h2><span class="sub">{{t "下载路径、入库审核与抓取速度"}}</span><span class="pref-state {{if .Enabled}}on{{end}}">{{if .Enabled}}{{t "已启用"}}{{else}}{{t "已关闭"}}{{end}}</span></summary>
   <div class="panel-body">
   <form method="post" action="/admin/collect" class="settings-form">{{template "csrf" $}}<input type="hidden" name="section" value="crawler">
-    <div class="switch-row"><div class="sw-text"><div class="sw-title">启用资源爬虫</div><div class="hint">关闭后不再抓取新页面；已收录的网址与资源保留。</div></div>
-      <label class="switch"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}} aria-label="启用资源爬虫"><span></span></label></div>
+    <div class="switch-row"><div class="sw-text"><div class="sw-title">{{t "启用资源爬虫"}}</div><div class="hint">{{t "关闭后不再抓取新页面；已收录的网址与资源保留。"}}</div></div>
+      <label class="switch"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}} aria-label="{{t "启用资源爬虫"}}"><span></span></label></div>
     <details class="pref-fold">
-      <summary><strong>自定义来源与权限</strong><span>排除域名、下载路径、入库审核</span></summary>
+      <summary><strong>{{t "自定义来源与权限"}}</strong><span>{{t "排除域名、下载路径、入库审核"}}</span></summary>
       <div class="pref-fields">
     <div class="form-grid two">
-      <label>排除的域名（每行一个，含子域名） <textarea name="exclude" rows="10" spellcheck="false">{{$.Data.Exclude}}</textarea></label>
+      <label>{{t "排除的域名（每行一个，含子域名）"}} <textarea name="exclude" rows="10" spellcheck="false">{{$.Data.Exclude}}</textarea></label>
     </div>
-    <label>自定义直链路径（每行一个）<textarea name="download_paths" rows="3" placeholder="https://example.org/download/">{{$.Data.DownloadPaths}}</textarea><span class="hint">仅接受种子主机的直链。填写后仅保留指定目录内的直链，跳过其他分享链接。</span></label>
-    <label class="check-inline"><input type="checkbox" name="no_extract" {{if $cc.NoExtract}}checked{{end}}> 自定义网站仅浏览页面，不提取资源</label>
-    <label class="check-inline"><input type="checkbox" name="review_first" {{if index .Config "review_first"}}checked{{end}}> 资源爬虫新增资源先审核，已有资源的新链接先隐藏</label>
+    <label>{{t "自定义直链路径（每行一个）"}}<textarea name="download_paths" rows="3" placeholder="https://example.org/download/">{{$.Data.DownloadPaths}}</textarea><span class="hint">{{template "mname" (list (lang) "仅接受种子主机的直链。填写后仅保留指定目录内的直链，跳过其他分享链接。" "Only direct links on seed hosts are accepted. If you specify directories, only direct links within those directories are kept. Other share links are skipped.")}}</span></label>
+    <label class="check-inline"><input type="checkbox" name="no_extract" {{if $cc.NoExtract}}checked{{end}}> {{t "自定义网站仅浏览页面，不提取资源"}}</label>
+    <label class="check-inline"><input type="checkbox" name="review_first" {{if index .Config "review_first"}}checked{{end}}> {{t "资源爬虫新增资源先审核，已有资源的新链接先隐藏"}}</label>
       </div>
     </details>
     <details class="pref-fold">
-      <summary><strong>速度与渲染</strong><span>动态页面、并发与请求间隔</span></summary>
+      <summary><strong>{{t "速度与渲染"}}</strong><span>{{t "动态页面、并发与请求间隔"}}</span></summary>
       <div class="pref-fields">
-    <div class="switch-row"><div class="sw-text"><div class="sw-title">动态页面渲染</div><div class="hint">{{if $.Data.MissingRenderer}}本机未连接独立浏览器，当前仅抓取静态内容。可在「设置 → 本机接入」中配置。{{else}}静态 HTML 是空壳（内容靠 JavaScript 生成）时，用无头浏览器打开后再读取。较耗内存。{{end}}</div></div>
-      <label class="switch"><input type="checkbox" name="render" {{if not $cc.NoRender}}checked{{end}} aria-label="动态页面渲染"><span></span></label></div>
+    <div class="switch-row"><div class="sw-text"><div class="sw-title">{{t "动态页面渲染"}}</div><div class="hint">{{if $.Data.MissingRenderer}}{{template "mname" (list (lang) "本机未连接独立浏览器，当前仅抓取静态内容。可在「设置 → 本机接入」中配置。" "No separate browser is connected. Only static content is collected. Configure a browser under Settings → Local access.")}}{{else}}{{template "mname" (list (lang) "静态 HTML 是空壳（内容靠 JavaScript 生成）时，用无头浏览器打开后再读取。较耗内存。" "When JavaScript generates the content, a headless browser renders the page before collection. This uses more memory.")}}{{end}}</div></div>
+      <label class="switch"><input type="checkbox" name="render" {{if not $cc.NoRender}}checked{{end}} aria-label="{{t "动态页面渲染"}}"><span></span></label></div>
     <div class="form-grid">
-      <label>并发数 <input type="number" name="concurrency" value="{{.Concurrency}}" min="1" max="64"><span class="hint">同时抓取的页面数（不同网站之间）</span></label>
-      <label>每轮最多页数 <input type="number" name="pages_per_run" value="{{.PageBudget}}" min="50" max="50000"></label>
-      <label>每轮最长分钟 <input type="number" name="run_minutes" value="{{$cc.RunMinutes}}" min="1" max="55"></label>
-      <label>调度间隔（秒） <input type="number" name="run_interval" value="{{mul .IntervalMin 60}}" min="60" max="3600"></label>
-      <label>同一网站请求间隔（毫秒） <input type="number" name="host_interval_ms" value="{{.RequestMS}}" min="500" max="60000"><span class="hint">robots.txt 要求更长时以其为准</span></label>
-      <label>队列上限 <input type="number" name="queue_cap" value="{{$cc.QueueCap}}" min="1000"><span class="hint">超过后只收高价值链接</span></label>
+      <label>{{t "并发数"}} <input type="number" name="concurrency" value="{{.Concurrency}}" min="1" max="64"><span class="hint">{{template "mname" (list (lang) "同时抓取的页面数（不同网站之间）" "Pages fetched simultaneously across different sites")}}</span></label>
+      <label>{{t "每轮最多页数"}} <input type="number" name="pages_per_run" value="{{.PageBudget}}" min="50" max="50000"></label>
+      <label>{{template "mname" (list (lang) "每轮最长分钟" "Maximum minutes per run")}} <input type="number" name="run_minutes" value="{{$cc.RunMinutes}}" min="1" max="55"></label>
+      <label>{{t "调度间隔（秒）"}} <input type="number" name="run_interval" value="{{mul .IntervalMin 60}}" min="60" max="3600"></label>
+      <label>{{t "同一网站请求间隔（毫秒）"}} <input type="number" name="host_interval_ms" value="{{.RequestMS}}" min="500" max="60000"><span class="hint">{{template "mname" (list (lang) "robots.txt 要求更长时以其为准" "Longer delays specified in robots.txt take precedence")}}</span></label>
+      <label>{{t "队列上限"}} <input type="number" name="queue_cap" value="{{$cc.QueueCap}}" min="1000"><span class="hint">{{template "mname" (list (lang) "超过后只收高价值链接" "Above this limit, only high-priority links are accepted")}}</span></label>
     </div>
       </div>
     </details>
     <details class="pref-fold">
-      <summary><strong>深度与预算</strong><span>每站页数、抓取深度与回访周期</span></summary>
+      <summary><strong>{{t "深度与预算"}}</strong><span>{{template "mname" (list (lang) "每站页数、抓取深度与回访周期" "Pages per site, crawl depth and revisit interval")}}</span></summary>
       <div class="pref-fields">
     <div class="form-grid">
-      <label>自定义站点基础页数 <input type="number" name="site_pages" value="{{$cc.SitePages}}" min="1" max="500"><span class="hint">仅在已授权域名内访问</span></label>
-      <label>自定义站点基础深度 <input type="number" name="max_depth" value="{{$cc.MaxDepth}}" min="0" max="10"></label>
-      <label>疑似资源站页数 <input type="number" name="candidate_pages" value="{{$cc.CandidatePages}}" min="1"></label>
-      <label>疑似资源站深度 <input type="number" name="candidate_max_depth" value="{{$cc.CandidateMaxDepth}}" min="0" max="20"></label>
-      <label>资源站页数 <input type="number" name="resource_site_pages" value="{{$cc.ResourceSitePages}}" min="10"><span class="hint">发现过网盘/磁力链接的网站</span></label>
-      <label>资源站深度 <input type="number" name="resource_max_depth" value="{{$cc.ResourceMaxDepth}}" min="0" max="50"></label>
-      <label>每页最多新网站 <input type="number" name="new_hosts_per_page" value="{{$cc.NewHostsPerPage}}" min="0" max="500"></label>
-      <label>基础回访（小时） <input type="number" name="recrawl_hours" value="{{$cc.RecrawlHours}}" min="1"></label>
-      <label>资源站回访（小时） <input type="number" name="resource_recrawl_hours" value="{{$cc.ResourceRecrawlHours}}" min="1"></label>
+      <label>{{template "mname" (list (lang) "自定义站点基础页数" "Default pages per custom site")}} <input type="number" name="site_pages" value="{{$cc.SitePages}}" min="1" max="500"><span class="hint">{{template "mname" (list (lang) "仅在已授权域名内访问" "Only authorized domains are accessed")}}</span></label>
+      <label>{{template "mname" (list (lang) "自定义站点基础深度" "Default depth for custom sites")}} <input type="number" name="max_depth" value="{{$cc.MaxDepth}}" min="0" max="10"></label>
+      <label>{{template "mname" (list (lang) "疑似资源站页数" "Pages per potential resource site")}} <input type="number" name="candidate_pages" value="{{$cc.CandidatePages}}" min="1"></label>
+      <label>{{template "mname" (list (lang) "疑似资源站深度" "Depth for potential resource sites")}} <input type="number" name="candidate_max_depth" value="{{$cc.CandidateMaxDepth}}" min="0" max="20"></label>
+      <label>{{template "mname" (list (lang) "资源站页数" "Pages per resource site")}} <input type="number" name="resource_site_pages" value="{{$cc.ResourceSitePages}}" min="10"><span class="hint">{{template "mname" (list (lang) "发现过网盘/磁力链接的网站" "Sites where cloud drive or magnet links were found")}}</span></label>
+      <label>{{template "mname" (list (lang) "资源站深度" "Resource site depth")}} <input type="number" name="resource_max_depth" value="{{$cc.ResourceMaxDepth}}" min="0" max="50"></label>
+      <label>{{template "mname" (list (lang) "每页最多新网站" "Maximum new sites per page")}} <input type="number" name="new_hosts_per_page" value="{{$cc.NewHostsPerPage}}" min="0" max="500"></label>
+      <label>{{template "mname" (list (lang) "基础回访（小时）" "Default revisit interval (hours)")}} <input type="number" name="recrawl_hours" value="{{$cc.RecrawlHours}}" min="1"></label>
+      <label>{{template "mname" (list (lang) "资源站回访（小时）" "Resource site revisit interval (hours)")}} <input type="number" name="resource_recrawl_hours" value="{{$cc.ResourceRecrawlHours}}" min="1"></label>
     </div>
       </div>
     </details>
-    <button type="submit" class="primary">保存资源采集设置</button>
+    <button type="submit" class="primary">{{t "保存资源采集设置"}}</button>
   </form>
   </div>
   </details>
@@ -147,26 +147,26 @@
 <div class="pref-pane">
 {{with .GitHub}}
 <section class="panel section" id="github">
-  <div class="panel-head"><h2>GitHub 公开项目</h2><span class="sub">按星标区间收录公开仓库及其发行信息，供「代码」和「开源软件」页面使用。</span></div>
+  <div class="panel-head"><h2>{{t "GitHub 公开项目"}}</h2><span class="sub">{{template "mname" (list (lang) "按星标区间收录公开仓库及其发行信息，供「代码」和「开源软件」页面使用。" "Index public repositories and releases by star count for the Code and Open Source Apps pages.")}}</span></div>
   <div class="panel-body">
   <form method="post" action="/admin/collect" class="settings-form">{{template "csrf" $}}<input type="hidden" name="section" value="github">
-    <div class="switch-row"><div class="sw-text"><div class="sw-title">采集 GitHub 公开项目</div><div class="hint">无需提供令牌或指定许可证。使用代码前请查看项目的许可条款。用户的本地搜索词不会发送给 GitHub。</div></div>
-      <label class="switch"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}} aria-label="采集 GitHub 公开项目"><span></span></label></div>
-    <p class="hint">待核验仓库 {{$.Data.PendingRepos}} 个。网页线索最多使用每轮预算的 1/8。无令牌时每轮最多 25 次。</p>
-    <label class="check-inline"><input name="no_web_repos" type="checkbox" {{if index .Config "no_web_repos"}}checked{{end}}> 暂停网页仓库发现与核验</label>
-    <label class="check-inline"><input name="no_release" type="checkbox" {{if index .Config "no_release"}}checked{{end}}> 暂停 Release 更新</label>
+    <div class="switch-row"><div class="sw-text"><div class="sw-title">{{t "采集 GitHub 公开项目"}}</div><div class="hint">{{template "mname" (list (lang) "无需提供令牌或指定许可证。使用代码前请查看项目的许可条款。用户的本地搜索词不会发送给 GitHub。" "No token or license filter is required. Check each project’s license before using its code. Local search terms are never sent to GitHub.")}}</div></div>
+      <label class="switch"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}} aria-label="{{t "采集 GitHub 公开项目"}}"><span></span></label></div>
+    <p class="hint">{{t "待核验仓库"}} · {{$.Data.PendingRepos}}<br>{{template "mname" (list (lang) "网页线索最多使用每轮预算的 1/8。无令牌时每轮最多 25 次。" "Website discoveries use up to one eighth of the request budget per run. Without a token, the limit is 25 requests per run.")}}</p>
+    <label class="check-inline"><input name="no_web_repos" type="checkbox" {{if index .Config "no_web_repos"}}checked{{end}}> {{template "mname" (list (lang) "暂停网页仓库发现与核验" "Pause repository discovery and verification from websites")}}</label>
+    <label class="check-inline"><input name="no_release" type="checkbox" {{if index .Config "no_release"}}checked{{end}}> {{template "mname" (list (lang) "暂停 Release 更新" "Pause release updates")}}</label>
     <details class="pref-fold">
-      <summary><strong>凭据与请求预算</strong><span>GitHub Token、调度间隔与请求上限</span></summary>
+      <summary><strong>{{template "mname" (list (lang) "凭据与请求预算" "Credentials and request budget")}}</strong><span>{{template "mname" (list (lang) "GitHub Token、调度间隔与请求上限" "GitHub token, schedule and request limit")}}</span></summary>
       <div class="pref-fields">
-    <div class="form-grid two"><label>GitHub Token（可选） <input type="password" name="token" autocomplete="off" placeholder="{{if index .Config "token"}}已保存（留空则不修改）{{else}}ghp_… / github_pat_…（只需公开仓库只读权限）{{end}}"></label></div>
+    <div class="form-grid two"><label>{{t "GitHub Token（可选）"}} <input type="password" name="token" autocomplete="off" placeholder="{{if index .Config "token"}}{{t "已保存（留空则不修改）"}}{{else}}{{template "mname" (list (lang) "ghp_… / github_pat_…（只需公开仓库只读权限）" "ghp_… / github_pat_… (read-only access to public repositories)")}}{{end}}"></label></div>
     <div class="form-grid two">
-      <label>调度间隔（分钟）<input type="number" name="github_interval" min="2" max="1440" value="{{.IntervalMin}}"></label>
-      <label>每轮请求上限<input type="number" name="request_budget" min="8" max="80" value="{{or (index .Config "request_budget") 80}}"></label>
+      <label>{{template "mname" (list (lang) "调度间隔（分钟）" "Run interval (minutes)")}}<input type="number" name="github_interval" min="2" max="1440" value="{{.IntervalMin}}"></label>
+      <label>{{template "mname" (list (lang) "每轮请求上限" "Requests per run")}}<input type="number" name="request_budget" min="8" max="80" value="{{or (index .Config "request_budget") 80}}"></label>
     </div>
-    {{if index .Config "token"}}<label class="check-inline"><input type="checkbox" name="clear_token"> 删除已保存的令牌</label>{{end}}
+    {{if index .Config "token"}}<label class="check-inline"><input type="checkbox" name="clear_token"> {{t "删除已保存的令牌"}}</label>{{end}}
       </div>
     </details>
-    <button type="submit" class="primary">保存</button>
+    <button type="submit" class="primary">{{t "保存"}}</button>
   </form>
   </div>
 </section>
@@ -174,50 +174,50 @@
 </div>
 <div class="pref-pane">
 <section class="panel section" id="engines">
-  <div class="panel-head"><h2>在线搜索来源</h2><span class="sub">访客搜索与关键词采集使用已启用的引擎，访问受限的引擎会自动冷却</span></div>
+  <div class="panel-head"><h2>{{t "在线搜索来源"}}</h2><span class="sub">{{template "mname" (list (lang) "访客搜索与关键词采集使用已启用的引擎，访问受限的引擎会自动冷却" "Visitor searches and keyword collection use enabled engines. Access restrictions trigger an automatic cooldown.")}}</span></div>
   <div class="panel-body">
   <form method="post" action="/admin/collect">{{template "csrf" $}}<input type="hidden" name="section" value="engines">
-    <label><input type="checkbox" name="external_search" {{if $.Data.OnlineEnabled}}checked{{end}}> 开启联网搜索并允许已选来源接收查询。默认仍搜索本机收录库。</label>
+    <label><input type="checkbox" name="external_search" {{if $.Data.OnlineEnabled}}checked{{end}}> {{template "mname" (list (lang) "开启联网搜索并允许已选来源接收查询。默认仍搜索本机收录库。" "Enable online searches and send queries to selected sources. Local search remains the default.")}}</label>
     {{template "searchNotice"}}
-    <label class="stack">添加搜索来源
+    <label class="stack">{{t "添加搜索来源"}}
     <textarea name="custom_search" rows="4" spellcheck="false" placeholder="https://example.org/search?q={q}"></textarea></label>
-    <p class="small">每行填写一个公开搜索网址，用 {q} 代表关键词。仅填域名时使用 ?s={q}。也可以粘贴搜索配置 TXT 的内容。请确认你有权向这些网站发送查询。</p>
+    <p class="small">{{template "mname" (list (lang) "每行填写一个公开搜索网址，用 {q} 代表关键词。仅填域名时使用 ?s={q}。也可以粘贴搜索配置 TXT 的内容。请确认你有权向这些网站发送查询。" "Enter one public search URL per line. Use {q} for the query. A bare domain uses ?s={q}. You can also paste a search configuration TXT file. Only submit queries to sites you have permission to use.")}}</p>
     <details class="pref-fold"><summary><strong>{{t "PanSou 公开频道搜索"}}</strong></summary>
       <p class="small">{{t "仅配置你有权搜索的公开频道。联网搜索会把关键词发给指定服务，仅显示标题和原帖，不自动采集。"}}</p>
       <code style="overflow-wrap:anywhere">pansou https://search.example.org/api/search MyChannel</code>
     </details>
-    <div class="table-wrap"><table><thead><tr><th>启用</th><th>引擎</th><th>移除</th><th>网站</th><th>状态</th><th>最近错误</th></tr></thead><tbody>
+    <div class="table-wrap"><table><thead><tr><th>{{t "启用"}}</th><th>{{t "引擎"}}</th><th>{{t "移除"}}</th><th>{{t "网站"}}</th><th>{{t "状态"}}</th><th>{{t "最近错误"}}</th></tr></thead><tbody>
       {{range .Engines}}<tr>
-        <td><input type="hidden" name="seen_{{.ID}}" value="1"><label class="switch"><input type="checkbox" name="engine_{{.ID}}" {{if .Enabled}}checked{{end}} aria-label="启用 {{.Name}}"><span></span></label></td>
-        <td><a href="/admin/sources/{{.ID}}">{{.Name}}</a></td><td><input type="checkbox" name="remove_{{.ID}}" aria-label="移除 {{.Name}}"></td><td class="small">{{if eq .ID "search-origin"}}本机索引 · 原站复查{{else if eq .ID "search-publishers"}}固定发布页 · 本机匹配，不发送关键词{{else if eq .ID "search-swarm"}}仅已启用 DHT 时，向节点复查已收录的种子哈希，不发送关键词{{else}}<a href="{{.BaseURL}}" target="_blank" rel="noopener noreferrer">{{.BaseURL}}</a>{{end}}</td>
-        <td>{{if and (eq .ID "search-torznab") (not $.Data.TorznabReady)}}未配置 · 请设置 LR_TORZNAB_URL{{else if and (eq .ID "search-searxng") (not $.Data.SearxReady)}}未配置 · 请设置服务、上游和域名白名单{{else if eq .Status "cooldown"}}<span class="warn">冷却中</span>{{else if eq .Status "degraded"}}<span class="warn">不稳定</span>{{else if eq .Status "ok"}}<span class="ok">正常</span>{{else}}<span class="faint">未运行</span>{{end}}</td>
+        <td><input type="hidden" name="seen_{{.ID}}" value="1"><label class="switch"><input type="checkbox" name="engine_{{.ID}}" {{if .Enabled}}checked{{end}} aria-label="{{t "启用"}} {{t .Name}}"><span></span></label></td>
+        <td><a href="/admin/sources/{{.ID}}">{{t .Name}}</a></td><td><input type="checkbox" name="remove_{{.ID}}" aria-label="{{t "移除"}} {{t .Name}}"></td><td class="small">{{if eq .ID "search-origin"}}{{template "mname" (list (lang) "本机索引 · 原站复查" "Local index · Recheck the original site")}}{{else if eq .ID "search-publishers"}}{{template "mname" (list (lang) "固定发布页 · 本机匹配，不发送关键词" "Fixed release pages · Matched locally without sending keywords")}}{{else if eq .ID "search-swarm"}}{{template "mname" (list (lang) "仅已启用 DHT 时，向节点复查已收录的种子哈希，不发送关键词" "With DHT enabled, recheck indexed torrent hashes with peers. Keywords are never sent.")}}{{else}}<a href="{{.BaseURL}}" target="_blank" rel="noopener noreferrer">{{.BaseURL}}</a>{{end}}</td>
+        <td>{{if and (eq .ID "search-torznab") (not $.Data.TorznabReady)}}{{template "mname" (list (lang) "未配置 · 请设置 LR_TORZNAB_URL" "Not configured · Set LR_TORZNAB_URL")}}{{else if and (eq .ID "search-searxng") (not $.Data.SearxReady)}}{{template "mname" (list (lang) "未配置 · 请设置服务、上游和域名白名单" "Not configured · Set the service, upstream server and domain allowlist")}}{{else if eq .Status "cooldown"}}<span class="warn">{{t "冷却中"}}</span>{{else if eq .Status "degraded"}}<span class="warn">{{t "不稳定"}}</span>{{else if eq .Status "ok"}}<span class="ok">{{t "正常"}}</span>{{else}}<span class="faint">{{t "未运行"}}</span>{{end}}</td>
         <td class="small faint">{{.LastError}}</td></tr>{{end}}
     </tbody></table></div>
-    <div class="row" style="margin-top:12px"><button type="submit" class="primary">保存引擎开关</button>
-      <button type="submit" name="reset_cooldown" value="1">保存并解除全部冷却</button></div>
+    <div class="row" style="margin-top:12px"><button type="submit" class="primary">{{t "保存引擎开关"}}</button>
+      <button type="submit" name="reset_cooldown" value="1">{{t "保存并解除全部冷却"}}</button></div>
   </form>
   </div>
 </section>
 {{with .Harvest}}
 <section class="panel section" id="harvest">
-  <div class="panel-head"><h2>关键词采集</h2><span class="sub">定期用热门搜索、新作品名和主题词在全部搜索引擎上搜索并入库</span></div>
+  <div class="panel-head"><h2>{{t "关键词采集"}}</h2><span class="sub">{{template "mname" (list (lang) "定期用热门搜索、新作品名和主题词在全部搜索引擎上搜索并入库" "Regularly search enabled engines for popular queries, new titles and topics, then index the results.")}}</span></div>
   <div class="panel-body">
   <form method="post" action="/admin/collect" class="settings-form">{{template "csrf" $}}<input type="hidden" name="section" value="harvest">
-    <div class="switch-row"><div class="sw-text"><div class="sw-title">启用关键词采集</div><div class="hint">关闭后只在访客搜索时联网搜索。</div></div>
-      <label class="switch"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}} aria-label="启用关键词采集"><span></span></label></div>
+    <div class="switch-row"><div class="sw-text"><div class="sw-title">{{t "启用关键词采集"}}</div><div class="hint">{{template "mname" (list (lang) "关闭后只在访客搜索时联网搜索。" "When off, online searches run only at a visitor’s request.")}}</div></div>
+      <label class="switch"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}} aria-label="{{t "启用关键词采集"}}"><span></span></label></div>
     <details class="pref-fold">
-      <summary><strong>关键词规则</strong><span>调度间隔、语言与人工关键词</span></summary>
+      <summary><strong>{{template "mname" (list (lang) "关键词规则" "Keyword rules")}}</strong><span>{{template "mname" (list (lang) "调度间隔、语言与人工关键词" "Schedule, language and custom keywords")}}</span></summary>
       <div class="pref-fields">
     <div class="form-grid">
-      <label>间隔（分钟） <input type="number" name="interval_min" value="{{.IntervalMin}}" min="1" max="1440"></label>
-      <label>每轮关键词数 <input type="number" name="topics_per_run" value="{{index .Config "topics_per_run"}}" min="1" max="50"></label>
+      <label>{{template "mname" (list (lang) "间隔（分钟）" "Interval (minutes)")}} <input type="number" name="interval_min" value="{{.IntervalMin}}" min="1" max="1440"></label>
+      <label>{{template "mname" (list (lang) "每轮关键词数" "Keywords per run")}} <input type="number" name="topics_per_run" value="{{index .Config "topics_per_run"}}" min="1" max="50"></label>
     </div>
-    <label>采集语言优先级 <select name="topic_language"><option value="">{{t "全部"}}</option>
+    <label>{{template "mname" (list (lang) "采集语言优先级" "Preferred collection language")}} <select name="topic_language"><option value="">{{t "全部"}}</option>
     {{$pref := index .Config "topic_language"}}{{range $.ResourceLangs}}<option value="{{.Code}}" {{if eq .Code $pref}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
-    <label>人工关键词（每行一个，优先执行，每天一次） <textarea name="topics" rows="6">{{$.Data.Topics}}</textarea></label>
+    <label>{{template "mname" (list (lang) "人工关键词（每行一个，优先执行，每天一次）" "Custom keywords (one per line, prioritized once daily)")}} <textarea name="topics" rows="6">{{$.Data.Topics}}</textarea></label>
       </div>
     </details>
-    <button type="submit" class="primary">保存关键词采集设置</button>
+    <button type="submit" class="primary">{{t "保存关键词采集设置"}}</button>
   </form>
   </div>
 </section>
@@ -225,32 +225,32 @@
 </div>
 <div class="pref-pane">
 <section class="panel section" id="sites">
-  <div class="panel-head"><h2>站点来源</h2><span class="sub">按网站定制的采集器（列表页、分页回补、详情页解析）；新增 RSS / sitemap 来源在 <a href="/admin/sources">来源</a> 页</span></div>
-<div class="panel-body">DHT 网络发现默认关闭。启用后会与公开网络节点交换元数据并暴露实例 IP。请确认当地规则、网络权限和资源授权后，再勾选需要的来源并保存。</div>
+  <div class="panel-head"><h2>{{t "站点来源"}}</h2><span class="sub">{{template "mname" (list (lang) "按网站定制的采集器（列表页、分页回补、详情页解析） ·" "Site-specific collectors for listings, historical pages and detailed content ·")}} <a href="/admin/sources">{{template "mname" (list (lang) "新增 RSS / sitemap 来源" "Add RSS or sitemap sources")}}</a></span></div>
+<div class="panel-body">{{template "mname" (list (lang) "DHT 网络发现默认关闭。启用后会与公开网络节点交换元数据并暴露实例 IP。请确认当地规则、网络权限和资源授权后，再勾选需要的来源并保存。" "DHT discovery is off by default. Enabling it exchanges metadata with public peers and exposes this instance’s IP address. Check local rules, network permissions and resource rights before selecting and saving sources.")}}</div>
   <div class="panel-body">
   {{template "workspace-filter" .}}
   <form method="post" action="/admin/collect">{{template "csrf" $}}<input type="hidden" name="section" value="sites">
-    <div class="table-wrap"><table><thead><tr><th>启用</th><th>来源</th><th>类型</th><th>间隔（分钟）</th><th>历史回补</th><th>状态</th></tr></thead><tbody>
+    <div class="table-wrap"><table><thead><tr><th>{{t "启用"}}</th><th>{{t "来源"}}</th><th>{{t "类型"}}</th><th>{{template "mname" (list (lang) "间隔（分钟）" "Interval (minutes)")}}</th><th>{{t "历史回补"}}</th><th>{{t "状态"}}</th></tr></thead><tbody>
       {{range .Sites}}<tr>
-        <td><label class="switch"><input type="checkbox" name="enabled_{{.ID}}" {{if .Enabled}}checked{{end}} aria-label="启用 {{.Name}}"><span></span></label></td>
-        <td><a href="/admin/sources/{{.ID}}">{{.Name}}</a></td><td class="small">{{.Kind}}</td>
+        <td><label class="switch"><input type="checkbox" name="enabled_{{.ID}}" {{if .Enabled}}checked{{end}} aria-label="{{t "启用"}} {{t .Name}}"><span></span></label></td>
+        <td><a href="/admin/sources/{{.ID}}">{{t .Name}}</a></td><td class="small">{{.Kind}}</td>
         <td><input type="number" name="interval_{{.ID}}" value="{{.IntervalMin}}" min="1" style="width:90px"></td>
-        <td><label class="switch"><input type="checkbox" name="backfill_{{.ID}}" {{if .Backfill}}checked{{end}} aria-label="{{.Name}} 历史回补"><span></span></label></td>
-        <td>{{if eq .Status "cooldown"}}<span class="warn">冷却中</span>{{else if eq .Status "ok"}}<span class="ok">正常</span>{{else}}<span class="faint">{{.Status}}</span>{{end}}</td></tr>{{end}}
+        <td><label class="switch"><input type="checkbox" name="backfill_{{.ID}}" {{if .Backfill}}checked{{end}} aria-label="{{t .Name}} · {{t "历史回补"}}"><span></span></label></td>
+        <td>{{if eq .Status "cooldown"}}<span class="warn">{{t "冷却中"}}</span>{{else if eq .Status "ok"}}<span class="ok">{{t "正常"}}</span>{{else}}<span class="faint">{{.Status}}</span>{{end}}</td></tr>{{end}}
     </tbody></table></div>
-    <button type="submit" class="primary" style="margin-top:12px">{{if .Paging}}{{t "保存本页站点来源设置"}}{{else}}保存站点来源设置{{end}}</button>
+    <button type="submit" class="primary" style="margin-top:12px">{{if .Paging}}{{t "保存本页站点来源设置"}}{{else}}{{t "保存站点来源设置"}}{{end}}</button>
   </form>
   {{if .Paging}}{{template "pagenav" (dict "Q" $.Query "Page" .Paging.Page "Pages" .Paging.Pages "Size" .Paging.Size)}}{{end}}
   </div>
 </section>
 <section class="panel section" id="import-collectors">
-  <div class="panel-head"><h2>导入采集配置</h2></div>
+  <div class="panel-head"><h2>{{t "导入采集配置"}}</h2></div>
   <div class="panel-body">
    <form method="post" action="/admin/collect" class="settings-form">{{template "csrf" $}}<input type="hidden" name="section" value="import-collectors">
-    <label>采集配置 TXT（每行一个 JSON 对象）<textarea rows="4" name="collectors" spellcheck="false" required></textarea></label>
-    <label><input type="checkbox" name="confirm_enable"> 我有权采集这些来源，按文件中的启用状态启动新来源</label>
-    <p class="hint">未勾选时只导入配置，稍后可以逐项开启。已有来源保持不变。</p>
-    <button class="primary" type="submit">导入配置</button>
+    <label>{{template "mname" (list (lang) "采集配置 TXT（每行一个 JSON 对象）" "Collector settings TXT (one JSON object per line)")}}<textarea rows="4" name="collectors" spellcheck="false" required></textarea></label>
+    <label><input type="checkbox" name="confirm_enable"> {{template "mname" (list (lang) "我有权采集这些来源，按文件中的启用状态启动新来源" "I have permission to collect from these sources. Enable new sources as specified in the file.")}}</label>
+    <p class="hint">{{template "mname" (list (lang) "未勾选时只导入配置，稍后可以逐项开启。已有来源保持不变。" "If unchecked, new sources stay off until you enable them individually. Existing sources are unchanged.")}}</p>
+    <button class="primary" type="submit">{{t "导入配置"}}</button>
    </form>
   </div>
 </section>
@@ -259,4 +259,4 @@
 {{end}}
 {{template "bottom" .}}{{end}}
 
-{{define "directory-reasons"}}{{if .}}<div class="pref-reasons">{{range $reason,$count := .}}<div>{{if eq $reason "robots"}}站点访问限制{{else if eq $reason "unavailable"}}无法访问{{else if eq $reason "quality"}}质量不足{{else if eq $reason "noindex"}}禁止索引{{else if eq $reason "duplicate"}}重复内容{{else if eq $reason "http"}}HTTP 异常{{else}}{{$reason}}{{end}} <strong>{{$count}}</strong></div>{{end}}</div>{{else}}<p class="hint">{{t "暂无数据"}}</p>{{end}}{{end}}
+{{define "directory-reasons"}}{{if .}}<div class="pref-reasons">{{range $reason,$count := .}}<div>{{if eq $reason "robots"}}{{template "mname" (list (lang) "站点访问限制" "Site access restrictions")}}{{else if eq $reason "unavailable"}}{{t "无法访问"}}{{else if eq $reason "quality"}}{{t "质量不足"}}{{else if eq $reason "noindex"}}{{template "mname" (list (lang) "禁止索引" "Indexing disallowed")}}{{else if eq $reason "duplicate"}}{{template "mname" (list (lang) "重复内容" "Duplicate content")}}{{else if eq $reason "http"}}{{template "mname" (list (lang) "HTTP 异常" "HTTP error")}}{{else}}{{$reason}}{{end}} <strong>{{$count}}</strong></div>{{end}}</div>{{else}}<p class="hint">{{t "暂无数据"}}</p>{{end}}{{end}}

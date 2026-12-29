@@ -14,6 +14,7 @@ import (
 	"unicode"
 
 	"github.com/PuerkitoBio/goquery"
+	"github.com/devin740/LinkRadar/internal/ingest"
 	"github.com/devin740/LinkRadar/internal/linkid"
 )
 
@@ -121,7 +122,13 @@ func (l *catalogue) openJournal(body []byte) error {
 			if p, err := linkid.Parse(target); err != nil || p.Provider != "doi" {
 				continue
 			}
-			l.localized("https://doaj.org/api/articles/"+r.ID, target, html.UnescapeString(b.Title), "DOAJ · "+b.Journal.Title+" "+b.Year, "paper", "zh")
+			before := len(l.items)
+			l.localized("https://doaj.org/api/articles/"+r.ID, target, html.UnescapeString(b.Title), "DOAJ · "+b.Journal.Title+" "+b.Year, "paper", "")
+			if len(l.items) > before {
+				// The feed specifies a journal language, not the article's text.
+				m := &l.items[before].Meta
+				m.Languages = append(m.Languages, ingest.LanguageEvidence{Aspect: "journal", Language: "zh", Source: "journal_language", Confidence: 60})
+			}
 			break
 		}
 	}

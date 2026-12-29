@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { SlidersHorizontal, BookOpen, ExternalLink } from "lucide-react";
+import { SlidersHorizontal, BookOpen, ExternalLink, X } from "lucide-react";
 import { languages, type Translate } from "./i18n";
 import { drive } from "./Catalog";
 import type { Item } from "./bridge";
@@ -84,15 +84,19 @@ export function usePlan(
     set(value);
     localStorage.setItem(key, JSON.stringify(value));
   }
-  return [plan, change] as const;
+  // A shortcut can select the local library for the current query without
+  // changing the user's persisted search preference.
+  return [plan, change, set] as const;
 }
 export function PlanControls({
   indexed = true,
+  onlineUnavailable = false,
   plan,
   change,
   t,
 }: {
   indexed?: boolean;
+  onlineUnavailable?: boolean;
   plan: Plan;
   change: (v: Partial<Plan>) => void;
   t: Translate;
@@ -101,17 +105,26 @@ export function PlanControls({
   const local = plan.scope === "library" || plan.scope === "dht";
   const configured =
     plan.language || (!local && (plan.category || plan.provider));
-  const opts = (values: Record<string, string>) =>
+  const opts = (values: Record<string, string>, scope = false) =>
     Object.entries(values).map(([key, label]) => (
-      <option key={key} value={key}>
+      <option
+        key={key}
+        value={key}
+        disabled={scope && onlineUnavailable && key === "online"}
+      >
         {t(label)}
+        {scope && onlineUnavailable && key === "online"
+          ? " · " + t("不可用")
+          : ""}
       </option>
     ));
   return (
     <>
       <select
         className="scopeSelect"
-        value={plan.scope}
+        value={
+          onlineUnavailable && plan.scope === "online" ? "library" : plan.scope
+        }
         aria-label={t("搜索范围")}
         onChange={(e) =>
           change({ scope: e.currentTarget.value as Plan["scope"] })
@@ -125,6 +138,7 @@ export function PlanControls({
                 library: scopes.library,
                 dht: scopes.dht,
               },
+          true,
         )}
       </select>
       <button
@@ -215,6 +229,37 @@ export function PlanControls({
         </dialog>
       )}
     </>
+  );
+}
+
+export function SearchTargets({
+  plan,
+  change,
+  t,
+}: {
+  plan: Plan;
+  change: (v: Partial<Plan>) => void;
+  t: Translate;
+}) {
+  if (
+    !["online", "hybrid"].includes(plan.scope) ||
+    (!plan.category && !plan.provider)
+  )
+    return null;
+  return (
+    <div className="selection searchTargets">
+      {plan.category && (
+        <button onClick={() => change({ category: "" })}>
+          {t("目标分类")} ·{" "}
+          {t(categories[plan.category as keyof typeof categories])} <X />
+        </button>
+      )}
+      {plan.provider && (
+        <button onClick={() => change({ provider: "" })}>
+          {t("目标平台")} · {t(drive[plan.provider])} <X />
+        </button>
+      )}
+    </div>
   );
 }
 

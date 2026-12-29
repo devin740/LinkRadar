@@ -1,4 +1,17 @@
 {{define "add_site.html"}}{{template "top" .}}
+{{with .Data}}{{with .Seeds}}
+<section class="panel seed-panel" id="seed-progress">
+  <div class="panel-head">
+    <h2>{{t "本次提交"}}{{if .Total}} · {{.Total}} {{t "网站"}}{{end}}</h2>
+    <div class="row">
+      {{if .Batch}}<a href="/admin/add-site?batch={{.Batch}}&amp;seed_page={{.Page}}">{{t "刷新进度"}}</a>{{end}}
+      <a href="/admin/jobs?kind=discover">{{t "查看采集任务"}}</a>
+      <a href="/admin/sources?origin=custom#seed-sites">{{t "用户添加"}}</a>
+    </div>
+  </div>
+  <div{{if .Batch}} data-recent-seeds data-batch="{{.Batch}}" data-page="{{.Page}}"{{end}}>{{template "seed-table" .}}</div>
+</section>
+{{end}}{{end}}
 <section class="panel add-site-panel">
   <div class="panel-head"><h1>{{t "添加网站"}}</h1><a href="/admin/collect#seeds">{{t "种子网站"}}</a></div>
   <div class="panel-body">{{template "add-site-form" .}}</div>

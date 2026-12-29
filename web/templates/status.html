@@ -41,7 +41,7 @@
 {{if not .Loading}}
 {{with .Engines}}
 <section class="panel section">
-  <div class="panel-head"><h2>{{t "采集统计"}}</h2><span class="sub">{{t "种子网址"}} {{.SeedURLs}} · {{t "域名"}} {{.SeedDomains}} · {{t "资源链接"}} {{$.Data.Links}} (+{{.LinksDay}} / 24h)</span></div>
+  <div class="panel-head"><h2>{{t "采集统计"}}</h2><span class="sub">{{t "已启用来源的种子网址"}} {{.SeedURLs}} · {{t "域名"}} {{.SeedDomains}} · {{t "资源链接"}} {{$.Data.Links}} (+{{.LinksDay}} / 24h)</span></div>
   <div class="table-wrap"><table>
     <thead><tr><th>{{t "分类"}}</th><th>{{t "总计"}}</th><th>+ 1h</th><th>+ 24h</th><th>{{t "待处理"}}</th><th>{{t "来源"}}</th><th>{{t "成功"}} / {{t "24 小时运行"}}</th></tr></thead>
     <tbody>
@@ -59,7 +59,7 @@
     <div class="panel-head"><h2>{{t "资源语言"}}</h2><span class="sub">{{t "数据更新于"}} <time datetime="{{.AsOf.Format "2006-01-02T15:04:05Z07:00"}}">{{datetime .AsOf}}</time> UTC+8</span></div>
     <div class="lr-count-table" tabindex="0" role="region" aria-label="{{t "资源语言"}}">
       <table>
-        <thead><tr><th>{{t "语言"}}</th><th>{{t "总计"}}</th><th>{{t "1 小时"}}</th><th>{{t "24 小时"}}</th><th>{{t "7 天"}}</th><th>{{t "30 天"}}</th><th>{{t "种子网址"}}</th></tr></thead>
+        <thead><tr><th>{{t "语言"}}</th><th>{{t "总计"}}</th><th>{{t "1 小时"}}</th><th>{{t "24 小时"}}</th><th>{{t "7 天"}}</th><th>{{t "30 天"}}</th><th>{{t "种子网址（含自动发现）"}}</th></tr></thead>
         <tbody>{{template "language-count-row" .All}}{{range .Languages}}{{template "language-count-row" .}}{{end}}</tbody>
       </table>
     </div>
@@ -104,7 +104,7 @@
     <tbody>
     {{range .Sources}}{{if .Enabled}}<tr{{if or (eq .Kind "webcrawl") (eq .Kind "netsearch")}} class="pinned"{{end}}>
       <td><strong>{{t .Name}}</strong>{{if eq .Kind "webcrawl"}} <span class="pill cat">{{t "主要收录方式"}}</span>
-        <div class="small faint">{{tf "已覆盖 %d 个网站，其中 %d 个有资源；从 %d 个种子网址出发持续发现新网站" $.Data.WebSites $.Data.ResourceSites $.Data.SeedCount}}</div>
+        <div class="small faint">{{tf "已覆盖 %d 个网站，其中 %d 个有资源；种子网址共 %d 个（含自动发现）" $.Data.WebSites $.Data.ResourceSites $.Data.SeedCount}}</div>
         {{end}}</td>
       <td data-label="{{t "状态"}}">{{statusBadge .Level .LevelText}}{{if .Cooldown}}<div class="small faint">{{t "冷却至"}} {{datetime .Cooldown}}</div>{{end}}</td>
       <td data-label="{{t "上次成功"}}">{{since .LastSuccess}}</td>

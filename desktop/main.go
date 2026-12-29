@@ -20,6 +20,7 @@ var resources embed.FS
 var testWindow bool
 var testCloseHook func(*application.WebviewWindow, func())
 var windowsOptions application.WindowsOptions
+var hostArch = runtime.GOARCH
 
 func main() {
 	icon, _ := resources.ReadFile("icon.png")
@@ -46,6 +47,7 @@ func main() {
 	app := application.New(application.Options{
 		Windows: windowsOptions, Name: "LinkRadar", Icon: icon, Mac: application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: false},
 		Services: []application.Service{application.NewService(svc)},
+		Flags:    map[string]any{"hostArch": hostArch},
 		Assets:   application.AssetOptions{Handler: application.AssetFileServerFS(assets())},
 		OnShutdown: func() {
 			quitting.Store(true)

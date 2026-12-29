@@ -248,3 +248,208 @@
   text-overflow: ellipsis;
   max-width: 650px;
 }
+
+/* Discovery views keep the main search and independent result sets together. */
+.resultTabs,
+.appMatches,
+.indexTotals,
+.libraryGuide,
+.libraryGuide > div,
+.emptyActions,
+.resourceTitle,
+.bookmarkTabs,
+.bookmarkRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.app main .resultTabs button {
+  font-size: 13px;
+  padding: 5px 8px;
+  gap: 5px;
+}
+.resultTabs svg,
+.appMatches svg,
+.indexTotals svg {
+  width: 16px;
+  height: 16px;
+}
+.resultTabs small {
+  color: inherit;
+}
+.searchTargets {
+  gap: 6px;
+  margin-block: 4px;
+}
+.searchTargets button {
+  color: var(--signal);
+  background: var(--wash);
+}
+.appMatches {
+  border-left: 3px solid var(--signal);
+  background: var(--rail);
+  border-radius: 6px;
+  padding: 7px 12px;
+  font-size: 13px;
+  flex: none;
+}
+.appMatches > svg,
+.appMatches button svg {
+  color: var(--signal);
+}
+.appMatches button,
+.indexTotals button {
+  border: 0;
+  padding: 5px 10px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.appMatches button {
+  background: var(--panel);
+}
+.appMatches small {
+  font-size: 12px;
+}
+.indexTotals {
+  justify-content: center;
+  gap: 3px 18px;
+  color: var(--muted);
+}
+.indexTotals:empty,
+.emptyActions:empty {
+  display: none;
+}
+.indexTotals strong {
+  color: var(--ink);
+}
+.libraryGuide {
+  justify-content: space-between;
+  background: var(--rail);
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  padding: 17px 20px;
+  gap: 16px;
+  font-size: 14px;
+  text-align: left;
+}
+.libraryGuide strong {
+  font-size: 16px;
+}
+.libraryGuide span,
+.languageHint {
+  color: var(--muted);
+  font-size: 13px;
+}
+.libraryGuide button,
+.emptyActions button,
+.bookmarks button,
+.resourceTitle button {
+  font-size: 13px;
+  padding: 7px 12px;
+  min-height: 34px;
+}
+.empty {
+  align-content: safe center;
+}
+.libraryView .empty h2 {
+  font-size: 19px;
+}
+.libraryView .empty .libraryGuide {
+  width: min(560px, 95%);
+  justify-content: center;
+  flex-direction: column;
+  padding: 24px;
+}
+.libraryView .empty .libraryGuide > div,
+.emptyActions {
+  justify-content: center;
+}
+.resourceTitle {
+  justify-content: space-between;
+  gap: 12px;
+}
+.resourceTitle h1 {
+  flex: 1 1 320px;
+  overflow-wrap: anywhere;
+}
+.resourceTitle button {
+  flex: none;
+}
+.bookmarks {
+  width: min(580px, 95%);
+  max-height: min(740px, 88vh);
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+.bookmarks header {
+  font-size: 19px;
+}
+.bookmarkTabs {
+  margin: 16px auto;
+}
+.bookmarkTabs button[aria-pressed="true"],
+.resourceTitle button[aria-pressed="true"] {
+  color: var(--signal);
+  background: var(--wash);
+  border-color: transparent;
+}
+.bookmarks p {
+  margin: 12px 0;
+  font-size: 13px;
+}
+.bookmarkRow {
+  border-top: 1px solid var(--line);
+  padding: 6px 0;
+}
+.bookmarkRow button {
+  border: 0;
+}
+.bookmarkRow button:first-child {
+  text-align: left;
+  flex: 1;
+  display: grid;
+  justify-content: start;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+.packageAsset[data-native="true"] {
+  border-color: color-mix(in srgb, var(--signal) 52%, var(--line));
+}
+.packageAsset > b > span {
+  display: block;
+  color: var(--ink);
+  margin-top: 4px;
+}
+.libraryView .browseTools .selection {
+  max-width: 100%;
+  flex: none;
+}
+.app .libraryView .browseTools:has(.selection) {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+.browseTools .selection button {
+  white-space: normal;
+  flex: none;
+}
+.libraryView .browseTools:has(.selection) .selection {
+  order: 4;
+  width: 100%;
+  flex-wrap: wrap;
+}
+@media (max-width: 860px) {
+  .app main .resultTabs {
+    gap: 6px;
+  }
+  .resultTabs svg {
+    display: none;
+  }
+  .app main .resultTabs button {
+    padding: 4px;
+  }
+  .dashboardView > header,
+  .dashboardView .headerTools {
+    flex-wrap: wrap;
+  }
+}

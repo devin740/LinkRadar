@@ -259,7 +259,7 @@ func (s *Server) handleSitemap(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	rows, err := s.Pool.Query(ctx, `SELECT id, content_updated_at FROM resources WHERE status='published' AND NOT ($1 AND category='adult')
+	rows, err := s.Pool.Query(ctx, `SELECT id, content_updated_at FROM resources r WHERE status='published' AND resource_content_visible(r,$1)
 		ORDER BY content_updated_at DESC LIMIT 5000`, s.st(ctx).HideAdult)
 	if err == nil {
 		for rows.Next() {

@@ -2,6 +2,7 @@ package clientapi
 
 import (
 	"context"
+	"strconv"
 	"sync"
 	"time"
 
@@ -86,20 +87,16 @@ func (a *API) overview(ctx context.Context, hide bool) (out wire.Page, err error
 	if err != nil {
 		return out, err
 	}
-	// Walk the published creation-time index, as on Web. Adding a secondary
-	// id sort forces a full tie-group scan after large batch imports.
-	err = a.Pool.QueryRow(ctx, `SELECT jsonb_agg(rec) FROM (
-   SELECT r.id::text AS id, r.title, c.name AS info, r.category AS detail,
-     to_char(r.first_seen_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS date,
-     coalesce(r.meta->>'size','') AS size
-   FROM resources r JOIN categories c ON r.category=c.slug
-   WHERE r.status='published' AND NOT ($1 AND r.category='adult')
-   AND NOT EXISTS(SELECT 1 FROM resource_links l WHERE l.resource_id=r.id AND l.status='active'
-     GROUP BY l.resource_id HAVING bool_and(l.check_state='invalid'))
-   ORDER BY r.created_at DESC LIMIT 5
- ) rec`, hide).Scan(&out.Recent)
+	recent, err := search.List(ctx, a.Pool, hide, search.Filter{HomePreview: true, Public: true, Group: true, Sort: "language", PerPage: 5})
 	if err != nil {
 		return out, err
+	}
+	for _, c := range recent.Cards {
+		item := wire.Item{ID: strconv.FormatInt(c.ID, 10), Title: c.Title, Info: c.CategoryName, Detail: c.Category, Date: c.FirstSeen.UTC().Format(time.RFC3339)}
+		if c.Size > 0 {
+			item.Size = strconv.FormatInt(c.Size, 10)
+		}
+		out.Recent = append(out.Recent, item)
 	}
 	apps, _ := a.catalog(ctx)
 	out.Items = []wire.Item{{ID: "catalog", Count: v.total}, {ID: "sites", Count: v.sites}, {ID: "code", Count: v.repos}, {ID: "apps", Count: len(apps)}}

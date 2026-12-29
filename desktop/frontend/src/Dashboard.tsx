@@ -21,31 +21,36 @@ import { Latest, collectionLabel } from "./Collection";
 import crawler from "../../../web/static/crawler.webp";
 
 type Place = "catalog" | "jobs" | "sites" | "code" | "sources" | "software";
-type Props = {
+type BrowseProps = {
   t: Translate;
   lang: string;
+  overview?: Page;
+  canBrowse: boolean;
+  visit: (dest: Place, category?: string) => void;
+};
+type Props = BrowseProps & {
+  recent: string[];
+  searchBox: ReactNode;
+  hot: string[];
+  options: Facet[];
+  show: (v: Item) => void;
+  search: (s: string) => void;
+  clear: () => void;
+  empty: ReactNode;
+};
+type MetricsProps = BrowseProps & {
   live?: Activity | null;
   clock: number;
   bytes: (s: string) => string;
   describe: (v: string, t: Translate) => string;
   state: string;
-  recent: string[];
-  searchBox: ReactNode;
-  hot: string[];
-  overview?: Page;
   metrics?: Page;
   resume: boolean;
   action: (v: string) => void;
   statsError: boolean;
   retry: () => void;
   canMonitor: boolean;
-  canBrowse: boolean;
-  options: Facet[];
   sensors?: Facet[];
-  show: (v: Item) => void;
-  visit: (dest: Place, category?: string) => void;
-  search: (s: string) => void;
-  clear: () => void;
 };
 function Graph({
   metrics,
@@ -152,7 +157,8 @@ function Graph({
     </div>
   );
 }
-export function Dashboard({
+// Older agents do not expose the embedded status page.
+export function Metrics({
   t,
   lang,
   live,
@@ -160,9 +166,6 @@ export function Dashboard({
   describe,
   bytes,
   state,
-  recent,
-  searchBox,
-  hot,
   overview,
   metrics,
   statsError,
@@ -171,13 +174,9 @@ export function Dashboard({
   retry,
   canMonitor,
   canBrowse,
-  options,
   sensors,
-  show,
   visit,
-  search,
-  clear,
-}: Props) {
+}: MetricsProps) {
   const stat = (key: string) =>
     sensors?.find((x) => x.kind === "percent" && x.value === key)?.count ??
     metrics?.options?.find(
@@ -208,11 +207,6 @@ export function Dashboard({
       ? Math.min(100, Math.round((100 * valid) / checked))
       : null;
   const tasks = live?.now || [];
-  const cats = options.filter((x) => x.kind === "category");
-  const totals = new Map<string, number>();
-  cats.forEach((x) =>
-    totals.set(parentOf(x), (totals.get(parentOf(x)) || 0) + x.count),
-  );
   const stats: [string, number | undefined, Place, ReactNode][] = [
     ["已收录资源", count("catalog"), "catalog", <Layers />],
     ["已收录网站", count("sites"), "sites", <Globe />],
@@ -225,38 +219,6 @@ export function Dashboard({
     );
   return (
     <>
-      <section className="hero">
-        <img src={crawler} alt="" draggable={false} />
-        <h2>
-          {t("资源雷达，一搜即达")}
-          <em>。</em>
-        </h2>
-        {searchBox}
-        <div className="hotline">
-          {!!recent.length ? (
-            <>
-              <History />
-              {recent.map((q) => (
-                <button key={q} onClick={() => search(q)}>
-                  {q}
-                </button>
-              ))}
-              <button aria-label={t("清空记录")} onClick={clear}>
-                <X />
-              </button>
-            </>
-          ) : hot.length ? (
-            <>
-              <b>{t("热门搜索")}</b>
-              {hot.slice(0, 6).map((q) => (
-                <button key={q} onClick={() => search(q)}>
-                  {q}
-                </button>
-              ))}
-            </>
-          ) : null}
-        </div>
-      </section>
       {canBrowse && (
         <section className="quick statRail">
           {stats.map(([name, value, dest, icon]) => (
@@ -285,8 +247,10 @@ export function Dashboard({
                 <b>{ratio == null ? "—" : ratio + "%"}</b>
               </i>
               <span>
-                {t("链接有效率")}
-                <small>{t("近 7 天")}</small>
+                {t("已检查链接有效率")}
+                <small>
+                  {t("近 7 天")} · {n(valid)} / {n(checked)}
+                </small>
               </span>
             </button>
           )}
@@ -406,10 +370,73 @@ export function Dashboard({
           </section>
         </>
       )}
+    </>
+  );
+}
+export function Dashboard({
+  t,
+  lang,
+  recent,
+  searchBox,
+  hot,
+  overview,
+  canBrowse,
+  options,
+  show,
+  visit,
+  search,
+  clear,
+  empty,
+}: Props) {
+  const count = (id: string) =>
+    overview?.items?.find((v) => v.id === id)?.count;
+  const n = (value?: number) => value?.toLocaleString(lang) ?? "—";
+  const cats = options.filter((x) => x.kind === "category");
+  const totals = new Map<string, number>();
+  cats.forEach((x) =>
+    totals.set(parentOf(x), (totals.get(parentOf(x)) || 0) + x.count),
+  );
+  return (
+    <>
+      <section className="hero">
+        <img src={crawler} alt="" draggable={false} />
+        <h2>
+          {t("资源雷达，一搜即达")}
+          <em>。</em>
+        </h2>
+        {searchBox}
+        <div className="hotline">
+          {!!recent.length ? (
+            <>
+              <History />
+              {recent.map((q) => (
+                <button key={q} onClick={() => search(q)}>
+                  {q}
+                </button>
+              ))}
+              <button aria-label={t("清空记录")} onClick={clear}>
+                <X />
+              </button>
+            </>
+          ) : hot.length ? (
+            <>
+              <b>{t("热门搜索")}</b>
+              {hot.slice(0, 6).map((q) => (
+                <button key={q} onClick={() => search(q)}>
+                  {q}
+                </button>
+              ))}
+            </>
+          ) : null}
+        </div>
+      </section>
+      {empty}
       {canBrowse && (
         <>
           <div className="browseHeading">
-            <h3 className="dashHeading">{t("分类浏览")}</h3>
+            <h3 className="dashHeading">
+              {t(count("catalog") === 0 ? "浏览" : "分类浏览")}
+            </h3>
             {count("apps") != null && (
               <button onClick={() => visit("software")}>
                 <PackageOpen />
@@ -418,15 +445,17 @@ export function Dashboard({
               </button>
             )}
           </div>
-          <section className="jumpTiles">
-            {sections.map(([id, name, Icon]) => (
-              <button key={id} onClick={() => visit("catalog", id)}>
-                <Icon />
-                {t(name)}{" "}
-                <small>{cats.length ? n(totals.get(id) ?? 0) : "—"}</small>
-              </button>
-            ))}
-          </section>
+          {count("catalog") !== 0 && (
+            <section className="jumpTiles">
+              {sections.map(([id, name, Icon]) => (
+                <button key={id} onClick={() => visit("catalog", id)}>
+                  <Icon />
+                  {t(name)}{" "}
+                  {!!totals.get(id) && <small>{n(totals.get(id))}</small>}
+                </button>
+              ))}
+            </section>
+          )}
           {!!overview?.recent?.length && (
             <Latest
               recent={overview.recent}
@@ -436,6 +465,21 @@ export function Dashboard({
               lang={lang}
             />
           )}
+          <section className="indexTotals">
+            {(
+              [
+                ["catalog", "已收录资源", Layers],
+                ["sites", "已收录网站", Globe],
+                ["code", "开源项目", Code2],
+              ] as const
+            ).map(([key, name, Icon]) =>
+              count(key) ? (
+                <button key={key} onClick={() => visit(key)}>
+                  <Icon /> {t(name)} <strong>{n(count(key))}</strong>
+                </button>
+              ) : null,
+            )}
+          </section>
         </>
       )}
     </>

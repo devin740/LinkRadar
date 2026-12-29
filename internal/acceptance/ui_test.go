@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/PuerkitoBio/goquery"
 	"github.com/devin740/LinkRadar/internal/ingest"
 	"github.com/devin740/LinkRadar/internal/jobs"
 	"github.com/devin740/LinkRadar/internal/settings"
@@ -153,8 +154,8 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 		t.Fatalf("api search: %s", b)
 	}
 	home := get("/")
-	if !strings.Contains(home, "data-live-status") || !strings.Contains(home, `class="hchart"`) {
-		t.Fatal("home lacks live status strip or activity chart")
+	if !strings.Contains(home, "data-live-status") || strings.Contains(home, `class="hchart"`) || !strings.Contains(get("/status"), `class="hchart"`) {
+		t.Fatal("homepage should link to status and keep activity charts on the status page")
 	}
 	// hot searches come from real searches that returned results
 	if !strings.Contains(get("/search?q="+url.QueryEscape("繁花")), "繁花") || strings.Contains(get("/"), `value="繁花"`) {
@@ -281,8 +282,20 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 	if enabled {
 		t.Fatal("site source not disabled from 采集设置")
 	}
-	if !strings.Contains(get("/admin/collect"), "保存网站发现设置") || !strings.Contains(get("/admin/collect"), "保存资源采集设置") {
-		t.Fatal("collect page")
+	for _, tc := range []struct{ lang, directory, crawler string }{
+		{"zh-CN", "保存网站发现设置", "保存资源采集设置"},
+		{"en", "Save site discovery settings", "Save resource collection settings"},
+	} {
+		doc, err := goquery.NewDocumentFromReader(strings.NewReader(langGet("/admin/collect", tc.lang)))
+		if err != nil || doc.Find("html").AttrOr("lang", "") != tc.lang {
+			t.Fatalf("collection settings did not render in %s: %v", tc.lang, err)
+		}
+		for section, label := range map[string]string{"directory": tc.directory, "crawler": tc.crawler} {
+			action := doc.Find("#" + section + ` form[action="/admin/collect"] button[type="submit"]:not([hidden])`)
+			if action.Length() != 1 || strings.TrimSpace(action.Text()) != label {
+				t.Errorf("%s/%s save action = %q, want %q", tc.lang, section, action.Text(), label)
+			}
+		}
 	}
 }
 

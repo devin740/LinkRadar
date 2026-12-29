@@ -187,18 +187,10 @@ func (s *Server) activityDB(ctx context.Context) (Activity, error) {
 		}
 		rows.Close()
 	}
-	rows, err = s.Pool.Query(ctx, `SELECT r.id, r.title, c.name, r.created_at FROM resources r JOIN categories c ON c.slug=r.category
-		WHERE r.status='published' AND NOT ($1 AND r.category='adult') ORDER BY r.created_at DESC LIMIT 8`, s.st(ctx).HideAdult)
-	if err == nil {
-		for rows.Next() {
-			var id int64
-			var title, cat string
-			var at time.Time
-			if rows.Scan(&id, &title, &cat, &at) == nil {
-				a.NewItems = append(a.NewItems, ActivityItem{Kind: "new", Text: title, fmt: cat, Link: fmt.Sprintf("/r/%d", id), OK: true, At: at})
-			}
+	if recent, err := s.list(ctx, Filter{Public: true, HomePreview: true, Group: true, Sort: "language", PerPage: 8}); err == nil {
+		for _, c := range recent.Cards {
+			a.NewItems = append(a.NewItems, ActivityItem{Kind: "new", Text: c.Title, fmt: c.CategoryName, Link: fmt.Sprintf("/r/%d", c.ID), OK: true, At: c.Created})
 		}
-		rows.Close()
 	}
 	_ = s.Pool.QueryRow(ctx, `SELECT count(*) FROM resources WHERE status='published' AND created_at > now() - interval '1 hour'`).Scan(&a.NewHour)
 	a.Sys = s.sysSummary(ctx)
