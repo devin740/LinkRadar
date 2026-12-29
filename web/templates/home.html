@@ -27,6 +27,11 @@
 </section>
 
 
+{{if .PublicStatus}}
+<div id="home-overview">{{template "home-stats" .}}</div>
+{{template "console-mini" $}}
+{{end}}
+
 <section id="personal" class="personal" hidden>
  <div class="row"><button type="button" data-personal="stars">{{t "收藏"}}</button>
  <button type="button" data-personal="history">{{t "搜索历史"}}</button>
@@ -60,6 +65,17 @@
       <div class="panel-head"><h2>{{t "最近更新"}}</h2><a class="more small" href="/search?sort=updated">{{t "更多"}} →</a></div>
       <ul class="mini-list">{{range .Updated}}<li><a href="/r/{{.ID}}">{{.Title}}</a><span class="faint small">{{ago .Updated}}</span></li>{{end}}</ul>
     </section>{{end}}
+    {{if .PublicStatus}}
+    {{with .Activity.Sys}}
+    <section class="panel home-server">
+      <div class="panel-head"><h2>{{t "服务器"}}</h2><a class="more small" href="/status">{{t "查看运行详情"}} →</a></div>
+      <div class="panel-body">{{template "server-meters" .}}</div>
+    </section>
+    {{end}}
+    <div id="home-charts" class="stack">
+    {{template "home-graphs" .}}
+    </div>
+    {{end}}
     {{with .Featured}}<section class="panel">
     <div class="panel-head"><h2>{{t "开源软件"}}</h2><a href="/apps">{{t "查看全部"}}</a></div>
     <ul class="mini-list">{{range .}}<li><a href="/apps/{{.Repo}}">{{.Name}}</a><small>★ {{compact .Stars}}</small></li>{{end}}</ul>
@@ -67,11 +83,34 @@
     {{if $.PrefCSRF}}<a href="/admin/saved">{{t "保存的搜索"}}</a>{{end}}
   </aside>
 </div>
-{{if .PublicStatus}}<div id="home-overview" class="home-summary">{{with .Overview}}
- {{if or .Resources .WebSites}}<span>{{t "资源"}} {{number (sub .Resources .Repositories)}}</span>
- <span>{{t "开源项目"}} {{number .Repositories}}</span>
- <span>{{t "网站"}} {{number .WebSites}}</span>
- <a href="/status">{{t "运行状态"}}</a>{{end}}
-{{else}}<a href="/status" data-pending>{{t "运行状态"}}</a>{{end}}</div>{{end}}
 {{end}}
 {{template "bottom" .}}{{end}}
+
+{{define "home-stats"}}{{with .Overview}}
+<section class="stat-bar" aria-label="{{t "运行概况"}}">
+  <div class="stat"><span class="stat-label">{{t "已收录资源"}}</span><span class="stat-value" title="{{.Engines.Resources.Total}}">{{compact .Engines.Resources.Total}}</span><a class="small faint" href="/code">{{t "开源项目"}} {{number .Repositories}}</a></div>
+  <div class="stat"><span class="stat-label">{{t "24 小时新增（含项目）"}}</span><span class="stat-value" title="{{.New24h}}">{{compact .New24h}}</span>{{deltaText .New24h .NewPrev24h}}{{sparkline .Daily30 (t "近 30 天每日新增资源")}}</div>
+  <div class="stat"><span class="stat-label">{{t "已收录网站"}}</span><span class="stat-value" title="{{.WebSites}}">{{compact .WebSites}}</span><span class="faint small">{{tf "%d 个有资源" .ResourceSites}}</span></div>
+  <div class="stat"><span class="stat-label">{{t "爬虫速度"}}</span><span class="stat-value" title="{{.PagesHour}}">{{compact .PagesHour}}<small> {{t "页/时"}}</small></span><span class="faint small">{{t "队列"}} {{compact .CrawlQueue}}</span></div>
+  <a class="stat stat-link" href="/status#collect"><span class="stat-label">{{t "收录来源"}}</span><span class="stat-value">{{compact $.Collect.Total}}</span><span class="faint small">{{tf "资源站 %d · 种子站 %d · 采集器 %d" $.Collect.ResourceSites $.Collect.SeedSites $.Collect.Sources}}</span></a>
+  <div class="stat stat-ring" title="{{if .Assessed}}{{.ValidCount}} / {{.Assessed}} · {{t "覆盖率"}} {{.Coverage}}% ({{.Assessed}}/{{.Eligible}}){{with .LastCheck}} · {{ago .}}{{end}}{{else}}{{t "待检查"}}{{end}}">{{if ge .LinkValidPct 0}}{{ring .LinkValidPct 100 (t "链接有效率")}}{{else}}{{ring 0 0 (t "链接有效率")}}{{end}}
+
+<div><span class="stat-label">{{t "已检链接有效率"}}</span><span class="faint small">{{number .ValidCount}} / {{number .Assessed}}</span><span class="faint small">{{t "覆盖率"}} {{.Coverage}}%</span></div></div>
+</section>
+{{else}}<div class="stat-bar" data-pending role="status">{{t "运行概况"}} …</div>{{end}}
+{{end}}
+{{define "home-graphs"}}{{with .Overview}}
+    <section class="panel">
+      <div class="panel-head"><h2>{{t "采集动态"}}</h2><span class="sub">{{t "最近 48 小时"}}</span></div>
+      <div class="panel-body">
+        <div class="legend"><span><span class="sw s1"></span>{{t "新增"}}</span><span><span class="sw s2"></span>{{t "更新"}}</span></div>
+        {{hourlyChart .Hourly true}}
+        <details class="table-view"><summary>{{t "查看数据表"}}</summary>{{hourlyTable .Hourly}}</details>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>{{t "链接平台"}}</h2></div>
+      <div class="panel-body">{{hbars .Providers 6 "/search?provider="}}</div>
+    </section>
+    {{else}}<div class="panel panel-body" data-pending>{{t "采集动态"}} …</div>{{end}}
+{{end}}

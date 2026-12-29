@@ -209,8 +209,12 @@ func (p *Pipeline) ingestTx(ctx context.Context, tx pgx.Tx, eng *classify.Engine
 	// Apply current moderation even to work staged before a settings change.
 	review := false
 	if c.SourceID == "webcrawl" || strings.HasPrefix(c.SourceID, "web:") {
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sources WHERE id='webcrawl' AND config @> '{"review_first":true}')`).Scan(&review); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sources WHERE id='webcrawl' AND config @> '{"review_first":true}')
+ OR ($1::boolean AND NOT EXISTS(SELECT FROM sources WHERE id='webcrawl' AND enabled AND config @> '{"auto_crawl":true,"auto_publish":true}'))`, c.Automatic).Scan(&review); err != nil {
 			return false, err
+		}
+		if c.Automatic && !opt.AutoPublish {
+			review = true
 		}
 		if review {
 			opt.AutoPublish = false

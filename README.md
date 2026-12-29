@@ -64,6 +64,7 @@
 
 - The built-in sources include official releases, operating system mirrors, open course materials, public datasets and public repositories. Administrators can add authorized sites.
 - Search starts in the local index. Online search and DHT discovery are off by default. Administrators can enable them separately.
+- The optional autonomous crawler follows public links from indexed sites and seeds to discover sites, resources and open-source projects. Continuous discovery is opt-in. New resources await review by default.
 - [Collection settings](docs/SOURCES.md) separate crawler URLs, search templates, feed subscriptions and DHT. Review sources again after upgrading. Custom crawls support same-host pages, sitemaps, robots rules and per-host limits.
 
 ### 🔍 A search engine that is always fresh

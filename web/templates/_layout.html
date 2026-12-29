@@ -426,7 +426,7 @@
 {{define "console-mini"}}{{$a := .Data.Activity}}
 <section class="console-mini" data-activity aria-label="{{t "实时动态"}}">
   <div class="cm-head">
-    {{template "collector-badge" .Status}}
+    {{if .Status}}{{template "collector-badge" .Status}}{{else}}<span class="live-badge" data-worker-badge><span class="live-dot-anim" aria-hidden="true"></span><span data-live="worker_state">{{t "运行概况"}} …</span></span>{{end}}
     <span class="console-rate"><strong data-act="pages_min">{{$a.PagesMin}}</strong> {{t "页/分钟"}} · <strong data-act="new_hour">{{$a.NewHour}}</strong> {{t "条新资源/小时"}}</span>
     {{with $a.Sys}}<span class="cm-sys">
       <span>CPU <strong data-mini="cpu">{{usageText .CPUPct}}</strong></span>

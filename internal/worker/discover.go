@@ -25,7 +25,10 @@ import (
 func (rt *Runtime) LoadSource(ctx context.Context, id string) (sources.Source, error) {
 	var s sources.Source
 	err := rt.Pool.QueryRow(ctx, `SELECT id, kind, name, base_url, entry_urls, capabilities,
-    CASE WHEN id='directory' THEN config || jsonb_build_object('directory_seeds',(SELECT config->'seeds' FROM sources WHERE id='webcrawl'))
+    CASE WHEN id='directory' THEN config || coalesce((SELECT jsonb_build_object('directory_seeds',config->'seeds',
+ 'auto_crawl',enabled AND config @> '{"auto_crawl":true}' AND NOT config @> '{"no_extract":true}',
+ 'auto_continuous',enabled AND config @> '{"auto_crawl":true,"auto_continuous":true}' AND NOT config @> '{"no_extract":true}')
+ FROM sources WHERE id='webcrawl'),'{}'::jsonb)
     ELSE config END, enabled, interval_seconds, backfill_enabled,
 		request_interval_ms, max_concurrency, page_budget, item_budget, timeout_seconds, max_retries, cooldown_seconds FROM sources WHERE id=$1`, id).
 		Scan(&s.ID, &s.Kind, &s.Name, &s.BaseURL, &s.EntryURLs, &s.Capabilities, &s.Config, &s.Enabled, &s.IntervalSeconds, &s.BackfillEnabled,

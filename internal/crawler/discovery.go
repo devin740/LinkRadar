@@ -108,12 +108,12 @@ func (c *Crawler) queueTargets(ctx context.Context, it item, targets []pageTarge
 	// Exclude already-admitted URLs before taking the remaining slots.
 	var added int
 	err := c.Pool.QueryRow(ctx, `WITH ins AS (
-        INSERT INTO crawl_frontier (url,host,site_id,depth,priority)
-        SELECT u,$2,$3,d,p FROM unnest($1::text[],$4::int[],$5::int[]) WITH ORDINALITY AS t(u,d,p,ord)
+        INSERT INTO crawl_frontier (url,host,site_id,depth,priority,automatic)
+        SELECT u,$2,$3,d,p,$7 FROM unnest($1::text[],$4::int[],$5::int[]) WITH ORDINALITY AS t(u,d,p,ord)
         WHERE NOT EXISTS (SELECT 1 FROM crawl_frontier f WHERE f.url=u)
         ORDER BY ord LIMIT $6 ON CONFLICT DO NOTHING RETURNING 1)
         UPDATE sites SET pages_queued=pages_queued+(SELECT count(*) FROM ins)
-        WHERE id=$3 RETURNING (SELECT count(*) FROM ins)`, urls, it.Host, it.SiteID, depths, priority, room).Scan(&added)
+        WHERE id=$3 RETURNING (SELECT count(*) FROM ins)`, urls, it.Host, it.SiteID, depths, priority, room, c.isAutomatic(it.Host)).Scan(&added)
 	if err != nil {
 		return 0
 	}

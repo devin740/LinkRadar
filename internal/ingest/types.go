@@ -13,6 +13,7 @@ import (
 // Candidate is one source item (typically one detail page) with its links.
 // All text fields are untrusted data and are stored/rendered as plain text only.
 type Candidate struct {
+	Automatic       bool                  `json:"-"` // set only by the verified website sampling path
 	VerifiedNames   []string              `json:"-"`
 	VerifiedProfile *classify.FileProfile `json:"-"`
 	HarvestEngine   string                `json:"-"`

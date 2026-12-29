@@ -512,17 +512,25 @@
   }, 15000);
 
   // ---------- public live status strip ----------
-  var strip = $("[data-live-status]");
+  var strip = $("[data-live-status]") || $("#home-overview");
   if (strip) {
     var stripBusy = false;
     var refreshStrip = function () {
       if (document.hidden || stripBusy) return;
       stripBusy = true;
-      fetch("/api/status", { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      var isHome = document.getElementById("home-overview");
+      fetch("/api/status", { credentials: "same-origin", headers: isHome ? {"X-LR-Partial": "home"} : {} }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
         if (!d) return;
         var set = function (k, v) {
           $$('[data-live="' + k + '"]').forEach(function (el) { el.textContent = v; });
         };
+        if (isHome) {
+          [["home-overview", "home-stats"], ["home-charts", "home-graphs"]].forEach(function (pair) {
+            var block = document.getElementById(pair[0]);
+            if (!block || !d[pair[1]] || block.contains(document.activeElement) || block.querySelector("details[open]")) return;
+            block.innerHTML = d[pair[1]]; // Same-origin, escaped Go templates.
+          });
+        }
         set("level_text", d.level_text);
         set("last_run_ago", d.last_run_ago);
         $$('[data-live="pulse"]').forEach(function (el) { el.className = "pulse " + d.level; });

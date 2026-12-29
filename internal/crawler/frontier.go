@@ -30,7 +30,8 @@ func (c *Crawler) claim(ctx context.Context, turn int64) (item, bool, error) {
 	const start = `UPDATE crawl_frontier SET state='running', lease_until=now() + interval '5 minutes', attempts=attempts+1
         WHERE url=(SELECT url FROM crawl_frontier WHERE state='queued' AND next_at<=now()
         AND host NOT IN (SELECT host FROM crawl_frontier WHERE state='running')
-        AND host NOT IN (SELECT unnest($1::text[])) AND ($2::text[] IS NULL OR host=ANY($2)) `
+        AND host NOT IN (SELECT unnest($1::text[])) AND ($2::text[] IS NULL OR host=ANY($2))
+        AND automatic=(host=ANY(coalesce($3::text[],ARRAY[]::text[]))) `
 	const end = ` LIMIT 1 FOR UPDATE SKIP LOCKED)
         RETURNING url,host,coalesce(site_id,0),depth,priority,is_home,attempts`
 	const regular = start + " AND priority<>110 "
@@ -51,7 +52,7 @@ func (c *Crawler) claim(ctx context.Context, turn int64) (item, bool, error) {
 	var it item
 	// Fresh operator entries get the first turn and every fourth turn.
 	if turn%4 == 0 && c.allowedOrigins != nil {
-		err := c.Pool.QueryRow(ctx, start+" AND priority=110 AND depth=0 AND url=ANY($3) ORDER BY next_at"+end, exclude, c.allowedDomains, c.Cfg.CustomSeeds()).Scan(&it.URL, &it.Host, &it.SiteID, &it.Depth, &it.Priority, &it.IsHome, &it.Attempts)
+		err := c.Pool.QueryRow(ctx, start+" AND priority=110 AND depth=0 AND url=ANY($4) ORDER BY next_at"+end, exclude, c.allowedDomains, c.autoHosts, c.Cfg.CustomSeeds()).Scan(&it.URL, &it.Host, &it.SiteID, &it.Depth, &it.Priority, &it.IsHome, &it.Attempts)
 		if err == nil {
 			c.queueSize.Add(-1)
 			return it, true, nil
@@ -89,7 +90,7 @@ func (c *Crawler) claim(ctx context.Context, turn int64) (item, bool, error) {
 			if raw == "" {
 				break
 			}
-			err := c.Pool.QueryRow(ctx, regular+` AND host=$3 AND url=$4 `+condition+end, exclude, c.allowedDomains, host, raw).Scan(&it.URL, &it.Host, &it.SiteID, &it.Depth, &it.Priority, &it.IsHome, &it.Attempts)
+			err := c.Pool.QueryRow(ctx, regular+` AND host=$4 AND url=$5 `+condition+end, exclude, c.allowedDomains, c.autoHosts, host, raw).Scan(&it.URL, &it.Host, &it.SiteID, &it.Depth, &it.Priority, &it.IsHome, &it.Attempts)
 			if err == nil {
 				it.GlobalTurn = lane == &c.global
 				it.Productive, it.Localized = !local, local && !it.GlobalTurn
@@ -104,7 +105,7 @@ func (c *Crawler) claim(ctx context.Context, turn int64) (item, bool, error) {
 		}
 	}
 	for _, lane := range lanes {
-		err := c.Pool.QueryRow(ctx, regular+lane+end, exclude, c.allowedDomains).Scan(&it.URL, &it.Host, &it.SiteID, &it.Depth, &it.Priority, &it.IsHome, &it.Attempts)
+		err := c.Pool.QueryRow(ctx, regular+lane+end, exclude, c.allowedDomains, c.autoHosts).Scan(&it.URL, &it.Host, &it.SiteID, &it.Depth, &it.Priority, &it.IsHome, &it.Attempts)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}

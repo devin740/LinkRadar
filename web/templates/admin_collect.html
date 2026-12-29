@@ -35,6 +35,35 @@
     <button type="submit" class="primary">{{t "保存种子网站"}}</button></div>
   </form>
 </section>
+{{if .Directory}}
+{{$ready := and .Crawler.Enabled .Directory.Enabled (not .DC.NoCross) (not .CC.NoExtract)}}
+<section class="panel section" id="automatic">
+  <div class="panel-head"><h2>{{t "自主爬虫"}}</h2>
+    <span class="pref-state {{if and .CC.AutoCrawl $ready}}on{{end}}">{{if not .CC.AutoCrawl}}{{t "已关闭"}}{{else if $ready}}{{t "已启用"}}{{else}}{{t "已暂停"}}{{end}}</span>
+  </div>
+  <form method="post" action="/admin/collect" class="panel-body settings-form">{{template "csrf" $}}
+    <input type="hidden" name="section" value="automatic">
+    <div class="switch-row">
+      <div class="sw-text"><div class="sw-title">{{t "自动发现并采集新网站"}}</div>
+        <div class="hint">{{template "mname" (list (lang) "从已收录网站和种子出发，沿公开链接发现新站。通过网站检查后，自动查找资源链接和开源项目线索。DHT 单独控制。" "Follow public links from existing sites and seeds. Check new sites before looking for resource links and open-source projects. DHT is controlled separately.")}}</div>
+      </div>
+      <label class="switch"><input type="checkbox" name="auto_crawl" {{if .CC.AutoCrawl}}checked{{end}} aria-label="{{t "自动发现并采集新网站"}}"><span></span></label>
+    </div>
+    {{if not $ready}}<p class="hint">{{template "mname" (list (lang) "运行前请启用网站发现、跨域发现和资源爬虫，并允许提取资源。" "Enable site discovery, cross-site discovery, crawling and resource extraction to run.")}} <a href="#directory">{{t "网站发现"}}</a> · <a href="#crawler">{{t "资源采集"}}</a></p>{{end}}
+    <div class="form-grid two">
+      <label>{{t "每轮最多新增采集站点"}} <input name="auto_sites" type="number" min="1" max="96" required value="{{.CC.AutoSites}}"></label>
+      <label class="check-inline"><input name="auto_continuous" type="checkbox" {{if .CC.AutoContinuous}}checked{{end}}> {{t "持续跨站发现，不限跳数"}}</label>
+    </div>
+    <p class="hint">{{template "mname" (list (lang) "默认遵守网站发现的跨站深度。持续发现仍遵守 robots.txt、排除域名、限速和队列上限。关闭自主爬虫会暂停自动资源队列，保留已收录内容。" "The site discovery depth applies by default. Continuous discovery still respects robots.txt, exclusions, rate limits and queue limits. Turning the crawler off pauses its resource queue and keeps indexed content.")}}</p>
+    <label class="check-inline"><input name="auto_publish" type="checkbox" {{if .CC.AutoPublish}}checked{{end}}> {{t "允许自动发布新发现的资源"}}</label>
+    <p class="hint">{{template "mname" (list (lang) "新资源默认待审核。请确认有权采集和发布。开启后仍遵守全局和资源采集的审核设置。" "New resources await review by default. Check permission to collect and publish. Global and crawler review rules still apply.")}} <a href="/admin/resources?status=pending">{{t "待审核"}}</a></p>
+    <div class="seed-tools">
+      <span class="hint">{{with .AutoProgress}}{{t "已探查网站"}} {{.Checked}} · {{t "发现资源的网站"}} {{.Productive}} · {{t "队列页数"}} {{.Pending}}{{end}}</span>
+      <button type="submit" class="primary">{{t "保存自主爬虫设置"}}</button>
+    </div>
+  </form>
+</section>
+{{end}}
 {{end}}
 {{with .Directory}}{{$dc := $.Data.DC}}
 <section class="panel section" id="directory">
@@ -101,7 +130,7 @@
     <div class="form-grid two">
       <label>{{t "排除的域名（每行一个，含子域名）"}} <textarea name="exclude" rows="10" spellcheck="false">{{$.Data.Exclude}}</textarea></label>
     </div>
-    <label>{{t "自定义直链路径（每行一个）"}}<textarea name="download_paths" rows="3" placeholder="https://example.org/download/">{{$.Data.DownloadPaths}}</textarea><span class="hint">{{template "mname" (list (lang) "仅接受种子主机的直链。填写后仅保留指定目录内的直链，跳过其他分享链接。" "Only direct links on seed hosts are accepted. If you specify directories, only direct links within those directories are kept. Other share links are skipped.")}}</span></label>
+    <label>{{t "自定义直链路径（每行一个）"}}<textarea name="download_paths" rows="3" placeholder="https://example.org/download/">{{$.Data.DownloadPaths}}</textarea><span class="hint">{{template "mname" (list (lang) "仅接受当前采集网站的站内直链。填写后仅保留指定目录内的直链，跳过其他分享链接。" "Direct links must be on the site being crawled. If you specify directories, only direct links within those directories are kept. Other share links are skipped.")}}</span></label>
     <label class="check-inline"><input type="checkbox" name="no_extract" {{if $cc.NoExtract}}checked{{end}}> {{t "自定义网站仅浏览页面，不提取资源"}}</label>
     <label class="check-inline"><input type="checkbox" name="review_first" {{if index .Config "review_first"}}checked{{end}}> {{t "资源爬虫新增资源先审核，已有资源的新链接先隐藏"}}</label>
       </div>

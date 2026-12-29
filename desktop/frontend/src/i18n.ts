@@ -575,6 +575,23 @@ const extras: Record<string, [string, string]> = {
   资源页: ["Resource pages", "リソースページ"],
   查看资源: ["View resources", "リソースを見る"],
   最近抓取: ["Last crawl", "最終クロール"],
+  自主爬虫: ["Autonomous crawler", "自律クローラー"],
+  "持续跨站发现，不限跳数": [
+    "Keep discovering sites without a hop limit",
+    "サイト間の移動回数を制限せず探索を継続",
+  ],
+  允许自动发布新发现的资源: [
+    "Allow automatic publication of new resources",
+    "新しいリソースの自動公開を許可",
+  ],
+  "从已收录网站和种子继续发现网站、资源链接和开源项目。需启用网站发现、跨域发现和资源采集。DHT 单独控制。": [
+    "Find sites, resources and open-source projects from indexed sites and seeds. Enable site discovery, cross-site discovery and resource collection. DHT is separate.",
+    "登録サイトとシードからサイト、リソース、オープンソースプロジェクトを探索します。サイト検出、サイト間の探索、リソース収集を有効にしてください。DHT は独立して設定できます。",
+  ],
+  "默认待审核。请确认有权采集和发布。全局审核设置仍然生效。": [
+    "New items await review by default. Check permission to collect and publish. Global review settings still apply.",
+    "初期設定では審査待ちです。収集・公開の許可を確認してください。全体の審査設定も適用されます。",
+  ],
   使用内置种子: ["Use built-in seeds", "内蔵シードを使用"],
   不使用内置种子: ["Built-in seeds off", "内蔵シードは無効"],
   主题词: ["Topics", "トピック"],

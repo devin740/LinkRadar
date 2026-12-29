@@ -460,7 +460,7 @@ tr.pinned td { background: color-mix(in srgb, var(--accent-weak) 45%, transparen
 .cm-feed li { grid-template-areas: "text sub time"; grid-template-columns: minmax(0, 1fr) auto auto; padding-top: 3px; padding-bottom: 3px; }
 .cm-feed .feed-sub { font-size: .74rem; }
 .console-mini .disk-alert { margin-top: 8px; }
-@media (max-width: 760px) { .cm-sys { display: none; } .cm-feed li { grid-template-areas: "text time"; grid-template-columns: minmax(0,1fr) auto; } .cm-feed .feed-sub { display: none; } }
+@media (max-width: 760px) { .cm-sys { display:flex; flex-wrap:wrap; gap:6px 14px; width:100%; font-size:.8rem; } .cm-feed li { grid-template-areas: "text time"; grid-template-columns: minmax(0,1fr) auto; } .cm-feed .feed-sub { display: none; } }
 .prov-direct .dot { background: #6a7a8c; } .prov-ed2k .dot { background: #8a63d2; }
 .repo-desc { margin: 3px 0 0; font-size: .86rem; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .repo-stars { font-weight: 600; color: var(--text); font-size: .86rem; }

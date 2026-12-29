@@ -136,6 +136,20 @@ func (s *Server) adminCollect(w http.ResponseWriter, r *http.Request) {
 	_ = s.Pool.QueryRow(r.Context(), "SELECT count(*) FROM repo_discoveries").Scan(&pending)
 	eff := cc
 	eff.Defaults()
+	type progress struct{ Checked, Productive, Pending int64 }
+	var auto *progress
+	if byID["webcrawl"] != nil && byID["directory"] != nil {
+		auto = cached(s, "automatic-progress", 30*time.Second, func(ctx context.Context) (*progress, error) {
+			var p progress
+			err := s.Pool.QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE s.auto_seed_at IS NOT NULL AND s.status='ok'),
+			 (SELECT count(*) FROM crawl_frontier WHERE automatic AND state IN ('queued','running'))
+			 FROM directory_frontier d JOIN sites s ON s.host=d.host WHERE d.probed_at IS NOT NULL`).Scan(&p.Checked, &p.Productive, &p.Pending)
+			if err != nil {
+				return nil, err
+			}
+			return &p, nil
+		})
+	}
 	topics := ""
 	if c := byID["netsearch"]; c != nil {
 		if t, ok := c.Config["topics"].([]any); ok {
@@ -150,7 +164,7 @@ func (s *Server) adminCollect(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, "admin_collect", "采集设置", map[string]any{
 		"BuiltinRev": builtinRevision(cc.NoBuiltinSeeds, dc.NoBuiltinSeeds), "MixedBuiltin": byID["directory"] != nil && cc.NoBuiltinSeeds != dc.NoBuiltinSeeds,
-		"Paging": paging, "MissingRenderer": isNative(r.Context()) && s.Cfg.BrowserURL == "", "Crawler": byID["webcrawl"], "CC": eff, "Seeds": strings.Join(cc.CustomSeeds(), "\n"), "Exclude": strings.Join(cc.ExcludeHosts, "\n"),
+		"Paging": paging, "MissingRenderer": isNative(r.Context()) && s.Cfg.BrowserURL == "", "Crawler": byID["webcrawl"], "CC": eff, "AutoProgress": auto, "Seeds": strings.Join(cc.CustomSeeds(), "\n"), "Exclude": strings.Join(cc.ExcludeHosts, "\n"),
 		"SearxReady": netsearch.SearxReady(), "TorznabReady": netsearch.TorznabURL() != "", "OnlineEnabled": s.st(r.Context()).OnlineSearchEnabled, "DC": dc, "Directory": byID["directory"], "PendingRepos": pending, "DirectoryReasons": reasons, "InlineReasons": inlineReasons, "DirectoryExclude": strings.Join(dc.ExcludeHosts, "\n"), "DownloadPaths": strings.Join(cc.DownloadPaths, "\n"), "Revision": seedRevision(cc.Seeds), "Builtin": len(crawler.DefaultSeeds), "GitHub": byID["github"], "Harvest": byID["netsearch"], "Topics": topics, "Engines": engines, "Sites": sites,
 	})
 }
@@ -176,6 +190,24 @@ func (s *Server) adminCollectUpdate(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			_, err = s.saveSeeds(r, seeds, false)
 		}
+	case "automatic":
+		limit := atoiDefault(r.PostFormValue("auto_sites"), 0)
+		if limit < 1 || limit > 96 {
+			http.Error(w, "每轮新增网站数应为 1 至 96", http.StatusBadRequest)
+			return
+		}
+		cfg := map[string]any{
+			"auto_crawl": r.PostFormValue("auto_crawl") == "on", "auto_sites": limit,
+			"auto_continuous": r.PostFormValue("auto_continuous") == "on",
+			"auto_publish":    r.PostFormValue("auto_publish") == "on",
+		}
+		b, _ := json.Marshal(cfg)
+		var id string
+		err = s.Pool.QueryRow(ctx, `WITH changed AS (
+		 UPDATE sources SET config=config||$1::jsonb,next_run_at=now(),updated_at=now()
+		 WHERE id='webcrawl' AND kind='webcrawl' RETURNING id
+		), wake AS (UPDATE sources SET next_run_at=now() WHERE id='directory' AND EXISTS(SELECT FROM changed))
+		SELECT id FROM changed`, b).Scan(&id)
 	case "directory":
 		cfg := map[string]any{"no_cross": !on("cross"), "no_projects": !on("projects"), "site_pages": num("site_pages", 2, 1, 4), "max_depth": num("max_depth", 4, 1, 12), "min_quality": num("min_quality", 30, 1, 100), "new_hosts_per_page": num("breadth", 40, 1, 100), "queue_cap": num("queue_cap", 400000, 1000, 1000000), "recrawl_hours": num("recrawl_hours", 336, 6, 8760), "exclude_hosts": splitLines(strings.ToLower(r.FormValue("exclude")))}
 		workers, pages := num("concurrency", 16, 1, 24), num("pages_per_run", 400, 1, 1000)

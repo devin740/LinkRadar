@@ -67,9 +67,17 @@ func TestPublicDiscoveryAndRecovery(t *testing.T) {
 		}
 	}
 	home := send("/", "", 200).Body.String()
-	check(home, `class="home-hero"`, `value="online" disabled`, `aria-pressed=`)
-	if strings.Contains(home, `data-add-site`) || strings.Contains(home, `class="hchart"`) {
-		t.Fatal("visitor home should not expose admin actions or operations charts")
+	check(home, `class="home-hero"`, `value="online" disabled`, `aria-pressed=`, `id="home-overview"`, `class="console-mini"`, `id="home-charts"`)
+	refresh := httptest.NewRequest(http.MethodGet, "/api/status", nil)
+	refresh.Header.Set("X-LR-Partial", "home")
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, refresh)
+	check(rr.Body.String(), `"home-stats":`, `"home-graphs":`, `stat-bar`, `table-view`)
+	if strings.Contains(send("/api/status", "", 200).Body.String(), "home-graphs") {
+		t.Fatal("regular status refresh includes HTML")
+	}
+	if strings.Contains(home, `data-add-site`) {
+		t.Fatal("visitor home should not expose admin actions")
 	}
 	code := send("/code?cat=ai-context&lang=Go", "", 200).Body.String()
 	_, form, ok := strings.Cut(code, `id="quick-search"`)

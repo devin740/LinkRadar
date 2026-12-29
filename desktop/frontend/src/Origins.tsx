@@ -250,6 +250,11 @@ export function DiscoveryDialog({
                 value: Number(form.get(limit.key)),
               })),
               no_render: form.has("no_render"),
+              ...(crawler && typeof v.auto_crawl === "boolean" && {
+                auto_crawl: form.has("auto_crawl"),
+                auto_continuous: form.has("auto_continuous"),
+                auto_publish: form.has("auto_publish"),
+              }),
             })
           )
             close();
@@ -276,6 +281,42 @@ export function DiscoveryDialog({
                   {t(
                     "会向已启用的外部引擎发送搜索词和采集主题。请在「即时搜索」单独启用所需引擎。",
                   )}
+                </small>
+              </>
+            )}
+            {crawler && typeof v.auto_crawl === "boolean" && (
+              <>
+                <label className="feedChoice">
+                  <input
+                    type="checkbox"
+                    name="auto_crawl"
+                    defaultChecked={v.auto_crawl}
+                  />
+                  {t("自主爬虫")}
+                </label>
+                <small>
+                  {t(
+                    "从已收录网站和种子继续发现网站、资源链接和开源项目。需启用网站发现、跨域发现和资源采集。DHT 单独控制。",
+                  )}
+                </small>
+                <label className="feedChoice">
+                  <input
+                    type="checkbox"
+                    name="auto_continuous"
+                    defaultChecked={!!v.auto_continuous}
+                  />
+                  {t("持续跨站发现，不限跳数")}
+                </label>
+                <label className="feedChoice">
+                  <input
+                    type="checkbox"
+                    name="auto_publish"
+                    defaultChecked={!!v.auto_publish}
+                  />
+                  {t("允许自动发布新发现的资源")}
+                </label>
+                <small>
+                  {t("默认待审核。请确认有权采集和发布。全局审核设置仍然生效。")}
                 </small>
               </>
             )}

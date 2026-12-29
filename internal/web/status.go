@@ -153,6 +153,15 @@ func (s *Server) handleStatusAPI(w http.ResponseWriter, r *http.Request) {
 		"crawl_queue": o.CrawlQueue, "pages_day": o.PagesDay, "pages_hour": o.PagesHour,
 		"workers_alive": o.WorkersAlive, "sources": srcs, "hourly": o.Hourly,
 	}
+	if st.PublicStatus && r.Header.Get("X-LR-Partial") == "home" {
+		data := map[string]any{"Overview": o, "Collect": s.collectStats(ctx)}
+		for _, fragment := range []string{"home-stats", "home-graphs"} {
+			var buf bytes.Buffer
+			if err := s.pages[lang]["home"].ExecuteTemplate(&buf, fragment, data); err == nil {
+				body[fragment] = buf.String()
+			}
+		}
+	}
 	if r.URL.Query().Get("breakdown") == "1" {
 		if d := s.distribution(lang, false); d != nil {
 			body["breakdown"] = d

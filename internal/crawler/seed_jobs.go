@@ -49,7 +49,7 @@ func RegisterSeeds(ctx context.Context, tx pgx.Tx, added []string, cfg, dir Conf
 	_, err := tx.Exec(ctx, `INSERT INTO crawl_frontier(url,host,site_id,depth,priority,is_home)
  SELECT u,h,s.id,0,110,u=home FROM unnest($1::text[],$2::text[],$3::text[],$4::boolean[]) t(h,home,u,ok)
  JOIN sites s ON s.host=h WHERE ok AND s.status NOT IN ('blocked','hidden')
- ON CONFLICT(url) DO UPDATE SET depth=0,priority=110,state='queued',next_at=now(),
+ ON CONFLICT(url) DO UPDATE SET depth=0,priority=110,automatic=false,state='queued',next_at=now(),
  site_id=excluded.site_id,is_home=excluded.is_home,validator_profile='',etag='',last_modified=''
  WHERE crawl_frontier.state<>'running'`, hosts, homes, urls, resource)
 	return err

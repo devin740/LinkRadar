@@ -5811,6 +5811,15 @@
           "no_render": {
             "type": "boolean"
           },
+          "auto_crawl": {
+            "type": "boolean"
+          },
+          "auto_continuous": {
+            "type": "boolean"
+          },
+          "auto_publish": {
+            "type": "boolean"
+          },
           "ids": {
             "type": [
               "array",
@@ -6208,6 +6217,15 @@
             }
           },
           "no_render": {
+            "type": "boolean"
+          },
+          "auto_crawl": {
+            "type": "boolean"
+          },
+          "auto_continuous": {
+            "type": "boolean"
+          },
+          "auto_publish": {
             "type": "boolean"
           },
           "job": {

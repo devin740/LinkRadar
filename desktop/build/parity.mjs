@@ -59,6 +59,12 @@ map("桌面原生入口", [
   "GET /admin/backups/{name}",
   "GET /admin/samples/{id}",
 ]);
+map("Web 表单与局部刷新", [
+  "POST /r/{id}/feedback",
+  "POST /personal/titles",
+  "GET /admin/seed-progress",
+  "GET /admin/collect/reasons",
+]);
 map("Web 私人订阅（桌面已移除）", ["GET /admin/saved","POST /admin/saved"]);
 map("Web 身份与会话", [
   "GET /admin/guide",
