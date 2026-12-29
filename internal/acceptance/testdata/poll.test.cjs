@@ -117,3 +117,32 @@ test("initial setup consumes a private fragment and keeps invalid links on manua
     if (linked) assert.equal(address,"/setup");
   }
 });
+
+test("idle home promptly retries old totals and stops once fresh", async () => {
+  const begin = source.indexOf("// ---------- public live status strip");
+  const end = source.indexOf("// ---------- admin dashboard", begin);
+  assert(begin > 0 && end > begin);
+  const timers = new Map();
+  let attempts=0;
+  const home = {innerHTML:"stale",contains:()=>false,querySelector:()=>null};
+  vm.runInNewContext(source.slice(begin,end), {
+    document: {
+      hidden:false, addEventListener(){},
+      getElementById:id=>id==="home-overview"?home:null,
+      querySelector:s=>s.includes("data-overview-stale") && home.innerHTML==="stale"
+    },
+    $:s=>s==="#home-overview"?home:null, $$:()=>[],showDaily(){},
+    setInterval(){},setTimeout(fn,delay){timers.set(fn,delay);return fn},clearTimeout(fn){timers.delete(fn)},
+    fetch:async()=>({ok:true,json:async()=>({"home-stats":++attempts===1?"stale":"fresh"})})
+  });
+  for(const delay of [0,4000]){
+    assert.equal(timers.size,1);
+    const [[tick,ms]]=timers;
+    assert.equal(ms,delay);
+    timers.delete(tick);
+    tick();
+    await flush();
+  }
+  assert.equal(home.innerHTML,"fresh");
+  assert.equal(timers.size,0);
+});

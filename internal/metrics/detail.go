@@ -100,7 +100,7 @@ func (c *Collector) Detail(ctx context.Context) *Detail {
 	p := c.pool
 	d := &Detail{GeneratedAt: time.Now().UTC(), Web: sysstat.Read()}
 	var raw []byte
-	if p.QueryRow(ctx, `SELECT info->'sys' FROM worker_heartbeats WHERE seen_at > now() - interval '2 minutes' AND info ? 'sys' ORDER BY seen_at DESC LIMIT 1`).Scan(&raw) == nil {
+	if p.QueryRow(ctx, `SELECT info->'sys' FROM worker_heartbeats WHERE seen_at > now() - interval '2 minutes' AND info ? 'sys' AND NOT info @> '{"stopped":true}' ORDER BY seen_at DESC LIMIT 1`).Scan(&raw) == nil {
 		var s sysstat.Stats
 		if json.Unmarshal(raw, &s) == nil {
 			d.Worker = &s

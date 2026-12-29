@@ -98,8 +98,12 @@ func cachedValue[T any](s *Server, key string, ttl time.Duration, wait, waitRefr
 		e.refreshing = true
 		e.updated = make(chan struct{})
 		go func() {
-			c.staleScan.Lock()
-			defer c.staleScan.Unlock()
+			// Inventory has its own serialization in metrics.Collector. A slow
+			// publisher or facet scan must not delay the live dashboard.
+			if !strings.HasPrefix(key, "overview:") {
+				c.staleScan.Lock()
+				defer c.staleScan.Unlock()
+			}
 			c.mu.Lock()
 			current := c.m[key] == e
 			c.mu.Unlock()
@@ -247,7 +251,7 @@ func (s *Server) overview(ctx context.Context, paused bool) (*metrics.Overview, 
 	o := s.loadOverview(paused, true)
 	// A cold request after a long idle period must not present the last
 	// visitor's snapshot as current. Reuse the in-flight refresh if possible.
-	if o != nil && time.Since(o.GeneratedAt) > 90*time.Second {
+	if o != nil && o.Stale() {
 		key := "overview:" + strconv.FormatBool(paused)
 		s.cache.mu.Lock()
 		var done chan struct{}
@@ -270,14 +274,27 @@ func (s *Server) overview(ctx context.Context, paused bool) (*metrics.Overview, 
 	return o, nil
 }
 func (s *Server) loadOverview(paused, wait bool) *metrics.Overview {
-	return loadCached(s, "overview:"+strconv.FormatBool(paused), time.Minute, wait, func(ctx context.Context) (*metrics.Overview, error) {
+	o := loadCached(s, "overview:"+strconv.FormatBool(paused), time.Minute, wait, func(ctx context.Context) (*metrics.Overview, error) {
 		o, err := s.Metrics.Overview(ctx, paused)
 		if err == nil && o != nil {
 			s.saveDashboard(ctx, "overview:"+strconv.FormatBool(paused), o.GeneratedAt, o)
 		}
 		return o, err
 	})
-
+	if o == nil || s.Pool == nil {
+		return o
+	}
+	// A persisted overview can predate a stop or restart. Never wait for a
+	// complete library scan to update the worker badge and disk pause state.
+	live := cachedSnapshot(s, "live-workers", 5*time.Second, func(ctx context.Context) (*metrics.WorkerStatus, error) {
+		ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+		defer cancel()
+		return metrics.ReadWorkers(ctx, s.Pool)
+	})
+	if live == nil {
+		return o
+	}
+	return o.WithWorkers(live)
 }
 
 // A visitor arriving after an idle spell should see newly ingested data.

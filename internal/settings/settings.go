@@ -205,5 +205,34 @@ func (st *Store) Save(ctx context.Context, s Settings) (Settings, error) {
 	return s, err
 }
 
+// SaveFields applies one form atomically against the latest database row.
+// A cached copy can be older than another administrator's save. Insert the
+// complete initial values for legacy installs, but only replace the submitted
+// fields on conflict. An omitted optional value (e.g. automatic UI language)
+// removes the old key. Full replacement is reserved for an explicit reset.
+func (st *Store) SaveFields(ctx context.Context, s Settings, fields ...string) (Settings, error) {
+	s.Normalize(st.def)
+	b, err := json.Marshal(s)
+	if err != nil {
+		return Settings{}, err
+	}
+	var stored []byte
+	err = st.pool.QueryRow(ctx, `INSERT INTO settings AS current_settings (key,value) VALUES ('app',$1)
+		ON CONFLICT (key) DO UPDATE SET value=(current_settings.value - $2::text[]) ||
+		 (SELECT coalesce(jsonb_object_agg(k,v),'{}'::jsonb) FROM jsonb_each(excluded.value) AS f(k,v)
+		  WHERE k=ANY($2::text[])), updated_at=now()
+		RETURNING value`, b, fields).Scan(&stored)
+	if err != nil {
+		return Settings{}, err
+	}
+	st.Invalidate()
+	saved := st.def
+	if err := json.Unmarshal(stored, &saved); err != nil {
+		return Settings{}, err
+	}
+	saved.Normalize(st.def)
+	return saved, nil
+}
+
 // Invalidate refreshes readers following an optimistic update.
 func (st *Store) Invalidate() { st.mu.Lock(); st.at = time.Time{}; st.mu.Unlock() }

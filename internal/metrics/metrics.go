@@ -67,6 +67,48 @@ type Worker struct {
 	Seen    time.Time `json:"seen"`
 }
 
+// WorkerStatus is cheap to refresh independently of inventory aggregates.
+type WorkerStatus struct {
+	Rows       []Worker
+	Alive      int
+	DiskPaused bool
+}
+
+func ReadWorkers(ctx context.Context, p *pgxpool.Pool) (*WorkerStatus, error) {
+	rows, err := p.Query(ctx, `SELECT worker_id, seen_at > now() - interval '1 minute' AND NOT info @> '{"stopped":true}',
+	started_at,seen_at,coalesce(info->>'disk_paused','false')='true' FROM worker_heartbeats ORDER BY seen_at DESC LIMIT 10`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	status := &WorkerStatus{}
+	for rows.Next() {
+		var w Worker
+		var paused bool
+		if err := rows.Scan(&w.ID, &w.Alive, &w.Started, &w.Seen, &paused); err != nil {
+			return nil, err
+		}
+		if w.Alive {
+			status.Alive++
+			status.DiskPaused = status.DiskPaused || paused
+		}
+		status.Rows = append(status.Rows, w)
+	}
+	return status, rows.Err()
+}
+
+// WithWorkers never mutates a snapshot shared by other requests.
+func (o Overview) WithWorkers(w *WorkerStatus) *Overview {
+	o.Workers, o.WorkersAlive, o.DiskPaused = w.Rows, w.Alive, w.DiskPaused
+	o.summarizeHealth()
+	return &o
+}
+
+// Stale identifies a previous generation served while the library is recounted.
+func (o *Overview) Stale() bool {
+	return time.Since(o.GeneratedAt) > 90*time.Second
+}
+
 type Overview struct {
 	Engines       Engines `json:"engines"`
 	frontier      *frontierTotals
@@ -266,21 +308,8 @@ func (c *Collector) compute(ctx context.Context, paused bool) (*Overview, error)
 	}
 	_ = p.QueryRow(ctx, `SELECT coalesce(extract(epoch FROM now() - min(run_after)),0) FROM jobs WHERE state='queued' AND run_after <= now()`).Scan(&o.OldestQueued)
 
-	rows, err = p.Query(ctx, `SELECT worker_id, seen_at > now() - interval '1 minute', started_at, seen_at,coalesce(info->>'disk_paused','false')='true' FROM worker_heartbeats ORDER BY seen_at DESC LIMIT 10`)
-	if err == nil {
-		for rows.Next() {
-			var w Worker
-			var pausedByDisk bool
-			_ = rows.Scan(&w.ID, &w.Alive, &w.Started, &w.Seen, &pausedByDisk)
-			if w.Alive && pausedByDisk {
-				o.DiskPaused = true
-			}
-			if w.Alive {
-				o.WorkersAlive++
-			}
-			o.Workers = append(o.Workers, w)
-		}
-		rows.Close()
+	if workers, err := ReadWorkers(ctx, p); err == nil {
+		o.Workers, o.WorkersAlive, o.DiskPaused = workers.Rows, workers.Alive, workers.DiskPaused
 	}
 	o.LinkValidPct = -1
 	{

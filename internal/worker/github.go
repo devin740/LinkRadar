@@ -30,13 +30,14 @@ import (
 type githubAdapter struct{ rt *Runtime }
 
 type ghCursor struct {
-	OldestNext  bool     `json:"oldest_next,omitempty"`
-	Queue       []string `json:"queue"`
-	Query       string   `json:"query"`
-	Page        int      `json:"page"`
-	Cycle       int      `json:"cycle"`
-	RefreshDay  string   `json:"refresh_day,omitempty"`
-	RefreshPage int      `json:"refresh_page,omitempty"`
+	ReconciledDay string   `json:"reconciled_day,omitempty"`
+	OldestNext    bool     `json:"oldest_next,omitempty"`
+	Queue         []string `json:"queue"`
+	Query         string   `json:"query"`
+	Page          int      `json:"page"`
+	Cycle         int      `json:"cycle"`
+	RefreshDay    string   `json:"refresh_day,omitempty"`
+	RefreshPage   int      `json:"refresh_page,omitempty"`
 }
 
 type ghRepo struct {
@@ -367,6 +368,19 @@ func (a *githubAdapter) projectLeads(ctx context.Context, limit int, oldestNext 
 // Use a bounded fraction of the GitHub budget to verify repository links
 // found on web pages, including public projects below the star thresholds.
 func (a *githubAdapter) discovered(ctx context.Context, opts fetch.Options, limit int, cur *ghCursor, stats *sources.Stats) (saved, created, requests int, err error) {
+	// Reconcile historic entries and a page queued concurrently with a search.
+	// Only a first insert after the lead resolves it. Keep intentional retries,
+	// delayed name conflicts (including ones with web provenance) and backoff.
+	day := time.Now().UTC().Format("2006-01-02")
+	if cur.ReconciledDay != day {
+		_, err = a.rt.Pool.Exec(ctx, `DELETE FROM repo_discoveries d
+		  WHERE d.attempts=0 AND d.next_at=d.discovered_at AND d.discovered_from<>'github-name-conflict'
+		  AND EXISTS (SELECT FROM repos r WHERE lower(r.full_name)=d.full_name AND r.first_seen_at>=d.discovered_at)`)
+		if err != nil {
+			return 0, 0, 0, err
+		}
+		cur.ReconciledDay = day
+	}
 	leads, err := a.projectLeads(ctx, limit, cur.OldestNext)
 	if err != nil {
 		return 0, 0, 0, err
@@ -438,6 +452,7 @@ func (a *githubAdapter) store(ctx context.Context, items []ghRepo) (saved, creat
 	}
 	err = pgx.BeginFunc(ctx, a.rt.Pool, func(tx pgx.Tx) error {
 		ids := make([]int64, 0, len(items))
+		var resolved []string
 		for _, r := range items {
 			if !r.indexable() {
 				continue
@@ -488,12 +503,24 @@ func (a *githubAdapter) store(ctx context.Context, items []ghRepo) (saved, creat
 			if err != nil {
 				return err
 			}
-			if inserted && !r.Fork {
-				created++
+			if inserted {
+				resolved = append(resolved, strings.ToLower(r.FullName))
+				if !r.Fork {
+					created++
+				}
 			}
 			ids = append(ids, r.ID)
 			if _, err := tx.Exec(ctx, `INSERT INTO repo_star_history (repo_id, day, stars) VALUES ($1, current_date, $2)
 				ON CONFLICT (repo_id, day) DO UPDATE SET stars = EXCLUDED.stars`, r.ID, r.Stars); err != nil {
+				return err
+			}
+		}
+		// Search and website checks share the same queue. Retire ordinary
+		// leads in this transaction so no slot is consumed for a known project.
+		if len(resolved) > 0 {
+			if _, err := tx.Exec(ctx, `DELETE FROM repo_discoveries
+				WHERE full_name=ANY($1::text[]) AND attempts=0 AND next_at=discovered_at
+				AND discovered_from<>'github-name-conflict' AND discovered_at<=now()`, resolved); err != nil {
 				return err
 			}
 		}

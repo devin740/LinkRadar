@@ -239,7 +239,9 @@ func (s *Server) workspacePreference(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st := s.Settings.Get(r.Context())
+	fields := []string{"resource_language", "collection_language", "guided"}
 	if !isNative(r.Context()) && r.PostForm.Has("ui") {
+		fields = append(fields, "ui_language")
 		ui := r.FormValue("ui")
 		if !i18n.Valid(ui) {
 			rejectFlash(w, r, "/admin/settings#preferences", "无效的界面语言")
@@ -248,7 +250,7 @@ func (s *Server) workspacePreference(w http.ResponseWriter, r *http.Request) {
 		st.UILanguage = ui
 	}
 	st.ResourceLanguage, st.CollectionLanguage, st.Guided = display, display, true
-	if _, err := s.Settings.Save(r.Context(), st); err != nil {
+	if _, err := s.Settings.SaveFields(r.Context(), st, fields...); err != nil {
 		http.Error(w, "save", 500)
 		return
 	}

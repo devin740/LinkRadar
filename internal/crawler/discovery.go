@@ -151,6 +151,7 @@ func (c *Crawler) queueRepos(ctx context.Context, host string, repos []string) e
         SELECT DISTINCT name,$2 FROM unnest($1::text[]) AS t(name)
         WHERE EXISTS (SELECT 1 FROM sources WHERE id='github' AND enabled AND NOT config @> '{"no_web_repos":true}')
         AND NOT EXISTS (SELECT 1 FROM repos WHERE lower(full_name)=name)
+        AND NOT EXISTS (SELECT 1 FROM repo_discoveries d WHERE d.full_name=name)
         ORDER BY name LIMIT (SELECT greatest(0,50000-count(*)) FROM repo_discoveries) ON CONFLICT DO NOTHING`, repos, host)
 	return err
 }

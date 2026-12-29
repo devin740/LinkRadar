@@ -89,7 +89,7 @@ func (s *Server) adminBackupsUpdate(w http.ResponseWriter, r *http.Request) {
 		st.BackupAuto = r.FormValue("backup_auto") == "on"
 		st.BackupIntervalHours = atoiDefault(r.FormValue("backup_interval_hours"), st.BackupIntervalHours)
 		st.BackupKeep = atoiDefault(r.FormValue("backup_keep"), st.BackupKeep)
-		if _, err := s.Settings.Save(ctx, st); err != nil {
+		if _, err := s.Settings.SaveFields(ctx, st, "backup_auto", "backup_interval_hours", "backup_keep"); err != nil {
 			rejectFlash(w, r, "/admin/backups", "保存失败："+err.Error())
 			return
 		} else {

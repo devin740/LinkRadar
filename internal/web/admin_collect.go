@@ -351,15 +351,28 @@ func (s *Server) adminCollectUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 	case "sites":
 		_, _, sites := s.loadCollectSources(r)
-		// The interval input is submitted even when the checkboxes are off.
+		// New forms submit seconds. For old clients only apply changed minute
+		// values so saving another source cannot round 20s or 90s to 1m.
 		// Omitted IDs belong to other pages or were added since the view loaded.
 		err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 			for _, c := range sites {
-				if !r.PostForm.Has("interval_" + c.ID) {
+				seconds := c.IntervalSec
+				switch {
+				case r.PostForm.Has("seconds_" + c.ID):
+					minimum := 60
+					if c.ID == "native-dht" {
+						minimum = 10
+					}
+					seconds = num("seconds_"+c.ID, c.IntervalSec, minimum, 7*86400)
+				case r.PostForm.Has("interval_" + c.ID):
+					if minutes := num("interval_"+c.ID, c.IntervalMin, 1, 7*1440); minutes != c.IntervalMin {
+						seconds = minutes * 60
+					}
+				default:
 					continue
 				}
-				if _, e := tx.Exec(ctx, `UPDATE sources SET enabled=$2,interval_seconds=CASE WHEN interval_seconds<60 AND $3::int=60 THEN interval_seconds ELSE $3::int END,backfill_enabled=$4,updated_at=now() WHERE id=$1`,
-					c.ID, on("enabled_"+c.ID), num("interval_"+c.ID, c.IntervalMin, 1, 7*1440)*60, on("backfill_"+c.ID)); e != nil {
+				if _, e := tx.Exec(ctx, `UPDATE sources SET enabled=$2,interval_seconds=$3,backfill_enabled=$4,updated_at=now() WHERE id=$1`,
+					c.ID, on("enabled_"+c.ID), seconds, on("backfill_"+c.ID)); e != nil {
 					return e
 				}
 			}

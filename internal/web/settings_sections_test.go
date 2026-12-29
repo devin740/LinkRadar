@@ -98,3 +98,69 @@ func TestSettingsSaveCompatibility(t *testing.T) {
 		t.Errorf("got %d seconds, want 90", got)
 	}
 }
+
+func TestSettingsSaveKeepsConcurrentChanges(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.New(t)
+	s, err := New(db, &config.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := s.Settings.Get(ctx)
+	st.AutoPublish = true
+	st.UILanguage = "zh-CN"
+	if _, err := s.Settings.Save(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Settings.Get(ctx) // warm the cache as it was before the other save
+	_, err = db.Exec(ctx, `UPDATE settings SET value=value||'{"auto_publish":false,"ui_language":"ja","future_option":true,"ai_token":"changed"}'::jsonb WHERE key='app'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{"section=retention&reserve_mib=20480", "section=ai&ai_enabled=on"} {
+		req := httptest.NewRequest("POST", "/admin/settings", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		s.adminSettingsUpdate(w, req)
+		if w.Code != http.StatusSeeOther {
+			t.Fatalf("save: %d", w.Code)
+		}
+	}
+	var ok bool
+	err = db.QueryRow(ctx, `SELECT value @> '{"reserve_mib":20480,"auto_publish":false,"ui_language":"ja","future_option":true,"ai_enabled":true,"ai_token":"changed"}'::jsonb FROM settings WHERE key='app'`).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatalf("saving storage or AI overwrote other changes: %v", err)
+	}
+}
+
+func TestSiteIntervalsKeepExactSeconds(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.New(t)
+	s, err := New(db, &config.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(ctx, `INSERT INTO sources(id,kind,name,enabled,interval_seconds) VALUES
+	 ('native-dht','native_dht','Test DHT',false,20),('custom-feed','rss','Test Feed',true,90)
+	 ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled,interval_seconds=excluded.interval_seconds`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := func(data string, dht, feed int) {
+		t.Helper()
+		req := httptest.NewRequest("POST", "/admin/collect", strings.NewReader("section=sites&enabled_custom-feed=on&"+data))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		s.adminCollectUpdate(w, req)
+		var ok bool
+		err := db.QueryRow(ctx, `SELECT (SELECT NOT enabled AND interval_seconds=$1 FROM sources WHERE id='native-dht')
+		 AND (SELECT enabled AND interval_seconds=$2 FROM sources WHERE id='custom-feed')`, dht, feed).Scan(&ok)
+		if err != nil || !ok || w.Code != 303 {
+			t.Fatalf("intervals after %s, got %d, %v", data, w.Code, err)
+		}
+	}
+	post("interval_native-dht=1&interval_custom-feed=1", 20, 90)
+	post("seconds_native-dht=60&seconds_custom-feed=75", 60, 75)
+	post("seconds_native-dht=20&seconds_custom-feed=75", 20, 75)
+	post("interval_custom-feed=10", 20, 600)
+}

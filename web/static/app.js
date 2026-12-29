@@ -515,6 +515,15 @@
   var strip = $("[data-live-status]") || $("#home-overview");
   if (strip) {
     var stripBusy = false;
+    // Revisit a dated snapshot promptly after idle/restart, without polling
+    // an active tab faster once it catches up or a refresh keeps failing.
+    var catchUpDelays = [0, 4000, 9000], catchUpTimer;
+    function catchUp() {
+      clearTimeout(catchUpTimer);
+      if (!document.hidden && catchUpDelays.length && document.querySelector("#home-overview [data-overview-stale]")) {
+        catchUpTimer = setTimeout(refreshStrip, catchUpDelays.shift());
+      }
+    }
     var refreshStrip = function () {
       if (document.hidden || stripBusy) return;
       stripBusy = true;
@@ -549,8 +558,9 @@
           $("[data-paused]", overall).hidden = !d.paused;
         }
         if (!document.getElementById("breakdown")) showDaily(d);
-      }).catch(function () {}).finally(function () { stripBusy = false; });
+      }).catch(function () {}).finally(function () { stripBusy = false; catchUp(); });
     };
+    catchUp();
     setInterval(refreshStrip, 30000);
     document.addEventListener("visibilitychange", refreshStrip);
   }

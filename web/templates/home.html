@@ -87,8 +87,8 @@
 {{template "bottom" .}}{{end}}
 
 {{define "home-stats"}}{{with .Overview}}
-<section class="stat-bar" aria-label="{{t "运行概况"}}">
-  <div class="stat"><span class="stat-label">{{t "已收录资源"}}</span><span class="stat-value" title="{{.Engines.Resources.Total}}">{{compact .Engines.Resources.Total}}</span><a class="small faint" href="/code">{{t "开源项目"}} {{number .Repositories}}</a></div>
+<section class="stat-bar" aria-label="{{t "运行概况"}}" title="{{t "数据更新于"}} {{datetime .GeneratedAt}}">
+  <div class="stat"><span class="stat-label">{{t "已收录资源"}}{{if .Stale}}<small data-overview-stale> · {{t "数据更新于"}} {{ago .GeneratedAt}}</small>{{end}}</span><span class="stat-value" title="{{.Engines.Resources.Total}}">{{compact .Engines.Resources.Total}}</span><a class="small faint" href="/code">{{t "开源项目"}} {{number .Repositories}}</a></div>
   <div class="stat"><span class="stat-label">{{t "24 小时新增（含项目）"}}</span><span class="stat-value" title="{{.New24h}}">{{compact .New24h}}</span>{{deltaText .New24h .NewPrev24h}}{{sparkline .Daily30 (t "近 30 天每日新增资源")}}</div>
   <div class="stat"><span class="stat-label">{{t "已收录网站"}}</span><span class="stat-value" title="{{.WebSites}}">{{compact .WebSites}}</span><span class="faint small">{{tf "%d 个有资源" .ResourceSites}}</span></div>
   <div class="stat"><span class="stat-label">{{t "爬虫速度"}}</span><span class="stat-value" title="{{.PagesHour}}">{{compact .PagesHour}}<small> {{t "页/时"}}</small></span><span class="faint small">{{t "队列"}} {{compact .CrawlQueue}}</span></div>

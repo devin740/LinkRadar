@@ -201,7 +201,7 @@ func (s *Server) sysSummary(ctx context.Context) SysSummary {
 	var st sysstat.Stats
 	var raw []byte
 	sum := SysSummary{}
-	if s.Pool.QueryRow(ctx, `SELECT info->'sys',coalesce(info->>'disk_paused','false')='true' FROM worker_heartbeats WHERE seen_at > now() - interval '2 minutes' AND info ? 'sys'
+	if s.Pool.QueryRow(ctx, `SELECT info->'sys',coalesce(info->>'disk_paused','false')='true' FROM worker_heartbeats WHERE seen_at > now() - interval '2 minutes' AND info ? 'sys' AND NOT info @> '{"stopped":true}'
 		ORDER BY seen_at DESC LIMIT 1`).Scan(&raw, &sum.StoragePaused) == nil && json.Unmarshal(raw, &st) == nil {
 		sum.WorkerSeen = true
 	} else {

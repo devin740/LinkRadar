@@ -167,3 +167,30 @@ func TestSavingSettingsDuringPublisherScan(t *testing.T) {
 		t.Fatal("lost in-flight publisher scan or kept a user-specific result")
 	}
 }
+
+func TestRestoredDashboardUsesLiveHeartbeats(t *testing.T) {
+	ctx := t.Context()
+	pool := testdb.New(t)
+	old := &Server{Pool: pool}
+	at := time.Now().UTC().Add(-20 * time.Second)
+	old.saveDashboard(ctx, "overview:false", at, &metrics.Overview{GeneratedAt: at, Resources: 70, WorkersAlive: 2, DiskPaused: true})
+	_, err := pool.Exec(ctx, `INSERT INTO worker_heartbeats(worker_id,role,version,started_at,seen_at,info) VALUES
+	  ('retired','worker','old',now()-interval '1 day',now(),'{"stopped":true,"disk_paused":true}'),
+	  ('new','worker','new',now(),now(),'{"disk_paused":false}')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := &Server{Pool: pool}
+	dst.restoreDashboard(ctx)
+	o := dst.loadOverview(false, true)
+	if o == nil || o.Resources != 70 || o.WorkersAlive != 1 || o.DiskPaused {
+		t.Fatalf("cached heartbeat leaked across restart: %+v", o)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE worker_heartbeats SET info='{"stopped":true}' WHERE worker_id='new'`); err != nil {
+		t.Fatal(err)
+	}
+	dst.invalidate("live-workers")
+	if got := dst.loadOverview(false, true); got.WorkersAlive != 0 || got.Level != metrics.Critical || o.WorkersAlive != 1 {
+		t.Fatal("stopped worker still online or previous response mutated")
+	}
+}

@@ -181,3 +181,49 @@ func TestGitHubRecentLeadsShareExistingBudget(t *testing.T) {
 	}
 	check(false, "recent/retry", "recent/fresh", "recent/second")
 }
+
+func TestGitHubRetiresResolvedLeadsWithoutDroppingConflicts(t *testing.T) {
+	ctx := t.Context()
+	pool := testdb.New(t)
+	a := githubAdapter{rt: &Runtime{Pool: pool}}
+	_, err := pool.Exec(ctx, `INSERT INTO repo_discoveries(full_name,discovered_from) VALUES
+	 ('study/next','sample.example'),('study/reused','sample.example'),('study/new','sample.example');
+	 INSERT INTO repos(id,full_name) VALUES (91,'study/reused')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := a.store(ctx, []ghRepo{{ID: 92, FullName: "Study/Next"}, {ID: 93, FullName: "study/reused"}}); err != nil {
+		t.Fatal(err)
+	}
+	var ok bool
+	err = pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM repo_discoveries)=2
+	 AND EXISTS (SELECT FROM repo_discoveries WHERE full_name='study/reused' AND next_at>now())
+	 AND EXISTS (SELECT FROM repo_discoveries WHERE full_name='study/new')`).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatalf("ordinary search should release only the resolved slot, %v", err)
+	}
+}
+
+func TestGitHubReconcilesOldLeadsOncePerDay(t *testing.T) {
+	ctx := t.Context()
+	pool := testdb.New(t)
+	a := githubAdapter{rt: &Runtime{Pool: pool}}
+	_, err := pool.Exec(ctx, `INSERT INTO repo_discoveries(full_name,discovered_from) VALUES
+	 ('old/resolved','first.example'),('old/delayed','first.example'),('old/conflict','github-name-conflict'),('old/new','first.example');
+	 UPDATE repo_discoveries SET next_at=now()+interval '1 day' WHERE full_name='old/delayed';
+	 INSERT INTO repos(id,full_name) VALUES (101,'Old/Resolved'),(102,'Old/Delayed'),(103,'old/conflict')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cur ghCursor
+	// No anonymous allowance is available in this fixture.
+	_, _, requests, err := a.discovered(ctx, fetch.Options{}, 1, &cur, &sources.Stats{})
+	if err != nil || requests != 0 || cur.ReconciledDay == "" {
+		t.Fatalf("reconcile: %v %d %v", cur, requests, err)
+	}
+	var ok bool
+	err = pool.QueryRow(ctx, `SELECT count(*)=3 AND bool_and(full_name<>'old/resolved') FROM repo_discoveries`).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatalf("incorrectly reconciled queue: %v", err)
+	}
+}

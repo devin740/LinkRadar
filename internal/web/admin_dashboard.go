@@ -131,37 +131,50 @@ func (s *Server) adminSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 	on := func(k string) bool { return r.FormValue(k) == "on" }
 	section := r.FormValue("section")
 	next := cur
+	var fields []string
 	switch section {
 	case "statistics":
+		fields = []string{"reuse_searches", "public_status", "show_hot_searches"}
 		next.ReuseSearches = on("reuse_searches")
 		next.PublicStatus, next.ShowHotSearches = on("public_status"), on("show_hot_searches")
 	case "pause":
+		fields = []string{"collection_paused"}
 		next.CollectionPaused = on("collection_paused")
 	case "collection":
+		fields = []string{"crawler_cpu", "collection_paused", "auto_publish", "hide_adult"}
 		next.CrawlerCPU = n("crawler_cpu", cur.CrawlerCPU)
 		next.CollectionPaused, next.AutoPublish, next.HideAdult = on("collection_paused"), on("auto_publish"), !on("show_adult")
 	case "search":
+		fields = []string{"online_search_enabled", "online_search_per_minute", "local_search_per_minute", "search_budget_seconds"}
 		if r.Form.Has("hybrid_default_present") {
 			next.HybridDefault = on("hybrid_default")
+			fields = append(fields, "hybrid_default")
 		}
 		next.OnlineSearchEnabled = on("online_search_enabled")
 		next.OnlineSearchPerMinute, next.LocalSearchPerMinute = n("online_search_per_minute", cur.OnlineSearchPerMinute), n("local_search_per_minute", cur.LocalSearchPerMinute)
 		next.SearchBudgetSeconds = n("search_budget_seconds", cur.SearchBudgetSeconds)
 	case "check":
+		fields = []string{"link_check_enabled", "check_interval_days", "check_batch"}
 		next.LinkCheckEnabled = on("link_check_enabled")
 		next.CheckIntervalDays, next.CheckBatch = n("check_interval_days", cur.CheckIntervalDays), n("check_batch", cur.CheckBatch)
 	case "ai":
+		fields = []string{"ai_enabled"}
 		next.AIEnabled = on("ai_enabled")
 		if token := strings.TrimSpace(r.FormValue("ai_token")); token != "" {
 			next.AIToken = token
+			fields = append(fields, "ai_token")
 		} else if on("clear_token") || on("clear_ai_token") {
 			next.AIToken = ""
+			fields = append(fields, "ai_token")
 		}
 	case "proxy":
+		fields = []string{"proxy_mode"}
 		next.ProxyMode = r.FormValue("proxy_mode")
 		next.ProxyURL = strings.TrimSpace(r.FormValue("proxy_url"))
 		if next.ProxyURL == "" && r.FormValue("keep_proxy") == "1" {
 			next.ProxyURL = cur.ProxyURL // password field left blank: keep the saved address
+		} else {
+			fields = append(fields, "proxy_url")
 		}
 		if next.ProxyMode != "off" && next.ProxyURL != "" {
 			if _, err := fetch.ParseProxy(next.ProxyURL); err != nil {
@@ -175,6 +188,7 @@ func (s *Server) adminSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case "retention":
+		fields = []string{"budget_mib", "reserve_mib", "retain_runs_days", "retain_events_days", "retain_jobs_days"}
 		next.BudgetMiB = n("budget_mib", cur.BudgetMiB)
 		next.ReserveMiB = n("reserve_mib", cur.ReserveMiB)
 		next.RetainRunsDays, next.RetainEventsDays, next.RetainJobsDays = n("retain_runs_days", cur.RetainRunsDays), n("retain_events_days", cur.RetainEventsDays), n("retain_jobs_days", cur.RetainJobsDays)
@@ -184,7 +198,13 @@ func (s *Server) adminSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 		rejectFlash(w, r, "/admin/settings", "未知的设置分组")
 		return
 	}
-	saved, err := s.Settings.Save(ctx, next)
+	saved := next
+	var err error
+	if section == "reset" {
+		saved, err = s.Settings.Save(ctx, next)
+	} else {
+		saved, err = s.Settings.SaveFields(ctx, next, fields...)
+	}
 	if err != nil {
 		rejectFlash(w, r, "/admin/settings", "保存失败："+err.Error())
 		return

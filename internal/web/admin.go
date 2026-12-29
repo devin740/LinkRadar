@@ -135,7 +135,7 @@ type WorkerRow struct {
 }
 
 func (s *Server) workers(ctx context.Context) []WorkerRow {
-	rows, err := s.Pool.Query(ctx, `SELECT worker_id, role, version, started_at, seen_at, seen_at > now() - interval '1 minute', info FROM worker_heartbeats ORDER BY seen_at DESC LIMIT 20`)
+	rows, err := s.Pool.Query(ctx, `SELECT worker_id, role, version, started_at, seen_at, seen_at > now() - interval '1 minute' AND NOT info @> '{"stopped":true}', info FROM worker_heartbeats ORDER BY seen_at DESC LIMIT 20`)
 	if err != nil {
 		return nil
 	}

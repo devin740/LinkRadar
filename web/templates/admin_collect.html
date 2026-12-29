@@ -268,11 +268,11 @@
   <div class="panel-body">
   {{template "workspace-filter" .}}
   <form method="post" action="/admin/collect">{{template "csrf" $}}<input type="hidden" name="section" value="sites">
-    <div class="table-wrap"><table><thead><tr><th>{{t "启用"}}</th><th>{{t "来源"}}</th><th>{{t "类型"}}</th><th>{{template "mname" (list (lang) "间隔（分钟）" "Interval (minutes)")}}</th><th>{{t "历史回补"}}</th><th>{{t "状态"}}</th></tr></thead><tbody>
+    <div class="table-wrap"><table><thead><tr><th>{{t "启用"}}</th><th>{{t "来源"}}</th><th>{{t "类型"}}</th><th>{{t "调度间隔（秒）"}}</th><th>{{t "历史回补"}}</th><th>{{t "状态"}}</th></tr></thead><tbody>
       {{range .Sites}}<tr>
         <td><label class="switch"><input type="checkbox" name="enabled_{{.ID}}" {{if .Enabled}}checked{{end}} aria-label="{{t "启用"}} {{t .Name}}"><span></span></label></td>
         <td><a href="/admin/sources/{{.ID}}">{{t .Name}}</a></td><td class="small">{{.Kind}}</td>
-        <td><input required type="number" name="interval_{{.ID}}" value="{{.IntervalMin}}" min="1" max="10080" style="width:90px"></td>
+        <td><input required type="number" name="seconds_{{.ID}}" value="{{.IntervalSec}}" min="{{if eq .ID "native-dht"}}10{{else}}60{{end}}" max="604800" aria-label="{{t .Name}} · {{t "调度间隔（秒）"}}" style="width:90px"></td>
         <td><label class="switch"><input type="checkbox" name="backfill_{{.ID}}" {{if .Backfill}}checked{{end}} aria-label="{{t .Name}} · {{t "历史回补"}}"><span></span></label></td>
         <td>{{if eq .Status "cooldown"}}<span class="warn">{{t "冷却中"}}</span>{{else if eq .Status "ok"}}<span class="ok">{{t "正常"}}</span>{{else}}<span class="faint">{{.Status}}</span>{{end}}</td></tr>{{end}}
     </tbody></table></div>

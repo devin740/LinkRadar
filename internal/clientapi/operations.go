@@ -16,7 +16,7 @@ import (
 // Only allowlisted fields cross the desktop boundary. Task payloads, raw
 // errors, search terms and the paths/query strings of fetched URLs stay private.
 const taskStateSQL = `CASE WHEN j.state='running' AND NOT coalesce(j.lease_until>now() AND EXISTS(
- SELECT FROM worker_heartbeats w WHERE w.worker_id=j.lease_owner AND w.role='worker' AND w.seen_at>now()-interval '35 seconds'),false)
+ SELECT FROM worker_heartbeats w WHERE NOT w.info @> '{"stopped":true}' AND w.worker_id=j.lease_owner AND w.role='worker' AND w.seen_at>now()-interval '35 seconds'),false)
  THEN 'stalled' ELSE j.state END`
 
 const runStatsSQL = `jsonb_build_object(

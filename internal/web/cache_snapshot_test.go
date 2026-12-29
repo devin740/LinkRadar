@@ -132,3 +132,22 @@ func TestColdPageBudget(t *testing.T) {
 		t.Fatal("stuck after refresh")
 	}
 }
+
+func TestLiveOverviewDoesNotQueueBehindFacetScan(t *testing.T) {
+	s := &Server{}
+	key := "overview:false"
+	load := func(ctx context.Context) (int, error) { return 1, nil }
+	if cached(s, key, time.Minute, load) != 1 {
+		t.Fatal("initial snapshot missing")
+	}
+	s.cache.m[key].at = time.Now().Add(-time.Hour)
+	s.cache.staleScan.Lock()
+	defer s.cache.staleScan.Unlock()
+	done := make(chan struct{})
+	cached(s, key, time.Minute, func(context.Context) (int, error) { close(done); return 2, nil })
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("blocked by an unrelated scan")
+	}
+}

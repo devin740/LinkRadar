@@ -278,6 +278,7 @@ func (rt *Runtime) Run(ctx context.Context) error {
 	wg.Wait()
 	ctx2, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	rt.stopHeartbeat(ctx2)
 	rt.Event(ctx2, "info", "worker_stop", "", "worker stopped "+rt.Owner, nil)
 	return nil
 }
@@ -489,6 +490,14 @@ func (rt *Runtime) heartbeat(ctx context.Context) {
 		"render": rt.Render != nil})
 	_, _ = rt.Pool.Exec(ctx, `INSERT INTO worker_heartbeats (worker_id, role, version, started_at, seen_at, info) VALUES ($1,'worker',$2,$3,now(),$4)
 		ON CONFLICT (worker_id) DO UPDATE SET seen_at=now(), info=$4`, rt.Owner, Version, rt.startedAt, info)
+}
+
+// Keep the final storage guard for restart, while immediately retiring this
+// process from live status and active job counts. A crash still ages out.
+func (rt *Runtime) stopHeartbeat(ctx context.Context) {
+	if _, err := rt.Pool.Exec(ctx, `UPDATE worker_heartbeats SET info=info||'{"stopped":true}'::jsonb WHERE worker_id=$1`, rt.Owner); err != nil {
+		slog.Warn("worker stop heartbeat", "err", err)
+	}
 }
 
 type periodic struct {
