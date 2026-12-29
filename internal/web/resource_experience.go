@@ -22,6 +22,22 @@ func (l LinkView) DOI() string {
 	return ""
 }
 
+func (l LinkView) FlathubPage() string {
+	if l.Provider != linkid.Direct {
+		return ""
+	}
+	return linkid.FlathubPage(l.URL)
+}
+
+func (v ResourceView) HasFileSizes() bool {
+	for _, f := range v.Meta.Files {
+		if f.Size > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func (l LinkView) Action(category string) string {
 	if l.Provider == "steam" {
 		return "访问网站"

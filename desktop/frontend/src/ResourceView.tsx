@@ -45,6 +45,15 @@ type Props = {
   manage?: () => void;
   full?: () => void;
 };
+// Keep the same catalogue URL rules as linkid.FlathubPage in the server.
+export function flathubPage(provider: string, url: string) {
+  if (provider !== "direct") return "";
+  const id = url.match(
+    /^https:\/\/dl\.flathub\.org\/repo\/appstream\/([A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+){2,})\.flatpakref$/,
+  )?.[1];
+  return id ? "https://flathub.org/apps/" + id : "";
+}
+
 export function resourceAction(
   category: string,
   provider: string,
@@ -248,6 +257,7 @@ export function ResourceView({
                     <small>{group.length}</small>
                   </h3>
                   {group.map((l) => {
+                    const install = flathubPage(l.title, l.url);
                     const action = resourceAction(v.detail, l.title, l.url);
                     const doi = l.url.match(
                       /^https:\/\/doi\.org\/(10\.\d{4,9}\/[^?#]+)$/i,
@@ -292,7 +302,22 @@ export function ResourceView({
                               {t("复查")}
                             </button>
                           )}
-                          {/^https?:/.test(l.url) && (
+                          {install ? (
+                            <>
+                              <button
+                                className="primary"
+                                onClick={() => open(install)}
+                              >
+                                <ExternalLink />
+                                {t("查看安装方式")} · Flathub
+                              </button>
+                              {l.state !== "invalid" && (
+                                <button onClick={() => open(l.url)}>
+                                  {t("下载文件")} .flatpakref
+                                </button>
+                              )}
+                            </>
+                          ) : /^https?:/.test(l.url) && (
                             <button
                               className="primary"
                               onClick={() => open(l.url)}

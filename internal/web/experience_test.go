@@ -103,6 +103,22 @@ func TestPublicDiscoveryAndRecovery(t *testing.T) {
 	}
 	check(follow("q=Blender&scope=library&cat=game"), "当前筛选下没有结果", "共 2 个资源")
 	check(send("/apps?q=Blender", "", 200).Body.String(), "软件资源 · 1", "全部资源 · 2")
+	const ref = "https://dl.flathub.org/repo/appstream/org.blender.Blender.flatpakref"
+	if _, err := pool.Exec(ctx, `UPDATE resource_links SET canonical_url=$1,raw_uri=$1 WHERE resource_id=2`, ref); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE resources SET meta='{"files":[{"path":"org.blender.Blender.flatpakref"}]}' WHERE id=2`); err != nil {
+		t.Fatal(err)
+	}
+	detail := send("/r/2", "", 200).Body.String()
+	check(detail, `href="https://flathub.org/apps/org.blender.Blender"`, "查看安装方式 · Flathub", "下载 .flatpakref", `href="`+ref+`"`, `<td>org.blender.Blender.flatpakref</td>`)
+	if strings.Contains(detail, `<th class="num">大小</th>`) {
+		t.Fatal("empty file size column")
+	}
+	if _, err := pool.Exec(ctx, `UPDATE resources SET meta='{"files":[{"path":"file","size":4096},{"path":"info"}]}' WHERE id=2`); err != nil {
+		t.Fatal(err)
+	}
+	check(send("/r/2", "", 200).Body.String(), `<th class="num">大小</th>`, `<td>info</td><td class="num">—</td>`)
 	tags := s.scopedSiteTags(ctx, SiteFilter{Resource: true, Public: true}, 10)
 	if len(tags) != 1 || tags[0].Value != "ai" || tags[0].Count != 1 {
 		t.Fatalf("unscoped tags: %#v", tags)
@@ -147,6 +163,11 @@ func TestBackupRunningRenders(t *testing.T) {
 }
 
 func TestResourceActions(t *testing.T) {
+	for _, raw := range []string{"https://dl.flathub.org.invalid/repo/appstream/org.test.App.flatpakref", "https://dl.flathub.org/repo/appstream/../org.test.App.flatpakref", "https://dl.flathub.org/repo/appstream/org.test.App.flatpakref?extra=1"} {
+		if (LinkView{Provider: "direct", URL: raw}).FlathubPage() != "" {
+			t.Fatalf("wrong Flathub reference %q", raw)
+		}
+	}
 	doi := LinkView{Provider: "doi", URL: "https://doi.org/10.1234/sample"}
 	if doi.DOI() != "10.1234/sample" || doi.Action("paper") != "查看论文原文" {
 		t.Fatal("DOI must be attributable")

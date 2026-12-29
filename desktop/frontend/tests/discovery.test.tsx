@@ -14,7 +14,7 @@ import { Workspace } from "../src/Workspace";
 import { api, type Session, type Page, type Installer } from "../src/bridge";
 import { matchesHost, packageLabel, packagesFor } from "../src/installers";
 import { plainKeyword } from "../src/Discovery";
-import { resourceAction } from "../src/ResourceView";
+import { flathubPage, resourceAction } from "../src/ResourceView";
 import { shortcut, useBookmarks } from "../src/Bookmarks";
 import { act, renderHook } from "@testing-library/react";
 
@@ -107,6 +107,13 @@ it("keeps bookmarks scoped to the selected instance and history in memory", () =
   act(() => restored.result.current.toggleShortcut(entry));
   expect(restored.result.current.ids).toEqual([]);
   expect(restored.result.current.shortcuts).toEqual([]);
+});
+it("separates the Flathub installation page from a direct Flatpak reference", () => {
+  const ref = "https://dl.flathub.org/repo/appstream/org.blender.Blender.flatpakref";
+  expect(flathubPage("direct", ref)).toBe("https://flathub.org/apps/org.blender.Blender");
+  expect(flathubPage("baidu", ref)).toBe("");
+  expect(flathubPage("direct", ref.replace(".org/", ".org.invalid/"))).toBe("");
+  expect(flathubPage("direct", ref + "?version=1")).toBe("");
 });
 it("chooses actions by protocol, provider and actual resource type", () => {
   expect(

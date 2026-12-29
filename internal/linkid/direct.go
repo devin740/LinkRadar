@@ -100,9 +100,18 @@ var DirectExts = map[string]bool{
 	"mkv": true, "mp4": true, "avi": true, "rmvb": true, "flac": true, "ape": true, "mp3": true,
 }
 
+var flatpakReference = regexp.MustCompile(`^https://dl[.]flathub[.]org/repo/appstream/([A-Za-z][A-Za-z0-9_-]*(?:[.][A-Za-z0-9_-]+){2,})[.]flatpakref$`)
+
+// FlathubPage returns the installation page for a canonical catalogue reference.
+func FlathubPage(raw string) string {
+	if m := flatpakReference.FindStringSubmatch(raw); m != nil {
+		return "https://flathub.org/apps/" + m[1]
+	}
+	return ""
+}
+
 // A Kiwix Metalink is a download descriptor, not the ZIM itself.
 // Do not enable arbitrary .meta4 URLs or resolve the listed mirrors.
-var flatpakReference = regexp.MustCompile(`^https://dl[.]flathub[.]org/repo/appstream/[A-Za-z][A-Za-z0-9_-]*(?:[.][A-Za-z0-9_-]+){2,}[.]flatpakref$`)
 var kiwixMetalink = regexp.MustCompile(`^https://lb\.download\.kiwix\.org/zim/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-][a-zA-Z0-9._-]*\.zim\.meta4$`)
 
 // Project Gutenberg exposes ebook formats through extension-like routes.

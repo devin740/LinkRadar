@@ -52,7 +52,12 @@
           {{else}}
             <div class="actions">
               {{if eq .CheckState "invalid"}}{{with $.Data.Similar}}{{template "library-switch" (dict "Title" (t "查找替代资源") "Q" .)}}{{end}}{{end}}
+              {{if .FlathubPage}}
+              <a class="btn primary" href="{{.FlathubPage}}" target="_blank" rel="noopener noreferrer nofollow">{{t "查看安装方式"}} · Flathub</a>
+              {{if ne .CheckState "invalid"}}<a class="btn" href="{{.URL}}" target="_blank" rel="noopener noreferrer nofollow">{{t "下载"}} .flatpakref</a>{{end}}
+              {{else}}
               <a class="btn{{if ne .CheckState "invalid"}} primary{{end}}" href="{{.URL}}" target="_blank" rel="noopener noreferrer nofollow">{{t (.Action $.Data.ActionCategory)}}{{if eq .Provider "steam"}} · Steam{{end}}</a>
+              {{end}}
               {{with .DOI}}<button type="button" data-copy="{{.}}">{{t "复制 DOI"}}</button>{{end}}
               <button type="button" data-copy="{{.URL}}">{{t "复制链接"}}</button>
               {{if .Code}}<span class="code-pill">{{t "提取码"}} <strong>{{.Code}}</strong> <button type="button" class="sm" data-copy="{{.Code}}">{{t "复制"}}</button></span>{{end}}
@@ -69,8 +74,9 @@
     {{if .Meta.Files}}
     <section class="panel" aria-labelledby="files-h">
       <div class="panel-head"><h2 id="files-h">{{t "文件目录"}}</h2><span class="sub">{{if gt .Meta.FilesCount (len .Meta.Files)}}{{.Meta.FilesCount}} · {{tf "显示前 %d 个" (len .Meta.Files)}}{{else}}{{len .Meta.Files}}{{end}}</span></div>
-      <div class="table-wrap"><table class="files"><thead><tr><th>{{t "路径"}}</th><th class="num">{{t "大小"}}</th></tr></thead><tbody>
-      {{range .Meta.Files}}<tr><td>{{.Path}}</td><td class="num">{{size .Size}}</td></tr>{{end}}
+      {{$sizes := .HasFileSizes}}
+      <div class="table-wrap"><table class="files"><thead><tr><th>{{t "路径"}}</th>{{if $sizes}}<th class="num">{{t "大小"}}</th>{{end}}</tr></thead><tbody>
+      {{range .Meta.Files}}<tr><td>{{.Path}}</td>{{if $sizes}}<td class="num">{{if gt .Size 0}}{{size .Size}}{{else}}—{{end}}</td>{{end}}</tr>{{end}}
       </tbody></table></div>
     </section>
     {{end}}

@@ -326,7 +326,8 @@ a.tag:hover { color: var(--accent); text-decoration: none; }
 .check-valid { color: var(--good-ink); } .check-invalid { color: var(--critical-ink); }
 .check-restricted, .check-needs_login, .check-needs_code { color: var(--warning-ink); }
 .check-unchecked, .check-unknown, .check-unsupported { color: var(--text-3); }
-.files td:last-child { white-space: nowrap; text-align: right; }
+.files td:first-child { overflow-wrap: anywhere; }
+.files td.num { white-space: nowrap; text-align: right; }
 
 /* ---------- tables ---------- */
 table { width: 100%; border-collapse: collapse; font-size: .88rem; }
