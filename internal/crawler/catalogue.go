@@ -86,6 +86,9 @@ var editionsByRoot = map[string]*regexp.Regexp{
 }
 
 func childPage(parent, dir string) string {
+	if parent == hkList && datasetID.MatchString(dir) {
+		return hkShow + dir
+	}
 	if m := aclVolume.FindStringSubmatch(dir); m != nil && parent == aclRoot+"venues/"+m[1]+"/" {
 		return aclVolumesRoot + dir
 	}
@@ -173,6 +176,10 @@ func readCatalogue(u *url.URL, body []byte) (catalogue, error) { return readCata
 func readCatalogueBatch(u *url.URL, body []byte, offset int) (catalogue, error) {
 	l := catalogue{seen: make(map[string]bool)}
 	raw := u.String()
+	if id, ok := strings.CutPrefix(raw, hkShow); ok && datasetID.MatchString(id) {
+		err := l.hongKongDetail(id, body)
+		return l, err
+	}
 	if dir, ok := strings.CutPrefix(raw, aclVolumesRoot); ok && aclVolume.MatchString(dir) {
 		err := l.aclPapers(strings.TrimSuffix(dir, "/"), body)
 		return l, err

@@ -1,10 +1,13 @@
 package crawler
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/devin740/LinkRadar/internal/linkid"
@@ -43,6 +46,28 @@ func TestDirectoryMalformedMetadata(t *testing.T) {
 	}
 	if title != "资料 📚" || description != "资料 合集" || keywords != "图书 公开" {
 		t.Fatalf("stored %q / %q / %q", title, description, keywords)
+	}
+}
+
+func TestDirectoryBudgetExpiryIsNotAVisitDecision(t *testing.T) {
+	c := Crawler{Pool: testdb.New(t)}
+	e, ok := c.directoryRoot(nil, "https://budget.example/")
+	if !ok {
+		t.Fatal("invalid fixture")
+	}
+	ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+	// The batch uses the reason to distinguish a completed check from
+	// an in-flight lookup cancelled when the 42-second run budget expired.
+	reason, err := c.directoryVisit(ctx, e, time.Second, &runStats{}, 1, 1)
+	if !errors.Is(err, context.DeadlineExceeded) || reason != "" {
+		t.Fatalf("interrupted site check returned %q, %v", reason, err)
+	}
+	if _, err := c.Pool.Exec(t.Context(), `INSERT INTO sites(host,url,status) VALUES($1,$2,'blocked')`, e.Host, e.URL); err != nil {
+		t.Fatal(err)
+	}
+	if reason, err := c.directoryVisit(t.Context(), e, time.Second, &runStats{}, 1, 1); err != nil || reason != "blocked" {
+		t.Fatalf("blocked site returned %q, %v", reason, err)
 	}
 }
 

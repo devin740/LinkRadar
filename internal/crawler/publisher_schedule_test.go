@@ -68,7 +68,7 @@ func TestPublisherFileLanguageUpgrade(t *testing.T) {
 	}
 	parse := func(files string) ingest.Candidate {
 		l := catalogue{seen: map[string]bool{}}
-		if err := portals[0].read(&l, []byte(`{"success":true,"result":{"results":[{"name":"sample","title":"開放資料","state":"active","resources":`+files+`}]}}`)); err != nil || len(l.items) != 1 {
+		if err := hkPortal.read(&l, []byte(`{"success":true,"result":{"results":[{"name":"sample","title":"開放資料","state":"active","resources":`+files+`}]}}`)); err != nil || len(l.items) != 1 {
 			t.Fatal(err)
 		}
 		return l.items[0]

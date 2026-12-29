@@ -423,8 +423,11 @@ func (c *Crawler) directoryVisit(ctx context.Context, e directoryEntry, iv time.
 	}
 	u, _ := url.Parse(e.URL)
 	var skip bool
-	if err := c.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sites WHERE host=$1 AND status IN ('hidden','blocked'))`, e.Host).Scan(&skip); err != nil || skip {
-		return "blocked", err
+	if err := c.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sites WHERE host=$1 AND status IN ('hidden','blocked'))`, e.Host).Scan(&skip); err != nil {
+		return "", err
+	}
+	if skip {
+		return "blocked", nil
 	}
 	rb, err := c.robotsFor(ctx, u, iv, st)
 	if ctx.Err() != nil {
@@ -486,8 +489,11 @@ func (c *Crawler) directoryVisit(ctx context.Context, e directoryEntry, iv time.
 			}
 			fingerprint := fmt.Sprintf("%x", sha256.Sum256([]byte(m.Title+"\n"+m.Description+"\n"+m.Text)))
 			var duplicate bool
-			if err = c.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM directory_frontier WHERE fingerprint=$1 AND fingerprint<>'' AND host<>$2 AND fetched_at IS NOT NULL)`, fingerprint, e.Host).Scan(&duplicate); err != nil || duplicate {
-				return "duplicate", err
+			if err = c.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM directory_frontier WHERE fingerprint=$1 AND fingerprint<>'' AND host<>$2 AND fetched_at IS NOT NULL)`, fingerprint, e.Host).Scan(&duplicate); err != nil {
+				return "", err
+			}
+			if duplicate {
+				return "duplicate", nil
 			}
 			region := strings.ToUpper(strings.Split(doc.Find("meta[name='geo.region']").AttrOr("content", ""), "-")[0])
 			if !countryCode.MatchString(region) {
