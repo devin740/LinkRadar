@@ -71,8 +71,12 @@ func (l *Listing) homeIDs(ctx context.Context, tx pgx.Tx) ([]int64, error) {
  (SELECT id FROM recent WHERE origin_source NOT IN ('dht','native-dht') ORDER BY stamp DESC,id DESC LIMIT 300)
  UNION
  SELECT t.id FROM categories c CROSS JOIN LATERAL (
-  SELECT id FROM resources WHERE category=c.slug AND status='published' AND created_at > now()-interval '7 days'
-  ORDER BY created_at DESC, id DESC LIMIT (SELECT CASE WHEN count(*) < 30 THEN 32 ELSE 8 END
+  -- Expose the fixed ceiling to the planner. A computed LIMIT alone
+  -- can make PostgreSQL scan all resources and languages for a preview.
+  SELECT id FROM (
+   SELECT id, created_at FROM resources WHERE category=c.slug AND status='published' AND created_at > now()-interval '7 days'
+   ORDER BY created_at DESC, id DESC LIMIT 32
+  ) topic ORDER BY created_at DESC, id DESC LIMIT (SELECT CASE WHEN count(*) < 30 THEN 32 ELSE 8 END
     FROM recent WHERE origin_source NOT IN ('native-dht','dht'))
  ) t WHERE c.slug <> 'adult'
 )
