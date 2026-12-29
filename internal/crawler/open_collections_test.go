@@ -2,6 +2,7 @@ package crawler
 
 import (
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -29,6 +30,31 @@ func TestOpenCollectionBoundaries(t *testing.T) {
 		}
 	}
 }
+func TestDOAJSearchWindow(t *testing.T) {
+	// A previous version scheduled pages 21–80. Even a due retry in its
+	// persisted cursor must not request a page beyond the API window.
+	old := visits{doajFeed + "21": {Failures: 6}, doajFeed + "80": {Failures: 5}}
+	pages := 0
+	for _, raw := range old.pages() {
+		if !strings.HasPrefix(raw, doajFeed) {
+			continue
+		}
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		size, _ := strconv.Atoi(u.Query().Get("pageSize"))
+		page, _ := strconv.Atoi(u.Query().Get("page"))
+		if size <= 0 || page <= 0 || size*page > 1000 {
+			t.Fatalf("invalid DOAJ page %d with size %d", page, size)
+		}
+		pages++
+	}
+	if pages != 20 || worldIndexes[doajFeed+"20"] == nil {
+		t.Fatalf("expected the full accessible window, got %d pages", pages)
+	}
+}
+
 func TestDOAJRequiresFullTextAndJournalLanguage(t *testing.T) {
 	const row = `{"id":"0123456789abcdef0123456789abcdef","bibjson":{"journal":{"title":"开放期刊","language":["ZH"]},"title":"题目","year":"2025","link":[{"type":"fulltext","url":"https://example.org/paper"}],"identifier":[{"type":"doi","id":"10.1234/Item.08"}]}}`
 	for _, tc := range []struct {

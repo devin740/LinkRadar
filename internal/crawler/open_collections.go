@@ -30,7 +30,10 @@ const standards = "https://www.w3.org/TR/"
 const jmlrBase = "https://www.jmlr.org/papers/v"
 
 func addOpenCollections(m map[string]func(*catalogue, []byte) error) {
-	for i := 1; i <= 80; i++ {
+	// DOAJ search returns HTTP 400 past record 1000, even when the
+	// response advertises more matches. Each feed page requests 50.
+	const doajPages = 1000 / 50
+	for i := 1; i <= doajPages; i++ {
 		m[doajFeed+strconv.Itoa(i)] = (*catalogue).openJournal
 	}
 	m["https://ziglang.org/download/index.json"] = (*catalogue).zigDownloads

@@ -52,7 +52,7 @@
 | --- | --- |
 | [臺大开放课程](https://ocw.aca.ntu.edu.tw/courses)、[清华开放课程](https://ocw.nthu.edu.tw/courses) | 官方课程页面。跳过预告和站外跳转 |
 | [国家统计局](https://www.stats.gov.cn/sj/ndsj/)、[中国政府网](https://www.gov.cn/zhengce/baipishu/)、[国博](https://www.chnmuseum.cn/shxg/zlxz/)、[香港年报](https://www.yearbook.gov.hk/) | 中文年鉴、公报、白皮书、报告和年报章节 |
-| [DOAJ](https://doaj.org/)、[JMLR](https://www.jmlr.org/) | DOAJ 仅收录标为单一中文出版语言、同时列出全文链接和 DOI 的期刊论文，入口使用 DOI。语言来自期刊元数据，未逐篇核实全文语种。JMLR 要求同一论文有对应 PDF |
+| [DOAJ](https://doaj.org/)、[JMLR](https://www.jmlr.org/) | DOAJ 搜索接口每页 50 条，最多访问前 20 页。仅收录标为单一中文出版语言、同时列出全文链接和 DOI 的期刊论文，入口使用 DOI。语言来自期刊元数据，未逐篇核实全文语种。JMLR 要求同一论文有对应 PDF |
 | [交通运输部](https://www.mot.gov.cn/shuju/)、[自然科学基金委](https://www.nsfc.gov.cn/)、[RawTherapee](https://rawtherapee.com/) | 统计公报、年度申请规定、官方 macOS 软件包 |
 | [动手学深度学习](https://zh.d2l.ai/)、Debian、GIMP、PostgreSQL、W3C | 出版者提供的教材、文档和技术标准 |
 | [Flathub](https://dl.flathub.org/repo/appstream/x86_64/appstream.xml.gz) | 稳定桌面应用、游戏。按软件许可证标识筛选，指向官方 flatpakref。依据 AppStream 报告的翻译覆盖率（至少 80%）标注界面语言 |
