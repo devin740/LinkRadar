@@ -283,38 +283,7 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, c
 	if budget <= 0 {
 		budget = 2000
 	}
-	// Ranking is optional. An unavailable report must not stop ordinary discovery.
-	scheduleCtx, stopSchedule := context.WithTimeout(ctx, 4*time.Second)
-	batches, scheduleErr := c.productiveSites(scheduleCtx, budget)
-	stopSchedule()
-	c.productive = siteRotation{batches: batches}
-	languageCtx, stopLanguage := context.WithTimeout(ctx, 4*time.Second)
-	localized, languageErr := c.languageSites(languageCtx, budget)
-	stopLanguage()
-	c.english = siteRotation{}
-	var englishErr error
-	if c.Cfg.PreferredLanguage != "en" {
-		// A costly or sparse preferred language must not exhaust the English
-		// reservation. Both lookups are bounded and keep independent results.
-		enCtx, stopEnglish := context.WithTimeout(ctx, 4*time.Second)
-		var en []siteBatch
-		en, englishErr = c.sitesForLanguage(enCtx, budget/3, "en")
-		stopEnglish()
-		c.english = siteRotation{batches: en}
-	}
-	globalCtx, stopGlobal := context.WithTimeout(ctx, 1500*time.Millisecond)
-	global, globalErr := c.globalSites(globalCtx)
-	stopGlobal()
-	c.global = siteRotation{batches: global}
-	c.localized = siteRotation{batches: localized}
-	// Both rotations share the slice, so a claimed URL disappears from both.
-	n := 0
-	for n < len(localized) && n < 8 && localized[n].proven {
-		n++
-	}
-	c.proven = siteRotation{batches: localized[:n]}
-	c.rankingUnavailable = scheduleErr != nil || languageErr != nil
-	evidence := &sources.WebYield{EligibleSites: len(batches), LanguageSites: len(localized), EnglishSites: len(c.english.batches), GlobalSites: len(global), LoadFailed: c.rankingUnavailable || englishErr != nil || globalErr != nil}
+	evidence := c.prepareRanking(ctx, budget)
 	interval := env.Source.RequestInterval()
 	if interval < time.Second {
 		interval = time.Second
@@ -454,6 +423,49 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, c
 		res.ZeroReason = sources.ZeroNoUpdates
 	}
 	return res, claimErr
+}
+
+// prepareRanking is optional. The queue count already excludes removed seeds.
+// Skip the library-wide reports when there is no work for this run. The normal
+// claim and publisher pass still run, including any newly submitted pages.
+func (c *Crawler) prepareRanking(ctx context.Context, budget int64) *sources.WebYield {
+	if c.queueSize.Load() == 0 {
+		c.productive, c.localized, c.english = siteRotation{}, siteRotation{}, siteRotation{}
+		c.proven, c.global = siteRotation{}, siteRotation{}
+		c.rankingUnavailable = false
+		return &sources.WebYield{}
+	}
+	scheduleCtx, stopSchedule := context.WithTimeout(ctx, 4*time.Second)
+	batches, scheduleErr := c.productiveSites(scheduleCtx, budget)
+	stopSchedule()
+	c.productive = siteRotation{batches: batches}
+	languageCtx, stopLanguage := context.WithTimeout(ctx, 4*time.Second)
+	localized, languageErr := c.languageSites(languageCtx, budget)
+	stopLanguage()
+	c.english = siteRotation{}
+	var englishErr error
+	if c.Cfg.PreferredLanguage != "en" {
+		// A costly or sparse preferred language must not exhaust the English
+		// reservation. Both lookups are bounded and keep independent results.
+		enCtx, stopEnglish := context.WithTimeout(ctx, 4*time.Second)
+		var en []siteBatch
+		en, englishErr = c.sitesForLanguage(enCtx, budget/3, "en")
+		stopEnglish()
+		c.english = siteRotation{batches: en}
+	}
+	globalCtx, stopGlobal := context.WithTimeout(ctx, 1500*time.Millisecond)
+	global, globalErr := c.globalSites(globalCtx)
+	stopGlobal()
+	c.global = siteRotation{batches: global}
+	c.localized = siteRotation{batches: localized}
+	// Both rotations share the slice, so a claimed URL disappears from both.
+	n := 0
+	for n < len(localized) && n < 8 && localized[n].proven {
+		n++
+	}
+	c.proven = siteRotation{batches: localized[:n]}
+	c.rankingUnavailable = scheduleErr != nil || languageErr != nil
+	return &sources.WebYield{EligibleSites: len(batches), LanguageSites: len(localized), EnglishSites: len(c.english.batches), GlobalSites: len(global), LoadFailed: c.rankingUnavailable || englishErr != nil || globalErr != nil}
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) {
@@ -1268,7 +1280,12 @@ func readPage(doc *goquery.Document) pageMeta {
 	return m
 }
 
-func squash(s string) string { return strings.Join(strings.Fields(s), " ") }
+func squash(s string) string {
+	// HTML attributes may retain NUL or invalid UTF-8. Normalize before
+	// classification and tokenization so a bad page cannot fail a whole run.
+	s = strings.ToValidUTF8(strings.ReplaceAll(s, "\x00", " "), " ")
+	return strings.Join(strings.Fields(s), " ")
+}
 
 // workTitle picks the title of the work a page is about.
 // reTitleNoise: reminders to click adverts and copy suffixes ("(1)") in titles.

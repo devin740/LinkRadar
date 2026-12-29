@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devin740/LinkRadar/internal/sources"
 	"github.com/devin740/LinkRadar/internal/testdb"
 )
 
@@ -19,6 +20,30 @@ func TestPreferredSchedulingPreservesInventory(t *testing.T) {
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Fatal("dropped languages")
+	}
+}
+
+func TestIdleQueueDoesNotRankRemovedSeeds(t *testing.T) {
+	ctx := t.Context()
+	c := &Crawler{Pool: testdb.New(t), Cfg: Config{
+		PreferredLanguage: "en", NoBuiltinSeeds: true, Seeds: []string{"https://current.test/"},
+	}}
+	_, err := c.Pool.Exec(ctx, `INSERT INTO sites(host,url,status,lang,next_crawl_at) VALUES
+ ('current.test','https://current.test/','ok','en',now()+interval '1 day'),
+ ('removed.test','https://removed.test/','ok','en',now());
+ INSERT INTO crawl_frontier(url,host,site_id,state,is_home,fetched_at)
+ SELECT url,host,id,'done',true,now() FROM sites WHERE host='current.test';
+ INSERT INTO crawl_frontier(url,host,site_id)
+ SELECT url||'guide',host,id FROM sites WHERE host='removed.test'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := c.Discover(ctx, &sources.Env{}, "incremental", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if y := r.Stats.WebYield; y == nil || y.LoadFailed || y.LanguageSites != 0 || r.Stats.Requests != 0 {
+		t.Fatalf("unexpected scheduling on an empty authorized queue: %+v", y)
 	}
 }
 
