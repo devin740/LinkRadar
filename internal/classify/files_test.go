@@ -33,3 +33,24 @@ func TestSiteRulesNeverUseResourceVocabulary(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+func TestPayloadFallback(t *testing.T) {
+	e := testEngine()
+	for _, tc := range []struct {
+		in   Input
+		want string
+	}{
+		{Input{Title: "Audit 2019.pdf"}, "document"},
+		{Input{Title: "ABC.wv"}, "lossless"},
+		{Input{Title: "archive.7z"}, Uncategorized},
+		{Input{Title: "Export", Files: []File{{"build.exe", 100}, {"player.dll", 100}, {"a.assets", 100}, {"b.resS", 1000}}}, "pcgame"},
+		{Input{Title: "Photos", Profile: VerifiedFiles([]File{{"1.jpg", 4}, {"2.png", 5}, {"3.webp", 6}, {"4.jpg", 7}, {"5.jpeg", 8}})}, "material"},
+		{Input{Title: "Test", Profile: VerifiedFiles([]File{{"01.mp4", 333}, {"pic.gif", 7}})}, "video"},
+		{Input{Title: "adult education.pdf"}, "course"},
+		{Input{Title: "Archive sex-tape.mp4"}, "adult"},
+	} {
+		if r := e.Classify(tc.in); r.Category != tc.want {
+			t.Errorf("%s: got %v want %s", tc.in.Title, r, tc.want)
+		}
+	}
+}

@@ -116,7 +116,7 @@ func (s *Server) aiResourceDetail(ctx context.Context, r *http.Request, id int64
 	if err != nil {
 		return nil, err
 	}
-	if v.Status != "published" || (v.Category == "adult" && s.st(ctx).HideAdult) {
+	if v.Status != "published" || v.hiddenFromPublic(s.st(ctx).HideAdult) {
 		return nil, pgx.ErrNoRows
 	}
 	a := &aiResource{ID: v.ID, Title: v.Title, Category: v.Category, CategoryNm: v.CategoryName, Tags: v.Tags, Size: v.Meta.Size,

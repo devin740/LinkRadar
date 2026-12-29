@@ -32,12 +32,16 @@ type workspaceResponse struct {
 	rejected string
 }
 
-// Preserve the submitted desktop form on errors. Browser clients retain
-// their existing redirect and flash message.
+// Keep the submitted form on validation errors. Plain browser submissions
+// retain their redirect and flash message.
 func rejectFlash(w http.ResponseWriter, r *http.Request, back, msg string) {
 	if res, ok := w.(*workspaceResponse); ok {
 		res.status = 422
 		res.rejected = msg
+		return
+	}
+	if r.Header.Get("X-LinkRadar-Settings") == "section" && (r.URL.Path == "/admin/collect" || r.URL.Path == "/admin/settings") {
+		http.Error(w, msg, http.StatusUnprocessableEntity)
 		return
 	}
 	redirectFlash(w, r, back, msg)
@@ -235,7 +239,9 @@ func (s *Server) workspacePreference(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st := s.Settings.Get(r.Context())
+	fields := []string{"resource_language", "collection_language", "guided"}
 	if !isNative(r.Context()) && r.PostForm.Has("ui") {
+		fields = append(fields, "ui_language")
 		ui := r.FormValue("ui")
 		if !i18n.Valid(ui) {
 			rejectFlash(w, r, "/admin/settings#preferences", "无效的界面语言")
@@ -244,7 +250,7 @@ func (s *Server) workspacePreference(w http.ResponseWriter, r *http.Request) {
 		st.UILanguage = ui
 	}
 	st.ResourceLanguage, st.CollectionLanguage, st.Guided = display, display, true
-	if _, err := s.Settings.Save(r.Context(), st); err != nil {
+	if _, err := s.Settings.SaveFields(r.Context(), st, fields...); err != nil {
 		http.Error(w, "save", 500)
 		return
 	}

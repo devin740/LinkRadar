@@ -1,30 +1,99 @@
 {{define "admin_saved.html"}}{{template "top" .}}{{template "adminnav" .}}
-<h1>{{t "保存的搜索"}} </h1>
+<h1>{{t "保存的搜索"}}</h1>
 <div class="saved-list">
-<form action="/admin/saved" method="post" class="row saved-create">{{template "csrf" .}}
-<input required name="q" maxlength="60" placeholder="{{t "输入主题词"}}" aria-label="{{t "搜索主题"}}"><button class="primary" name="action" value="create">{{t "保存搜索"}} </button></form>
-{{range .Data}}
+{{with .Data}}{{$form := .Form}}{{$f := .Form.Filter}}{{$opts := .Options}}
+<section class="panel" id="saved-form">
+ <form method="post" action="/admin/saved#saved-form" class="saved-fields">
+  {{template "csrf" $}}
+  {{if $form.ID}}
+  <input type="hidden" name="id" value="{{$form.ID}}"><input type="hidden" name="revision" value="{{$form.Revision}}">
+  <p><strong>{{t "管理搜索条件"}}</strong> · {{t "修改条件后重新建立基线，旧提醒会清空。"}}</p>
+  {{else}}
+  <p class="muted">{{t "仅匹配本机收录的资源"}} · {{t "保存后只提醒新增匹配。"}}</p>
+  {{end}}
+  {{if .Invalid}}<p class="banner warn" role="alert">{{t "请使用普通主题词和有效筛选条件"}}</p>{{end}}
+  <label>{{t "关键词"}}<input name="q" required maxlength="60" placeholder="{{t "输入主题词"}}" value="{{$f.Query}}"></label>
+  <label>{{t "名称"}}<input name="name" maxlength="200" value="{{$form.Name}}" placeholder="{{t "可选"}}"></label>
+  {{template "saved-choice" (dict "Title" (t "分类") "Name" "cat" "Choices" $opts.Categories "Value" $f.Category)}}
+  {{template "saved-choice" (dict "Title" (t "来源") "Name" "origin" "Choices" $opts.Origins "Value" $f.OriginSource)}}
+  <label>{{t "资源语言"}}
+   <select name="resource_lang">
+    <option value="">{{t "不限"}}</option>
+    {{range $.ResourceLangs}}<option value="{{.Code}}"{{if eq $f.ResourceLanguage .Code}} selected{{end}}>{{.Name}}</option>{{end}}
+    <option value="und"{{if eq $f.ResourceLanguage "und"}} selected{{end}}>{{t "未知"}}</option>
+    {{if .UnknownLanguage}}<option value="{{$f.ResourceLanguage}}" selected>{{$f.ResourceLanguage}}</option>{{end}}
+   </select>
+  </label>
+  {{template "saved-choice" (dict "Title" (t "平台") "Name" "provider" "Choices" $opts.Providers "Value" $f.Provider)}}
+  {{template "saved-choice" (dict "Title" (t "链接状态") "Name" "check" "Choices" $opts.Checks "Value" $f.Check)}}
+  <label>{{t "最近更新天数"}}<input type="number" name="days" min="0" max="3650" placeholder="{{t "不限"}}" {{if $f.Days}}value="{{$f.Days}}"{{end}}></label>
+  <details class="saved-more" {{if or $f.Tag $f.Level $f.Genre $f.Region $f.Year $f.Format}}open{{end}}>
+   <summary>{{t "更多筛选"}}</summary>
+   <div class="saved-fields">
+    <label>{{t "标签"}}<input name="tag" value="{{$f.Tag}}" maxlength="120"></label>
+    {{template "saved-choice" (dict "Title" (t "学段") "Name" "level" "Choices" $opts.Levels "Value" $f.Level)}}
+    <label>{{t "题材"}}<input name="genre" value="{{$f.Genre}}" maxlength="120"></label>
+    <label>{{t "地区"}}<input name="region" value="{{$f.Region}}" maxlength="120"></label>
+    <label>{{t "年份"}}<input name="year" value="{{$f.Year}}" maxlength="4" inputmode="numeric" pattern="[12][0-9]{3}"></label>
+    <label>{{t "格式"}}<input name="fmt" value="{{$f.Format}}" maxlength="120"></label>
+   </div>
+  </details>
+  {{if .Preview}}
+   <p role="status" class="banner info" data-saved-preview>{{t "匹配预览"}} · <strong>{{tf "共 %s 个资源" (number .Matches)}}</strong>{{if not .Matches}} · {{t "当前筛选下没有结果"}}{{end}}</p>
+  {{end}}
+  <div class="row">
+   <button name="action" value="preview">{{t "预览匹配"}}</button>
+   {{if $form.ID}}
+   <button class="primary" name="action" value="edit">{{t "修改条件"}}</button>
+   <button name="action" value="rename">{{t "仅改名称"}}</button>
+   <a href="/admin/saved">{{t "取消"}}</a>
+   {{else}}
+   <button class="primary" name="action" value="create">{{t "保存搜索"}}</button>
+   {{end}}
+  </div>
+ </form>
+</section>
+{{if .Rows}}
+<p class="muted">{{t "站内匹配任务"}} ·
+ {{if eq .JobState "succeeded"}}{{t "已完成"}}{{else if eq .JobState "running"}}{{t "运行中"}}{{else if eq .JobState "queued"}}{{t "排队中"}}{{else if .JobState}}{{t "未完成"}}{{else}}{{t "等待首次运行"}}{{end}}
+ {{if .JobUpdated}} · <time title="{{datetime .JobUpdated}}">{{ago .JobUpdated}}</time>{{end}}
+</p>
+{{end}}
+{{range .Rows}}
 <section class="panel saved-entry"><div class="panel-body">
-<h2>{{.Name}} · {{.Unread}} {{t "条未读"}}{{if .Paused}} · {{t "已暂停"}}{{end}}</h2>
-{{if or (ne .Q .Name) .Cat .Provider .Check .Tag .Genre .Region .Year .Format}}<p class="muted">{{if ne .Q .Name}}{{.Q}}{{end}} {{.Cat}} {{.Provider}} {{.Check}} {{.Tag}} {{.Genre}} {{.Region}} {{.Year}} {{.Format}}</p>{{end}}
-<div class="saved-actions"><form action="/search" method="post"><input type="hidden" name="request_id" value="{{intent}}"><input type="hidden" name="q" value="{{.Q}}">
-<input type="hidden" name="cat" value="{{.Cat}}"><input type="hidden" name="provider" value="{{.Provider}}"><input type="hidden" name="check" value="{{.Check}}"><input type="hidden" name="tag" value="{{.Tag}}"><input type="hidden" name="genre" value="{{.Genre}}"><input type="hidden" name="region" value="{{.Region}}"><input type="hidden" name="year" value="{{.Year}}"><input type="hidden" name="fmt" value="{{.Format}}"><button>{{t "重新搜索"}} </button></form>
-<form id="saved-{{.ID}}" action="/admin/saved" method="post">{{template "csrf" $}}
-<input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="revision" value="{{.Revision}}"><input type="hidden" name="through" value="{{.Boundary}}">
-<div class="row"><button name="action" value="read">{{t "全部已读"}} </button>{{if .Paused}}<button name="action" value="resume">{{t "恢复"}} </button>{{else}}<button name="action" value="pause">{{t "暂停"}} </button>{{end}}</div>
-</form></div>
-<form action="/admin/saved" method="post">{{template "csrf" $}}<input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="revision" value="{{.Revision}}">
-<details><summary>{{t "管理搜索条件"}} </summary><div class="saved-fields">
-<label>{{t "名称"}} <input name="name" value="{{.Name}}"></label><button name="action" value="rename">{{t "仅改名称"}} </button>
-<p>{{t "修改条件后重新建立基线，旧提醒会清空。筛选使用站内标识，留空表示不限。"}} </p>
-<label>{{t "关键词"}} <input name="q" value="{{.Q}}"></label>
-<label>{{t "分类"}} <input name="cat" value="{{.Cat}}"></label><label>{{t "平台"}} <input name="provider" value="{{.Provider}}"></label>
-<label>{{t "状态"}} <input name="check" value="{{.Check}}"></label><label>{{t "标签"}} <input name="tag" value="{{.Tag}}"></label>
-<label>{{t "题材"}} <input name="genre" value="{{.Genre}}"></label><label>{{t "地区"}} <input name="region" value="{{.Region}}"></label>
-<label>{{t "年份"}} <input name="year" value="{{.Year}}"></label><label>{{t "格式"}} <input name="fmt" value="{{.Format}}"></label>
-<button name="action" value="edit">{{t "修改条件"}} </button> <button class="danger" name="action" value="delete">{{t "删除"}} </button></div></details>
-</form>
-{{if .Cards}}<h3>{{t "站内新增 · 最近 50 条，未读优先"}} </h3>{{template "cards" .Cards}}{{end}}
-</div></section>{{else}}<p class="empty">{{t "暂无保存的搜索"}} </p>{{end}}
+ <h2>{{.Name}} · {{.Unread}} {{t "条未读"}}</h2>
+ <p>{{if .Paused}}{{t "已暂停"}}{{else if not .Invalid}}{{t "已启用"}}{{end}}{{if .Invalid}}{{if .Paused}} · {{end}}{{t "筛选条件需要更新"}}{{end}}
+  · {{tf "共 %s 个资源" (number .Total)}} · {{t "最近匹配"}} {{if .LastMatch}}<time title="{{ago .LastMatch}}">{{datetime .LastMatch}}</time>{{else if .Total}}{{t "未知"}}{{else}}—{{end}}
+ </p>
+ {{with .Filter}}
+ <p class="muted">{{.Query}}
+ {{if .Category}} · {{t ($opts.Categories.Label .Category)}}{{end}}
+ {{if .OriginSource}} · {{$opts.Origins.Label .OriginSource}}{{end}}
+ {{if eq .ResourceLanguage "und"}} · {{t "未知"}}{{else if .ResourceLanguage}} · {{resourceLabel (list .ResourceLanguage)}}{{end}}
+ {{if .Provider}} · {{provider .Provider}}{{end}}{{if .Check}} · {{checkLabel .Check}}{{end}}
+ {{if .Days}} · {{t "最近更新天数"}} {{.Days}}{{end}}
+ {{if .Tag}} · {{.Tag}}{{end}}{{if .Level}} · {{t .Level}}{{end}}{{if .Genre}} · {{t .Genre}}{{end}}
+ {{if .Region}} · {{t .Region}}{{end}}{{if .Year}} · {{.Year}}{{end}}{{if .Format}} · {{t .Format}}{{end}}</p>
+ {{end}}
+ <div class="saved-actions">
+  {{if not .Invalid}}
+  <form action="/search" method="post">
+   <input type="hidden" name="request_id" value="{{intent}}"><input type="hidden" name="scope" value="library">
+   {{template "saved-hidden" .Filter}}
+   <button>{{t "重新搜索"}}</button>
+  </form>
+  {{end}}
+  <a class="btn ghost" href="/admin/saved?edit={{.ID}}#saved-form">{{t "管理搜索条件"}}</a>
+  <form class="row" action="/admin/saved" method="post">{{template "csrf" $}}
+   <input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="revision" value="{{.Revision}}"><input type="hidden" name="through" value="{{.Boundary}}">
+   {{if .Unread}}<button name="action" value="read">{{t "全部已读"}}</button>{{end}}
+   {{if .Paused}}{{if not .Invalid}}<button name="action" value="resume">{{t "恢复"}}</button>{{end}}{{else}}<button name="action" value="pause">{{t "暂停"}}</button>{{end}}
+   <details><summary>{{t "删除"}}</summary><button class="danger" name="action" value="delete">{{t "确认删除"}}</button></details>
+  </form>
+ </div>
+ {{if .Cards}}<h3>{{t "站内新增 · 最近 50 条，未读优先"}}</h3>{{template "cards" .Cards}}{{end}}
+</div></section>
+{{else}}<p class="empty">{{t "暂无保存的搜索"}}</p>{{end}}
+{{end}}
 </div>
 {{template "bottom" .}}{{end}}

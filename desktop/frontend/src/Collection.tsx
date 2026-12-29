@@ -71,10 +71,8 @@ export function CollectionSummary({
             {t("等待入库")} {v.staged}
           </span>
         )}
-        {!home && (
-          <span>
-            {t("定时采集")} {v.enabled}
-          </span>
+        {!home && (v.paused || v.network_paused) && (
+          <span>{t("暂停期间保留来源设置。")}</span>
         )}
         {(!home || !active) && v.last_success && (
           <span>
@@ -97,7 +95,7 @@ export function CollectionSummary({
             {t("待审核")} {v.review}
           </button>
         )}
-        {v.network_paused && (
+        {v.network_paused && resume && (
           <button className="resume" onClick={() => action("network")}>
             {t("恢复后台联网")}
           </button>

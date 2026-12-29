@@ -43,19 +43,24 @@ func pmcFeed(lang string, year int) string {
 }
 
 func addPaperFeeds(m map[string]func(*catalogue, []byte) error) {
-	for _, subject := range strings.Fields("cs.AI cs.CL cs.CV cs.LG cs.CR cs.SE cs.RO cs.DS cs.HC cs.IR cs.NE cs.DB cs.SY cs.IT math stat physics astro-ph cond-mat gr-qc hep-ex hep-lat hep-ph hep-th math-ph nlin nucl-ex nucl-th quant-ph q-bio q-fin econ eess") {
+	for _, subject := range strings.Fields("cs.AI cs.CL cs.CV cs.LG cs.CR cs.SE cs.RO cs.DS cs.HC cs.IR cs.NE cs.DB cs.SY cs.IT cs.AR cs.CC cs.CE cs.CG cs.CY cs.DC cs.DL cs.DM cs.ET cs.FL cs.GL cs.GR cs.GT cs.LO cs.MA cs.MM cs.MS cs.NA cs.NI cs.OH cs.OS cs.PF cs.PL cs.SC cs.SD cs.SI math stat physics astro-ph cond-mat gr-qc hep-ex hep-lat hep-ph hep-th math-ph nlin nucl-ex nucl-th quant-ph q-bio q-fin econ eess") {
 		m[arxivRoot+subject] = (*catalogue).arxiv
 	}
 	for code, lang := range paperLanguages {
 		m[pmcFeed(code, 0)] = pmcPapers(lang)
-	}
-	// Backfill Chinese articles separately from the rolling multilingual feeds.
-	for year := time.Now().UTC().Year(); year >= 2000; year-- {
-		m[pmcFeed("chi", year)] = pmcPapers("zh")
+		// Bound archive probes to one window per language and year. The
+		// rolling feeds remain independent of slow historical backfills.
+		start := 2019
+		if code == "chi" {
+			start = 1990
+		}
+		for year := time.Now().UTC().Year(); year >= start; year-- {
+			m[pmcFeed(code, year)] = pmcPapers(lang)
+		}
 	}
 	m[halFeed] = (*catalogue).hal
 	m[mlRoot] = (*catalogue).volumes
-	for _, venue := range strings.Fields("acl emnlp naacl eacl aacl coling conll tacl findings") {
+	for _, venue := range strings.Fields("acl emnlp naacl eacl aacl coling conll tacl findings lrec ijcnlp cl iwpt semeval wmt eamt sigdial inlg starsem") {
 		m[aclRoot+"venues/"+venue+"/"] = aclVolumes(venue)
 	}
 	for _, lang := range paperLanguages {

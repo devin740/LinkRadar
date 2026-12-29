@@ -67,7 +67,7 @@ func Report(ctx context.Context, pool *pgxpool.Pool, window time.Duration, asJSO
 	if r.FirstRunAt != nil {
 		r.ObservedHours = time.Since(*r.FirstRunAt).Hours()
 	}
-	rows, err := pool.Query(ctx, `SELECT worker_id, started_at, seen_at, seen_at > now() - interval '1 minute' FROM worker_heartbeats ORDER BY seen_at DESC`)
+	rows, err := pool.Query(ctx, `SELECT worker_id, started_at, seen_at, seen_at > now() - interval '1 minute' AND NOT info @> '{"stopped":true}' FROM worker_heartbeats ORDER BY seen_at DESC`)
 	if err != nil {
 		return err
 	}

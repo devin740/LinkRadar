@@ -240,6 +240,8 @@
   color: var(--muted);
   font-size: 12px;
   text-align: left;
+  white-space: normal;
+  line-height: 1.4;
 }
 .storeView button.releaseDownload {
   padding: 6px 14px;
@@ -297,7 +299,7 @@
 .packageAsset {
   display: grid;
   align-items: center;
-  grid-template-columns: 75px minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(85px, 13%) minmax(0, 1fr) auto auto;
   gap: 15px;
   padding: 16px;
   margin: 9px 0;
@@ -339,9 +341,8 @@
     grid-template-columns: 1fr;
   }
   .packageAsset {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: 80px minmax(0, 1fr) auto;
   }
-  .packageAsset > b,
   .packageAsset > small {
     display: none;
   }

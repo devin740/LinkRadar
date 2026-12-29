@@ -29,6 +29,11 @@
 {{define "mname"}}{{$l := index . 0}}{{$zh := index . 1}}{{$en := index . 2}}{{if $en}}{{if hasPrefix $l "zh"}}{{$zh}}{{else}}{{$en}}{{end}}{{else}}{{t $zh}}{{end}}{{end}}
 {{define "icon-globe"}}<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>{{end}}
 
+{{define "pref-page"}}
+<script src="{{asset "settings.js"}}" defer></script>
+<div class="pref-page" data-dirty="{{t "未保存"}}" data-saving="{{t "正在保存…"}}" data-failed="{{t "保存失败，请重试"}}" data-expired="{{t "登录已过期，本次操作未保存，请重新登录。"}}" data-saved="{{t "已保存"}}">
+{{end}}
+
 {{define "head"}}<!DOCTYPE html>
 <html lang="{{.L}}"{{if ne .Site.Theme "auto"}} data-theme="{{.Site.Theme}}"{{end}} data-default-theme="{{.Site.Theme}}">
 <head>
@@ -41,6 +46,8 @@
 <link rel="icon" href="{{asset "favicon.svg"}}" type="image/svg+xml">
 <link rel="stylesheet" href="{{asset "app.css"}}">
 <link rel="stylesheet" href="{{asset "ui.css"}}">
+<link rel="stylesheet" href="{{asset "experience.css"}}">
+<script src="{{asset "experience.js"}}" defer></script>
 {{if eq .Nav "code"}}<link rel="stylesheet" href="{{asset "catalog.css"}}">{{end}}
 <script src="{{asset "theme.js"}}"></script>
 <script src="{{asset "app.js"}}" defer></script>
@@ -91,7 +98,7 @@
     {{if .Flash}}<div class="admin-content" style="padding-bottom:0"><div class="flash" role="status">{{t .Flash}}</div></div>{{end}}
     <main id="main" class="admin-content">
 {{else}}
-<body class="site">
+<body class="site" data-page="{{.Path}}">
 <a class="skip" href="#main">{{t "跳到正文"}}</a>
 <header class="topbar">
   <div class="wrap topbar-row">
@@ -119,14 +126,15 @@
       <div class="mobile-links">
         {{if .Site.PublicStatus}}<a href="/status">{{template "icon-pulse"}}{{t "运行状态"}}</a>{{end}}
         <a href="{{.Repo}}" target="_blank" rel="noopener">{{template "icon-github"}}GitHub</a>
-        {{if not .Demo}}<a href="/admin/settings">{{template "icon-gear"}}{{t "设置"}}</a>{{end}}
+        <a href="/settings">{{template "icon-gear"}}{{t "显示偏好"}}</a>
+        {{if .PrefCSRF}}{{template "add-site-trigger" .}}{{end}}
+        {{if not .Demo}}<a href="/admin">{{t "管理后台"}}</a>{{end}}
       </div>
     </nav>
     <div class="topbar-tools">
       <button type="button" class="icon-btn search-toggle" aria-controls="quick-search" aria-label="{{t "搜索资源"}}" aria-expanded="false" data-search-toggle>{{template "icon-search"}}</button>
       <form class="quick-search" id="quick-search" action="/search" method="post" role="search"><input type="hidden" name="request_id" value="{{intent}}">
         <input type="hidden" name="scope" value="library">
-        {{range $k := (list "cat" "provider" "check" "days" "sort" "genre" "region" "year" "tag" "fmt" "resource_lang" "per_page")}}{{if $.Query.Get $k}}<input type="hidden" name="{{$k}}" value="{{$.Query.Get $k}}">{{end}}{{end}}
         <label class="sr" for="hq">{{t "搜索资源"}}</label>
         {{template "icon-search"}}
         <input id="hq" type="search" name="q" value="{{.Query.Get "q"}}" placeholder="{{t "搜索资源…"}}" maxlength="4096" autocomplete="off">
@@ -134,23 +142,14 @@
       {{template "theme-choice"}}
       {{if .Site.PublicStatus}}<a class="icon-btn status-icon" href="/status" title="{{t "运行状态"}}" aria-label="{{t "运行状态"}}"{{if eq .Nav "status"}} aria-current="page"{{end}}>{{template "icon-pulse"}}{{with .Status}}<span class="dot {{.Level}}" aria-hidden="true"></span>{{end}}</a>{{end}}
       <a class="icon-btn" href="{{.Repo}}" target="_blank" rel="noopener" title="{{t "开源项目 · GitHub"}}" aria-label="GitHub">{{template "icon-github"}}</a>
-      {{if not .Demo}}<a class="icon-btn" href="/admin/settings" title="{{t "设置"}}" aria-label="{{t "设置"}}">{{template "icon-gear"}}</a>{{end}}
+      <a class="icon-btn preferences-link" href="/settings" title="{{t "显示偏好"}}" aria-label="{{t "显示偏好"}}">{{template "icon-gear"}}</a>
+      {{if .PrefCSRF}}<a href="/admin" class="admin-shortcut">{{t "管理后台"}}</a>{{end}}
       <button class="icon-btn nav-toggle" type="button" aria-controls="main-nav" aria-expanded="false" data-nav-toggle aria-label="{{t "菜单"}}">{{template "icon-menu"}}</button>
-      {{if not .Demo}}{{template "add-site-trigger" .}}{{end}}
+      {{if .PrefCSRF}}{{template "add-site-trigger" .}}{{end}}
     </div>
   </div>
 </header>
 {{if .FirstVisit}}{{template "welcome" .}}{{end}}
-{{with .Status}}
-<div class="pulsebar" data-live-status>
-  <div class="wrap pulsebar-row">
-    <span class="item"><span class="pulse {{.Level}}" data-live="pulse" aria-hidden="true"></span><strong data-live="level_text">{{t .Text}}</strong></span>
-    <span class="item">{{t "上次采集"}} <strong data-live="last_run_ago">{{since .LastRun}}</strong></span>
-    <span class="item">{{t "24 小时新增"}} <strong data-live="new_24h" title="{{.New24h}}">{{compact .New24h}}</strong></span>
-    <a class="item hide-sm" href="/status#collect">{{t "收录来源"}} <strong title="{{.Collect}}">{{compact .Collect}}</strong></a>
-  </div>
-</div>
-{{end}}
 <div class="wrap">
 {{if .Demo}}<div class="banner warn" role="status">{{t "模拟搜索，仅使用本地样本。"}} {{t "离线演示模式：带「测试数据」标记的条目来自本地样本，不是真实采集结果。"}}</div>{{end}}
 {{if .Site.Notice}}<div class="banner info">{{.Site.Notice}}</div>{{end}}
@@ -179,7 +178,7 @@
         <a class="brand" href="/">{{template "brandmark"}}<span>{{.Site.Name}}</span></a>
         <p class="footer-tagline">{{if .Site.Tagline}}{{t .Site.Tagline}}{{else}}{{t "资源雷达，一搜即达"}}{{end}}</p>
         <div class="footer-badges">
-          {{with .Status}}<a class="fb-chip" href="/status"><span class="pulse {{.Level}}" data-live="pulse" aria-hidden="true"></span><span data-live="level_text">{{t .Text}}</span></a>{{end}}
+          {{with .Status}}<a class="fb-chip" href="/status" data-live-status><span class="pulse {{.Level}}" data-live="pulse" aria-hidden="true"></span><span data-live="level_text">{{t .Text}}</span></a>{{end}}
           <a class="fb-chip" href="{{.Repo}}" target="_blank" rel="noopener">{{template "icon-github"}}{{t "开源项目 · GitHub"}}</a>
         </div>
       </div>
@@ -189,7 +188,7 @@
       <nav class="footer-col" aria-label="{{t "开发者"}}"><h4>{{t "开发者"}}</h4>
         {{if not .Demo}}<a href="/ai">{{t "AI 接入"}}</a><a href="/ai#api">JSON API</a>{{end}}<a href="{{.Repo}}" target="_blank" rel="noopener">GitHub</a></nav>
       <nav class="footer-col" aria-label="{{t "帮助"}}"><h4>{{t "帮助"}}</h4>
-        {{if .Site.PublicStatus}}<a href="/status">{{t "运行状态"}}</a>{{end}}{{if not .Demo}}<a href="/admin/settings">{{t "设置"}}</a><a href="/admin">{{t "管理后台"}}</a>{{end}}</nav>
+        {{if .Site.PublicStatus}}<a href="/status">{{t "运行状态"}}</a>{{end}}{{if not .Demo}}<a href="/settings">{{t "显示偏好"}}</a><a href="/admin">{{t "管理后台"}}</a>{{end}}</nav>
     </div>
     <div class="footer-bottom">
       <span>© {{.Year}} {{.Site.Name}} · v{{.Version}}</span>
@@ -221,7 +220,12 @@
     <div class="rc-meta">
       <span class="rc-providers">{{range .Providers}}{{template "provbadge" .}}{{end}}</span>
       {{if .Valid}}<span class="pill rc-valid" title="{{t "有效"}}{{with .CheckedAt}} · {{ago .}}{{end}}">✓ {{t "有效"}}</span>{{else}}{{with .Availability}}<small class="rc-state faint">{{t .}}</small>{{end}}{{end}}
-      <span class="pill rc-lang" title="{{t "资源语言"}}">{{with resourceLabel .Languages}}{{.}}{{else}}{{t "未知"}}{{end}}</span>
+      {{if eq .Category "paper"}}{{with .LanguageInfo}}
+      {{if .Document}}<span class="pill rc-lang">{{t "来源标注语种"}} · {{resourceLabel .Document}}</span>
+      {{else if .Journal}}<span class="pill rc-lang">{{t "期刊推测"}} · {{resourceLabel .Journal}}</span>
+      {{else if .Title}}<span class="pill rc-lang">{{t "标题语言"}} · {{resourceLabel (list .Title)}}</span>
+      {{else if .Inferred}}<span class="pill rc-lang">{{t "推测语言"}} · {{resourceLabel .Inferred}}</span>{{end}}{{end}}
+      {{else}}{{with resourceLabel .Languages}}<span class="pill rc-lang" title="{{t "资源语言"}}">{{.}}</span>{{end}}{{end}}
     </div>
     <div class="rc-foot">
       <a class="pill cat" href="/c/{{.Category}}">{{t .CategoryName}}</a>
@@ -238,8 +242,8 @@
 {{end}}
 
 {{define "viewtoggle"}}{{$k := index . 0}}{{$v := index . 1}}<div class="view-toggle" role="group" aria-label="{{t "显示方式"}}" data-view-key="{{$k}}">
-  <button type="button" class="vt-btn{{if eq $v "list"}} on{{end}}" data-view="list" title="{{t "列表"}}" aria-label="{{t "列表"}}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
-  <button type="button" class="vt-btn{{if ne $v "list"}} on{{end}}" data-view="grid" title="{{t "网格"}}" aria-label="{{t "网格"}}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></svg></button>
+  <button type="button" class="vt-btn{{if eq $v "list"}} on{{end}}" data-view="list" aria-pressed="{{eq $v "list"}}" title="{{t "列表"}}" aria-label="{{t "列表"}}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+  <button type="button" class="vt-btn{{if ne $v "list"}} on{{end}}" data-view="grid" aria-pressed="{{ne $v "list"}}" title="{{t "网格"}}" aria-label="{{t "网格"}}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></svg></button>
 </div>{{end}}
 
 {{define "pager"}}{{template "pagenav" (dict "Q" .Q "Page" .L.Page "Pages" .L.Pages "Size" .L.Filter.PerPage)}}{{end}}
@@ -270,6 +274,22 @@
 {{end}}
 
 {{define "facetrow"}}<div class="facet-row"><span class="facet-label">{{.Label}}</span><div class="facet-chips">{{.Body}}</div></div>{{end}}
+
+{{define "active-filters"}}
+{{if .Data.Active}}<div class="applied-filters">
+  {{range .Data.Active}}<a class="chip active" href="{{qs $.Query .Key "" "page" ""}}" aria-label="{{t "移除"}} {{.Label}} {{.Display}}">{{.Label}} · {{.Display}} <span aria-hidden="true">×</span></a>{{end}}
+  <a class="clear-facets" href="{{.Data.Clear}}">{{t "清除筛选"}}</a>
+</div>{{end}}{{end}}
+
+{{define "within-search"}}<details class="within"><summary>{{t "在结果中搜索"}}</summary>
+<form class="row" method="post" action="/search" role="search">
+ <input type="hidden" name="request_id" value="{{intent}}"><input type="hidden" name="scope" value="library">
+ {{if .Base}}<input type="hidden" name="within" value="{{.Base}}">{{end}}
+ {{if .Category}}<input type="hidden" name="cat" value="{{.Category}}">{{end}}
+ {{range .Active}}<input type="hidden" name="{{.Key}}" value="{{.Value}}">{{end}}
+ <input type="search" name="q" maxlength="60" required placeholder="{{t "在结果中搜索"}}" aria-label="{{t "在结果中搜索"}}">
+ <button>{{t "搜索"}}</button>
+</form></details>{{end}}
 
 {{define "commonfacets"}}{{$q := .Q}}
 <div class="facet-row"><span class="facet-label">{{t "平台"}}</span><div class="facet-chips">
@@ -346,7 +366,7 @@
       <div class="kpi"><div class="k-label">{{t "24 小时资源页"}}</div><div class="k-value">{{compact .ResourcePages24h}}</div><div class="k-foot"><span class="small">{{t "含网盘 / 磁力链接的页面"}}</span></div></div>
       <div class="kpi"><div class="k-label">{{t "待抓取队列"}}</div><div class="k-value">{{compact .CrawlQueue}}</div><div class="k-foot"><span class="small">{{t "按优先级逐步抓取"}}</span></div></div>
       <div class="kpi"><div class="k-label">{{t "24 小时搜索"}}</div><div class="k-value">{{compact .Searches24h}}</div><div class="k-foot"><span class="small">{{t "联网搜索任务"}} {{.SearchTasks24h}}</span></div></div>
-      <div class="kpi"><div class="k-label">DHT · {{t "24 小时新增"}}</div><div class="k-value">{{compact .DHTLinks24h}}</div><div class="k-foot"><span class="small">{{t "磁力链接"}}</span></div></div>
+      <div class="kpi"><div class="k-label">DHT · {{t "24 小时新增"}}</div><div class="k-value">{{compact .DHTLinks24h}}</div><div class="k-foot"><span class="small">{{t "最近一小时"}} · {{t "采样"}} {{compact .DHTHashes1h}} · {{t "已验证"}} {{compact .DHTVerified1h}} · {{t "新增"}} {{compact .DHTNew1h}}</span></div></div>
     </div>
     <div class="grid-2" style="margin-top:14px">
       <div>
@@ -382,7 +402,7 @@
     </div>
     <div class="console-cols">
       <div class="console-col">
-        <h3>{{t "爬虫正在读取"}}</h3>
+        <h3>{{t "最近抓取"}}</h3>
         <ul class="feed mono" data-feed="fetches">{{range $a.Fetches}}<li class="{{if .OK}}ok{{else}}bad{{end}}"><span class="feed-text">{{.Text}}</span><span class="feed-sub">{{.Sub}}</span><time data-ts="{{.At.Unix}}">{{ago .At}}</time></li>{{else}}<li class="faint">{{t "暂无"}}</li>{{end}}</ul>
       </div>
       <div class="console-col">
@@ -411,7 +431,7 @@
 {{define "console-mini"}}{{$a := .Data.Activity}}
 <section class="console-mini" data-activity aria-label="{{t "实时动态"}}">
   <div class="cm-head">
-    {{template "collector-badge" .Status}}
+    {{if .Status}}{{template "collector-badge" .Status}}{{else}}<span class="live-badge" data-worker-badge><span class="live-dot-anim" aria-hidden="true"></span><span data-live="worker_state">{{t "运行概况"}} …</span></span>{{end}}
     <span class="console-rate"><strong data-act="pages_min">{{$a.PagesMin}}</strong> {{t "页/分钟"}} · <strong data-act="new_hour">{{$a.NewHour}}</strong> {{t "条新资源/小时"}}</span>
     {{with $a.Sys}}<span class="cm-sys">
       <span>CPU <strong data-mini="cpu">{{usageText .CPUPct}}</strong></span>
@@ -428,9 +448,14 @@
 
 {{define "searchNotice"}}<p class="small">外部搜索默认关闭，需在采集设置中单独授权。授权后，实例会直接向勾选的外部来源发送正向关键词、受控别名和语言偏好，并按需请求公开项目、目录和文件元数据。后台采集共用此选择。SearXNG 还会转交给配置的上游。来源可见实例的出口 IP。完整分享链接、哈希和排除词留在本机。</p>{{end}}
 
+{{define "library-switch"}}<form action="/search" method="post">
+ <input type="hidden" name="scope" value="library"><input type="hidden" name="q" value="{{.Q}}">
+ {{if .Cat}}<input type="hidden" name="cat" value="{{.Cat}}">{{end}}
+ <button class="link-btn" type="submit">{{.Title}}{{if .Count}} · {{.Count}}{{end}}</button>
+</form>{{end}}
 {{define "software-tabs"}}<nav class="software-tabs" aria-label="{{t "软件"}}">
- <a href="/c/software" {{if not .}}aria-current="page"{{end}}>{{t "软件资源"}}</a>
- <a href="/apps" {{if .}}aria-current="page"{{end}}>{{t "开源软件"}}</a>
+ {{if .Q}}{{template "library-switch" (dict "Q" .Q "Cat" "software" "Title" (t "软件资源") "Count" .Count)}}{{else}}<a href="/c/software" {{if not .Store}}aria-current="page"{{end}}>{{t "软件资源"}}</a>{{end}}
+ <a href="/apps{{if .Q}}?q={{.Q}}{{end}}" {{if .Store}}aria-current="page"{{end}}>{{t "开源软件"}}</a>
 </nav>{{end}}
 
 {{define "server-meters"}}

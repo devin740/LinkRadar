@@ -126,7 +126,7 @@ func searchVariants(ctx context.Context, c *Client, e Engine, p Plan) ([]Hit, []
 				continue
 			}
 			if h.Reference {
-				if id == "japan" || id == "releases" {
+				if _, tg := e.(*panSouEngine); tg || id == "japan" || id == "releases" {
 					refs = append(refs, Reference{h.Title, h.PageURL, h.Rights, index})
 				}
 				continue

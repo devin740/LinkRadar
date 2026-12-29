@@ -24,7 +24,8 @@ import {
   siNeovim,
   siVscodium,
 } from "simple-icons";
-import { api } from "./bridge";
+import { api, clientHardware } from "./bridge";
+import { architecture } from "./installers";
 import type { Translate } from "./i18n";
 type App = [string, typeof siBlender, string, string, string, string?, string?];
 // Icons are bundled. Browsing and filtering the catalogue require no network.
@@ -214,11 +215,6 @@ const tags: Record<string, string[]> = {
   Audacity: ["音频编辑", "录音"],
 };
 const systems = ["Windows", "macOS", "Linux"];
-const current = /Win/.test(navigator.platform)
-  ? "Windows"
-  : /Mac/.test(navigator.platform)
-    ? "macOS"
-    : "Linux";
 function system(file: string) {
   if (/\.(exe|msix?|msi)$/i.test(file)) return "Windows";
   if (/\.(dmg|pkg)$/i.test(file)) return "macOS";
@@ -232,13 +228,16 @@ export function Software({
   quickSearch,
   t,
   open,
+  keyword: q,
+  input: type,
 }: {
   quickSearch?: React.ReactNode;
   t: Translate;
   open: (url: string) => void;
+  keyword: string;
+  input: (q: string) => void;
 }) {
-  const [q, type] = useState(""),
-    [group, pick] = useState(""),
+  const [group, pick] = useState(""),
     [tag, setTag] = useState(""),
     [os, filter] = useState(""),
     [detail, view] = useState<App>(),
@@ -262,13 +261,17 @@ export function Software({
     retry: false,
     refetchOnWindowFocus: false,
   });
+  const host = clientHardware();
+  const priority = (file: string) => {
+    if (system(file) !== (os || host.os)) return 0;
+    if (os && os !== host.os) return 1;
+    const arch = architecture(file);
+    if (arch && arch === architecture(host.arch)) return 3;
+    return arch === "Universal" ? 2 : 1;
+  };
   const assets = (release.data?.items || [])
     .filter((v) => v.title.toLowerCase().includes(file.trim().toLowerCase()))
-    .sort(
-      (a, b) =>
-        Number(system(b.title) === (os || current)) -
-        Number(system(a.title) === (os || current)),
-    );
+    .sort((a, b) => priority(b.title) - priority(a.title));
   return (
     <>
       {detail && (
@@ -356,7 +359,9 @@ export function Software({
             }}
           >
             {t(g || "全部")}{" "}
-            <small>{apps.filter((x) => !g || x[2] === g).length}</small>
+            {!q && !tag && !os && (
+              <small>{apps.filter((x) => !g || x[2] === g).length}</small>
+            )}
           </button>
         ))}
       </div>
@@ -521,8 +526,14 @@ export function Software({
                       {v.info && <code>{v.info}</code>}
                     </span>
                     <small>
-                      {system(v.title)} ·{" "}
-                      {(Number(v.size) / 1048576).toFixed(1)} MB
+                      {[
+                        system(v.title),
+                        architecture(v.title),
+                        priority(v.title) > 1 && t("适合本机"),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}{" "}
+                      · {(Number(v.size) / 1048576).toFixed(1)} MB
                     </small>
                   </button>
                 ))}

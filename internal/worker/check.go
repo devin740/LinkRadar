@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/devin740/LinkRadar/internal/crawler"
 	"github.com/devin740/LinkRadar/internal/fetch"
+	"log/slog"
 	"net/url"
 	"strings"
 	"sync"
@@ -93,14 +94,30 @@ type dueLink struct {
 // import from a single drive can otherwise hide every direct URL for days.
 // Manual requests take precedence. Recent searches reserve at most half the
 // batch, then the oldest due link of each provider gets a turn.
-const dueChecksSQL = `WITH recent AS (
+// Reserve a bounded share for links found on operator sites so a bulk import
+// cannot delay their first check. Keep the manual queue and normal fair lanes.
+const dueChecksSQL = `WITH operator_links AS (
+ SELECT id,seen FROM (
+ SELECT l.id,max(e.first_seen_at) seen,
+ row_number() OVER (PARTITION BY lower(split_part(l.canonical_url,'/',3)) ORDER BY max(e.first_seen_at) DESC,l.id) turn
+ FROM (SELECT link_id,first_seen_at FROM link_occurrences
+       WHERE source_id LIKE 'web:%' AND first_seen_at>now()-interval '1 day'
+       ORDER BY first_seen_at DESC LIMIT ($2::int*25)) e
+ JOIN resource_links l ON l.id=e.link_id
+ WHERE l.status='active' AND l.provider=ANY($1) AND l.check_state='unchecked' AND l.check_due_at<=now()
+ GROUP BY l.id) sites ORDER BY turn,seen DESC,id LIMIT ($2::int*3/4)
+), search_links AS (
  SELECT l.id, max(e.observed_at) AS seen
  FROM (SELECT link_id, observed_at FROM search_evidence
        WHERE observed_at>now()-interval '30 minutes' ORDER BY observed_at DESC LIMIT ($2::int*25)) e
  JOIN resource_links l ON l.id=e.link_id
  WHERE l.status='active' AND l.provider=ANY($1) AND l.check_state='unchecked' AND l.check_due_at<=now()
  GROUP BY l.id ORDER BY seen DESC,l.id LIMIT ($2::int/2)
-), due AS (
+),
+ recent AS (
+ SELECT id,max(seen) seen FROM (SELECT * FROM operator_links UNION ALL SELECT * FROM search_links) t
+ GROUP BY id ORDER BY max(seen) DESC,id LIMIT ($2::int*3/4)),
+ due AS (
  (SELECT id FROM resource_links WHERE manual_check_at IS NOT NULL AND status='active'
   AND provider=ANY($1) AND check_due_at<=now() ORDER BY manual_check_at,id LIMIT $2)
  UNION
@@ -123,12 +140,41 @@ WHERE l.status='active' AND l.check_due_at<=now() AND l.provider=ANY($1)
 ORDER BY l.manual_check_at NULLS LAST,(ranked.seen IS NOT NULL) DESC,(ranked.provider_seq=1) DESC,
  ranked.seq,ranked.seen DESC NULLS LAST,l.check_due_at,l.id LIMIT $2 FOR UPDATE OF l SKIP LOCKED`
 
+// Don't let a slow batch of scheduled rechecks delay the first verdict
+// on a submitted page. The regular lane still picks up overflow and retries.
+// Bound the occurrence scan, and use the same row leases and anomaly guard.
+const firstChecksSQL = `WITH fresh AS (
+ SELECT link_id,max(first_seen_at) seen FROM (
+ SELECT link_id,first_seen_at FROM link_occurrences
+ WHERE source_id LIKE 'web:%' AND first_seen_at>now()-interval '30 minutes'
+ ORDER BY first_seen_at DESC LIMIT 256) o GROUP BY link_id
+ )
+ SELECT l.id,l.provider,l.canonical_url,l.raw_uri,l.share_code
+ FROM fresh f JOIN resource_links l ON l.id=f.link_id
+ WHERE l.status='active' AND l.provider=ANY($1) AND l.check_state='unchecked' AND l.check_due_at<=now()
+ ORDER BY l.manual_check_at NULLS LAST,f.seen DESC,l.id LIMIT $2 FOR UPDATE OF l SKIP LOCKED`
+
+func (rt *Runtime) firstCheckLoop(ctx context.Context) {
+	for ctx.Err() == nil {
+		if !rt.blocked(jobs.LaneCheck) && !rt.Settings.Get(ctx).CollectionPaused {
+			if _, err := rt.checkBatch(ctx, firstChecksSQL, 8); err != nil && ctx.Err() == nil {
+				slog.Warn("submitted link checks", "err", err)
+			}
+		}
+		sleep(ctx, 3*time.Second)
+	}
+}
+
 // handleCheckLinks checks a bounded batch of due share links. It has its own lane and
 // worker count so checking never starves discovery. A batch where almost everything comes
 // back "invalid" is treated as a checker failure and not applied.
 func (rt *Runtime) handleCheckLinks(ctx context.Context, j *jobs.Job) (Outcome, error) {
+	return rt.checkBatch(ctx, dueChecksSQL, rt.Settings.Get(ctx).CheckBatch)
+}
+
+func (rt *Runtime) checkBatch(ctx context.Context, query string, limit int) (Outcome, error) {
 	st := rt.Settings.Get(ctx)
-	if !st.LinkCheckEnabled {
+	if !st.LinkCheckEnabled || (rt.Desktop && st.DesktopNetworkPaused) {
 		return Outcome{State: "succeeded", Result: "link checks disabled in settings"}, nil
 	}
 	var batch []dueLink
@@ -137,7 +183,7 @@ func (rt *Runtime) handleCheckLinks(ctx context.Context, j *jobs.Job) (Outcome, 
 		for p := range checkable {
 			provs = append(provs, p)
 		}
-		rows, err := tx.Query(ctx, dueChecksSQL, provs, st.CheckBatch)
+		rows, err := tx.Query(ctx, query, provs, min(limit, st.CheckBatch))
 		if err != nil {
 			return err
 		}
@@ -174,7 +220,7 @@ func (rt *Runtime) handleCheckLinks(ctx context.Context, j *jobs.Job) (Outcome, 
 	results := make([]linkcheck.Result, len(batch))
 	official := &linkcheck.Checker{Fetch: publisherProbe{rt.Fetch, crawler.RobotsGate(rt.Pool, rt.Fetch)}}
 	var wg sync.WaitGroup
-	sem := make(chan struct{}, 4) // per-host spacing in the fetcher keeps each netdisk polite
+	sem := make(chan struct{}, 8) // per-host spacing in the fetcher keeps each netdisk polite
 	for i, d := range batch {
 		wg.Add(1)
 		go func(i int, d dueLink) {

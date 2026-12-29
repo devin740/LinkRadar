@@ -62,3 +62,18 @@ func languageOrder(query, locale string, arg func(any) string) string {
 		"coalesce(r.meta->>'text_language'=" + param + ",false) DESC, " +
 		"coalesce(split_part(lower(r.meta->>'page_language'),'-',1)=" + param + ",false) DESC, "
 }
+
+// A displayed title is different evidence from a publisher's declared
+// article language. Do not promote Japanese titles solely for containing Han.
+func titleLanguageOrder(lang string, arg func(any) string) string {
+	switch textsearch.PreferredLanguage("", lang) {
+	case "zh":
+		return `(r.title COLLATE "C" ~ '[一-鿿㐀-䶿]' AND r.title COLLATE "C" !~ '[ぁ-ヿ가-힣]') DESC, `
+	case "ja":
+		return `(r.title COLLATE "C" ~ '[ぁ-ヿ]') DESC, `
+	case "ko":
+		return `(r.title COLLATE "C" ~ '[가-힣]') DESC, `
+	default:
+		return "coalesce(r.meta->>'title_language'=" + arg(textsearch.PreferredLanguage("", lang)) + ",false) DESC, "
+	}
+}

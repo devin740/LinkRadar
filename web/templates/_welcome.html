@@ -22,10 +22,11 @@
       <p id="welcome-text"><span data-preview="{{previewText "这项选择同时设置界面语言和资源语言偏好，之后可在设置中分别修改。"}}">{{t "这项选择同时设置界面语言和资源语言偏好，之后可在设置中分别修改。"}}</span></p>
       {{template "prefFields" .}}
       <div class="welcome-actions">
-        <button class="btn primary" type="submit" data-next><span data-preview="{{previewText "下一步"}}">{{t "下一步"}}</span> <span aria-hidden="true">→</span></button>
+        {{if or .PrefCSRF .DiscoveryOnly}}<button class="btn primary" type="submit" data-next><span data-preview="{{previewText "下一步"}}">{{t "下一步"}}</span> <span aria-hidden="true">→</span></button>{{else}}
+        <button class="btn primary" type="submit" data-finish><span data-preview="{{previewText "开始搜索"}}">{{t "开始搜索"}}</span></button>{{end}}
       </div>
       </div>
-      <div data-source-step {{if not .DiscoveryOnly}}hidden{{end}}>
+      {{if or .PrefCSRF .DiscoveryOnly}}<div data-source-step {{if not .DiscoveryOnly}}hidden{{end}}>
         <h2 id="sources-title" tabindex="-1"><span data-preview="{{previewText "搜索与采集"}}">{{t "搜索与采集"}}</span></h2>
         <p id="sources-text"><span data-preview="{{previewText "默认搜索本地资源。你可以随时在采集设置中调整以下选项。"}}">{{t "默认搜索本地资源。你可以随时在采集设置中调整以下选项。"}}</span></p>
         {{if or .OfferDHT .DHTActive}}
@@ -44,6 +45,7 @@
           {{end}}
         </div>
         {{else}}<p class="discovery-choice"><span data-preview="{{previewText "此实例未提供 DHT 网络发现"}}">{{t "此实例未提供 DHT 网络发现"}}</span></p>{{end}}
+        {{if .PrefCSRF}}<div class="row"><a href="/admin/collect#engines">{{t "配置搜索引擎"}}</a> · <a href="/admin/collect#seeds">{{t "自定义网址"}}</a></div>{{end}}
         <div class="guide-options">
           <div><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
           <div><h3><span data-preview="{{previewText "联网搜索"}}">{{t "联网搜索"}}</span></h3><p><span data-preview="{{previewText "在「搜索来源」添加搜索网址，用 {q} 代替关键词，勾选并保存。"}}">{{t "在「搜索来源」添加搜索网址，用 {q} 代替关键词，勾选并保存。"}}</span></p></div></div>
@@ -55,6 +57,7 @@
           <button type="submit" class="btn primary" data-finish><span data-preview="{{previewText "完成"}}">{{t "完成"}}</span></button>
         </div>
       </div>
+      {{end}}
       <p class="pref-note" role="status" data-auth-error="{{previewText "用户名或密码错误"}}" data-rate-error="{{previewText "尝试次数过多，请 15 分钟后再试"}}"></p>
     </div>
   </form>
@@ -70,5 +73,5 @@
     <select name="display" required>{{range .ResourceLangs}}<option value="{{.Code}}" {{if eq $.DisplayLanguage .Code}}selected{{end}}>{{.Name}}</option>{{end}}</select>
   </label>
 </div>
-<p class="small muted">{{if .PrefCSRF}}<span data-preview="{{previewText "优先采集、搜索和展示所选语言的资源。英语始终采集，其他语言仍可查看。"}}">{{t "优先采集、搜索和展示所选语言的资源。英语始终采集，其他语言仍可查看。"}}</span>{{else}}<span data-preview="{{previewText "优先搜索和展示所选语言的资源。登录管理员后可调整采集偏好，英语始终采集。"}}">{{t "优先搜索和展示所选语言的资源。登录管理员后可调整采集偏好，英语始终采集。"}}</span>{{end}}</p>
+<p class="small muted">{{if and .PrefCSRF (ne .Path "/settings")}}<span data-preview="{{previewText "优先采集、搜索和展示所选语言的资源。英语始终采集，其他语言仍可查看。"}}">{{t "优先采集、搜索和展示所选语言的资源。英语始终采集，其他语言仍可查看。"}}</span>{{else}}<span data-preview="{{previewText "优先搜索和展示所选语言的资源。登录管理员后可调整采集偏好，英语始终采集。"}}">{{t "优先搜索和展示所选语言的资源。登录管理员后可调整采集偏好，英语始终采集。"}}</span>{{end}}</p>
 {{end}}

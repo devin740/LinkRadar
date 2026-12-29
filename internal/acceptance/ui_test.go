@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/PuerkitoBio/goquery"
 	"github.com/devin740/LinkRadar/internal/ingest"
 	"github.com/devin740/LinkRadar/internal/jobs"
 	"github.com/devin740/LinkRadar/internal/settings"
@@ -153,8 +154,8 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 		t.Fatalf("api search: %s", b)
 	}
 	home := get("/")
-	if !strings.Contains(home, "data-live-status") || !strings.Contains(home, `class="hchart"`) {
-		t.Fatal("home lacks live status strip or activity chart")
+	if !strings.Contains(home, "data-live-status") || !strings.Contains(home, `id="home-overview"`) || !strings.Contains(home, `class="console-mini"`) || !strings.Contains(home, `id="home-charts"`) || !strings.Contains(get("/status"), `class="hchart"`) {
+		t.Fatal("homepage monitoring and detailed status charts should both be available")
 	}
 	// hot searches come from real searches that returned results
 	if !strings.Contains(get("/search?q="+url.QueryEscape("繁花")), "繁花") || strings.Contains(get("/"), `value="繁花"`) {
@@ -263,6 +264,7 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 	for _, raw := range []string{"https://docs.example.net/help", "example.org", "EXAMPLE.ORG/", "foo.example"} {
 		post("/admin/add-site", url.Values{"url": {raw}})
 	}
+	post("/admin/collect", url.Values{"section": {"automatic"}, "auto_crawl": {"on"}, "auto_continuous": {"on"}, "auto_sites": {"11"}})
 	post("/admin/collect", url.Values{"section": {"crawler"}, "enabled": {"on"}, "concurrency": {"12"}, "pages_per_run": {"800"},
 		"host_interval_ms": {"2500"}, "run_interval": {"120"}, "site_pages": {"5"}, "seeds": {"example.org\nhttps://foo.example/"}})
 	var conc, budget int
@@ -275,14 +277,33 @@ func TestAllPagesRenderAndSettings(t *testing.T) {
 	if err != nil || strings.Count(seeds, "https://example.org/") != 1 || !strings.Contains(seeds, "docs.example.net/help") || !strings.Contains(string(dir.Config), "docs.example.net/help") || count(t, pool, `SELECT count(*) FROM sources WHERE id='directory' AND enabled AND config->>'no_cross'='false' AND NOT config?'directory_seeds'`) != 1 {
 		t.Fatalf("shared seeds: %s, %s, %v", seeds, dir.Config, err)
 	}
+	if count(t, pool, `SELECT count(*) FROM sources WHERE id='webcrawl' AND config @> '{"auto_crawl":true,"auto_continuous":true,"auto_publish":false,"auto_sites":11}'`) != 1 || !strings.Contains(strings.ReplaceAll(string(dir.Config), " ", ""), `"auto_continuous":true`) {
+		t.Fatalf("automatic settings lost in another form or worker: %s", dir.Config)
+	}
+	post("/admin/collect", url.Values{"section": {"automatic"}, "auto_sites": {"24"}})
+	if count(t, pool, `SELECT count(*) FROM sources WHERE id='webcrawl' AND enabled AND config @> '{"auto_crawl":false}' AND config ? 'seeds'`) != 1 {
+		t.Fatal("pausing automatic work should preserve manual collection")
+	}
 	post("/admin/collect", url.Values{"section": {"sites"}})
 	var enabled bool
 	pool.QueryRow(ctx, `SELECT enabled FROM sources WHERE id='my-feed'`).Scan(&enabled)
 	if enabled {
 		t.Fatal("site source not disabled from 采集设置")
 	}
-	if !strings.Contains(get("/admin/collect"), "保存网站发现设置") || !strings.Contains(get("/admin/collect"), "保存资源采集设置") {
-		t.Fatal("collect page")
+	for _, tc := range []struct{ lang, directory, crawler string }{
+		{"zh-CN", "保存网站发现设置", "保存资源采集设置"},
+		{"en", "Save site discovery settings", "Save resource collection settings"},
+	} {
+		doc, err := goquery.NewDocumentFromReader(strings.NewReader(langGet("/admin/collect", tc.lang)))
+		if err != nil || doc.Find("html").AttrOr("lang", "") != tc.lang {
+			t.Fatalf("collection settings did not render in %s: %v", tc.lang, err)
+		}
+		for section, label := range map[string]string{"directory": tc.directory, "crawler": tc.crawler} {
+			action := doc.Find("#" + section + ` form[action="/admin/collect"] button[type="submit"]:not([hidden])`)
+			if action.Length() != 1 || strings.TrimSpace(action.Text()) != label {
+				t.Errorf("%s/%s save action = %q, want %q", tc.lang, section, action.Text(), label)
+			}
+		}
 	}
 }
 

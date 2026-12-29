@@ -11,7 +11,8 @@ import {
   X,
   Globe,
 } from "lucide-react";
-import { api, type Filter, type StoreApp, type Installer } from "./bridge";
+import { api, clientHardware, type Filter, type StoreApp } from "./bridge";
+import { matchesHost, packageLabel, packagesFor } from "./installers";
 import type { Translate } from "./i18n";
 import { Pager, pageSize } from "./Pager";
 import { Software } from "./Software";
@@ -24,6 +25,10 @@ type Props = {
   open: (url: string) => void;
   copy: (s: string) => void;
   quickSearch?: ReactNode;
+  keyword: string;
+  input: (value: string) => void;
+  initialRepo?: string;
+  searchResources: () => void;
 };
 const marks = import.meta.glob("../../../web/static/apps/*.svg", {
   eager: true,
@@ -31,11 +36,6 @@ const marks = import.meta.glob("../../../web/static/apps/*.svg", {
   query: "?url",
 }) as Record<string, string>;
 const systems = ["Windows", "macOS", "Linux", "Android"];
-const hostOS = /Mac/i.test(navigator.platform)
-  ? "macOS"
-  : /Win/i.test(navigator.platform)
-    ? "Windows"
-    : "Linux";
 const metaSize = (s: string) =>
   Number(s) >= 1048576
     ? (Number(s) / 1048576).toFixed(1) + " MB"
@@ -93,10 +93,14 @@ function Release({
   choose: (topic: string) => void;
 }) {
   const [choice, select] = useState("");
+  const host = clientHardware();
   const options = app.packages || [];
-  const asset =
-    options.find((p) => p.os === (choice || platform || hostOS)) || options[0];
-  const detail = () => view(app.repo, asset?.os || "");
+  const platforms = [...new Set(options.map((p) => p.os))];
+  const selected = choice || platform || host.os;
+  const os = platforms.includes(selected) ? selected : platforms[0];
+  const asset = packagesFor(options, os, host)[0];
+  const detail = () => view(app.repo, os || host.os);
+  const recommended = asset && matchesHost(asset, host);
   return (
     <article className="release">
       <div className="releaseHeading">
@@ -124,21 +128,21 @@ function Release({
       </p>
       <Topics app={app} choose={choose} />
       <div className="releaseOptions" role="group" aria-label={t("选择平台")}>
-        {options.map((p) => (
+        {platforms.map((platform) => (
           <button
-            key={p.os}
-            onClick={() => select(p.os)}
-            aria-pressed={asset === p}
+            key={platform}
+            onClick={() => select(platform)}
+            aria-pressed={os === platform}
           >
-            {p.os}
+            {platform}
           </button>
         ))}
       </div>
       <div className="releaseActions">
         <button className="assetView" title={asset?.name} onClick={detail}>
-          {t("安装包")} {asset?.arch} <ExternalLink />
+          {asset ? packageLabel(asset) : t("查看发布页")} <ExternalLink />
         </button>
-        {asset && (
+        {asset && (recommended || (os !== host.os && (choice || platform))) ? (
           <button
             className="releaseDownload"
             title={asset.name + " · " + metaSize(asset.size)}
@@ -147,7 +151,9 @@ function Release({
             <Download />
             {t("下载")}
           </button>
-        )}
+        ) : asset ? (
+          <button onClick={detail}>{t("选择安装包")}</button>
+        ) : null}
       </div>
     </article>
   );
@@ -169,9 +175,11 @@ function Packages({
   choose: (q: string) => void;
 }) {
   const [selected, select] = useState(os);
+  const host = clientHardware();
   const packages = app.packages || [];
   const platforms = systems.filter((s) => packages.some((p) => p.os === s));
   const current = platforms.includes(selected) ? selected : platforms[0];
+  const available = packagesFor(packages, current, host);
   return (
     <section className="packageDetail">
       <div className="packageHeader">
@@ -221,43 +229,73 @@ function Packages({
           </button>
         ))}
       </div>
-      {packages
-        .filter((p) => p.os === current)
-        .map((p: Installer) => (
-          <div key={p.url} className="packageAsset">
-            <b>{p.arch || p.os}</b>
-            <div>
-              <strong>{p.name}</strong>
-              {p.digest ? (
-                <button
-                  className="checksum"
-                  title={t("复制校验值")}
-                  onClick={() => copy(p.digest!)}
-                >
-                  <Copy /> SHA-256 <code>{p.digest}</code>
-                </button>
-              ) : (
-                <small>{t("未提供校验值")}</small>
-              )}
-            </div>
-            <small>{metaSize(p.size)}</small>
-            <button className="releaseDownload" onClick={() => open(p.url)}>
-              <Download />
-              {t("下载")}
-            </button>
+      {current === host.os &&
+        available.length > 0 &&
+        !matchesHost(available[0], host) && (
+          <p>{t("请核对系统和处理器架构")}</p>
+        )}
+      {available.map((p, index) => (
+        <div
+          key={p.url}
+          className="packageAsset"
+          data-native={matchesHost(p, host)}
+        >
+          <b>
+            {packageLabel(p)}
+            {index === 0 && matchesHost(p, host) && (
+              <span>{t("适合本机")}</span>
+            )}
+          </b>
+          <div>
+            <strong>{p.name}</strong>
+            {p.digest ? (
+              <button
+                className="checksum"
+                title={t("复制校验值")}
+                onClick={() => copy(p.digest!)}
+              >
+                <Copy /> SHA-256 <code>{p.digest}</code>
+              </button>
+            ) : (
+              <small>{t("未提供校验值")}</small>
+            )}
           </div>
-        ))}
+          <small>{metaSize(p.size)}</small>
+          <button className="releaseDownload" onClick={() => open(p.url)}>
+            <Download />
+            {t("下载")}
+          </button>
+        </div>
+      ))}
     </section>
   );
 }
 
 export function Store(props: Props) {
-  const { t, open, epoch, initial, lang, quickSearch, copy } = props;
+  const {
+    t,
+    open,
+    epoch,
+    initial,
+    lang,
+    quickSearch,
+    copy,
+    keyword,
+    input,
+    initialRepo,
+    searchResources,
+  } = props;
   const [legacy, picks] = useState(false),
-    [keyword, input] = useState(""),
     [size, resize] = useState(pageSize);
-  const [filter, set] = useState({ os: "", cat: "", query: "", page: 1 });
-  const [detail, show] = useState<{ repo: string; os: string }>();
+  const [filter, set] = useState({
+    os: "",
+    cat: "",
+    query: keyword.trim(),
+    page: 1,
+  });
+  const [detail, show] = useState(
+    initialRepo ? { repo: initialRepo, os: clientHardware().os } : undefined,
+  );
   const viewport = useRef<HTMLDivElement>(null),
     position = useRef(0);
   const change = (values: Partial<typeof filter>) => {
@@ -334,7 +372,7 @@ export function Store(props: Props) {
     return (
       <>
         {picksToggle}
-        <Software {...{ t, open, quickSearch }} />
+        <Software {...{ t, open, quickSearch, keyword, input }} />
       </>
     );
   const notice = result.isError ? (
@@ -447,6 +485,9 @@ export function Store(props: Props) {
           {!data.apps?.length && (
             <div className="shopNotice">
               {t("没有找到匹配的资源")}{" "}
+              {keyword.trim() && (
+                <button onClick={searchResources}>{t("软件资源")}</button>
+              )}
               <button onClick={clear}>{t("清除筛选")}</button>
             </div>
           )}

@@ -224,7 +224,7 @@ func (rt *Runtime) handleReclassify(ctx context.Context, j *jobs.Job) (Outcome, 
 				return err
 			}
 			lockCat, lockTags := contains(locks, "category"), contains(locks, "tags")
-			_, err = ingest.ApplyClassification(ctx, tx, eng, id, classify.Input{Title: title, Description: desc, SourceHints: hints, UpstreamType: meta.UpstreamType, Files: meta.Files, Profile: meta.Profile}, lockCat, lockTags, false)
+			_, err = ingest.ApplyClassification(ctx, tx, eng, id, classify.Input{Title: title, Description: desc, SourceHints: hints, UpstreamType: meta.UpstreamType, Files: meta.Files, Profile: meta.Profile, NativeDHT: origin == "native-dht" || origin == "dht" || meta.Upstream == "native-dht"}, lockCat, lockTags, false)
 			if err != nil {
 				return err
 			}

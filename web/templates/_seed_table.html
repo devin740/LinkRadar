@@ -1,0 +1,73 @@
+{{define "seed-table"}}
+{{if .Unavailable}}<p class="panel-body faint">{{if .Stale}}{{t "网站列表已更改，请刷新后重试"}}{{else}}{{t "暂时无法读取采集进度"}}{{end}}</p>
+{{else if not .Rows}}<p class="panel-body faint">{{if .Recent}}{{t "添加网站后，可在这里查看采集进度。"}}{{else}}{{t "没有符合筛选条件的网站"}} · <a href="/admin/sources#seed-sites">{{t "重置筛选"}}</a>{{end}}</p>
+{{else}}
+<div class="seed-grid"{{if .Refreshing}} data-counts-pending aria-busy="true"{{end}}>
+  <div class="seed-head" aria-hidden="true"><span>{{t "网站"}}</span><span>{{t "网址库"}}</span><span>{{t "采集状态"}}</span><span>{{t "已收录资源"}}</span><span>{{t "资源链接"}}</span><span>{{t "链接检查"}}</span></div>
+  {{range .Rows}}
+  <article class="seed-line{{if .Custom}} seed-own{{end}}">
+    <div><strong>{{.Host}}</strong><small>{{if .Custom}}{{t "用户添加"}}{{else}}{{t "内置"}}{{end}} · {{t "种子网址"}} {{len .Entries}}</small>
+      {{if .Scope}}<small>{{t .Scope}}</small>{{end}}
+      {{if .Custom}}<small><a href="/admin/sites?q={{.Domain}}">{{t "查看网站"}}</a></small>{{end}}</div>
+    <div><span class="seed-label">{{t "网址库"}}</span>{{t .Directory}}</div>
+    <div><span class="seed-label">{{t "采集状态"}}</span><strong class="seed-stage {{.Level}}">{{t .Stage}}</strong>
+      <small>{{t "抓取页数"}} {{.Pages}}{{if .Queued}} · {{t "待处理"}} {{.Queued}}{{end}}{{if .Failed}} · {{t "失败"}} {{.Failed}}{{end}}</small>
+      {{if .Seen}}<small title="{{datetime .Seen}}">{{t "最近抓取"}} {{since .Seen}}{{if .HTTP}} · HTTP {{.HTTP}}{{end}}</small>{{end}}
+      {{if and (not .Seen) .HTTP}}<small>HTTP {{.HTTP}}</small>{{end}}
+      {{if .Failure}}<small>{{t .Failure}}</small>{{end}}
+      {{if .Next}}<small>{{t "下次运行"}} {{datetime .Next}}</small>
+      {{else if eq .Stage "排队中"}}<small>{{t "等待后台调度"}}</small>
+      {{else if eq .Stage "已暂停"}}<small><a href="/admin/settings#collection">{{t "采集已暂停"}}</a></small>
+      {{else if eq .Stage "已停用"}}<small><a href="/admin/collect#crawler">{{t "资源采集已停用"}}</a></small>{{end}}
+    </div>
+    {{if .Loading}}
+    <div><span class="seed-label">{{t "已收录资源"}}</span>…</div>
+    <div>{{t "页面发现"}} {{.Found}}</div>
+    <div><span class="seed-label">{{t "链接检查"}}</span>…</div>
+    {{else}}
+    <div><span class="seed-label">{{t "已收录资源"}}</span>{{if and (not .Resources) (not .Seen) (not .Failed) (not .Failure) (not .HTTP) (not .Found)}}<span class="faint">{{t "尚未抓取"}}</span>{{else}}<strong class="seed-total{{if .Resources}} seed-positive{{end}}">{{.Resources}}</strong>{{end}}
+      {{if .Publisher}}<small>{{t "资源归属"}} · {{.Publisher}}</small>{{end}}</div>
+    <div><span class="seed-label">{{t "资源链接"}}</span>{{t "直链"}} {{.Direct}} · {{t "网盘"}} {{.Cloud}} · {{t "磁力"}} {{.Magnet}}{{if .Other}} · {{t "其他"}} {{.Other}}{{end}}
+      <small>{{t "页面发现"}} {{.Found}}</small></div>
+    <div><span class="seed-label">{{t "链接检查"}}</span>{{t "有效"}} {{.Valid}} · {{t "失效"}} {{.Invalid}}
+      <small>{{t "待检查"}} {{.Pending}} · {{t "未确认"}} {{.Unverified}}</small></div>
+    {{end}}
+  </article>
+  {{end}}
+</div>
+{{if .Batch}}
+{{if .Waiting}}<p class="seed-note">{{t "排队中的网址会在采集器可用后处理。下次运行时间是最早可开始的时间。"}}</p>{{end}}
+{{if or .Prev .Next}}<nav class="seed-pages">
+  {{if .Prev}}<a class="btn" href="/admin/add-site?batch={{.Batch}}&amp;seed_page={{.Prev}}">← {{t "上一页"}}</a>{{end}}
+  <span>{{.Page}} / {{.Pages}}</span>
+  {{if .Next}}<a class="btn" href="/admin/add-site?batch={{.Batch}}&amp;seed_page={{.Next}}">{{t "下一页"}} →</a>{{end}}
+</nav>{{end}}
+{{else}}<p class="seed-note">{{t "按来源域名去重统计已发布资源及其链接。页面发现数可能含重复项。磁力链接不做在线有效性检查。"}}{{if .Recent}} {{t "仅显示最近添加的 6 个网站。"}}{{end}}</p>{{end}}
+{{end}}
+{{end}}
+
+{{define "seed-inventory"}}
+{{if not .Unavailable}}
+<div class="seed-filters">
+<nav aria-label="{{t "资源"}}"><span>{{t "资源"}}</span>
+<a href="?seed_q={{.Query}}&amp;origin={{.Origin}}&amp;resources=#seed-sites"{{if eq .Availability ""}} aria-current="page"{{end}}>{{t "全部"}}</a>
+<a href="?seed_q={{.Query}}&amp;origin={{.Origin}}&amp;resources=with#seed-sites"{{if eq .Availability "with"}} aria-current="page"{{end}}>{{t "有资源"}} <small>{{.With}}</small></a>
+<a href="?seed_q={{.Query}}&amp;origin={{.Origin}}&amp;resources=without#seed-sites"{{if eq .Availability "without"}} aria-current="page"{{end}}>{{t "暂无资源"}} <small>{{.Without}}</small></a>
+</nav>
+<nav aria-label="{{t "来源"}}"><span>{{t "来源"}}</span>
+<a href="?seed_q={{.Query}}&amp;resources={{.Availability}}&amp;origin=#seed-sites"{{if eq .Origin ""}} aria-current="page"{{end}}>{{t "全部"}}</a>
+<a href="?seed_q={{.Query}}&amp;resources={{.Availability}}&amp;origin=custom#seed-sites"{{if eq .Origin "custom"}} aria-current="page"{{end}}>{{t "用户添加"}} <small>{{.User}}</small></a>
+<a href="?seed_q={{.Query}}&amp;resources={{.Availability}}&amp;origin=catalogue#seed-sites"{{if eq .Origin "catalogue"}} aria-current="page"{{end}}>{{t "资源目录"}} <small>{{.Catalogue}}</small></a>
+<a href="?seed_q={{.Query}}&amp;resources={{.Availability}}&amp;origin=homepage#seed-sites"{{if eq .Origin "homepage"}} aria-current="page"{{end}}>{{t "仅检查首页"}} <small>{{.Homepage}}</small></a>
+{{if eq .Origin "builtin"}}<a href="?seed_q={{.Query}}&amp;resources={{.Availability}}&amp;origin=builtin#seed-sites" aria-current="page">{{t "内置"}} <small>{{.Builtin}}</small></a>{{end}}
+</nav>
+</div>
+{{if eq .Availability "without"}}<p class="seed-note">{{t "这里也包括尚未完成采集的网站，后续可能发现资源。"}}</p>{{end}}
+{{end}}
+{{template "seed-table" .}}
+{{if or .Prev .Next}}<nav class="seed-pages">
+  {{if .Prev}}<a class="btn" href="?seed_q={{.Query}}&amp;origin={{.Origin}}&amp;resources={{.Availability}}&amp;seed_page={{.Prev}}#seed-sites">← {{t "上一页"}}</a>{{end}}
+  <span>{{.Page}} / {{.Pages}}</span>
+  {{if .Next}}<a class="btn" href="?seed_q={{.Query}}&amp;origin={{.Origin}}&amp;resources={{.Availability}}&amp;seed_page={{.Next}}#seed-sites">{{t "下一页"}} →</a>{{end}}
+</nav>{{end}}
+{{end}}

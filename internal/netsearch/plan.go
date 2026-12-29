@@ -214,6 +214,9 @@ func (p Plan) eligible(engines []Engine) (first []Engine) {
 			continue
 		}
 		k := textsearch.Normalize(p.Keywords)
+		if _, tg := e.(*panSouEngine); tg && (p.Sources == nil || p.Platform != "") {
+			continue
+		}
 		if OpenCatalog(e.ID()) {
 			if p.Sources == nil || p.Platform != "" && p.Platform != "direct" {
 				continue

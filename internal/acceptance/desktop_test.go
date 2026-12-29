@@ -312,6 +312,14 @@ func TestClientRounds(t *testing.T) {
 		}
 	}
 	call("GET", "/sources/webcrawl/settings", "", admin.Token, 200, &cfg)
+	if cfg.Items[0].AutoCrawl == nil || *cfg.Items[0].AutoCrawl {
+		t.Fatal("autonomous crawling must be opt-in")
+	}
+	call("PUT", "/sources/webcrawl/settings", fmt.Sprintf(`{"revision":%q,"interval":120,"enabled":true,"auto_crawl":true,"auto_continuous":true,"auto_publish":false}`, cfg.Items[0].Revision), admin.Token, 200, nil)
+	call("GET", "/sources/webcrawl/settings", "", admin.Token, 200, &cfg)
+	if cfg.Items[0].AutoCrawl == nil || !*cfg.Items[0].AutoCrawl || cfg.Items[0].AutoContinuous == nil || !*cfg.Items[0].AutoContinuous {
+		t.Fatal("automatic settings lost")
+	}
 	rev := cfg.Items[0].Revision
 	call("PUT", "/sources/webcrawl/settings", fmt.Sprintf(`{"revision":%q,"interval":120,"q":"http://127.0.0.1"}`, rev), admin.Token, 400, nil)
 	patch := fmt.Sprintf(`{"revision":%q,"interval":120,"q":"docs.example.org","enabled":false,"name":"excluded.example.org"}`, rev)
@@ -319,6 +327,9 @@ func TestClientRounds(t *testing.T) {
 	call("PUT", "/sources/webcrawl/settings", patch, admin.Token, 409, nil)
 	if count(t, f.pool, "SELECT count(*) FROM sources WHERE id IN ('directory','webcrawl') AND config->>'no_builtin_seeds'='true'") != 2 {
 		t.Fatal("desktop left the directory and resource seed switches out of sync")
+	}
+	if count(t, f.pool, `SELECT count(*) FROM sources WHERE id='webcrawl' AND config @> '{"auto_crawl":true,"auto_continuous":true,"auto_publish":false}'`) != 1 {
+		t.Fatal("legacy client unexpectedly changed autonomous mode")
 	}
 	call("GET", "/origins?category=custom", "", admin.Token, 200, &inventory)
 	if inventory.Total != 1 || inventory.Inventory.Configured != 1 || inventory.Inventory.DefaultSeeds {

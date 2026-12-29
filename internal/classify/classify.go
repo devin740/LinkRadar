@@ -50,6 +50,7 @@ type File struct {
 type Input struct {
 	Title        string       `json:"title"`
 	Description  string       `json:"description"`
+	NativeDHT    bool         `json:"native_dht,omitempty"`
 	SourceHints  []string     `json:"source_hints,omitempty"`
 	UpstreamType string       `json:"upstream_type,omitempty"`
 	Files        []File       `json:"files,omitempty"`
@@ -317,6 +318,11 @@ func (e *Engine) Classify(in Input) Result {
 	}
 	for _, r := range e.rules {
 		var s float64
+		// The DHT has no publisher-supplied subject headings. A stale
+		// catalogue hint or an incidental PDF cannot establish a paper.
+		if in.NativeDHT && r.Category == "paper" && (r.Kind == "source_hint" || r.Kind == "extension") {
+			continue
+		}
 		switch r.Kind {
 		case "keyword":
 			if r.Category == "adult" && (r.Pattern == "成人" || r.Pattern == "sex") && (education || educationContext.MatchString(desc) || educationExam.MatchString(desc)) {
@@ -405,7 +411,10 @@ func (e *Engine) Classify(in Input) Result {
 			ev = append(ev, v)
 		}
 	}
-	if in.LibraryCategory != "" && in.LibraryCategory != Uncategorized {
+	// Short names such as "old" or "sleep" collide with publication
+	// titles. A name match is not scholarly evidence. For DHT metadata
+	// in particular, require the content to support its own subject.
+	if in.LibraryCategory != "" && in.LibraryCategory != Uncategorized && in.LibraryCategory != "paper" && !in.NativeDHT {
 		scores[in.LibraryCategory] += LibraryWeight
 		ev = append(ev, Evidence{Category: in.LibraryCategory, Kind: "library", Pattern: "同名作品", Score: LibraryWeight})
 	}
@@ -472,6 +481,25 @@ func (e *Engine) Classify(in Input) Result {
 			}
 		} else {
 			res.Confidence = round(conf * 0.5)
+		}
+	}
+	// Only fall back to a format if no subject has convincing evidence.
+	// Never label a whole archive from an ancillary PDF or album cover.
+	if !e.site && res.Category == Uncategorized && (len(ranked) == 0 || ranked[0].v < Threshold) {
+		share := files.Shares
+		category, reason := "", ""
+		switch {
+		case share["pdf"] >= 0.95 && ext(strings.TrimSuffix(title, ".torrent")) == "pdf":
+			category, reason = "document", "PDF 文档"
+		case share["jpg"]+share["jpeg"]+share["png"]+share["webp"]+share["avif"] >= 0.95 && (files.PayloadCount >= 5 || (in.Profile != nil && len(in.Files) >= 5)):
+			category, reason = "material", "图片集"
+		case in.Profile != nil && share["mp4"]+share["mkv"]+share["webm"]+share["mov"] >= 0.65:
+			category, reason = "video", "视频主体"
+		}
+		if category != "" {
+			res.Category, res.BestGuess, res.Confidence = category, category, 0.7
+			res.Scores[category] = 0.7
+			res.Evidence = append(res.Evidence, Evidence{category, "files", reason, 0.7})
 		}
 	}
 	// Explicit age labels outrank general site, anime and codec clues.

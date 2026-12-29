@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 	"github.com/devin740/LinkRadar/internal/crawler"
 	"github.com/devin740/LinkRadar/internal/ingest"
 	"github.com/devin740/LinkRadar/internal/testdb"
+	"github.com/jackc/pgx/v5"
 )
 
 func TestAdultVisibilityAndEducation(t *testing.T) {
@@ -100,6 +102,43 @@ func TestAdultVisibilityAndEducation(t *testing.T) {
 			}
 			if err != nil || res.Total != want {
 				t.Errorf("show=%v filter=%v list=%+v err=%v", show, f, res, err)
+			}
+		}
+	}
+}
+
+func TestIndependentRatingEnforcedOnWebAndAI(t *testing.T) {
+	ctx, db := t.Context(), testdb.New(t)
+	s, err := New(db, &config.Config{HideAdult: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(ctx, `INSERT INTO resources(title,category,manual_locks,meta) VALUES
+ ('Locked archive','movie','{category}','{}'),
+ ('Locked spam','software','{category}','{}'),
+ ('Legacy archive','book','{}','{"files":[{"path":"folder/SSNI-123.mp4"}]}');
+ INSERT INTO resource_content_flags VALUES (1,'sensitive'),(2,'spam')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := s.Handler()
+	for _, hide := range []bool{true, false} {
+		st := s.st(ctx)
+		st.HideAdult = hide
+		if _, err := s.Settings.Save(ctx, st); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []int64{1, 2, 3} {
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest("GET", fmt.Sprintf("/r/%d", id), nil)
+			h.ServeHTTP(rec, req)
+			ai, err := s.aiResourceDetail(ctx, req, id)
+			if hide || id == 2 {
+				if rec.Code != 404 || ai != nil || !errors.Is(err, pgx.ErrNoRows) {
+					t.Fatalf("resource %d visible via detail: http %d, ai=%+v err=%v", id, rec.Code, ai, err)
+				}
+			} else if rec.Code != 200 || err != nil || ai == nil {
+				t.Fatalf("resource %d still hidden: http %d, ai=%+v err=%v", id, rec.Code, ai, err)
 			}
 		}
 	}

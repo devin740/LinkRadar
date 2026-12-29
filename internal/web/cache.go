@@ -98,8 +98,12 @@ func cachedValue[T any](s *Server, key string, ttl time.Duration, wait, waitRefr
 		e.refreshing = true
 		e.updated = make(chan struct{})
 		go func() {
-			c.staleScan.Lock()
-			defer c.staleScan.Unlock()
+			// Inventory has its own serialization in metrics.Collector. A slow
+			// publisher or facet scan must not delay the live dashboard.
+			if !strings.HasPrefix(key, "overview:") {
+				c.staleScan.Lock()
+				defer c.staleScan.Unlock()
+			}
 			c.mu.Lock()
 			current := c.m[key] == e
 			c.mu.Unlock()
@@ -128,7 +132,7 @@ func refreshEntry[T any](c *swrCache, e *swrEntry, key string, f func(ctx contex
 	// A cold overview includes several complete aggregates. Do not keep
 	// restarting it halfway through on small hosts. Page reads remain nonblocking.
 	budget := 30 * time.Second
-	if strings.HasPrefix(key, "overview:") || key == "detail" {
+	if strings.HasPrefix(key, "overview:") || strings.HasPrefix(key, "seed-counts:") || key == "codecounts" || key == "menu" || key == "menu:filtered" || key == "resource-distribution" || key == "detail" {
 		budget = 90 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), budget)
@@ -171,7 +175,13 @@ func (s *Server) invalidate(prefix string) {
 			// Keep the last good aggregates visible during a refresh. Each
 			// adult-filter and pause state already has its own cache key.
 			entry := s.cache.m[k]
-			if entry.v != nil && (k == "menu" || k == "menu:filtered" || strings.HasPrefix(k, "overview:") || k == "cats:" || k == "codecounts") {
+			// The built-in list is independent of administrator edits. Keep
+			// its in-flight scan shared, even before the first result exists.
+			// User rows have separate keys and still invalidate immediately.
+			if k == "seed-counts:publishers" && entry.refreshing {
+				continue
+			}
+			if entry.v != nil && (k == "seed-counts:publishers" || k == "menu" || k == "menu:filtered" || strings.HasPrefix(k, "overview:") || k == "cats:" || k == "codecounts" || k == "resource-distribution" || k == "detail" || k == "collectsites") {
 				entry.at = time.Unix(1, 0)
 				continue
 			}
@@ -200,7 +210,14 @@ func (s *Server) categoryCountsFor(ctx context.Context, lang string) ([]Category
 }
 
 func (s *Server) loadCategoryCounts(lang string, wait bool) []CategoryCount {
-	return loadCached(s, "cats:"+lang, 30*time.Second, wait, func(ctx context.Context) ([]CategoryCount, error) { return s.categoryCountsDB(ctx, lang) })
+	return loadCached(s, "cats:"+lang, 30*time.Second, wait, func(ctx context.Context) ([]CategoryCount, error) { return s.categoryCountsDB(ctx, lang, "true") })
+}
+
+func (s *Server) loadPublicCounts(lang string, wait, hide bool) []CategoryCount {
+	key := "cats:public:" + strconv.FormatBool(hide) + ":" + lang
+	return loadCached(s, key, 30*time.Second, wait, func(ctx context.Context) ([]CategoryCount, error) {
+		return s.categoryCountsDB(ctx, lang, publicVisibility(hide))
+	})
 }
 
 type facetSet struct{ g, r, y []Facet }
@@ -218,7 +235,7 @@ func (s *Server) providers(ctx context.Context) []string {
 }
 
 func (s *Server) topTags(ctx context.Context, cats []string, lang string) []string {
-	return cached(s, "toptags:"+lang+":"+strings.Join(cats, ","), 5*time.Minute, func(ctx context.Context) ([]string, error) { return s.topTagsDB(ctx, cats, lang), nil })
+	return cached(s, "toptags:"+strconv.FormatBool(s.st(ctx).HideAdult)+":"+lang+":"+strings.Join(cats, ","), 5*time.Minute, func(ctx context.Context) ([]string, error) { return s.topTagsDB(ctx, cats, lang), nil })
 }
 
 func (s *Server) siteTagCounts(ctx context.Context, cat string, n int) []Facet {
@@ -234,7 +251,7 @@ func (s *Server) overview(ctx context.Context, paused bool) (*metrics.Overview, 
 	o := s.loadOverview(paused, true)
 	// A cold request after a long idle period must not present the last
 	// visitor's snapshot as current. Reuse the in-flight refresh if possible.
-	if o != nil && time.Since(o.GeneratedAt) > 90*time.Second {
+	if o != nil && o.Stale() {
 		key := "overview:" + strconv.FormatBool(paused)
 		s.cache.mu.Lock()
 		var done chan struct{}
@@ -257,14 +274,27 @@ func (s *Server) overview(ctx context.Context, paused bool) (*metrics.Overview, 
 	return o, nil
 }
 func (s *Server) loadOverview(paused, wait bool) *metrics.Overview {
-	return loadCached(s, "overview:"+strconv.FormatBool(paused), time.Minute, wait, func(ctx context.Context) (*metrics.Overview, error) {
+	o := loadCached(s, "overview:"+strconv.FormatBool(paused), time.Minute, wait, func(ctx context.Context) (*metrics.Overview, error) {
 		o, err := s.Metrics.Overview(ctx, paused)
 		if err == nil && o != nil {
 			s.saveDashboard(ctx, "overview:"+strconv.FormatBool(paused), o.GeneratedAt, o)
 		}
 		return o, err
 	})
-
+	if o == nil || s.Pool == nil {
+		return o
+	}
+	// A persisted overview can predate a stop or restart. Never wait for a
+	// complete library scan to update the worker badge and disk pause state.
+	live := cachedSnapshot(s, "live-workers", 5*time.Second, func(ctx context.Context) (*metrics.WorkerStatus, error) {
+		ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+		defer cancel()
+		return metrics.ReadWorkers(ctx, s.Pool)
+	})
+	if live == nil {
+		return o
+	}
+	return o.WithWorkers(live)
 }
 
 // A visitor arriving after an idle spell should see newly ingested data.
@@ -302,7 +332,11 @@ func (s *Server) homeOverview(ctx context.Context, paused bool) *metrics.Overvie
 }
 
 func (s *Server) detail(ctx context.Context) *metrics.Detail {
-	return cached(s, "detail", 20*time.Second, func(ctx context.Context) (*metrics.Detail, error) {
+	return s.loadDetail(true)
+}
+
+func (s *Server) loadDetail(wait bool) *metrics.Detail {
+	return loadCached(s, "detail", 20*time.Second, wait, func(ctx context.Context) (*metrics.Detail, error) {
 		d := s.Metrics.Detail(ctx)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -312,6 +346,25 @@ func (s *Server) detail(ctx context.Context) *metrics.Detail {
 		}
 		return d, nil
 	})
+}
+
+// Wait only for cold entries, sharing the in-flight query with warm-up and
+// other readers. Existing values remain usable during a background refresh.
+func (s *Server) coldPending(ctx context.Context, keys ...string) bool {
+	for _, key := range keys {
+		s.cache.mu.Lock()
+		e := s.cache.m[key]
+		cold := e != nil && e.v == nil && e.refreshing
+		s.cache.mu.Unlock()
+		if cold {
+			select {
+			case <-e.ready:
+			case <-ctx.Done():
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // warm loads the data every page needs, so the first visitors after a start do not wait.
@@ -324,6 +377,7 @@ func (s *Server) warm() {
 	if st.PublicStatus && o != nil && o.Resources > 0 {
 		s.distribution("en", false)
 		s.detail(ctx)
+		s.applySeedCounts(ctx, &seedPanel{}, nil, firstPublisherHosts(), true)
 	}
 
 }
@@ -363,7 +417,7 @@ func (s *Server) seedCounts() map[string]int {
 }
 
 func (s *Server) facetGroups(ctx context.Context, section string, slugs []string, lang string) []FacetGroup {
-	return cached(s, "fg:"+lang+":"+section+":"+strings.Join(slugs, ","), 2*time.Minute, func(ctx context.Context) ([]FacetGroup, error) {
+	return cached(s, "fg:"+strconv.FormatBool(s.st(ctx).HideAdult)+":"+lang+":"+section+":"+strings.Join(slugs, ","), 2*time.Minute, func(ctx context.Context) ([]FacetGroup, error) {
 		return s.facetGroupsDB(ctx, section, slugs, lang), nil
 	})
 }

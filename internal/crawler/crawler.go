@@ -69,6 +69,10 @@ func (l DesktopLimits) Effective(pages, workers int) DesktopLimits {
 }
 
 type Config struct {
+	AutoCrawl            bool     `json:"auto_crawl"`
+	AutoContinuous       bool     `json:"auto_continuous"`
+	AutoPublish          bool     `json:"auto_publish"`
+	AutoSites            int      `json:"auto_sites"`
 	NoCross              bool     `json:"no_cross"`
 	NoProjects           bool     `json:"no_projects"`
 	NoRepoLinks          bool     `json:"no_repo_links"`
@@ -112,6 +116,8 @@ func (c *Config) Defaults() {
 			*p = v
 		}
 	}
+	def(&c.AutoSites, 24)
+	c.AutoSites = min(c.AutoSites, 96)
 	def(&c.SitePages, 8)
 	def(&c.CandidatePages, 150)
 	def(&c.ResourceSitePages, 20000)
@@ -139,9 +145,13 @@ var candidateCategories = map[string]bool{"resource": true, "video": true, "anim
 var resourceHint = map[string]string{"video": "影视", "anime": "动漫", "music": "音乐", "reading": "书籍", "game": "游戏", "education": "课程", "edu-course": "课程", "edu-exam": "课程", "res-soft": "软件", "game-download": "游戏", "read-novel": "书籍", "read-ebook": "书籍", "video-online": "影视", "adult": "成人"}
 
 type Crawler struct {
+	pageClient     pageClient
 	NextDiscovery  time.Time // earliest publisher deadline for stock installations
 	allowedOrigins map[string]bool
 	allowedDomains []string
+	auto           *discoveryPolicy
+	autoHosts      []string
+	autoOrigins    map[string]string
 	CPUPercent     func(context.Context) int
 	Pool           *pgxpool.Pool
 	Fetch          *fetch.Fetcher
@@ -170,6 +180,7 @@ func (c *Crawler) Capabilities() []string {
 }
 
 type runStats struct {
+	autoPages, autoLinks, autoLeads                                                                                                       atomic.Int64
 	browserDeferred                                                                                                                       atomic.Int64
 	yield                                                                                                                                 yieldLog
 	verified, pages, failed, skipped, resourcePages, candidates, links, newSites, newPages, requests, rendered, sitemapPages, notModified atomic.Int64
@@ -205,34 +216,22 @@ func (s siteInfo) tier(cfg Config) (pages, depth int, prio func(depth int) int) 
 	return cfg.SitePages, cfg.MaxDepth, func(d int) int { return max(5, 32-8*d) }
 }
 
-// Discover runs the crawler for one bounded run (RunMinutes, the source's page budget, and
-// max_concurrency parallel workers). Failures of individual websites never fail the run.
-func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, cursor json.RawMessage) (*sources.Result, error) {
-	res := &sources.Result{}
-	if mode == "backfill" {
-		res.Done, res.ZeroReason = true, sources.ZeroNoUpdates
-		return res, nil
-	}
+func (c *Crawler) initSeeds(ctx context.Context) error {
 	c.Cfg.Defaults()
 	c.robots = map[string]*Robots{}
 	c.blocked = make(map[string]time.Time)
 	c.exclude = nil
 	c.boiler = map[string]map[string]int{}
 	c.exclude = ExcludedHosts(c.Cfg.ExcludeHosts)
-	// Resource jobs never consume directory_frontier, including after an upgrade.
-	if len(c.Cfg.CustomSeeds()) == 0 {
-		return c.curated(ctx, env, cursor)
-	}
-	// The restricted publishers and operator-supplied crawl queue are independent.
-	if !c.Cfg.NoBuiltinSeeds && c.Fetch != nil && !c.AllowLocal {
-		curated, err := c.curated(ctx, env, cursor)
-		if err != nil {
-			return res, err
+	c.auto, c.autoHosts, c.autoOrigins = nil, nil, nil
+	c.allowedOrigins, c.allowedDomains = nil, nil
+	if c.Cfg.AutoCrawl {
+		if err := c.loadDiscoveryPolicy(ctx); err != nil {
+			return err
 		}
-		curated.Stats.Requests += res.Stats.Requests
-		curated.Stats.ListPages += res.Stats.ListPages
-		curated.Notes = append(curated.Notes, res.Notes...)
-		res = curated
+	}
+	if len(c.Cfg.CustomSeeds()) == 0 && c.auto == nil {
+		return nil
 	}
 	c.allowedOrigins = map[string]bool{}
 	c.allowedDomains = []string{}
@@ -244,11 +243,33 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, c
 	}
 	if c.Classify != nil {
 		if err := c.Classify.Load(ctx, c.Pool); err != nil {
-			return res, err
+			return err
 		}
+	}
+	return nil
+}
+
+// Discover runs the crawler for one bounded run (RunMinutes, the source's page budget, and
+// max_concurrency parallel workers). Failures of individual websites never fail the run.
+func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, cursor json.RawMessage) (*sources.Result, error) {
+	res := &sources.Result{}
+	if mode == "backfill" {
+		res.Done, res.ZeroReason = true, sources.ZeroNoUpdates
+		return res, nil
+	}
+	if err := c.initSeeds(ctx); err != nil {
+		return res, err
+	}
+	if len(c.Cfg.CustomSeeds()) == 0 && c.auto == nil {
+		return c.curated(ctx, env, cursor)
 	}
 	if err := c.prepare(ctx); err != nil {
 		return res, err
+	}
+	if c.auto != nil {
+		if err := c.prepareAutomatic(ctx, env.Source.PageBudget); err != nil {
+			return res, err
+		}
 	}
 	c.reclassifyPending(ctx)
 	workers := env.Source.MaxConcurrency
@@ -298,7 +319,12 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, c
 	if interval < time.Second {
 		interval = time.Second
 	}
-	rctx, cancel := context.WithTimeout(ctx, time.Duration(c.Cfg.RunMinutes)*time.Minute)
+	runLength := time.Duration(c.Cfg.RunMinutes) * time.Minute
+	if c.auto != nil && len(c.Cfg.CustomSeeds()) == 0 {
+		// Leave time for the separate publisher pass, even on a busy frontier.
+		runLength = min(runLength, 45*time.Second)
+	}
+	rctx, cancel := context.WithTimeout(ctx, runLength)
 	defer cancel()
 	var st runStats
 	// A run is leased to one worker process. Serialize only lease claims
@@ -309,6 +335,7 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, c
 	// exit with active slots and resume if the profile changes during a run.
 	var emptySince time.Time
 	idleWindow := time.Duration(c.Cfg.IdleSeconds) * time.Second
+	var active int
 	var claimed int64
 	var claimErr error
 	var wg sync.WaitGroup
@@ -319,7 +346,7 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, c
 
 			for rctx.Err() == nil {
 				claimMu.Lock()
-				if claimed >= budget || claimErr != nil || (!emptySince.IsZero() && time.Since(emptySince) >= idleWindow) {
+				if rctx.Err() != nil || claimed >= budget || claimErr != nil || (!emptySince.IsZero() && time.Since(emptySince) >= idleWindow) {
 					claimMu.Unlock()
 					return
 				}
@@ -340,6 +367,13 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, c
 					claimErr = err
 					cancel()
 				}
+				// No in-flight page can enqueue another URL. Do not keep all
+				// workers polling an empty user queue while publishers wait.
+				if !ok && active == 0 && (c.queueSize.Load() <= 0 || !c.cooling()) {
+					cancel() // Wake dormant slots even when the CPU limit is below max concurrency.
+					claimMu.Unlock()
+					return
+				}
 				if !ok && emptySince.IsZero() {
 					emptySince = time.Now()
 				}
@@ -358,6 +392,7 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, c
 					if it.Productive {
 						evidence.ReservedClaims++
 					}
+					active++
 					claimed++
 				}
 				claimMu.Unlock()
@@ -370,6 +405,9 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, c
 				}
 
 				c.process(rctx, env, it, interval, &st)
+				claimMu.Lock()
+				active--
+				claimMu.Unlock()
 			}
 		}()
 	}
@@ -383,12 +421,29 @@ func (c *Crawler) Discover(ctx context.Context, env *sources.Env, mode string, c
 	evidence.ClaimIntervalMS = spacing.Milliseconds()
 	evidence.BrowserDeferred = int(st.browserDeferred.Load())
 	evidence.NewSearchable, evidence.SaveFailed = visible, saveErr != nil
+	// Operator sites start before slow publisher requests. Their results
+	// have already been ingested directly and do not share the publisher cursor.
+	if !c.Cfg.NoBuiltinSeeds && c.Fetch != nil && !c.AllowLocal && ctx.Err() == nil && claimed < budget {
+		publisherEnv := *env
+		publisherEnv.Source.PageBudget = int(budget - claimed)
+		curated, err := c.curated(ctx, &publisherEnv, cursor)
+		if err != nil {
+			return res, err
+		}
+		res = curated
+	}
 	curatedStats := res.Stats
 	res.Stats = sources.Stats{WebYield: evidence, ListPages: int(st.pages.Load()), DetailPages: int(st.resourcePages.Load()), DetailErrors: int(st.failed.Load()),
 		Candidates: int(st.candidates.Load()), Links: int(st.links.Load()), NewItems: int(st.newSites.Load()), Requests: int(st.requests.Load()), Skipped: int(st.skipped.Load()),
 		ListItems: int(st.newPages.Load())}
 	res.Notes = append(res.Notes, fmt.Sprintf("读取 %d 页（浏览器渲染 %d、失败 %d、robots 跳过 %d），含资源链接的页面 %d，链接 %d 条，新发现网站 %d 个，新入队页面 %d（其中来自 sitemap %d），未变化跳过 %d",
 		st.pages.Load(), st.rendered.Load(), st.failed.Load(), st.skipped.Load(), st.resourcePages.Load(), st.links.Load(), st.newSites.Load(), st.newPages.Load(), st.sitemapPages.Load(), st.notModified.Load()))
+	if c.auto != nil {
+		c.NextDiscovery = time.Time{}
+		res.Notes = append(res.Notes, fmt.Sprintf("自主爬虫读取 %d 页，发现 %d 条资源链接，提交 %d 个新站待核验", st.autoPages.Load(), st.autoLinks.Load(), st.autoLeads.Load()))
+	}
+	res.Stats.ListItems += curatedStats.ListItems
+	res.Stats.Skipped += curatedStats.Skipped
 	res.Stats.Requests += curatedStats.Requests
 	res.Stats.ListPages += curatedStats.ListPages
 	res.Stats.Candidates += curatedStats.Candidates
@@ -417,7 +472,7 @@ func (c *Crawler) prepare(ctx context.Context) error {
 		return err
 	}
 	seeds := c.Cfg.seedsAt(time.Now())
-	// only seeds not queued and not read in the last day need (re)queueing
+	// only seeds not queued and outside the configured revisit window need (re)queueing
 	norm := make([]string, 0, len(seeds))
 	for _, sd := range seeds {
 		if n := Normalize(nil, sd); n != "" {
@@ -426,7 +481,7 @@ func (c *Crawler) prepare(ctx context.Context) error {
 	}
 	fresh := map[string]bool{}
 	if rows, err := c.Pool.Query(ctx, `SELECT url FROM crawl_frontier WHERE url = ANY($1)
-		AND (state IN ('queued','running') OR fetched_at > now() - interval '24 hours')`, norm); err == nil {
+		AND (state IN ('queued','running') OR fetched_at > now() - $2::int * interval '1 hour')`, norm, c.Cfg.ResourceRecrawlHours); err == nil {
 		for rows.Next() {
 			var u string
 			if rows.Scan(&u) == nil {
@@ -437,7 +492,7 @@ func (c *Crawler) prepare(ctx context.Context) error {
 	}
 	// Avoid an unbounded backlog when a small installation cannot keep up.
 	var pending, queued int
-	if err := c.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE depth=0 AND priority IN (100,103)),count(*) FROM crawl_frontier WHERE state='queued' AND ($1::text[] IS NULL OR host=ANY($1))`, c.allowedDomains).Scan(&pending, &queued); err != nil {
+	if err := c.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE depth=0 AND priority IN (100,103)),count(*) FROM crawl_frontier WHERE state='queued' AND NOT automatic AND ($1::text[] IS NULL OR host=ANY($1))`, c.allowedDomains).Scan(&pending, &queued); err != nil {
 		return err
 	}
 	slots := max(0, c.Cfg.QueueCap-queued)
@@ -479,10 +534,10 @@ func (c *Crawler) prepare(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		tag, err := c.Pool.Exec(ctx, `INSERT INTO crawl_frontier (url, host, site_id, depth, priority, is_home) VALUES ($1,$2,$3,0,$5,$4)
-			ON CONFLICT (url) DO UPDATE SET state='queued', next_at=now(), priority=excluded.priority
-			WHERE crawl_frontier.state IN ('done','failed','skipped') AND crawl_frontier.fetched_at < now() - interval '24 hours'`,
-			u.String(), HostKey(u), id, u.Path == "/" && u.RawQuery == "", priority)
+		tag, err := c.Pool.Exec(ctx, `INSERT INTO crawl_frontier (url, host, site_id, depth, priority, is_home) SELECT $1,$2,$3,0,$5,$4 FROM sites WHERE id=$3 AND status NOT IN ('blocked','hidden')
+			ON CONFLICT (url) DO UPDATE SET state='queued', next_at=now(), priority=excluded.priority,automatic=false
+			WHERE crawl_frontier.state IN ('done','failed','skipped') AND crawl_frontier.fetched_at < now() - $6::int * interval '1 hour'`,
+			u.String(), HostKey(u), id, u.Path == "/" && u.RawQuery == "", priority, c.Cfg.ResourceRecrawlHours)
 		if err != nil {
 			return err
 		}
@@ -497,13 +552,13 @@ func (c *Crawler) prepare(ctx context.Context) error {
 	if c.allowedOrigins != nil {
 		_, err := c.Pool.Exec(ctx, `UPDATE crawl_frontier f SET state='queued',next_at=now(),lease_until=NULL
  FROM sites s WHERE s.id=f.site_id AND f.host=ANY($1) AND s.status IN ('ok','unreachable')
- AND f.state IN ('done','failed','skipped') AND f.validator_profile IS DISTINCT FROM 'publisher-v2'
+ AND NOT f.automatic AND f.state IN ('done','failed','skipped') AND f.validator_profile IS DISTINCT FROM 'publisher-v2'
  AND ((f.is_home AND s.next_crawl_at<=now()) OR (s.resource_pages>0 AND f.depth=1 AND f.found_links=0 AND f.fetched_at<now()-$2*interval '1 hour'))`, c.allowedDomains, c.Cfg.ResourceRecrawlHours)
 		if err != nil {
 			return err
 		}
 		var n int64
-		if err := c.Pool.QueryRow(ctx, `SELECT count(*) FROM crawl_frontier WHERE state='queued' AND host=ANY($1)`, c.allowedDomains).Scan(&n); err != nil {
+		if err := c.Pool.QueryRow(ctx, `SELECT count(*) FROM crawl_frontier WHERE state='queued' AND NOT automatic AND host=ANY($1)`, c.allowedDomains).Scan(&n); err != nil {
 			return err
 		}
 		c.queueSize.Store(n)
@@ -567,7 +622,7 @@ func (c *Crawler) reclassifyPending(ctx context.Context) {
 
 func (c *Crawler) finish(ctx context.Context, it item, state string, status, links int, errText string) {
 	errText = cut(errText, 300)
-	_, _ = c.Pool.Exec(ctx, `UPDATE crawl_frontier SET state=$2, lease_until=NULL, fetched_at=now(), http_status=$3, found_links=CASE WHEN $3=304 THEN found_links ELSE $4 END, error=$5 WHERE url=$1`,
+	_, _ = c.Pool.Exec(ctx, `UPDATE crawl_frontier SET state=$2, priority=CASE WHEN priority=110 THEN 100 ELSE priority END, lease_until=NULL, fetched_at=now(), http_status=$3, found_links=CASE WHEN $3=304 THEN found_links ELSE $4 END, error=$5 WHERE url=$1`,
 		it.URL, state, status, links, errText)
 }
 
@@ -593,10 +648,35 @@ func (c *Crawler) excluded(host string) bool {
 func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interval time.Duration, st *runStats) {
 	bg := context.Background()
 	u, err := url.Parse(it.URL)
+	automatic := c.isAutomatic(it.Host)
+	if automatic {
+		// Even a stale or edited queue entry must match the verified origin.
+		if err != nil || Normalize(nil, it.URL) != it.URL || u.User != nil || u.Port() != "" ||
+			HomeURL(u) != c.autoOrigins[it.Host] || HostKey(u) != it.Host || !Crawlable(u) {
+			c.finish(bg, it, "skipped", 0, 0, "invalid automatic target")
+			st.skipped.Add(1)
+			return
+		}
+		if !c.autoAllowed(ctx, it) {
+			c.deferHost(bg, it, time.Minute)
+			return
+		}
+	}
 	if err == nil && !it.IsHome && Normalize(nil, it.URL) == "" { // queued before the trap filters existed
 		c.finish(bg, it, "skipped", 0, 0, "url filter")
 		st.skipped.Add(1)
 		return
+	}
+	if c.allowedOrigins != nil {
+		var restricted bool
+		if e := c.Pool.QueryRow(ctx, "SELECT status IN ('hidden','blocked') FROM sites WHERE id=$1", it.SiteID).Scan(&restricted); e != nil {
+			c.deferHost(bg, it, time.Minute)
+			return
+		} else if restricted {
+			c.finish(bg, it, "skipped", 0, 0, "blocked")
+			st.skipped.Add(1)
+			return
+		}
 	}
 	if err != nil || (c.allowedOrigins != nil && !c.allowedOrigins[u.Scheme+"://"+strings.ToLower(u.Host)]) || c.excluded(it.Host) || c.excluded(u.Hostname()) {
 		c.finish(bg, it, "skipped", 0, 0, "excluded")
@@ -668,7 +748,13 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 	var ingested []ingest.ItemResult
 	success := false
 	defer func() { st.yield.observe(it, time.Since(t0), success, ingested) }()
-	resp, err := c.Fetch.Do(ctx, it.URL, fetch.Options{AllowedHosts: []string{u.Hostname()}, Timeout: 15 * time.Second, RequestInterval: iv, MaxWait: 10 * time.Second, MaxBytes: 3 << 20, Header: hdr})
+	var allowRedirect func(*url.URL) bool
+	if automatic {
+		allowRedirect = func(dest *url.URL) bool {
+			return dest.Scheme == u.Scheme && dest.Host == u.Host && dest.User == nil && !isTrap(dest) && rb.Allowed(dest.RequestURI())
+		}
+	}
+	resp, err := c.fetchFor(it.Host).Do(ctx, it.URL, fetch.Options{RedirectAllowed: allowRedirect, AllowedHosts: []string{u.Hostname()}, Timeout: 15 * time.Second, RequestInterval: iv, MaxWait: 10 * time.Second, MaxBytes: 3 << 20, Header: hdr})
 	if err == nil {
 		// The shared throttle can spend seconds waiting for an earlier
 		// reservation. Only the actual response time feeds AutoThrottle.
@@ -721,8 +807,13 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 	}
 	final := resp.FinalURL
 	shell := !plain && render.LooksLikeShell(body)
+	// Some catalogues contain lots of text and navigation, but build their
+	// actual list client-side. Limit this fallback to explicit seed pages.
+	if !shell && !plain && c.Render != nil && !c.Cfg.NoRender && it.Depth == 0 && c.allowedOrigins != nil {
+		shell = dynamicListing(body)
+	}
 	var renderFailed, renderBusy bool
-	if shell && c.Render != nil && !c.Cfg.NoRender {
+	if shell && !automatic && c.Render != nil && !c.Cfg.NoRender {
 		// Validate the static redirect target and its robots rules before running JS.
 		if target, e := c.Fetch.ValidateURL(final, nil); e == nil && HostKey(target) == it.Host {
 			policy, e := c.robotsFor(ctx, target, iv, st)
@@ -743,6 +834,12 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
 	if err != nil {
 		c.finish(bg, it, "done", resp.Status, 0, "parse: "+err.Error())
+		return
+	}
+	policy := pageIndexPolicy(doc, resp.Header)
+	if noIndex(policy) {
+		c.finish(bg, it, "skipped", resp.Status, 0, "noindex")
+		st.skipped.Add(1)
 		return
 	}
 	base, _ := url.Parse(final)
@@ -766,7 +863,16 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 		c.fail(bg, it, resp.Status, "placeholder: "+kind, kind, st)
 		return
 	}
-	if it.IsHome {
+	if automatic && !c.autoAllowed(ctx, it) {
+		c.deferHost(bg, it, time.Minute)
+		return
+	}
+	if automatic && lowQuality.MatchString(page.Title+" "+page.Description) {
+		c.finish(bg, it, "skipped", resp.Status, 0, "quality")
+		st.skipped.Add(1)
+		return
+	}
+	if it.IsHome && !automatic {
 		if page.Icon != "" {
 			icon, err := base.Parse(page.Icon)
 			page.Icon = ""
@@ -779,8 +885,36 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 			return
 		}
 	}
-	nLinks := c.harvestLinks(bg, it, site, base, doc, page, st, c.attachmentProbe(ctx, iv, st), &ingested)
-	if nLinks >= 0 {
+	noFollow := strings.Contains(policy, "nofollow")
+	if noFollow && automatic {
+		c.finish(bg, it, "skipped", resp.Status, 0, "nofollow")
+		st.skipped.Add(1)
+		return
+	}
+	if automatic {
+		doc.Find("a[rel],area[rel]").Each(func(_ int, a *goquery.Selection) {
+			if avoidLink(a) {
+				a.Remove()
+			}
+		})
+	}
+	if strings.Contains(policy, "nosnippet") {
+		page.Description = ""
+		page.Text = ""
+	}
+	probe := c.attachmentProbe(ctx, iv, st)
+	if automatic {
+		// Index public references without probing the files themselves.
+		probe = nil
+	}
+	nLinks := c.harvestLinks(bg, it, site, base, doc, page, st, probe, &ingested)
+	if automatic {
+		if err := c.recordAutomatic(bg, it, nLinks, st); err != nil {
+			c.fail(bg, it, resp.Status, "failed to record automatic visit", "ingest_error", st)
+			return
+		}
+	}
+	if nLinks >= 0 && !automatic {
 		if err := c.indexOrigin(bg, it, page); err != nil {
 			c.fail(bg, it, resp.Status, "origin index failed", "ingest_error", st)
 			return
@@ -792,7 +926,7 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 		c.fail(bg, it, resp.Status, "ingest failed", "ingest_error", st)
 		return
 	}
-	if renderBusy && nLinks == 0 {
+	if !noFollow && renderBusy && nLinks == 0 {
 		// Retain static navigation links even if the main listing needs JS.
 		c.followLinks(bg, it, site, base, doc, st)
 		if err := c.deferBrowser(bg, it); err != nil {
@@ -812,8 +946,12 @@ func (c *Crawler) process(ctx context.Context, env *sources.Env, it item, interv
 	if nLinks > 0 {
 		site.ResourcePages++
 	}
-	site.PagesQueued += c.followLinks(bg, it, site, base, doc, st)
-	if it.IsHome && (site.ResourcePages > 0 || candidateCategories[site.Category]) {
+	if !noFollow {
+		site.PagesQueued += c.followLinks(bg, it, site, base, doc, st)
+	}
+	// Feed subscriptions outlive a page job. Do not silently create one for
+	// an automatically sampled domain, or follow a page-wide nofollow.
+	if !noFollow && !automatic && it.IsHome && (site.ResourcePages > 0 || candidateCategories[site.Category] || c.allowedOrigins != nil && it.Depth == 0 && len(rb.Sitemaps) > 0) {
 		// Canonical-host redirects can change the rules for feeds and sitemaps.
 		if HostKey(base) == it.Host && base.User == nil && (base.Scheme == "https" || base.Scheme == "http") {
 			if base.Host != u.Host || base.Scheme != u.Scheme {
@@ -1021,7 +1159,7 @@ func (c *Crawler) robotsFor(ctx context.Context, u *url.URL, interval time.Durat
 			limit = 2 << 20
 		}
 		st.requests.Add(1)
-		resp, ferr := c.Fetch.Do(ctx, key+"/robots.txt", fetch.Options{NoRedirect: true, AllowedHosts: []string{u.Hostname()}, Timeout: 10 * time.Second, RequestInterval: interval, MaxWait: 10 * time.Second, MaxBytes: int64(limit)})
+		resp, ferr := c.fetchFor(HostKey(u)).Do(ctx, key+"/robots.txt", fetch.Options{NoRedirect: true, AllowedHosts: []string{u.Hostname()}, Timeout: 10 * time.Second, RequestInterval: interval, MaxWait: 10 * time.Second, MaxBytes: int64(limit)})
 		switch {
 		case ferr == nil:
 			status, body = resp.Status, string(resp.Body)
@@ -1083,6 +1221,8 @@ func (c *Crawler) robotsFor(ctx context.Context, u *url.URL, interval time.Durat
 	return r, nil
 }
 
+var errRobotsDisallow = errors.New("robots.txt disallows")
+
 // RobotsGate shares the crawler's policy and database cache with a single
 // adapter run. The in-memory policy is discarded at the end of the run.
 func RobotsGate(pool *pgxpool.Pool, f *fetch.Fetcher) func(context.Context, *url.URL, time.Duration) (time.Duration, error) {
@@ -1093,7 +1233,7 @@ func RobotsGate(pool *pgxpool.Pool, f *fetch.Fetcher) func(context.Context, *url
 			return 0, err
 		}
 		if !r.Allowed(u.RequestURI()) {
-			return 0, &fetch.Error{Kind: fetch.KindRestricted, Err: errors.New("robots.txt disallows")}
+			return 0, &fetch.Error{Kind: fetch.KindRestricted, Err: errRobotsDisallow}
 		}
 		return max(interval, r.CrawlDelay), nil
 	}
@@ -1226,7 +1366,7 @@ func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, base
 	if probe != nil && c.allowedOrigins != nil {
 		raw := probe
 		probe = func(u *url.URL) *fetch.Response {
-			if !c.allowedDownload(u) {
+			if !c.allowedDownload(u) || c.isAutomatic(HostKey(u)) {
 				return nil
 			}
 			return raw(u)
@@ -1247,7 +1387,8 @@ func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, base
 	for _, f := range found {
 		if f.Link.Provider == linkid.Direct || len(c.Cfg.DownloadPaths) > 0 {
 			u, err := url.Parse(f.Link.Canonical)
-			if err != nil || !c.allowedDownload(u) {
+			if err != nil || !c.allowedDownload(u) || c.isAutomatic(it.Host) != c.isAutomatic(HostKey(u)) ||
+				c.isAutomatic(it.Host) && (u.Scheme != base.Scheme || u.Host != base.Host) {
 				continue
 			}
 		}
@@ -1266,7 +1407,11 @@ func (c *Crawler) harvestLinks(ctx context.Context, it item, site siteInfo, base
 		return 0
 	}
 	cands := pageCandidates(it, site, kept, m)
-	if len(c.Cfg.DownloadPaths) == 0 {
+	if c.isAutomatic(it.Host) {
+		for i := range cands {
+			cands[i].Automatic = true
+		}
+	} else if len(c.Cfg.DownloadPaths) == 0 {
 		addKiwixMagnets(base, cands, probe, time.Now().UTC().YearDay())
 	}
 	if len(cands) == 0 {
@@ -1382,6 +1527,14 @@ var resourceURLHints = []string{"download", "down", "/s/", "pan", "share", "reso
 // home pages of websites not seen before.
 func (c *Crawler) followLinks(ctx context.Context, it item, site siteInfo, base *url.URL, doc *goquery.Document, st *runStats) int {
 	pages, maxDepth, prio := site.tier(c.Cfg)
+	if c.isAutomatic(it.Host) {
+		// Limit fan-out per automatic domain. One large archive must not
+		// starve discovery or fill the disk with pagination.
+		pages = min(pages, 32)
+		if site.ResourcePages == 0 {
+			pages = min(pages, 6)
+		}
+	}
 	room := min(pages-site.PagesQueued, c.followSlots(site.ResourcePages > 0))
 	// A first visit should have a chance to reach an actual download even
 	// when the ordinary queue is saturated. Never reserve more than two.
@@ -1414,11 +1567,11 @@ func (c *Crawler) followLinks(ctx context.Context, it item, site siteInfo, base 
 			return true
 		}
 		u, err := url.Parse(n)
-		if err != nil || !c.crawlable(u) {
+		if err != nil || !c.crawlable(u) && (c.auto == nil || !Crawlable(u)) {
 			return true
 		}
 		h := HostKey(u)
-		if c.excluded(h) || c.excluded(u.Hostname()) || (a.Is("link") && h != it.Host) || strings.Contains(strings.ToLower(a.AttrOr("rel", "")), "nofollow") {
+		if c.excluded(h) || c.excluded(u.Hostname()) || (a.Is("link") && h != it.Host) || avoidLink(a) {
 			return true
 		}
 		if name := repoName(u); name != "" {
@@ -1432,6 +1585,9 @@ func (c *Crawler) followLinks(ctx context.Context, it item, site siteInfo, base 
 			return true
 		}
 		if h == it.Host {
+			if !c.crawlable(u) || c.isAutomatic(it.Host) && (u.Host != base.Host || u.Scheme != base.Scheme) {
+				return true
+			}
 			if room <= 0 || n == it.URL {
 				return true
 			}
@@ -1458,6 +1614,13 @@ func (c *Crawler) followLinks(ctx context.Context, it item, site siteInfo, base 
 			targets = append(targets, t)
 			return true
 		}
+		if c.auto != nil {
+			if _, ok := c.auto.directory.directoryRoot(nil, n); !ok {
+				return true
+			}
+		}
+		// With autonomous mode off, c.crawlable already required an
+		// explicitly configured origin. Preserve links between those seeds.
 		// Prioritize editorial resource links over a site's boilerplate.
 		score := linkRelevance(u, a)
 		if j, ok := extSeen[h]; ok {
@@ -1478,6 +1641,16 @@ func (c *Crawler) followLinks(ctx context.Context, it item, site siteInfo, base 
 		return added
 	}
 	sort.SliceStable(exts, func(i, j int) bool { return exts[i].score > exts[j].score })
+	if c.auto != nil {
+		entries := make([]directoryEntry, len(exts))
+		for i, e := range exts {
+			entries[i] = directoryEntry{Host: e.host, URL: e.home}
+		}
+		if err := c.offerSites(ctx, it, entries, st); err != nil {
+			st.failed.Add(1)
+		}
+		return added
+	}
 	hosts := make([]string, len(exts))
 	homes := make([]string, len(exts))
 	for i, e := range exts {

@@ -64,9 +64,11 @@ var explicitRelease = regexp.MustCompile(`(?:[约約]炮[ .·-]*(?:ai[ .·-]*)?�
 var describedRelease = regexp.MustCompile(`^(?:\[(?:hd|fhd|4k|1080p|中文字幕)\] *)?(?:` + adultSeries + `)[-. ]?0?[0-9]{3}\b.{0,120}(?:オナニー|中出し|無修正|アダルト|エロ動画|痴漢|絶頂|无码|無碼)`)
 var releaseSeparators = strings.NewReplacer("_", " ", "\u200b", "", "\ufeff", "")
 
+var explicitDistribution = regexp.MustCompile(`(?i)\b(?:brazzers|bangbros|pornhub|xhamster|redtube|chaturbate|pornstars?|pornclips?|sex[- .]?tapes?|hardcore[- .]sex|csam)\b|色情合集|成人资源合集|成人資源合集|未成年.{0,8}(?:裸照|色情|性爱视频|性影片)|児童ポルノ|無修正(?:動画|流出)|成人视频`)
+
 func explicitMedia(name string) bool {
 	name = releaseSeparators.Replace(name)
-	return describedRelease.MatchString(name) || explicitRelease.MatchString(name) || adultMedia.MatchString(name) || explicitInternational.MatchString(name) || explicitPair.MatchString(name) || (strings.Contains(name, "裸舞") && explicitDanceContext.MatchString(name)) || (streamBrand.MatchString(name) && streamRelease.MatchString(name))
+	return explicitDistribution.MatchString(name) || describedRelease.MatchString(name) || explicitRelease.MatchString(name) || adultMedia.MatchString(name) || explicitInternational.MatchString(name) || explicitPair.MatchString(name) || (strings.Contains(name, "裸舞") && explicitDanceContext.MatchString(name)) || (streamBrand.MatchString(name) && streamRelease.MatchString(name))
 }
 
 func languageScores(site bool, title string, scores map[string]float64) []Evidence {

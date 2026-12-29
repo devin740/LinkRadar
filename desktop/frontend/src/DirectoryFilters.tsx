@@ -103,7 +103,12 @@ export function DirectoryFilters({
               onClick={() => choose(x.value === selected ? base : x.value)}
             >
               {t(x.label || x.value)}
-              {x.count > 0 && <small>{x.count.toLocaleString()}</small>}
+              {x.count > 0 &&
+                !filter.provider &&
+                !filter.check &&
+                !filter.tag &&
+                !filter.topic &&
+                !filter.kind && <small>{x.count.toLocaleString()}</small>}
             </button>
           ))}
         </div>
@@ -145,15 +150,8 @@ export function DirectoryFilters({
       {row(code ? "语言" : "标签", "tag", group("tag"), filter.tag)}
       {code && row("平台", "kind", group("platform"), filter.kind)}
       {code && row("标签", "topic", group("topic"), filter.topic)}
-      {(!code ||
-        expanded ||
-        filter.sort === "growth" ||
-        filter.provider ||
-        filter.topic ||
-        filter.category ||
-        filter.kind ||
-        filter.tag) && (
-        <div className="directorySearch">
+      <div className="directorySearch">
+        <DirectorySearch {...{ t, code, filter, change }} />
           {code && filter.sort === "growth" && (
             <small>{t("仅显示近 7 天星标净增为正的项目")}</small>
           )}
@@ -192,8 +190,7 @@ export function DirectoryFilters({
             filter.category ||
             filter.kind ||
             filter.tag) && <button onClick={clear}>{t("清除筛选")}</button>}
-        </div>
-      )}
+      </div>
     </section>
   );
 }
@@ -229,7 +226,7 @@ export function DirectorySearch({
       <Search />
       <input
         type="search"
-        aria-label={label}
+        aria-label={t("筛选名称")}
         value={text}
         placeholder={label}
         onCompositionStart={() => compose(true)}

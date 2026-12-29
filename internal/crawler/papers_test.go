@@ -81,3 +81,18 @@ func TestEmptyPaperFeed(t *testing.T) {
 		t.Fatal("accepted non-feed")
 	}
 }
+
+func TestExpandedCatalogues(t *testing.T) {
+	for _, raw := range []string{pmcFeed("chi", 1998), pmcFeed("eng", 2022), arxivRoot + "cs.PL", aclRoot + "venues/wmt/"} {
+		if !slices.Contains(publisherPages, raw) {
+			t.Errorf("missing %s", raw)
+		}
+	}
+	for raw, file := range map[string]string{"https://www.unicode.org/Public/security/latest/": "uts39-data-18.0.0.zip", "https://www.unicode.org/Public/UCD/latest/ucd/": "Unihan.zip"} {
+		u, _ := url.Parse(raw)
+		c, err := readCatalogue(u, []byte(`<a href="`+file+`">data</a><a href="https://elsewhere.example/CN.zip">external</a><a href="unknown.zip">unknown</a>`))
+		if err != nil || len(c.items) != 1 || c.items[0].Links[0].URI != raw+file || c.items[0].Meta.UpstreamType != "release:dataset" {
+			t.Errorf("%s: %v %v", raw, c.items, err)
+		}
+	}
+}

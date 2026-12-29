@@ -1,0 +1,11 @@
+{{define "preferences.html"}}{{template "top" .}}
+<section class="visitor-settings stack">
+  <h1>{{t "显示偏好"}}</h1>
+  <form action="/preferences" method="post" class="panel panel-body stack">
+    {{template "languageSettings" .}}
+    <div class="row"><span>{{t "主题"}}</span><span class="hint">{{template "mname" (list (lang) "切换后立即在此浏览器生效" "Applied immediately in this browser")}}</span>{{template "theme-choice"}}</div>
+    <button type="submit" class="primary">{{t "保存"}}</button>
+  </form>
+  {{if not .Demo}}<div class="row"><a href="/admin">{{t "管理后台"}}</a>{{if .PrefCSRF}}<a href="/admin/settings">{{t "系统设置"}}</a> · <a href="/admin/collect">{{t "采集设置"}}</a>{{end}}</div>{{end}}
+</section>
+{{template "bottom" .}}{{end}}

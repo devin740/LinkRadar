@@ -13,6 +13,7 @@ import (
 // Candidate is one source item (typically one detail page) with its links.
 // All text fields are untrusted data and are stored/rendered as plain text only.
 type Candidate struct {
+	Automatic       bool                  `json:"-"` // set only by the verified website sampling path
 	VerifiedNames   []string              `json:"-"`
 	VerifiedProfile *classify.FileProfile `json:"-"`
 	HarvestEngine   string                `json:"-"`
@@ -63,6 +64,10 @@ type Meta struct {
 	MetadataFetchedAt *time.Time `json:"metadata_fetched_at,omitempty"`
 	UpstreamUpdatedAt *time.Time `json:"upstream_updated_at,omitempty"`
 	Upstream          string     `json:"upstream,omitempty"` // upstream system that supplied the metadata
+}
+
+func (m Meta) ContentRating(title string) classify.Rating {
+	return classify.ContentRating(classify.Input{Title: title, UpstreamType: m.UpstreamType, Profile: m.Profile, Files: m.Files})
 }
 
 // ItemResult is the per-item outcome; batch callers must inspect each one.

@@ -99,7 +99,7 @@ var funcs = template.FuncMap{
 	"size":          humanSize,
 	"ago":           ago,
 	"date":          func(t any) string { return fmtTime(t, "2006-01-02") },
-	"datetime":      func(t any) string { return fmtTime(t, "2006-01-02 15:04") },
+	"datetime":      func(t any) string { return fmtTime(t, "2006-01-02 15:04 UTC-07") },
 	"provider": func(p string) string {
 		if n, ok := linkid.ProviderNames[p]; ok {
 			return n
@@ -290,10 +290,11 @@ func langFuncs(lang string) template.FuncMap {
 			}
 			return p
 		},
-		"checkLabel":  func(k string) string { return tr(checkLabel(k)) },
-		"statusBadge": func(level, text string) template.HTML { return statusBadge(level, tr(text)) },
-		"hourlyChart": func(p []metrics.HourPoint, upd bool) template.HTML { return hourlyChart(tr, formatCount, p, upd) },
-		"hourlyTable": func(p []metrics.HourPoint) template.HTML { return hourlyTable(tr, p) },
+		"checkLabel":    func(k string) string { return tr(checkLabel(k)) },
+		"statusBadge":   func(level, text string) template.HTML { return statusBadge(level, tr(text)) },
+		"resourceHours": resourceHours,
+		"hourlyChart":   func(p []metrics.HourPoint, upd bool) template.HTML { return hourlyChart(tr, formatCount, p, upd) },
+		"hourlyTable":   func(p []metrics.HourPoint) template.HTML { return hourlyTable(tr, p) },
 		"hbars": func(items []metrics.NamedCount, n int, prefix string) template.HTML {
 			return hbars(tr, formatCount, items, n, prefix)
 		},
@@ -513,7 +514,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, tit
 			p.OfferDHT = !p.DHTActive
 		}
 	}
-	if p.PrefCSRF != "" {
+	if p.PrefCSRF != "" && name != "preferences" {
 		p.DisplayLanguage = s.defaultResourceLanguage(r)
 	}
 	switch path := r.URL.Path; {
@@ -584,6 +585,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /search", s.handleOnlineSearchCreate)
 	mux.HandleFunc("GET /search", s.handleSearch)
 	mux.HandleFunc("GET /r/{id}", s.handleResource)
+	mux.HandleFunc("POST /r/{id}/feedback", s.resourceFeedback)
+	mux.HandleFunc("POST /personal/titles", s.personalTitles)
 	mux.HandleFunc("POST /api/search/online", s.handleOnlineSearchCreate)
 	mux.HandleFunc("GET /api/search/tasks/{id}", s.handleSearchTask)
 	mux.HandleFunc("GET /api/v1/resources", s.apiResources)
@@ -596,7 +599,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/categories", s.apiCategoriesV1)
 	mux.HandleFunc("GET /ai", s.handleAIPage)
 	mux.HandleFunc("GET /settings", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/admin/settings", http.StatusSeeOther) // settings are an administrator's
+		s.render(w, r, "preferences", "显示偏好", nil)
 	})
 	mux.HandleFunc("GET /feed.xml", s.handleFeed)
 	mux.HandleFunc("GET /sitemap.xml", s.handleSitemap)

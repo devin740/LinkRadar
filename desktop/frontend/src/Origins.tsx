@@ -15,8 +15,8 @@ import { reason } from "./ui";
 export const siteTypes = ["resources", "seeds", "websites"];
 export const seedTypes = ["inventory", "custom"];
 const descriptions: Record<string, string> = {
-  "": "采集器与站点合并计数，同一站点只计一次。下方列出可管理的来源。",
-  scheduled: "采集器定期运行。启用数量不含即时搜索引擎。",
+  "": "来源开关决定是否参与采集或搜索，运行状态由任务单独显示。",
+  scheduled: "定时来源包括已启用和已停用的来源，不含即时搜索引擎。",
   search: "原站搜索使用爬虫找到的公开页面。",
   rss: "包括手动添加和自动发现的 RSS 订阅。",
   auto: "爬虫发现的 RSS 订阅，已计入 RSS 总数。",
@@ -53,10 +53,10 @@ export function OriginNav({
 }) {
   const tabs = [
     ["", "全部来源", undefined],
-    ["scheduled", "定时采集", i?.scheduled],
-    ["search", "即时搜索", i?.engines],
-    ["rss", "RSS", i?.rss],
-    ["auto", "自动订阅", i?.feeds],
+    ["scheduled", "定时采集", undefined],
+    ["search", "即时搜索", undefined],
+    ["rss", "RSS", undefined],
+    ["auto", "自动订阅", undefined],
     ["resources", "资源站", i?.resources],
     ["seeds", "种子站", i?.seeds],
     ["websites", "发现网站", i?.websites],
@@ -156,8 +156,6 @@ export function OriginNav({
             )}
           </>
         )}
-        {["scheduled", "rss", "auto"].includes(category) &&
-          " " + t("页签数字为启用数，列表包含已停用来源。")}
         {category === "inventory" && i && (
           <>
             {" "}
@@ -321,6 +319,11 @@ export function DiscoveryDialog({
                 value: Number(form.get(limit.key)),
               })),
               no_render: form.has("no_render"),
+              ...(crawler && typeof v.auto_crawl === "boolean" && {
+                auto_crawl: form.has("auto_crawl"),
+                auto_continuous: form.has("auto_continuous"),
+                auto_publish: form.has("auto_publish"),
+              }),
             })
           )
             close();
@@ -347,6 +350,45 @@ export function DiscoveryDialog({
                   {t(
                     "会向已启用的外部引擎发送搜索词和采集主题。请在「即时搜索」单独启用所需引擎。",
                   )}
+                </small>
+              </>
+            )}
+            {crawler && typeof v.auto_crawl === "boolean" && (
+              <>
+                <label className="feedChoice">
+                  <input
+                    type="checkbox"
+                    name="auto_crawl"
+                    defaultChecked={v.auto_crawl}
+                  />
+                  {t("自主爬虫")}
+                </label>
+                <small>
+                  {t(
+                    "从已收录网站和种子继续发现网站、资源链接和开源项目。需启用网站发现、跨域发现和资源采集。DHT 单独控制。",
+                  )}
+                </small>
+                <label className="feedChoice">
+                  <input
+                    type="checkbox"
+                    name="auto_continuous"
+                    defaultChecked={!!v.auto_continuous}
+                  />
+                  {t("持续跨站发现，不限跳数")}
+                </label>
+                <small>
+                  {t("从一个网站到另一个网站算一跳。站内页数、排除域名和限速仍然有效。")}
+                </small>
+                <label className="feedChoice">
+                  <input
+                    type="checkbox"
+                    name="auto_publish"
+                    defaultChecked={!!v.auto_publish}
+                  />
+                  {t("允许自动发布新发现的资源")}
+                </label>
+                <small>
+                  {t("默认待审核。请确认有权采集和发布。全局审核设置仍然生效。")}
                 </small>
               </>
             )}

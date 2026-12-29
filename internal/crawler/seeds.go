@@ -54,6 +54,8 @@ func seedLanguage(u *url.URL) string {
 	// Classify an edition for scheduling only. Never infer the language
 	// of a downloadable resource from the domain or translated interface.
 	switch u.Hostname() {
+	case "doaj.org", "zh.d2l.ai", "www.yearbook.gov.hk":
+		return "zh"
 	case "api.github.com":
 		if strings.Contains(u.Path, "/hello-algo/") || strings.Contains(u.Path, "-zh/") {
 			return "zh"
@@ -187,4 +189,10 @@ func concat(lists ...[]string) []string {
 		}
 	}
 	return out
+}
+
+// HomepageSeed distinguishes generic homepage checks from pages that
+// have an explicit catalogue reader, including readers installed at "/".
+func HomepageSeed(raw string) bool {
+	return isSiteRoot[raw] && worldIndexes[raw] == nil && publicIndexes[raw] == nil
 }

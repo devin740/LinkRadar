@@ -64,6 +64,7 @@
 
 - The built-in sources include official releases, operating system mirrors, open course materials, public datasets and public repositories. Administrators can add authorized sites.
 - Search starts in the local index. Online search and DHT discovery are off by default. Administrators can enable them separately.
+- The optional autonomous crawler follows public links from indexed sites and seeds to discover sites, resources and open-source projects. Continuous discovery is opt-in. New resources await review by default.
 - [Collection settings](docs/SOURCES.md) separate crawler URLs, search templates, feed subscriptions and DHT. Review sources again after upgrading. Custom crawls support same-host pages, sitemaps, robots rules and per-host limits.
 
 ### 🔍 A search engine that is always fresh
@@ -107,6 +108,8 @@
 curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | bash
 ```
 
+On first install, enter your administrator username in the terminal (press Enter for `admin`), then enter your password twice (12–72 bytes, hidden as you type). Open `/admin` on your site to sign in. Upgrades keep your existing account.
+
 The installer downloads LinkRadar into `~/linkradar`, generates random secrets, pulls the prebuilt multi-arch image (amd64 and arm64) and starts everything. If the image cannot be pulled, it builds from source instead. Run it again at any time to upgrade; your `.env` and data are kept.
 
 | Option | Default | Meaning |
@@ -126,9 +129,8 @@ curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/ins
 git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
 ./scripts/init.sh        # creates .env with random secrets
 docker compose up -d     # add --build to build from source
+docker compose exec web linkradar setup-admin
 ```
-
-Open `http://<server>:7373` on a trusted network. Enter `LR_SETUP_TOKEN` from the server’s `.env`, choose your language and create the first administrator. There is no default login. Sign in at `/admin`. Existing accounts are preserved. Anyone who can reach the service can browse and search by default. Enable private mode to restrict access.
 
 For a browser-free install use `docker compose -f compose.yaml -f compose.light.yaml up -d`. Guests can browse and search by default. Settings and management require an administrator session. If an existing installation sets `LR_PRIVATE_MODE=true`, change it to `false` and recreate the web service to enable guest browsing. Stop old workers and web processes and verify a backup before migration. See [operations](docs/OPERATIONS.md) and [validation](docs/CORE_ACCEPTANCE.md).
 

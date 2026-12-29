@@ -52,6 +52,7 @@ var videoArchive = regexp.MustCompile(`(?i)\.(?:mp4|mkv|avi|webm|mov)\.(?:zip|7z
 // FileProfile stores measurements, never predicted categories or rule weights.
 // The preview can be truncated while reclassification still sees the payload.
 type FileProfile struct {
+	PayloadCount   int                `json:"payload_count,omitempty"`
 	Shares         map[string]float64 `json:"shares"`
 	Representative string             `json:"representative,omitempty"`
 	Total          float64            `json:"total"`
@@ -108,6 +109,7 @@ func analyzeFiles(files []File, verified bool) FileProfile {
 		}
 		payload = append(payload, f)
 	}
+	r.PayloadCount = len(payload)
 	// F-Droid and similar indexes publish matching binaries, source archives
 	// and build logs. Require the same package + version, not just any APK.
 	apks := map[string]bool{}
@@ -149,7 +151,7 @@ func analyzeFiles(files []File, verified bool) FileProfile {
 			case windowsArchive.MatchString(name):
 				r.Windows += w
 			}
-		case "mp4", "mkv", "avi", "m4v", "webm", "mov", "m2ts", "rmvb", "flv", "wmv", "mpg", "mpeg", "m2v", "ogv", "3gp", "ts":
+		case "mp4", "mkv", "avi", "m4v", "webm", "mov", "m2ts", "rmvb", "flv", "wmv", "mpg", "mpeg", "m2v", "asf", "mts", "vob", "divx", "ogv", "3gp", "ts":
 			n := strings.ReplaceAll(f.Path, "_", " ")
 			// A .ts source tree can use the same folder naming conventions.
 			// Demand a media marker before interpreting it as a transport stream.
@@ -190,7 +192,7 @@ func (r FileProfile) evidence() []Evidence {
 	// A majority must agree across formats. A named video is a weak fallback.
 	// Structured episode and lesson numbers take priority.
 	for _, g := range []struct{ cat, name, exts string }{
-		{"lossless", "无损音频", "flac ape dsf dff alac"},
+		{"lossless", "无损音频", "flac ape dsf dff alac wv tak tta"},
 		{"music", "音频文件", "mp3 wav ogg oga opus m4a aac wma aiff ac3"},
 		{"office-doc", "办公文件", "doc docx xls xlsx ods odt rtf pages numbers"},
 		{"audiobook", "有声书", "m4b"},
@@ -215,6 +217,8 @@ func (r FileProfile) evidence() []Evidence {
 		}
 	}
 	switch {
+	case r.Shares["ress"]+r.Shares["assets"] >= 0.65 && r.Shares["assets"] > 0 && r.Shares["exe"] > 0 && r.Shares["dll"] > 0:
+		add("pcgame", "游戏数据与运行组件", 1.3)
 	case r.Paired > 0 && r.Paired/r.Total+r.Shares["apk"] >= 0.65 && r.Shares["apk"] < 0.65:
 		add("android", "同版本安装包和源码", 1.3)
 	case r.Packages/r.Total >= 0.65:

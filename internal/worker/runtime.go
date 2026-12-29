@@ -148,14 +148,16 @@ func (rt *Runtime) reclassifyOnRuleChange(ctx context.Context) {
 		if change.RowsAffected() > 0 {
 			rows, err := tx.Query(ctx, `WITH recent AS (
                 SELECT id FROM resources ORDER BY id DESC LIMIT 500
+            ), unresolved AS (
+                SELECT id FROM resources WHERE category='uncategorized' AND status='published' ORDER BY id DESC LIMIT 2000
             ), catalogues AS (
                 SELECT id FROM resources WHERE category IN ('course','windows','linux','macos')
                   AND status='published' AND meta->>'upstream_type' IN ('release:software','release:course')
                 ORDER BY (category='course') DESC, id DESC LIMIT 8000
             )
-            SELECT id FROM resources JOIN (SELECT id FROM recent UNION SELECT id FROM catalogues) batch USING(id)
+            SELECT id FROM resources JOIN (SELECT id FROM recent UNION SELECT id FROM catalogues UNION SELECT id FROM unresolved) batch USING(id)
             WHERE status='published' AND category<>'adult' AND NOT ('category'=ANY(manual_locks))
-            ORDER BY (category='course') DESC,id DESC`)
+            ORDER BY (category='uncategorized') DESC,(category='course') DESC,id DESC`)
 			if err != nil {
 				return err
 			}
@@ -249,6 +251,14 @@ func (rt *Runtime) Run(ctx context.Context) error {
 
 	rt.Event(ctx, "info", "worker_start", "", "worker started "+rt.Owner, map[string]any{"version": Version})
 	wg.Go(func() { rt.MonitorExit(ctx) })
+	if rt.Cfg.WorkersCheck > 0 {
+		wg.Go(func() { rt.firstCheckLoop(ctx) })
+	}
+	if rt.Cfg.WorkersBackground > 0 {
+		for slot := range 2 {
+			wg.Go(func() { rt.submittedLoop(ctx, slot) })
+		}
+	}
 	lanes := rt.lanes()
 	for lane, n := range lanes {
 		for i := 0; i < n; i++ {
@@ -268,6 +278,7 @@ func (rt *Runtime) Run(ctx context.Context) error {
 	wg.Wait()
 	ctx2, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	rt.stopHeartbeat(ctx2)
 	rt.Event(ctx2, "info", "worker_stop", "", "worker stopped "+rt.Owner, nil)
 	return nil
 }
@@ -448,7 +459,10 @@ func (rt *Runtime) WakeScheduler() {
 }
 
 func (rt *Runtime) schedulerLoop(ctx context.Context) {
-	t := time.NewTicker(10 * time.Second)
+	// Schedule from the completed transaction. With a wall-clock ticker an
+	// early tick can miss a 20s next_run_at by milliseconds and waste 10s.
+	const period = 10 * time.Second
+	t := time.NewTimer(period)
 	defer t.Stop()
 	rulesAt := time.Now()
 	for {
@@ -461,6 +475,7 @@ func (rt *Runtime) schedulerLoop(ctx context.Context) {
 				rulesAt = time.Now()
 			}
 		}
+		t.Reset(period)
 		select {
 		case <-ctx.Done():
 			return
@@ -477,6 +492,14 @@ func (rt *Runtime) heartbeat(ctx context.Context) {
 		ON CONFLICT (worker_id) DO UPDATE SET seen_at=now(), info=$4`, rt.Owner, Version, rt.startedAt, info)
 }
 
+// Keep the final storage guard for restart, while immediately retiring this
+// process from live status and active job counts. A crash still ages out.
+func (rt *Runtime) stopHeartbeat(ctx context.Context) {
+	if _, err := rt.Pool.Exec(ctx, `UPDATE worker_heartbeats SET info=info||'{"stopped":true}'::jsonb WHERE worker_id=$1`, rt.Owner); err != nil {
+		slog.Warn("worker stop heartbeat", "err", err)
+	}
+}
+
 type periodic struct {
 	name    string
 	every   time.Duration
@@ -484,12 +507,16 @@ type periodic struct {
 	enabled func() bool
 }
 
+func checkSpec() jobs.Spec {
+	return jobs.Spec{Kind: "check_links", Lane: jobs.LaneCheck, DedupeKey: "check_links", MaxAttempts: 2}
+}
+
 func (rt *Runtime) periodics() []periodic {
 	always := func() bool { return true }
 	return []periodic{
 		{"saved_matches", time.Minute, jobs.Spec{Kind: "saved_matches", Lane: jobs.LaneMaintenance, DedupeKey: "saved_matches"}, always},
 		{"ingest_staged", time.Minute, jobs.Spec{Kind: "ingest_staged", Lane: jobs.LaneBackground, Priority: stagingPriority, DedupeKey: "ingest_staged"}, always},
-		{"check_links", 2 * time.Minute, jobs.Spec{Kind: "check_links", Lane: jobs.LaneCheck, DedupeKey: "check_links", MaxAttempts: 2}, always},
+		{"check_links", 15 * time.Second, checkSpec(), always},
 		{"retention", time.Hour, jobs.Spec{Kind: "retention", Lane: jobs.LaneMaintenance, DedupeKey: "retention", MaxAttempts: 2}, always},
 		{"backup", 15 * time.Minute, jobs.Spec{Kind: "backup", Lane: jobs.LaneMaintenance, DedupeKey: "backup", MaxAttempts: 1}, always},
 	}

@@ -38,6 +38,9 @@ export interface Command {
     "external_search"?: boolean | null;
     "tuning"?: CrawlLimit[] | null;
     "no_render"?: boolean;
+    "auto_crawl"?: boolean | null;
+    "auto_continuous"?: boolean | null;
+    "auto_publish"?: boolean | null;
     "ids"?: string[] | null;
     "page_budget"?: number;
     "concurrency"?: number;
@@ -180,6 +183,9 @@ export interface Item {
     "languages"?: string[] | null;
     "tuning"?: CrawlLimit[] | null;
     "no_render"?: boolean;
+    "auto_crawl"?: boolean | null;
+    "auto_continuous"?: boolean | null;
+    "auto_publish"?: boolean | null;
     "job"?: Job | null;
     "page_budget"?: number;
     "concurrency"?: number;

@@ -1,12 +1,14 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -51,32 +53,48 @@ func EnsureDefaultAdmin(ctx context.Context, pool *pgxpool.Pool, user, password 
 	if user == "" {
 		user = "admin"
 	}
-	if len(password) < 12 {
-		return false, errors.New("initial password must be at least 12 characters")
+	return createInitialAdmin(ctx, pool, user, []byte(password), true)
+}
+
+// CreateFirstAdmin never replaces an account. A password chosen by the
+// owner at the terminal does not require another change on first login.
+func CreateFirstAdmin(ctx context.Context, pool *pgxpool.Pool, user string, pass []byte) (bool, error) {
+	return createInitialAdmin(ctx, pool, user, pass, false)
+}
+
+func createInitialAdmin(ctx context.Context, pool *pgxpool.Pool, user string, pass []byte, forceChange bool) (bool, error) {
+	if !ValidAdminUsername(user) {
+		return false, errors.New("invalid administrator username")
 	}
-	h, err := bcrypt.GenerateFromPassword([]byte(password), 12)
+	if len(pass) < 12 || len(pass) > 72 || len(bytes.TrimSpace(pass)) == 0 {
+		return false, errors.New("initial password must be 12–72 bytes")
+	}
+	h, err := bcrypt.GenerateFromPassword(pass, 12)
 	if err != nil {
 		return false, err
 	}
-	return insertFirstAdmin(ctx, pool, user, string(h), true)
+	var id int
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var err error
+		id, err = insertFirstAdmin(ctx, tx, user, string(h), forceChange)
+		return err
+	})
+	return id != 0 && err == nil, err
 }
 
 // Serialize the empty-table check with other setup requests and CLI inserts.
-func insertFirstAdmin(ctx context.Context, pool *pgxpool.Pool, user, hash string, forceChange bool) (bool, error) {
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		return false, err
+// A zero id means another administrator has already claimed this installation.
+func insertFirstAdmin(ctx context.Context, tx pgx.Tx, user, hash string, forceChange bool) (int, error) {
+	if _, err := tx.Exec(ctx, `LOCK TABLE admin_users IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+		return 0, err
 	}
-	defer tx.Rollback(ctx)
-	if _, err = tx.Exec(ctx, `LOCK TABLE admin_users IN SHARE ROW EXCLUSIVE MODE`); err != nil {
-		return false, err
+	var id int
+	err := tx.QueryRow(ctx, `INSERT INTO admin_users(username,password_hash,must_change_password)
+ SELECT $1,$2,$3 WHERE NOT EXISTS(SELECT 1 FROM admin_users) ON CONFLICT DO NOTHING RETURNING id`, user, hash, forceChange).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
 	}
-	tag, err := tx.Exec(ctx, `INSERT INTO admin_users(username,password_hash,must_change_password)
- SELECT $1,$2,$3 WHERE NOT EXISTS(SELECT 1 FROM admin_users) ON CONFLICT DO NOTHING`, user, hash, forceChange)
-	if err != nil {
-		return false, err
-	}
-	return tag.RowsAffected() == 1, tx.Commit(ctx)
+	return id, err
 }
 
 const sessionCookie = "lr_admin"
@@ -131,7 +149,17 @@ func (s *Server) requireAdmin(h http.HandlerFunc) http.HandlerFunc {
 		a := s.currentAdmin(r)
 		if a == nil {
 			if r.Method == http.MethodGet {
-				http.Redirect(w, r, "/admin/login?next="+r.URL.Path, http.StatusSeeOther)
+				next := r.URL.EscapedPath()
+				if r.URL.RawQuery != "" {
+					next = url.QueryEscape(r.URL.RequestURI())
+				}
+				http.Redirect(w, r, "/admin/login?next="+next, http.StatusSeeOther)
+				return
+			}
+			if strings.Contains(r.Header.Get("Accept"), "text/html") {
+				w.Header().Set("Cache-Control", "no-store")
+				w.WriteHeader(http.StatusUnauthorized)
+				s.render(w, r, "login", "管理员登录", map[string]any{"Next": "/admin", "Error": "登录已过期，本次操作未保存，请重新登录。"})
 				return
 			}
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -149,7 +177,12 @@ func (s *Server) requireAdmin(h http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		h(w, r.WithContext(context.WithValue(r.Context(), adminKey{}, a)))
-		if r.Method == http.MethodPost {
+		if r.Method == http.MethodPost && r.URL.Path == "/admin/add-site" {
+			// Appending an entry changes seed metadata, never the whole
+			// library. In-flight counts are keyed by the displayed hosts.
+			s.invalidate("seeds")
+			s.invalidate("collectsites")
+		} else if r.Method == http.MethodPost && r.URL.Path != "/admin/logout" {
 			s.invalidate("") // admin changes show up immediately on public pages
 		}
 	}
@@ -197,20 +230,32 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, "login", "管理员登录", map[string]any{"Error": "用户名或密码错误", "Next": r.PostFormValue("next")})
 		return
 	}
-	id := a.UserID
-	token := randomHex(32)
-	if _, err := s.Pool.Exec(ctx, `INSERT INTO sessions (token_hash, user_id, csrf_token, expires_at) VALUES ($1,$2,$3, now() + interval '12 hours')`,
-		hashToken(token), id, randomHex(16)); err != nil {
+	token, err := createSession(ctx, s.Pool, a.UserID)
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	_, _ = s.Pool.Exec(ctx, `UPDATE admin_users SET last_login_at=now() WHERE id=$1`, id)
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true, Secure: s.secureCookies(), SameSite: http.SameSiteLaxMode, MaxAge: 12 * 3600})
+	s.setSessionCookie(w, r, token)
 	next := r.FormValue("next")
 	if !strings.HasPrefix(next, "/admin") || strings.HasPrefix(next, "//") {
 		next = "/admin"
 	}
 	http.Redirect(w, r, next, http.StatusSeeOther)
+}
+
+func createSession(ctx context.Context, db interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, id int) (string, error) {
+	token := randomHex(32)
+	var userID int
+	err := db.QueryRow(ctx, `WITH logged_in AS (UPDATE admin_users SET last_login_at=now() WHERE id=$1 RETURNING id)
+ INSERT INTO sessions(token_hash,user_id,csrf_token,expires_at)
+ SELECT $2,id,$3,now()+interval '12 hours' FROM logged_in RETURNING user_id`, id, hashToken(token), randomHex(16)).Scan(&userID)
+	return token, err
+}
+
+func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, token string) {
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true, Secure: r.TLS != nil || s.secureCookies(), SameSite: http.SameSiteLaxMode, MaxAge: 12 * 3600})
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {

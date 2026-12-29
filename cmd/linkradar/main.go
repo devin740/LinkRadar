@@ -3,6 +3,7 @@
 //	linkradar web            serve the site, admin and internal API
 //	linkradar worker         run scheduler + job workers (automatic collection)
 //	linkradar migrate        apply migrations, seed built-in sources, ensure bootstrap admin
+//	linkradar setup-admin    prompt for the first administrator on a terminal
 //	linkradar admin create   create an admin user (password generated if omitted)
 //	linkradar admin reset    reset an admin password
 //	linkradar check          verify configuration, database and upstream reachability
@@ -109,6 +110,11 @@ func main() {
 		}
 	case "migrate":
 		err = runMigrate(ctx, cfg)
+	case "setup-admin":
+		if len(args) != 0 {
+			fatal(errors.New("usage: linkradar setup-admin"))
+		}
+		err = setupAdmin(ctx, cfg)
 	case "admin":
 		err = runAdmin(ctx, cfg, args)
 	case "check":
@@ -142,7 +148,7 @@ func logLevel() slog.Level {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: linkradar <web|worker|migrate|registry|import-metadata SOURCE [SHA256]|repair-catalog URL|admin|check|observe|demo-load|devices|version>")
+	fmt.Fprintln(os.Stderr, "usage: linkradar <web|worker|migrate|registry|import-metadata SOURCE [SHA256]|repair-catalog URL|setup-admin|admin|check|observe|demo-load|devices|version>")
 }
 
 func fatal(err error) {
@@ -244,7 +250,7 @@ func runMigrate(ctx context.Context, cfg *config.Config) error {
 	}
 	pass := cfg.BootstrapPasswd
 	if pass == "" {
-		return nil // First administrator is created at /setup.
+		return nil // The installer runs setup-admin after startup.
 	}
 	if created, err := web.EnsureDefaultAdmin(ctx, pool, cfg.BootstrapAdmin, pass); err != nil {
 		return fmt.Errorf("bootstrap admin: %w", err)

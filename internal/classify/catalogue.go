@@ -28,6 +28,9 @@ func campus(in Input) (string, bool) {
 	if in.UpstreamType != "release:course" {
 		return "", false
 	}
+	if in.Description == "臺大開放式課程" || in.Description == "清華開放式課程" {
+		return "", true
+	}
 	if strings.HasPrefix(in.Title, "MIT OpenCourseWare · ") {
 		if slug, ok := strings.CutPrefix(in.Description, "MIT OpenCourseWare · "); ok {
 			dept, _, _ := strings.Cut(slug, "-")

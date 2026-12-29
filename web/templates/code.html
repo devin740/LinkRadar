@@ -6,6 +6,7 @@
       <h1>{{template "icon-github"}}{{t "开源项目"}}</h1>
     </div>
     <p class="code-activity">{{tf "共 %s 个项目" (number .All)}}
+      {{if not .Activity.GeneratedAt.IsZero}}<small class="faint" title="{{datetime .Activity.GeneratedAt}}">{{t "数据更新于"}} {{ago .Activity.GeneratedAt}}</small>{{end}}
       {{with .Activity}}<a href="/code?sort=discovered" title="{{t "最新收录"}}">{{t "24 小时新增"}} <strong>{{number .Total}}</strong>{{sparkline .Hourly (t "24 小时新增")}}</a>{{end}}
     </p>
   </div>
@@ -72,7 +73,9 @@
   {{else if eq .Sort "rising"}}<p class="board-info">{{t "近 90 天创建且未归档的项目，按星标数排序。"}}</p>{{end}}
   {{if .Cards}}
     {{template "repo-grid" (dict "Cards" .Cards "View" $.ViewList "Locale" $.L "Sort" .Sort)}}
-  {{else}}<div class="empty">{{if .All}}{{t "没有符合条件的项目"}}{{else}}{{t "还没有收录项目。采集进程会自动从 GitHub 采集，稍后再来看看。"}}{{end}}</div>{{end}}
+  {{else}}<div class="empty search-empty">{{if or .All .Q .Cat .Platform .Lang}}{{t "没有符合条件的项目"}}{{else}}{{t "还没有收录项目。采集进程会自动从 GitHub 采集，稍后再来看看。"}}{{end}}
+    {{if .Q}}{{template "library-switch" (dict "Q" .Q "Title" (t "全部资源"))}}<a href="/apps?q={{.Q}}">{{t "开源软件"}}</a>{{end}}
+    {{if or .Q .Cat .Lang .Platform}}<a href="/code">{{t "清除筛选"}}</a>{{else}}<a href="/apps">{{t "开源软件"}}</a>{{end}}</div>{{end}}
   {{template "pagenav" (dict "Q" $.Query "Page" .Page "Pages" .Pages "Size" .PerPage)}}
 </section>
 {{end}}

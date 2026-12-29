@@ -40,6 +40,8 @@ func (s *Server) restoreDashboard(ctx context.Context) {
 			v = &metrics.Overview{}
 		case "menu", "menu:filtered":
 			v = &[]MenuItem{}
+		case "publishers":
+			v = &publisherSnapshot{}
 		case "collectsites":
 			v = &CollectStats{}
 		case "detail":
@@ -66,6 +68,12 @@ func (s *Server) restoreDashboard(ctx context.Context) {
 				at = time.Now().Add(-menuTTL - time.Second)
 			}
 			v = *x
+		case *publisherSnapshot:
+			if x.Counts == nil || x.Revision != seedRevision(firstPublisherHosts()) {
+				continue
+			}
+			name = "seed-counts:publishers"
+			v = x.Counts
 		case *CollectStats:
 			v = *x
 		case *metrics.Overview:

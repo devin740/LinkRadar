@@ -133,3 +133,64 @@ func TestObservedStarChanges(t *testing.T) {
 	}
 	check(0)
 }
+
+func TestPublisherRestartKeepsCustomRowsIndependent(t *testing.T) {
+	ctx := t.Context()
+	pool := testdb.New(t)
+	src := &Server{Pool: pool}
+	hosts := firstPublisherHosts()
+	counts := map[string]seedCounts{hosts[0]: {Resources: 42}, hosts[1]: {Resources: 1}}
+	now := time.Now().Add(-time.Second)
+	src.saveDashboard(ctx, "publishers", now, publisherSnapshot{seedRevision(hosts), counts})
+	dst := &Server{Pool: pool}
+	dst.restoreDashboard(ctx)
+	rows := map[string]*seedRow{hosts[0]: {}, hosts[1]: {Custom: true}}
+	p := seedPanel{}
+	dst.applySeedCounts(ctx, &p, rows, hosts, true)
+	if rows[hosts[0]].Resources != 42 || rows[hosts[1]].Resources != 0 || p.Refreshing {
+		t.Fatal("publisher counts missed or overwrote user site")
+	}
+	src.saveDashboard(ctx, "publishers", time.Now(), publisherSnapshot{"out-of-date", counts})
+	fresh := &Server{Pool: pool}
+	fresh.restoreDashboard(ctx)
+	if len(fresh.cache.m) != 0 {
+		t.Fatal("obsolete publisher list retained")
+	}
+}
+
+func TestSavingSettingsDuringPublisherScan(t *testing.T) {
+	bulk := &swrEntry{ready: make(chan struct{}), refreshing: true}
+	s := &Server{}
+	s.cache.m = map[string]*swrEntry{"seed-counts:publishers": bulk, "seed-counts:user": {refreshing: true}}
+	s.invalidate("")
+	if len(s.cache.m) != 1 || s.cache.m["seed-counts:publishers"] != bulk {
+		t.Fatal("lost in-flight publisher scan or kept a user-specific result")
+	}
+}
+
+func TestRestoredDashboardUsesLiveHeartbeats(t *testing.T) {
+	ctx := t.Context()
+	pool := testdb.New(t)
+	old := &Server{Pool: pool}
+	at := time.Now().UTC().Add(-20 * time.Second)
+	old.saveDashboard(ctx, "overview:false", at, &metrics.Overview{GeneratedAt: at, Resources: 70, WorkersAlive: 2, DiskPaused: true})
+	_, err := pool.Exec(ctx, `INSERT INTO worker_heartbeats(worker_id,role,version,started_at,seen_at,info) VALUES
+	  ('retired','worker','old',now()-interval '1 day',now(),'{"stopped":true,"disk_paused":true}'),
+	  ('new','worker','new',now(),now(),'{"disk_paused":false}')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := &Server{Pool: pool}
+	dst.restoreDashboard(ctx)
+	o := dst.loadOverview(false, true)
+	if o == nil || o.Resources != 70 || o.WorkersAlive != 1 || o.DiskPaused {
+		t.Fatalf("cached heartbeat leaked across restart: %+v", o)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE worker_heartbeats SET info='{"stopped":true}' WHERE worker_id='new'`); err != nil {
+		t.Fatal(err)
+	}
+	dst.invalidate("live-workers")
+	if got := dst.loadOverview(false, true); got.WorkersAlive != 0 || got.Level != metrics.Critical || o.WorkersAlive != 1 {
+		t.Fatal("stopped worker still online or previous response mutated")
+	}
+}

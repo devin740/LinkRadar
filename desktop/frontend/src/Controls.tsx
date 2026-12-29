@@ -30,7 +30,7 @@ type Props = {
   initial: Filter;
 };
 const fields: Record<string, string> = {
-  show_hot_searches: "显示热门搜索",
+  show_hot_searches: "记录搜索统计（仅管理员可见）",
   hide_adult: "隐藏成人内容",
   auto_publish: "自动发布新资源",
   reuse_searches: "将热门搜索用作自动采集主题",
@@ -45,8 +45,20 @@ const fields: Record<string, string> = {
   backup_keep: "保留份数",
   check_interval_days: "检查间隔（天）",
   search_budget_seconds: "搜索时限（秒）",
-  online_search_per_minute: "每分钟搜索上限",
+  online_search_per_minute: "每个 IP 每分钟联网搜索次数",
 };
+
+// Keep the same single list of controls, with each switch next to its limits.
+const preferenceGroups: [string, string[]][] = [
+  [
+    "搜索与接入",
+    ["online_search_enabled", "search_budget_seconds", "online_search_per_minute", "proxy_mode"],
+  ],
+  ["采集与发布", ["show_hot_searches", "reuse_searches", "hide_adult", "auto_publish"]],
+  ["链接检查", ["link_check_enabled", "check_interval_days", "check_batch"]],
+  ["数据备份", ["backup_auto", "backup_interval_hours", "backup_keep"]],
+  ["数据保留", ["retain_jobs_days", "retain_runs_days", "retain_events_days"]],
+];
 
 export function Controls({ instance, t, run, fail, initial }: Props) {
   const [view, open] = useState("");
@@ -132,7 +144,7 @@ export function Controls({ instance, t, run, fail, initial }: Props) {
         )}
       </div>
       {view && (
-        <div className="panel">
+        <div className="panel" aria-busy={busy}>
           {q.error ? (
             <button onClick={() => void q.refetch()}>
               {reason(q.error)} · {t("重试")}
@@ -179,98 +191,113 @@ export function Controls({ instance, t, run, fail, initial }: Props) {
               ))}
             </>
           ) : (
-            q.data?.items?.map((v) =>
-              v.id === "proxy_mode" ? (
-                <form
-                  key={v.id + v.state}
-                  className="proxy"
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    const form = e.currentTarget;
-                    const data = new FormData(form);
-                    if (
-                      await save(v.id, {
-                        q: String(data.get("mode")),
-                        through: String(data.get("url")),
-                        enabled: data.has("remove"),
-                      })
-                    )
-                      form.reset();
-                  }}
+            preferenceGroups.map(([title, ids]) => {
+              const items = ids.flatMap(
+                (id) => q.data?.items?.filter((v) => v.id === id) ?? [],
+              );
+              if (!items.length) return null;
+              return (
+                <section
+                  key={title}
+                  className="preferenceGroup"
+                  aria-label={t(title)}
                 >
-                  <label>
-                    {t("代理")}
-                    <select name="mode" defaultValue={v.state || "off"}>
-                      <option value="off">{t("关闭")}</option>
-                      <option value="fallback">{t("失败后使用代理")}</option>
-                      <option value="all">{t("全部")}</option>
-                    </select>
-                  </label>
-                  <input
-                    type="password"
-                    name="url"
-                    autoComplete="off"
-                    aria-label={t("代理地址")}
-                    placeholder={
-                      v.enabled ? t("已设置，留空保留") : "http:// / socks5://"
-                    }
-                  />
-                  {v.enabled && (
-                    <label>
-                      <input type="checkbox" name="remove" />
-                      {t("清除代理地址")}
-                    </label>
+                  <h3>{t(title)}</h3>
+                  {items.map((v) =>
+                    v.id === "proxy_mode" ? (
+                      <form
+                        key={v.id + v.state}
+                        className="proxy"
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          const form = e.currentTarget;
+                          const data = new FormData(form);
+                          if (
+                            await save(v.id, {
+                              q: String(data.get("mode")),
+                              through: String(data.get("url")),
+                              enabled: data.has("remove"),
+                            })
+                          )
+                            form.reset();
+                        }}
+                      >
+                        <label>
+                          {t("代理")}
+                          <select name="mode" defaultValue={v.state || "off"}>
+                            <option value="off">{t("关闭")}</option>
+                            <option value="fallback">{t("失败后使用代理")}</option>
+                            <option value="all">{t("全部")}</option>
+                          </select>
+                        </label>
+                        <input
+                          type="password"
+                          name="url"
+                          autoComplete="off"
+                          aria-label={t("代理地址")}
+                          placeholder={
+                            v.enabled ? t("已设置，留空保留") : "http:// / socks5://"
+                          }
+                        />
+                        {v.enabled && (
+                          <label>
+                            <input type="checkbox" name="remove" />
+                            {t("清除代理地址")}
+                          </label>
+                        )}
+                        <button disabled={busy}>{t("保存")}</button>
+                      </form>
+                    ) : v.info ? (
+                      <form
+                        className="pref"
+                        key={v.id + v.count}
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const q = String(
+                            new FormData(e.currentTarget).get("number"),
+                          );
+                          if (
+                            v.id.startsWith("retain_") &&
+                            Number(q) < v.count &&
+                            !window.confirm(
+                              t(
+                                "缩短保留时间后，过期记录会在下次清理时删除。继续吗？",
+                              ),
+                            )
+                          )
+                            return;
+                          void save(v.id, { q });
+                        }}
+                      >
+                        <label htmlFor={v.id}>{t(fields[v.id])}</label>
+                        <input
+                          id={v.id}
+                          type="number"
+                          min={v.info}
+                          max={v.detail}
+                          required
+                          name="number"
+                          defaultValue={v.count}
+                        />
+                        <button disabled={busy}>{t("保存")}</button>
+                      </form>
+                    ) : (
+                      <label key={v.id} className="pref flag">
+                        <span>{t(fields[v.id])}</span>
+                        <input
+                          type="checkbox"
+                          checked={v.enabled}
+                          disabled={busy}
+                          onChange={(e) =>
+                            void save(v.id, { enabled: e.target.checked })
+                          }
+                        />
+                      </label>
+                    ),
                   )}
-                  <button disabled={busy}>{t("保存")}</button>
-                </form>
-              ) : v.info ? (
-                <form
-                  className="pref"
-                  key={v.id + v.count}
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const q = String(
-                      new FormData(e.currentTarget).get("number"),
-                    );
-                    if (
-                      v.id.startsWith("retain_") &&
-                      Number(q) < v.count &&
-                      !window.confirm(
-                        t(
-                          "缩短保留时间后，过期记录会在下次清理时删除。继续吗？",
-                        ),
-                      )
-                    )
-                      return;
-                    void save(v.id, { q });
-                  }}
-                >
-                  <label htmlFor={v.id}>{t(fields[v.id])}</label>
-                  <input
-                    id={v.id}
-                    type="number"
-                    min={v.info}
-                    max={v.detail}
-                    required
-                    name="number"
-                    defaultValue={v.count}
-                  />
-                  <button disabled={busy}>{t("保存")}</button>
-                </form>
-              ) : (
-                <label key={v.id} className="pref">
-                  <span>{t(fields[v.id])}</span>
-                  <input
-                    type="checkbox"
-                    checked={v.enabled}
-                    disabled={busy}
-                    onChange={(e) =>
-                      void save(v.id, { enabled: e.target.checked })
-                    }
-                  />
-                </label>
-              ),
-            )
+                </section>
+              );
+            })
           )}
         </div>
       )}

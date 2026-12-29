@@ -172,8 +172,10 @@ func TestAdultContentToggle(t *testing.T) {
 			req.Header.Set("X-LR-Partial", "1")
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
-			if got := strings.Contains(rec.Body.String(), "成人影片 18禁 合集"); got != want {
-				t.Fatalf("%s: visible=%v want %v (status %d)", path, got, want, rec.Code)
+			// Discovery surfaces always use the stricter recommendation policy.
+			expected := want && path != "/"
+			if got := strings.Contains(rec.Body.String(), "成人影片 18禁 合集"); got != expected {
+				t.Fatalf("%s: visible=%v want %v (status %d)", path, got, expected, rec.Code)
 			}
 		}
 	}

@@ -84,8 +84,45 @@ var jobLabels = map[string]string{"discover": "采集", "online_search": "联网
 func (s *Server) activityDB(ctx context.Context) (Activity, error) {
 	searchHosts := s.searchHosts(ctx)
 	a := Activity{GeneratedAt: time.Now().UTC()}
-	rows, err := s.Pool.Query(ctx, `SELECT url, http_status, state, found_links, fetched_at FROM crawl_frontier
-		WHERE fetched_at IS NOT NULL ORDER BY fetched_at DESC LIMIT 14`)
+	// User pages have durable leases. Directory and curated workers expose
+	// short host-only leases; never put page paths or query strings on the public feed.
+	rows, err := s.Pool.Query(ctx, `SELECT raw,engine,started FROM (
+     (SELECT url raw,'webcrawl' engine,lease_until-interval '5 minutes' started,0 position
+      FROM crawl_frontier WHERE state='running' AND lease_until>now() ORDER BY lease_until DESC LIMIT 12)
+     UNION ALL
+     (SELECT 'https://'||host,engine,started_at,CASE engine WHEN 'webcrawl' THEN 1 ELSE 2 END
+      FROM site_activity WHERE started_at>now()-CASE engine WHEN 'directory' THEN interval '1 minute' ELSE interval '5 minutes' END
+      ORDER BY started_at DESC LIMIT 36)) activity ORDER BY position,started DESC`)
+	if err == nil {
+		seen := map[string]bool{}
+		for rows.Next() {
+			var raw, engine string
+			var at time.Time
+			if rows.Scan(&raw, &engine, &at) != nil {
+				continue
+			}
+			u, e := url.Parse(raw)
+			if e != nil || searchHosts[crawler.HostKey(u)] {
+				continue
+			}
+			host := shortURL(raw)
+			if seen[host] || host == "—" {
+				continue
+			}
+			seen[host] = true
+			label := "资源采集"
+			if engine == "directory" {
+				label = "网站发现"
+			}
+			a.Running = append(a.Running, ActivityItem{Kind: "site", Text: host, fmt: label, At: at, OK: true})
+			if len(a.Running) >= 10 {
+				break
+			}
+		}
+		rows.Close()
+	}
+	rows, err = s.Pool.Query(ctx, `SELECT url, http_status, state, found_links, fetched_at FROM crawl_frontier
+		WHERE fetched_at IS NOT NULL AND state NOT IN ('running','queued') ORDER BY fetched_at DESC LIMIT 14`)
 	if err == nil {
 		for rows.Next() {
 			var u, state string
@@ -97,12 +134,14 @@ func (s *Server) activityDB(ctx context.Context) (Activity, error) {
 				}
 				it := ActivityItem{Kind: "fetch", Text: shortURL(u), At: at, OK: state == "done"}
 				switch {
-				case links > 0:
+				case state == "done" && status == 304:
+					it.fmt = "未变化"
+				case state == "done" && links > 0:
 					it.fmt, it.args = "发现资源链接 %d 条", []any{links}
 				case state == "done":
-					it.fmt, it.args = "HTTP %d", []any{status}
+					it.fmt, it.args = "HTTP %d · 未发现资源链接", []any{status}
 				case state == "skipped":
-					it.fmt = "按 robots.txt 跳过"
+					it.fmt = "已跳过"
 				default:
 					it.fmt = "失败，稍后重试"
 				}
@@ -148,20 +187,12 @@ func (s *Server) activityDB(ctx context.Context) (Activity, error) {
 		}
 		rows.Close()
 	}
-	rows, err = s.Pool.Query(ctx, `SELECT r.id, r.title, c.name, r.created_at FROM resources r JOIN categories c ON c.slug=r.category
-		WHERE r.status='published' AND NOT ($1 AND r.category='adult') ORDER BY r.created_at DESC LIMIT 8`, s.st(ctx).HideAdult)
-	if err == nil {
-		for rows.Next() {
-			var id int64
-			var title, cat string
-			var at time.Time
-			if rows.Scan(&id, &title, &cat, &at) == nil {
-				a.NewItems = append(a.NewItems, ActivityItem{Kind: "new", Text: title, fmt: cat, Link: fmt.Sprintf("/r/%d", id), OK: true, At: at})
-			}
+	if recent, err := s.list(ctx, Filter{Public: true, HomePreview: true, Group: true, Sort: "language", PerPage: 8}); err == nil {
+		for _, c := range recent.Cards {
+			a.NewItems = append(a.NewItems, ActivityItem{Kind: "new", Text: c.Title, fmt: c.CategoryName, Link: fmt.Sprintf("/r/%d", c.ID), OK: true, At: c.Created})
 		}
-		rows.Close()
 	}
-	_ = s.Pool.QueryRow(ctx, `SELECT count(*) FROM resources WHERE created_at > now() - interval '1 hour'`).Scan(&a.NewHour)
+	_ = s.Pool.QueryRow(ctx, `SELECT count(*) FROM resources WHERE status='published' AND created_at > now() - interval '1 hour'`).Scan(&a.NewHour)
 	a.Sys = s.sysSummary(ctx)
 	return a, nil
 }
@@ -170,7 +201,7 @@ func (s *Server) sysSummary(ctx context.Context) SysSummary {
 	var st sysstat.Stats
 	var raw []byte
 	sum := SysSummary{}
-	if s.Pool.QueryRow(ctx, `SELECT info->'sys',coalesce(info->>'disk_paused','false')='true' FROM worker_heartbeats WHERE seen_at > now() - interval '2 minutes' AND info ? 'sys'
+	if s.Pool.QueryRow(ctx, `SELECT info->'sys',coalesce(info->>'disk_paused','false')='true' FROM worker_heartbeats WHERE seen_at > now() - interval '2 minutes' AND info ? 'sys' AND NOT info @> '{"stopped":true}'
 		ORDER BY seen_at DESC LIMIT 1`).Scan(&raw, &sum.StoragePaused) == nil && json.Unmarshal(raw, &st) == nil {
 		sum.WorkerSeen = true
 	} else {
@@ -218,7 +249,7 @@ func (a Activity) Localized(lang string) Activity {
 }
 
 func (s *Server) handleActivityAPI(w http.ResponseWriter, r *http.Request) {
-	if !s.st(r.Context()).PublicStatus {
+	if a := s.currentAdmin(r); !s.st(r.Context()).PublicStatus && (a == nil || a.MustChange) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "status page disabled"})
 		return
 	}

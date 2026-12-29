@@ -1,55 +1,55 @@
 {{define "admin_backups.html"}}{{template "top" .}}{{template "adminnav" .}}
 {{with .Data}}
-<div class="page-head"><h1>数据备份</h1>
-  <p class="sub">备份是 PostgreSQL 的完整导出（pg_dump 自定义格式），包含全部资源、网址、来源、设置与账号，可在任何 PostgreSQL 16+ 上恢复。建议定期下载一份保存在其他机器或网盘。</p></div>
+<div class="page-head"><h1>{{t "数据备份"}}</h1>
+  <p class="sub">{{template "mname" (list (lang) "备份是 PostgreSQL 的完整导出（pg_dump 自定义格式），包含全部资源、网址、来源、设置与账号，可在任何 PostgreSQL 16+ 上恢复。建议定期下载一份保存在其他机器或网盘。" "Each backup is a complete PostgreSQL export in pg_dump custom format. It includes all resources, URLs, sources, settings and accounts. You can restore it on PostgreSQL 16 or later. Download a copy regularly and store it on a separate machine or cloud drive.")}}</p></div>
 
-{{if not .Available}}<div class="banner warn">本进程找不到 pg_dump，无法在网页上备份。请使用 <code>scripts/backup.sh</code>。</div>{{end}}
-{{if .Running}}<div class="banner info" role="status">备份进行中（{{since .Started}}开始），完成后刷新本页。</div>{{end}}
-{{if .LastErr}}<div class="banner warn" role="alert">上次备份失败：{{.LastErr}}</div>{{end}}
-{{if .LastOK}}<div class="flash" role="status">最近一次手动备份：{{.LastOK}}</div>{{end}}
+{{if not .Available}}<div class="banner warn">{{template "mname" (list (lang) "本进程找不到 pg_dump，无法在网页上备份。请使用" "Web backups are unavailable because pg_dump is missing. Run")}} <code>scripts/backup.sh</code></div>{{end}}
+{{if .Running}}<div class="banner info" data-backup-running role="status">{{tf "备份进行中（%s开始），完成后刷新本页。" (since .Started)}}</div>{{end}}
+{{if .LastErr}}<div class="banner warn" role="alert">{{t "上次备份失败"}} · {{.LastErr}}</div>{{end}}
+{{if .LastOK}}<div class="flash" role="status">{{t "最近一次手动备份"}} · {{.LastOK}}</div>{{end}}
 
 <div class="kpis section">
-  <div class="kpi"><div class="k-label">数据库大小</div><div class="k-value">{{size .DBSize}}</div><div class="k-foot"><span class="small">备份文件通常是它的 1/5～1/3</span></div></div>
-  <div class="kpi"><div class="k-label">已有备份</div><div class="k-value">{{len .List}}</div><div class="k-foot"><span class="small">{{if .List}}{{with index .List 0}}最新：{{since .At}}{{end}}{{else}}还没有备份{{end}}</span></div></div>
-  <div class="kpi"><div class="k-label">备份盘可用空间</div><div class="k-value">{{size .Free}}</div><div class="k-foot"><span class="small"><code>{{.Dir}}</code></span></div></div>
+  <div class="kpi"><div class="k-label">{{t "数据库大小"}}</div><div class="k-value">{{size .DBSize}}</div><div class="k-foot"><span class="small">{{t "备份文件通常是它的 1/5～1/3"}}</span></div></div>
+  <div class="kpi"><div class="k-label">{{t "已有备份"}}</div><div class="k-value">{{len .List}}</div><div class="k-foot"><span class="small">{{if .List}}{{with index .List 0}}{{t "最新"}} · {{since .At}}{{end}}{{else}}{{t "还没有备份"}}{{end}}</span></div></div>
+  <div class="kpi"><div class="k-label">{{t "备份盘可用空间"}}</div><div class="k-value">{{size .Free}}</div><div class="k-foot"><span class="small"><code>{{.Dir}}</code></span></div></div>
 </div>
 
 <section class="panel section">
-  <div class="panel-head"><h2>立即备份</h2></div>
+  <div class="panel-head"><h2>{{t "立即备份"}}</h2></div>
   <form method="post" action="/admin/backups" class="panel-body">{{template "csrf" $}}<input type="hidden" name="action" value="run">
-    <button type="submit" class="primary" {{if or .Running (not .Available)}}disabled{{end}}>立即备份数据库</button>
-    <span class="hint">备份在后台进行，不影响采集和访问。</span>
+    <button type="submit" class="primary" {{if or .Running (not .Available)}}disabled{{end}}>{{t "立即备份数据库"}}</button>
+    <span class="hint">{{t "备份在后台进行，不影响采集和访问。"}}</span>
   </form>
 </section>
 
 <section class="panel section">
-  <div class="panel-head"><h2>自动备份</h2></div>
+  <div class="panel-head"><h2>{{t "自动备份"}}</h2></div>
   <form method="post" action="/admin/backups" class="panel-body settings-form">{{template "csrf" $}}<input type="hidden" name="action" value="settings">
-    <div class="switch-row"><div class="sw-text"><div class="sw-title">定期自动备份</div><div class="hint">由采集进程按间隔执行；只保留最近若干份自动备份，手动备份不会被自动删除。</div></div>
-      <label class="switch"><input type="checkbox" name="backup_auto" {{if .S.BackupAuto}}checked{{end}} aria-label="定期自动备份"><span></span></label></div>
+    <div class="switch-row"><div class="sw-text"><div class="sw-title">{{t "定期自动备份"}}</div><div class="hint">{{template "mname" (list (lang) "由采集进程按间隔执行；只保留最近若干份自动备份，手动备份不会被自动删除。" "The worker runs backups at the interval below and only keeps the most recent automatic copies. Manual backups are never deleted automatically.")}}</div></div>
+      <label class="switch"><input type="checkbox" name="backup_auto" {{if .S.BackupAuto}}checked{{end}} aria-label="{{t "定期自动备份"}}"><span></span></label></div>
     <div class="form-grid">
-      <label>间隔（小时） <input type="number" name="backup_interval_hours" min="1" max="720" value="{{.S.BackupIntervalHours}}"></label>
-      <label>保留份数 <input type="number" name="backup_keep" min="1" max="100" value="{{.S.BackupKeep}}"></label>
+      <label>{{t "间隔（小时）"}} <input type="number" name="backup_interval_hours" min="1" max="720" value="{{.S.BackupIntervalHours}}"></label>
+      <label>{{t "保留份数"}} <input type="number" name="backup_keep" min="1" max="100" value="{{.S.BackupKeep}}"></label>
     </div>
-    <button type="submit" class="primary">保存</button>
+    <button type="submit" class="primary">{{t "保存"}}</button>
   </form>
 </section>
 
 <section class="panel section">
-  <div class="panel-head"><h2>备份文件</h2></div>
-  <div class="table-wrap"><table><thead><tr><th>文件</th><th>类型</th><th class="num">大小</th><th>时间</th><th></th></tr></thead><tbody>
-    {{range .List}}<tr><td class="small"><code>{{.Name}}</code></td><td>{{if hasSuffix .Name "-auto.dump"}}自动{{else}}手动{{end}}</td><td class="num">{{size .Size}}</td><td>{{datetime .At}}</td>
-      <td class="row"><a class="btn sm" href="/admin/backups/{{.Name}}">下载</a>
-        <form method="post" action="/admin/backups" >{{template "csrf" $}}<input type="hidden" name="action" value="delete"><input type="hidden" name="name" value="{{.Name}}"><label><input name="confirm_delete" type="checkbox" required value="yes"> 确认删除，预计释放 {{size .Size}}，不可撤销</label><button class="sm" type="submit">删除</button></form></td></tr>
-    {{else}}<tr><td colspan="5" class="faint">还没有备份。</td></tr>{{end}}
+  <div class="panel-head"><h2>{{t "备份文件"}}</h2></div>
+  <div class="table-wrap"><table><thead><tr><th>{{t "文件"}}</th><th>{{t "类型"}}</th><th class="num">{{t "大小"}}</th><th>{{t "时间"}}</th><th></th></tr></thead><tbody>
+    {{range .List}}<tr><td class="small"><code>{{.Name}}</code></td><td>{{if hasSuffix .Name "-auto.dump"}}{{t "自动"}}{{else}}{{t "手动"}}{{end}}</td><td class="num">{{size .Size}}</td><td>{{datetime .At}}</td>
+      <td class="row"><a class="btn sm" href="/admin/backups/{{.Name}}">{{t "下载"}}</a>
+        <form method="post" action="/admin/backups" >{{template "csrf" $}}<input type="hidden" name="action" value="delete"><input type="hidden" name="name" value="{{.Name}}"><label><input name="confirm_delete" type="checkbox" required value="yes"> {{tf "确认删除，预计释放 %s，不可撤销" (size .Size)}}</label><button class="sm" type="submit">{{t "删除"}}</button></form></td></tr>
+    {{else}}<tr><td colspan="5" class="faint">{{t "还没有备份"}}</td></tr>{{end}}
   </tbody></table></div>
 </section>
 
 <section class="panel section">
-  <div class="panel-head"><h2>恢复</h2></div>
-  <div class="panel-body"><p class="small">在服务器上导入可信备份。先在独立数据库验证和升级，成功后短暂停止网站和采集进程以切换数据库。原库保留，登录会话不迁移。</p>
-    <pre class="pre">scripts/restore.sh backups/&lt;备份文件&gt;.dump</pre>
-    <p class="small faint">迁移到新服务器时，先运行 <code>scripts/init.sh</code> 并启动后，把备份文件放进 <code>backups/</code> 再执行上面的命令。</p></div>
+  <div class="panel-head"><h2>{{t "恢复备份"}}</h2></div>
+  <div class="panel-body"><p class="small">{{template "mname" (list (lang) "在服务器上导入可信备份。先在独立数据库验证和升级，成功后短暂停止网站和采集进程以切换数据库。原库保留，登录会话不迁移。" "Use a trusted server backup. Restore, verify and upgrade it in a separate database first. Once verified, briefly stop the website and worker to switch databases. The original database is retained. Sign-in sessions are not transferred.")}}</p>
+    <pre class="pre">scripts/restore.sh backups/&lt;{{t "备份文件"}}&gt;.dump</pre>
+    <p class="small faint">{{template "mname" (list (lang) "迁移到新服务器时，先运行 scripts/init.sh 并启动服务，再把备份文件放进 backups/ 目录，执行上面的命令。" "On a new server, run scripts/init.sh and start the services. Place the backup in backups/ and run the command above.")}}</p></div>
 </section>
 {{end}}
 {{template "bottom" .}}{{end}}

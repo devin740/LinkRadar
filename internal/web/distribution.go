@@ -38,13 +38,7 @@ func (s *Server) distribution(locale string, pageLoad bool) *resourceDistributio
 	if pageLoad {
 		load = pageSnapshot[*resourceDistribution]
 	}
-	d := load(s, "resource-distribution", 3*time.Minute, func(ctx context.Context) (*resourceDistribution, error) {
-		d, err := s.countLanguages(ctx, time.Now())
-		if err == nil && d != nil {
-			s.saveDashboard(ctx, "resource-distribution", d.AsOf, d)
-		}
-		return d, err
-	})
+	d := load(s, "resource-distribution", 3*time.Minute, s.distributionDB)
 	if d == nil {
 		return nil
 	}
@@ -65,6 +59,14 @@ func (s *Server) distribution(locale string, pageLoad bool) *resourceDistributio
 		}
 	}
 	return &out
+}
+
+func (s *Server) distributionDB(ctx context.Context) (*resourceDistribution, error) {
+	d, err := s.countLanguages(ctx, time.Now())
+	if err == nil && d != nil {
+		s.saveDashboard(ctx, "resource-distribution", d.AsOf, d)
+	}
+	return d, err
 }
 
 func (s *Server) countLanguages(ctx context.Context, at time.Time) (*resourceDistribution, error) {

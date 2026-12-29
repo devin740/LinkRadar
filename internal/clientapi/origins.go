@@ -164,7 +164,8 @@ func (a *API) discovery(ctx context.Context, id string) (out wire.Page, err erro
  'recrawl_hours',config->'recrawl_hours',
  'resource_recrawl_hours',config->'resource_recrawl_hours',
  'queue_cap',config->'queue_cap',
- 'no_render',config->'no_render')
+ 'no_render',config->'no_render', 'auto_crawl',config->'auto_crawl',
+ 'auto_continuous',config->'auto_continuous','auto_publish',config->'auto_publish')
  FROM sources WHERE id=$1`, id).Scan(&v.ID, &v.Revision, &v.Interval, &v.PageBudget, &v.Concurrency, &cfg)
 	if err != nil {
 		return
@@ -185,6 +186,7 @@ func (a *API) discovery(ctx context.Context, id string) (out wire.Page, err erro
 				out.Options = append(out.Options, wire.Facet{Kind: "prior_seed", Value: raw})
 			}
 		}
+		v.AutoCrawl, v.AutoContinuous, v.AutoPublish = &cfg.AutoCrawl, &cfg.AutoContinuous, &cfg.AutoPublish
 		v.Enabled = !cfg.NoBuiltinSeeds
 		for _, s := range cfg.CustomSeeds() {
 			if publicSeed(s) != s || s == "" {
@@ -242,6 +244,12 @@ func (a *API) setDiscovery(ctx context.Context, c wire.Command) (out wire.Page, 
 				delete(bounds, x.Key)
 			}
 			patch["no_render"] = c.NoRender
+		}
+		// Old clients omit these fields. Saving seeds must never change consent.
+		for key, val := range map[string]*bool{"auto_crawl": c.AutoCrawl, "auto_continuous": c.AutoContinuous, "auto_publish": c.AutoPublish} {
+			if val != nil {
+				patch[key] = *val
+			}
 		}
 		if c.PageBudget != 0 || c.Concurrency != 0 {
 			if a.LocalID == "" || c.PageBudget < 1 || c.PageBudget > 3000 || c.Concurrency < 1 || c.Concurrency > 32 {

@@ -81,6 +81,11 @@ func TestLastDiskPauseFromWorkerHeartbeat(t *testing.T) {
 	}
 	rt.diskPaused.Store(true)
 	rt.heartbeat(ctx)
+	rt.stopHeartbeat(ctx)
+	var stopped bool
+	if err := db.QueryRow(ctx, `SELECT info @> '{"stopped":true}'::jsonb FROM worker_heartbeats WHERE worker_id=$1`, rt.Owner).Scan(&stopped); err != nil || !stopped {
+		t.Fatalf("graceful shutdown did not retire heartbeat: %v", err)
+	}
 	if !rt.lastDiskPause(ctx) {
 		t.Fatal("restart lost disk pause")
 	}

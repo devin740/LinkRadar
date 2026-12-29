@@ -1,27 +1,37 @@
 {{define "search.html"}}{{template "top" .}}
 {{with .Data}}
-<header class="search-hero">
+<header class="search-hero" {{if .Explore}}data-history="{{.Filter.Query}}"{{end}}>
   <h1 class="sr">{{t "资源搜索"}}</h1>
   <form class="search-box" action="/search" method="post" role="search" id="lr-search-form"><input type="hidden" name="request_id" value="{{intent}}">
     <label class="sr" for="sq">{{t "搜索资源"}}</label>
     {{template "icon-search"}}
     <input id="sq" type="search" name="q" value="{{.Filter.Query}}" placeholder="{{t "输入片名、软件名、课程名…"}}" maxlength="4096" autocomplete="off">
-    {{range $k := (list "cat" "provider" "check" "days" "sort" "genre" "region" "year" "tag" "fmt" "resource_lang" "per_page")}}{{if $.Query.Get $k}}<input type="hidden" name="{{$k}}" value="{{$.Query.Get $k}}">{{end}}{{end}}
     <select class="search-scope" name="scope" aria-label="{{t "搜索范围"}}">
- {{if .OnlineSearch}}<option value="online">{{t "联网搜索"}}</option>{{end}}
-      <option value="library" {{if or (eq .Online.Scope "library") (eq .Online.Scope "dht") (not .OnlineSearch)}}selected{{end}}>{{t "本地搜索"}}</option>
+ {{if .OnlineSearch}}<option value="online">{{t "联网搜索"}}</option>{{else if $.Site.OnlineSearch}}<option value="online" disabled>{{t "联网搜索"}} · {{t "暂无可用来源"}}</option>{{end}}
+      <option value="library" {{if or (eq .Online.Scope "library") (eq .Online.Scope "dht") (hasPrefix .Online.Scope "local_") (not .OnlineSearch)}}selected{{end}}>{{t "本地搜索"}}</option>
     </select>
  <button type="submit" class="primary">{{t "搜索"}}</button>
   </form>
+{{if and $.PrefCSRF $.Site.OnlineSearch (not .OnlineSearch)}}<a class="small" href="/admin/collect#engines">{{t "暂无可用来源"}} · {{t "配置搜索引擎"}} →</a>{{end}}
 </header>
 
+{{if .Explore}}
+<nav class="result-tabs" aria-label="{{t "搜索范围"}}">
+ <a href="#results" aria-current="page">{{t "资源"}} <b>{{.Listing.Total}}{{if .Listing.Capped}}+{{end}}</b></a>
+ {{if .Apps}}<a href="/apps?q={{.Filter.Query}}">{{t "开源软件"}} <b>{{.Apps.Total}}</b></a>{{end}}
+ <a href="/sites?q={{.Filter.Query}}">{{t "网站"}}</a>
+ <a href="/code?q={{.Filter.Query}}">{{t "代码"}}</a>
+</nav>
+{{if and .Apps .Apps.Total (not .Listing.Cards)}}
+<section class="other-results" aria-label="{{t "开源软件"}}">{{range .Apps.Apps}}
+<a class="app-hit" href="/apps/{{.Repo}}?q={{$.Data.Filter.Query}}"><strong>{{.Name}}</strong><small>{{t "开源软件"}} · {{.Version}}</small></a>{{end}}</section>
+{{end}}{{end}}
+{{template "round" $}}
 {{with .Online.Catalog}}
 <div class="index-grid" id="catalog-preview">
   {{range .Sites}}<a class="result-reference" href="{{.Page}}"><strong>{{.Title}}</strong><small>{{t "网站"}} · {{.Label}}</small></a>{{end}}
   {{range .Code}}<a class="result-reference" href="{{.Page}}"><strong>{{.Title}}</strong><small>{{t "代码"}}{{if .Label}} · {{.Label}}{{end}}</small></a>{{end}}
-</div>
-{{end}}
-{{template "round" $}}
+</div>{{end}}
 {{with .Online.Indexed}}{{$hits:=.}}
 <div class="index-grid" id="index-refs">
  {{range .References}}<a class="result-reference" rel="noopener noreferrer nofollow" href="{{.Page}}"><strong>{{.Title}}</strong><small>{{t "参考资料（非下载）"}} · {{.Label}}</small></a>{{end}}
@@ -34,37 +44,55 @@
 {{define "round"}}{{with .Data}}
 <div id="round" data-scope="{{.Online.Scope}}" data-recovered="{{.Online.Recovered}}" data-version="{{.Online.Version}}" data-status="{{.Online.Status}}" {{if .Online.TaskID}}data-task="{{.Online.TaskID}}"{{end}}>
 {{if .CanMix}}<p class="banner info">{{if .Merged}}{{t "含本地收录"}} · {{t "仅本轮"}} {{.LiveCount}} · {{t "本机收录库"}} +{{.HistoricCount}} <a href="{{qs $.Query "scope" "online" "page" ""}}">{{t "仅看本轮"}}</a>{{else}}<a href="{{qs $.Query "scope" "" "page" ""}}">{{t "含本地收录"}}</a>{{end}}</p>{{end}}
+<div class="filter-tools">
+<details class="result-filters">
+<summary class="btn ghost sm">{{template "glyph" "filter"}}{{t "筛选"}}{{if .Active}} · {{len .Active}}{{end}}</summary>
 <section class="facets" aria-label="{{t "筛选"}}">
+  <div class="sheet-head"><strong>{{t "筛选"}}</strong><button type="button" class="close-filters" data-filters-close aria-label="{{t "关闭"}}">×</button></div>
   <div class="facet-row"><span class="facet-label">{{t "分类"}}</span><div class="facet-chips">
     <a href="{{qs $.Query "cat" "" "page" ""}}" class="chip{{if not ($.Query.Get "cat")}} active{{end}}">{{t "全部"}}</a>
-    {{range .Categories}}{{if .Count}}<a href="{{qs $.Query "cat" .Slug "page" ""}}" class="chip{{if eq ($.Query.Get "cat") .Slug}} active{{end}}">{{t .Name}} <small>{{compact .Count}}</small></a>{{end}}{{end}}
+    {{range .Categories}}{{if .Count}}<a href="{{qs $.Query "cat" .Slug "page" ""}}" class="chip{{if eq ($.Query.Get "cat") .Slug}} active{{end}}">{{t .Name}} <small>{{compact .Count}}{{if and $.Data.Listing $.Data.Listing.FacetsCapped}}+{{end}}</small></a>{{end}}{{end}}
   </div></div>
   {{template "langfacet" $}}
   {{template "commonfacets" (dict_filters "" $ false false)}}
 </section>
-
-{{if .Online.Note}}
+</details>
+{{template "active-filters" $}}
+{{if and .Searching (not .Online.TaskID) (ne .Online.Scope "exact")}}
+  {{template "within-search" (dict "Base" .Filter.Query "Active" .Active)}}
+{{end}}
+</div>
+{{if and .Online.Note (ne .Online.Scope "library")}}
 <div class="live-search is-on" id="live-search" role="status" aria-live="polite">
  <span id="ls-text">{{t .Online.Note}}</span>
  {{if gt .Online.Latest .Online.Version}}<a href="{{qs $.Query "v" "" "fixed" "" "page" ""}}">{{t "查看最新结果"}}</a>{{end}}
- <a href="">{{t "刷新结果"}}</a>
+ {{if or (eq .Online.Status "timeout") (eq .Online.Status "failed") (eq .Online.Status "partial")}}
+ <form method="post" action="/search"><input type="hidden" name="request_id" value="{{intent}}"><input type="hidden" name="scope" value="online"><input type="hidden" name="q" value="{{.Filter.Query}}"><button>{{t "重新搜索"}}</button></form>
+ {{else}}<a href="">{{t "刷新结果"}}</a>{{end}}
+ {{if and $.PrefCSRF (not .OnlineSearch)}}<a href="/admin/collect#engines">{{t "配置搜索引擎"}}</a>{{end}}
 </div>{{end}}
 <section aria-labelledby="local-h" id="results">
   {{if .Listing}}
-    {{if .Listing.Empty}}<div class="empty">{{t "关键词中没有可搜索的文字。"}}</div>
+    {{if .Listing.Empty}}<div class="empty">{{t "关键词中没有可搜索的文字。"}} <a href="/">{{t "分类浏览"}}</a></div>
     {{else if and (not .Listing.Cards) .Online.TaskID (or (eq .Online.Status "queued") (eq .Online.Status "running"))}}
     <div class="empty" id="ls-wait">{{t "正在等待在线来源返回结果…"}}</div>
     {{else}}
-    <div class="result-head">
+    {{if or .Listing.Cards (and $.PrefCSRF .CanSave)}}<div class="result-head">
       <h2 id="local-h" class="sr">{{t "搜索结果"}}</h2>
       <span class="count">{{tf "共 %s 个资源" (printf "%s%s" (compact .Listing.Total) (or (and .Listing.Capped "+") ""))}}</span>
-      {{template "viewtoggle" (list "list" $.ViewList)}}{{template "sorttabs" (dict_sort $.Query (ne .Filter.Query ""))}}
-    </div>
-    <div class="res-wrap{{if eq $.ViewList "list"}} is-list{{end}}" data-view-target="list">{{template "cards" .Listing.Cards}}
+      {{template "save-current" $}}{{if .Listing.Cards}}{{template "viewtoggle" (list "list" $.ViewList)}}{{template "sorttabs" (dict_sort $.Query (ne .Filter.Query ""))}}{{end}}
+    </div>{{end}}
+    {{if and (not .Listing.Cards) (or .Active (not .Apps) (not .Apps.Total))}}
+    <div class="empty search-empty">
+    {{if .Active}}<p>{{t "当前筛选下没有结果"}}</p><a class="btn primary" href="{{.Clear}}">{{t "清除筛选"}}{{if .Broader}} · {{tf "共 %s 个资源" (number .Broader)}}{{end}}</a>
+    {{else}}<p>{{t "没有找到匹配的资源"}}</p>{{end}}
+    {{if .Online.TaskID}}<form method="post" action="/search"><input type="hidden" name="scope" value="library"><input type="hidden" name="q" value="{{.Filter.Query}}"><button>{{t "本地搜索"}}</button></form>
+    {{else if not .Active}}<a href="/">{{t "分类浏览"}}</a>{{if not $.Demo}} · <a href="/apps">{{t "开源软件"}}</a>{{end}}{{if $.PrefCSRF}} · <a href="/admin/collect">{{t "采集设置"}}</a>{{end}}{{end}}</div>{{end}}
+    <div class="res-wrap{{if eq $.ViewList "list"}} is-list{{end}}" data-view-target="list">{{if .Listing.Cards}}{{template "cards" .Listing.Cards}}{{end}}
       {{range .Online.References}}<a class="result-reference" href="{{.Page}}" rel="noopener noreferrer nofollow">
         <strong>{{.Title}}</strong><small>{{t "参考资料（非下载）"}}{{if .Rights}} · {{.Rights}}{{end}}</small>
       </a>{{end}}</div>
-    {{template "pager" (dict_pager .Listing $.Query)}}
+    {{if .Listing.Cards}}{{template "pager" (dict_pager .Listing $.Query)}}{{end}}
     {{end}}
   {{else}}<div class="empty">{{t "输入关键词，或选择分类、平台等条件。"}}</div>{{end}}
 </section>

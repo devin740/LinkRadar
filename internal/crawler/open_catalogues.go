@@ -53,8 +53,13 @@ type downloadRule struct {
 // Match only the publisher's own product and download path, even when
 // installers are hosted separately from the product page.
 var downloadCatalogues = map[string]downloadRule{
-	"https://download.blender.org/demo/movies/ToS/": {"Tears of Steel", "video", regexp.MustCompile(`^https://download[.]blender[.]org/demo/movies/ToS/tears_of_steel_1080p[.]webm[.]zip$`)},
-	"https://download.blender.org/demo/movies/BBB/": {"Big Buck Bunny", "video", regexp.MustCompile(`^https://download[.]blender[.]org/demo/movies/BBB/bbb_sunflower_1080p_30fps_normal[.]mp4[.]zip$`)},
+	"https://cdimage.deepin.com/releases/25.3.0/amd64/":           {"深度操作系统", "software", regexp.MustCompile(`^https://cdimage[.]deepin[.]com/releases/25[.]3[.]0/amd64/deepin-desktop-community-25[.]3[.]0-amd64[.]iso$`)},
+	"https://repo.openeuler.org/openEuler-24.03-LTS/ISO/x86_64/":  {"openEuler", "software", regexp.MustCompile(`^https://repo[.]openeuler[.]org/openEuler-24[.]03-LTS/ISO/x86_64/openEuler-24[.]03-LTS-(?:netinst-)?x86_64-dvd[.]iso$`)},
+	"https://repo.openeuler.org/openEuler-24.03-LTS/ISO/aarch64/": {"openEuler", "software", regexp.MustCompile(`^https://repo[.]openeuler[.]org/openEuler-24[.]03-LTS/ISO/aarch64/openEuler-24[.]03-LTS-(?:netinst-)?aarch64-dvd[.]iso$`)},
+	"https://dl.rockylinux.org/pub/rocky/10/isos/x86_64/":         {"Rocky Linux", "software", regexp.MustCompile(`^https://dl[.]rockylinux[.]org/pub/rocky/10/isos/x86_64/Rocky-10-latest-x86_64-(?:minimal|dvd|boot)[.]iso$`)},
+	"https://www.wireshark.org/download.html":                     {"Wireshark", "software", regexp.MustCompile(`^https://(?:[a-z0-9]+[.]){0,3}dl[.]wireshark[.]org/win64/Wireshark-[0-9]+[.][0-9]+[.][0-9]+-(?:x64|arm64)[.]exe$`)},
+	"https://download.blender.org/demo/movies/ToS/":               {"Tears of Steel", "video", regexp.MustCompile(`^https://download[.]blender[.]org/demo/movies/ToS/tears_of_steel_1080p[.]webm[.]zip$`)},
+	"https://download.blender.org/demo/movies/BBB/":               {"Big Buck Bunny", "video", regexp.MustCompile(`^https://download[.]blender[.]org/demo/movies/BBB/bbb_sunflower_1080p_30fps_normal[.]mp4[.]zip$`)},
 	sysinternals:                          {"Microsoft Sysinternals", "software", regexp.MustCompile(`^https://live\.sysinternals\.com/[A-Za-z0-9_-]+\.exe$`)},
 	"https://www.7-zip.org/download.html": {"7-Zip", "software", regexp.MustCompile(`^https://(?:github\.com/ip7z/7zip/releases/download/[0-9.]+|www\.7-zip\.org/a)/7z[0-9]+(?:-[a-z0-9_-]+)?\.(?:exe|msi|tar\.xz)$`)},
 	"https://obsproject.com/download":     {"OBS Studio", "software", regexp.MustCompile(`(?i)^https://(?:cdn-fastly\.obsproject\.com/downloads|github\.com/obsproject/obs-studio/releases/download/[0-9.]+)/obs-studio-[a-z0-9_.-]+\.(?:exe|dmg|zip)$`)},

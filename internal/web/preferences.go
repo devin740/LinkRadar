@@ -157,7 +157,7 @@ func (s *Server) preferences(w http.ResponseWriter, r *http.Request) {
 				if ui == "auto" {
 					st.UILanguage = ""
 				}
-				if _, err := s.Settings.Save(r.Context(), st); err != nil {
+				if _, err := s.Settings.SaveFields(r.Context(), st, "ui_language", "resource_language", "collection_language", "guided"); err != nil {
 					s.fail(w, r, err)
 					return
 				}

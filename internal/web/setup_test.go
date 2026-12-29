@@ -47,7 +47,32 @@ func TestFirstAdministrator(t *testing.T) {
 	form.Set("confirm", "bad")
 	visit("/setup", "POST", "same-origin", form, 200)
 	form.Set("confirm", pass)
-	visit("/setup", "POST", "same-origin", form, 303)
+	if _, err := pool.Exec(t.Context(), `INSERT INTO settings(key,value) VALUES('app','{"site_name":"Example"}') ON CONFLICT (key) DO UPDATE SET value=settings.value||excluded.value`); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("POST", "/setup", strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 303 || w.Header().Get("Location") != "/admin/guide" {
+		t.Fatalf("wizard did not continue: %d %s", w.Code, w.Header().Get("Location"))
+	}
+	guide := httptest.NewRequest("GET", "/admin/guide", nil)
+	for _, cookie := range w.Result().Cookies() {
+		if cookie.Name == sessionCookie && cookie.HttpOnly {
+			guide.AddCookie(cookie)
+		}
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, guide)
+	if w.Code != 303 || w.Header().Get("Location") != "/?guide=sources" {
+		t.Fatalf("missing authenticated session: %d %s", w.Code, w.Header().Get("Location"))
+	}
+	if st := s.st(t.Context()); st.SiteName != "Example" || st.UILanguage != "fr" || st.ResourceLanguage != "fr" || !st.Guided {
+		t.Error("preferences not merged")
+	}
+	visit("/setup", "GET", "", nil, 404)
 	form.Set("username", "other")
 	visit("/setup", "POST", "same-origin", form, 404)
 	var hash string
@@ -56,5 +81,30 @@ func TestFirstAdministrator(t *testing.T) {
 	}
 	if added, err := EnsureDefaultAdmin(t.Context(), pool, "legacy", pass); err != nil || added {
 		t.Fatal(added, err)
+	}
+}
+
+func TestFirstAdminRollback(t *testing.T) {
+	pool := testdb.New(t)
+	cfg := &config.Config{SetupToken: strings.Repeat("a", 32)}
+	s, err := New(pool, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), `ALTER TABLE sessions ADD CONSTRAINT reject_session CHECK(false) NOT VALID`); err != nil {
+		t.Fatal(err)
+	}
+	f := url.Values{"ui": {"fr"}, "username": {"owner"}, "password": {"installation-test"}, "confirm": {"installation-test"}, "token": {cfg.SetupToken}}
+	r := httptest.NewRequest("POST", "/setup", strings.NewReader(f.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	if w.Code != 500 || !s.needsSetup(r) {
+		t.Fatalf("failed session left a partial account: %d", w.Code)
+	}
+	for _, c := range w.Result().Cookies() {
+		if c.Name == sessionCookie {
+			t.Error("issued session after rollback")
+		}
 	}
 }

@@ -108,12 +108,12 @@ func (c *Crawler) queueTargets(ctx context.Context, it item, targets []pageTarge
 	// Exclude already-admitted URLs before taking the remaining slots.
 	var added int
 	err := c.Pool.QueryRow(ctx, `WITH ins AS (
-        INSERT INTO crawl_frontier (url,host,site_id,depth,priority)
-        SELECT u,$2,$3,d,p FROM unnest($1::text[],$4::int[],$5::int[]) WITH ORDINALITY AS t(u,d,p,ord)
+        INSERT INTO crawl_frontier (url,host,site_id,depth,priority,automatic)
+        SELECT u,$2,$3,d,p,$7 FROM unnest($1::text[],$4::int[],$5::int[]) WITH ORDINALITY AS t(u,d,p,ord)
         WHERE NOT EXISTS (SELECT 1 FROM crawl_frontier f WHERE f.url=u)
         ORDER BY ord LIMIT $6 ON CONFLICT DO NOTHING RETURNING 1)
         UPDATE sites SET pages_queued=pages_queued+(SELECT count(*) FROM ins)
-        WHERE id=$3 RETURNING (SELECT count(*) FROM ins)`, urls, it.Host, it.SiteID, depths, priority, room).Scan(&added)
+        WHERE id=$3 RETURNING (SELECT count(*) FROM ins)`, urls, it.Host, it.SiteID, depths, priority, room, c.isAutomatic(it.Host)).Scan(&added)
 	if err != nil {
 		return 0
 	}
@@ -151,6 +151,7 @@ func (c *Crawler) queueRepos(ctx context.Context, host string, repos []string) e
         SELECT DISTINCT name,$2 FROM unnest($1::text[]) AS t(name)
         WHERE EXISTS (SELECT 1 FROM sources WHERE id='github' AND enabled AND NOT config @> '{"no_web_repos":true}')
         AND NOT EXISTS (SELECT 1 FROM repos WHERE lower(full_name)=name)
+        AND NOT EXISTS (SELECT 1 FROM repo_discoveries d WHERE d.full_name=name)
         ORDER BY name LIMIT (SELECT greatest(0,50000-count(*)) FROM repo_discoveries) ON CONFLICT DO NOTHING`, repos, host)
 	return err
 }

@@ -70,11 +70,18 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	data := map[string]any{"Recent": cards, "Updated": more, "PublicStatus": st.PublicStatus,
-		"HybridDefault": st.HybridDefault, "OnlineSearch": st.OnlineSearchEnabled}
+		"HybridDefault": st.HybridDefault, "OnlineSearch": s.canSearchOnline(ctx, st.OnlineSearchEnabled)}
 	if st.PublicStatus {
 		data["Overview"] = s.homeOverview(ctx, st.CollectionPaused)
-		data["Activity"] = s.activity(ctx).Localized(lang)
+		data["Paused"] = st.CollectionPaused
+		ui, _ := s.uiLanguage(r)
+		data["Activity"] = s.activity(ctx).Localized(ui)
 		data["Collect"] = s.collectStats(ctx)
+	}
+	if !s.Cfg.DemoMode {
+		featured := s.availableApps(ctx)
+		data["ShopCount"] = len(featured)
+		data["Featured"] = featured[:min(4, len(featured))]
 	}
 	s.render(w, r, "home", "", data)
 }
@@ -191,8 +198,21 @@ func (s *Server) handleCategory(w http.ResponseWriter, r *http.Request) {
 		top = categoryListingCount(top, slug, l.Total)
 	}
 	filtered := narrowed || f.ResourceLanguage != "" || (top != nil && top.Slug != slug)
+	clear := r.URL.Query()
+	for _, key := range refinements {
+		clear.Del(key.key)
+	}
+	clear.Del("page")
+	dest := "/c/" + slug
+	if top != nil {
+		dest = "/c/" + top.Slug
+	}
+	if len(clear) > 0 {
+		dest += "?" + clear.Encode()
+	}
 	s.render(w, r, "list", name, map[string]any{"Heading": name, "Listing": l, "Top": top, "Providers": s.providers(ctx), "Slug": slug,
-		"Tags": tags, "Facets": groups, "Filtered": filtered})
+		"Tags": tags, "Facets": groups, "Filtered": filtered, "Active": s.appliedFilters(r), "Clear": dest,
+		"Category": f.Category})
 }
 
 // The menu snapshot can lag a live listing during a bulk import. Keep the
@@ -229,6 +249,9 @@ func categoryOptions(groups []FacetGroup, tags []string, section string, q url.V
 				break
 			}
 		}
+		if section == "document" && d.Key == "genre" {
+			g.Values = slices.DeleteFunc(slices.Clone(g.Values), func(v Facet) bool { return v.Value == "论文" || v.Value == "报告" })
+		}
 		if selected := q.Get(d.Key); selected != "" && !slices.ContainsFunc(g.Values, func(v Facet) bool { return v.Value == selected }) {
 			g.Values = append([]Facet{{Value: selected}}, g.Values...)
 		}
@@ -243,11 +266,11 @@ func (s *Server) topTagsDB(ctx context.Context, cats []string, lang string) []st
 	// Select recent rows per indexed category before expanding the tags.
 	rows, err := s.Pool.Query(ctx, `SELECT unnest(tags) t FROM (
 	SELECT r.tags FROM categories c CROSS JOIN LATERAL
-	(SELECT r.tags,r.created_at FROM resources r WHERE r.status='published' AND r.category=c.slug AND `+facetLanguage+`
+	(SELECT r.tags,r.created_at FROM resources r WHERE r.status='published' AND r.category=c.slug AND `+facetLanguage+` AND `+publicVisibility(s.st(ctx).HideAdult)+` AND `+withoutDeadResources+`
 	 ORDER BY r.created_at DESC LIMIT 500) r
 	WHERE c.slug=ANY($2) OR c.parent=ANY($2)
 	ORDER BY r.created_at DESC LIMIT 500) recent
-	GROUP BY t ORDER BY count(*) DESC,t LIMIT 20`, lang, cats)
+	GROUP BY t ORDER BY count(*) DESC,t LIMIT 20`, pgx.QueryExecModeExec, lang, cats)
 	if err != nil {
 		return nil
 	}
@@ -302,7 +325,9 @@ type OccurrenceView struct {
 }
 
 type ResourceView struct {
+	ParentCategory  string `json:"-"`
 	hasRelease      bool
+	contentRating   classify.Rating
 	Editions        []Card `json:"-"`
 	ID              int64
 	Title           string
@@ -330,14 +355,15 @@ func (s *Server) loadResource(ctx context.Context, id int64) (*ResourceView, err
 	var v ResourceView
 	var meta []byte
 	err := s.Pool.QueryRow(ctx, `SELECT r.id, r.title, r.description, r.category, c.name, r.category_confidence, r.tags, r.meta, r.status, r.status_reason,
-		r.merged_into, r.manual_locks, r.is_test_data, r.source_published_at, r.first_seen_at, r.content_updated_at, r.created_at, r.origin_source
+		r.merged_into, r.manual_locks, r.is_test_data, r.source_published_at, r.first_seen_at, r.content_updated_at, r.created_at, r.origin_source,
+		coalesce((SELECT rating FROM resource_content_flags WHERE resource_id=r.id),''),coalesce(c.parent,'')
 		FROM resources r JOIN categories c ON c.slug=r.category WHERE r.id=$1`, id).Scan(&v.ID, &v.Title, &v.Description, &v.Category, &v.CategoryName,
-		&v.Confidence, &v.Tags, &meta, &v.Status, &v.StatusReason, &v.MergedInto, &v.Locks, &v.IsTest, &v.SourcePublished, &v.FirstSeen, &v.Updated, &v.Created, &v.OriginSource)
+		&v.Confidence, &v.Tags, &meta, &v.Status, &v.StatusReason, &v.MergedInto, &v.Locks, &v.IsTest, &v.SourcePublished, &v.FirstSeen, &v.Updated, &v.Created, &v.OriginSource, &v.contentRating, &v.ParentCategory)
 	if err != nil {
 		return nil, err
 	}
 	_ = json.Unmarshal(meta, &v.Meta)
-	if v.Category == "software" {
+	if v.Category == "software" || v.ParentCategory == "software" {
 		var m struct{ Project, Platform, Arch, Version string }
 		v.hasRelease = json.Unmarshal(meta, &m) == nil && m.Project != "" && m.Platform != "" && m.Arch != "" && m.Version != ""
 	}
@@ -400,7 +426,7 @@ func (s *Server) handleResource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, err := s.loadResource(r.Context(), id)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && v.Category == "adult" && s.st(r.Context()).HideAdult {
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && v.hiddenFromPublic(s.st(r.Context()).HideAdult) {
 		s.notFound(w, r)
 		return
 	}
@@ -436,9 +462,9 @@ func (s *Server) handleResource(w http.ResponseWriter, r *http.Request) {
  AND other.meta->>'arch'=current_item.meta->>'arch' AND other.meta->>'version'<>current_item.meta->>'version'
  WHERE current_item.id=$1 AND current_item.origin_source<>'' AND current_item.meta->>'project'<>''
  AND current_item.meta->>'platform'<>'' AND current_item.meta->>'arch'<>'' AND current_item.meta->>'version'<>''
- AND other.meta->>'version'<>'' AND other.status='published' AND cardinality(other.manual_locks)=0
+ AND other.meta->>'version'<>'' AND other.status='published' AND resource_content_visible(other,$2) AND cardinality(other.manual_locks)=0
  AND EXISTS (SELECT FROM resource_links WHERE resource_id=other.id AND status='active')
- ORDER BY other.id DESC LIMIT 12`, v.ID)
+ ORDER BY other.id DESC LIMIT 12`, v.ID, s.st(r.Context()).HideAdult)
 		if err == nil {
 			v.Editions, _ = pgx.CollectRows(rows, func(row pgx.CollectableRow) (Card, error) {
 				var c Card

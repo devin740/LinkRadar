@@ -160,3 +160,68 @@ func TestBookSubjectUpgrade(t *testing.T) {
 		}
 	}
 }
+
+func TestPublisherSkipPreservesOperatorRows(t *testing.T) {
+	ctx := t.Context()
+	c := Crawler{Pool: testdb.New(t)}
+	u, _ := url.Parse("https://docs.example.org/archive/")
+	out := publisherResult{u: u, state: visit{Due: time.Now().Add(time.Hour).Unix()}}
+	if err := c.recordRobotsSkip(ctx, out); err != nil {
+		t.Fatal(err)
+	}
+	var ok bool
+	if err := c.Pool.QueryRow(ctx, `SELECT state='skipped' AND error LIKE 'robots%' AND fetched_at IS NULL FROM crawl_frontier WHERE url=$1`, u.String()).Scan(&ok); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if _, err := c.Pool.Exec(ctx, `UPDATE crawl_frontier SET state='queued',error='' WHERE url=$1`, u.String()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.recordRobotsSkip(ctx, out); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Pool.QueryRow(ctx, `SELECT state='queued' AND error='' FROM crawl_frontier WHERE url=$1`, u.String()).Scan(&ok); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+}
+
+func TestPublisherGateFailureAndRecovery(t *testing.T) {
+	ctx := t.Context()
+	c := Crawler{Pool: testdb.New(t)}
+	u, _ := url.Parse("https://www.gov.cn/")
+	out := publisherResult{u: u, state: visit{Due: time.Now().Add(time.Hour).Unix()}}
+	check := func(condition string) {
+		t.Helper()
+		var ok bool
+		if err := c.Pool.QueryRow(ctx, "SELECT "+condition+" FROM crawl_frontier WHERE url=$1", u.String()).Scan(&ok); err != nil || !ok {
+			t.Fatal(condition, err)
+		}
+	}
+	if err := c.recordGateFailure(ctx, out); err != nil {
+		t.Fatal(err)
+	}
+	check("state='failed' AND error='robots fetch failed' AND fetched_at IS NULL")
+	out.status = 200
+	out.count = 5
+	if err := c.observePublisher(ctx, out); err != nil {
+		t.Fatal(err)
+	}
+	check("state='done' AND error='' AND found_links=5")
+	out.count = 0
+	out.status = 304
+	if err := c.observePublisher(ctx, out); err != nil {
+		t.Fatal(err)
+	}
+	check("found_links=5")
+	out.status = 200
+	if err := c.observePublisher(ctx, out); err != nil {
+		t.Fatal(err)
+	}
+	check("found_links=0")
+	if _, err := c.Pool.Exec(ctx, "UPDATE crawl_frontier SET state='queued' WHERE url=$1", u.String()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.recordGateFailure(ctx, out); err != nil {
+		t.Fatal(err)
+	}
+	check("state='queued' AND error=''")
+}

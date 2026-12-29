@@ -24,6 +24,35 @@
     document.cookie = "lr-per-page=" + input.value + "; path=/; max-age=31536000; samesite=lax";
     input.form.requestSubmit();
   });
+  // Support unfinished installations that were given a legacy setup link.
+  var setup = $("form[data-password-error]");
+  if (setup) {
+    var proof = /^#setup=([A-Za-z0-9_-]{24,128})$/.exec(location.hash);
+    if (proof) {
+      history.replaceState(null, "", location.pathname);
+      setup.elements.token.type = "hidden";
+      setup.elements.token.value = proof[1];
+      $("[data-setup-code]", setup).hidden = true;
+      proof = null;
+    }
+    // Keep the form and proof intact when a password needs correction.
+    setup.addEventListener("input", function () {
+      setup.elements.confirm.setCustomValidity("");
+      setup.elements.password.setCustomValidity("");
+    });
+    setup.addEventListener("submit", function (event) {
+      var password = setup.elements.password;
+      var confirm = setup.elements.confirm;
+      var bytes = new Blob([password.value]).size;
+      var field = bytes < 12 || bytes > 72 || !password.value.trim() ? password :
+        (confirm.value !== password.value ? confirm : null);
+      if (field) {
+        event.preventDefault();
+        field.setCustomValidity(JSON.parse(setup.dataset.passwordError)[setup.elements.ui.value]);
+        field.reportValidity();
+      }
+    });
+  }
   // Preview only. The original single form submission saves both preferences.
   $$(".welcome-body .language-grid").forEach(function (grid) {
     grid.addEventListener("change", function (e) {
@@ -55,7 +84,7 @@
     }
     function step(sources) {
       languageStep.hidden = sources;
-      sourceStep.hidden = !sources;
+      if (sourceStep) sourceStep.hidden = !sources;
       welcome.setAttribute("aria-labelledby", sources ? "sources-title" : "welcome-title");
       welcome.setAttribute("aria-describedby", sources ? "sources-text" : "welcome-text");
       authState();
@@ -72,7 +101,7 @@
     });
     prefForm.addEventListener("submit", function (e) {
       e.preventDefault();
-      if (!languageStep.hidden) step(true);
+      if (sourceStep && !languageStep.hidden) step(true);
       else save(false);
     });
     async function save(skip) {
@@ -224,6 +253,48 @@
     if (e.key === "Escape") finishNavigation();
   });
 
+  // A cold status page already contains live activity. Reload once the
+  // shared statistics are ready, without resetting the page on every poll.
+  if ($("[data-dashboard-pending]")) {
+    var waitDashboard = function () {
+      if (document.hidden) { setTimeout(waitDashboard, 3000); return; }
+      fetch("/status", {credentials:"same-origin", cache:"no-store", redirect:"error"})
+        .then(function (r) {
+          if (r.ok && !r.headers.get("X-LR-Pending")) location.reload();
+          else if (r.ok) setTimeout(waitDashboard, 3000);
+        }).catch(function () { setTimeout(waitDashboard, 5000); });
+    };
+    setTimeout(waitDashboard, 2000);
+  }
+
+  // Administrator-only: the public activity cache never contains the seed list.
+  var inventory = $("[data-seed-inventory]");
+  var recentSeeds = inventory || $("[data-recent-seeds]");
+  if (recentSeeds) {
+    var seedPending = false;
+    var updateSeeds = function () {
+      if (document.hidden || seedPending) return;
+      seedPending = true;
+      var path = "/admin/seed-progress";
+      if (recentSeeds.dataset.batch) path += "?batch=" + encodeURIComponent(recentSeeds.dataset.batch) + "&seed_page=" + encodeURIComponent(recentSeeds.dataset.page);
+      if (inventory) {
+        var params = new URLSearchParams(location.search);
+        params.set("inventory", "1");
+        path += "?" + params.toString();
+      }
+      fetch(path, {credentials:"same-origin", cache:"no-store", redirect:"error"})
+        .then(function (r) { if (!r.ok) throw Error(); return r.text(); })
+        .then(function (html) {
+          if (html && !document.hidden && !recentSeeds.contains(document.activeElement) && recentSeeds.innerHTML !== html) recentSeeds.innerHTML = html;
+        }).catch(function () { /* retain the last snapshot on connection loss */ })
+        .finally(function () { seedPending = false; });
+    };
+    setInterval(function () {
+      if (!inventory || inventory.querySelector("[data-counts-pending]")) updateSeeds();
+    }, inventory ? 2000 : 3000);
+    document.addEventListener("visibilitychange", updateSeeds);
+  }
+
   // ---------- live console: what the collector is doing right now ----------
   var con = $("[data-activity]");
   if (con) {
@@ -316,7 +387,7 @@
               {duration:160, easing:"cubic-bezier(.23,1,.32,1)"});
           }
         });
-        $$("[data-view]", box).forEach(function (b) { b.classList.toggle("on", b === btn); });
+        $$("[data-view]", box).forEach(function (b) { b.classList.toggle("on", b === btn); b.setAttribute("aria-pressed", String(b === btn)); });
       });
     });
   });
@@ -441,17 +512,34 @@
   }, 15000);
 
   // ---------- public live status strip ----------
-  var strip = $("[data-live-status]");
+  var strip = $("[data-live-status]") || $("#home-overview");
   if (strip) {
     var stripBusy = false;
+    // Revisit a dated snapshot promptly after idle/restart, without polling
+    // an active tab faster once it catches up or a refresh keeps failing.
+    var catchUpDelays = [0, 4000, 9000], catchUpTimer;
+    function catchUp() {
+      clearTimeout(catchUpTimer);
+      if (!document.hidden && catchUpDelays.length && document.querySelector("#home-overview [data-overview-stale]")) {
+        catchUpTimer = setTimeout(refreshStrip, catchUpDelays.shift());
+      }
+    }
     var refreshStrip = function () {
       if (document.hidden || stripBusy) return;
       stripBusy = true;
-      fetch("/api/status", { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      var isHome = document.getElementById("home-overview");
+      fetch("/api/status", { credentials: "same-origin", headers: isHome ? {"X-LR-Partial": "home"} : {} }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
         if (!d) return;
         var set = function (k, v) {
           $$('[data-live="' + k + '"]').forEach(function (el) { el.textContent = v; });
         };
+        if (isHome) {
+          [["home-overview", "home-stats"], ["home-charts", "home-graphs"]].forEach(function (pair) {
+            var block = document.getElementById(pair[0]);
+            if (!block || !d[pair[1]] || block.contains(document.activeElement) || block.querySelector("details[open], .hc-col.on")) return;
+            block.innerHTML = d[pair[1]]; // Same-origin, escaped Go templates.
+          });
+        }
         set("level_text", d.level_text);
         set("last_run_ago", d.last_run_ago);
         $$('[data-live="pulse"]').forEach(function (el) { el.className = "pulse " + d.level; });
@@ -470,8 +558,9 @@
           $("[data-paused]", overall).hidden = !d.paused;
         }
         if (!document.getElementById("breakdown")) showDaily(d);
-      }).catch(function () {}).finally(function () { stripBusy = false; });
+      }).catch(function () {}).finally(function () { stripBusy = false; catchUp(); });
     };
+    catchUp();
     setInterval(refreshStrip, 30000);
     document.addEventListener("visibilitychange", refreshStrip);
   }
@@ -594,7 +683,24 @@
 
 /* hourly chart tooltip */
 (function () {
-  document.querySelectorAll(".hchart").forEach(function (chart) {
+  var filter = document.querySelector("[data-hour-control]");
+  if (filter) {
+    var toggle = filter.querySelector("input");
+    function selectSeries() {
+      document.getElementById("hourly-all").hidden = toggle.checked;
+      document.getElementById("hourly-resources").hidden = !toggle.checked;
+    }
+    filter.hidden = false;
+    toggle.addEventListener("change", selectSeries);
+    selectSeries();
+  }
+  // The homepage periodically replaces the trend chart, including after a
+  // cold start. Bind on first entry so a replacement keeps its tooltip.
+  var bound = new WeakSet();
+  document.addEventListener("mouseover", function (event) {
+    var chart = event.target.closest && event.target.closest(".hchart");
+    if (!chart || bound.has(chart)) return;
+    bound.add(chart);
     var tip = chart.querySelector(".hc-tip"), cur = null;
     function esc(s) { var d = document.createElement("span"); d.textContent = s; return d.innerHTML; }
     function hide() { if (cur) cur.classList.remove("on"); cur = null; tip.hidden = true; }
@@ -755,43 +861,6 @@
     });
   }
 
-  // Keep every form mounted. Switching groups must preserve pending edits.
-  const prefs = document.querySelector(".pref-page");
-  if (prefs) {
-    const tabs = prefs.querySelectorAll(".pref-tabs a");
-    const panes = prefs.querySelectorAll(".pref-pane");
-    function showGroup() {
-      const target = document.getElementById(location.hash.slice(1));
-      const pane = target && prefs.contains(target) && target.closest(".pref-pane");
-      const active = pane || Array.from(panes).find(el => el.querySelector(".panel"));
-      panes.forEach(el => { el.hidden = el !== active; });
-      if (pane) {
-        const details = target.closest('details') || target.querySelector(':scope > details.pref-more');
-        if (details) details.open = true;
-      }
-      tabs.forEach(a => {
-        if (active && active.contains(document.getElementById(a.hash.slice(1)))) {
-          a.setAttribute("aria-current", "location");
-        } else a.removeAttribute("aria-current");
-      });
-      if (pane && target !== pane.firstElementChild) target.scrollIntoView({block:"start"});
-    }
-    showGroup();
-    window.addEventListener("hashchange", showGroup);
-    tabs.forEach(a => a.addEventListener("click", event => {
-      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-      if (location.hash !== a.hash) history.pushState(null, "", a.hash);
-      showGroup();
-    }));
-    // Native validation must be able to focus a field in a closed disclosure.
-    prefs.addEventListener("invalid", event => {
-      for (let fold=event.target.closest("details"); fold; fold=fold.parentElement.closest("details")) fold.open = true;
-    }, true);
-    const filter = prefs.querySelector("#sites form[method=get]");
-    if (filter) filter.action = location.pathname + "#sites";
-    prefs.querySelectorAll("#sites .pager a").forEach(a => { a.hash = "sites"; });
-  }
 })();
 
 (function () {
@@ -807,7 +876,10 @@
       a.setAttribute("aria-pressed", String(a === link));
     });
     download.href = link.href;
-    download.download = download.title = link.download;
+    download.title = link.title;
+    if (link.hasAttribute("download")) download.download = link.download;
+    else download.removeAttribute("download");
+    download.textContent = link.hasAttribute("download") ? download.dataset.download : download.dataset.choose;
     var version = cell.querySelector(".app-version");
     version.hash = link.dataset.system;
     version.querySelector("span").textContent = link.dataset.system + " " + link.dataset.arch;
@@ -860,10 +932,10 @@
 (function () {
   if (typeof document === "undefined") return;
   const hero = document.querySelector("#bq"), quick = document.querySelector(".quick-search");
-  const primary = hero || document.querySelector("#sq");
+  const primary = hero || document.querySelector("#sq, #cq, .store-top input[type=search]");
   if (!quick) return;
   const compact = quick.querySelector("#hq");
-  if (primary) {
+  if (primary && primary.form.elements.scope) {
     const mode = primary.form.elements.scope;
     const sync = () => {
       compact.value = primary.value;
@@ -880,29 +952,27 @@
         e.target.isContentEditable || e.target.closest("input, select, textarea, [role=textbox], dialog") ||
         document.querySelector("dialog[open]")) return;
     const field = primary || compact;
+    if (!field.getClientRects().length && field === compact) document.querySelector("[data-search-toggle]")?.click();
     if (field.getClientRects().length) { e.preventDefault(); field.focus(); }
   });
 })();
 
-// Keep shared seeds local until the administrator submits the form.
 (() => {
-  const roots = document.querySelector('#seeds textarea[name="seeds"]');
-  if (!roots) return;
-  document.querySelector('[data-dir-import]').addEventListener('change', async event => {
-    const file = event.target.files[0];
-    if (file) roots.value = [...new Set((roots.value + '\n' + await file.text()).split(/\s+/).filter(Boolean))].join('\n');
-    event.target.value = '';
-  });
-  document.querySelector('[data-dir-export]').addEventListener('click', () => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([roots.value], {type:'text/plain;charset=utf-8'}));
-    a.download = 'directory-seeds.txt';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  });
-})();
-
-(() => {
+  const submit = document.querySelector('[data-adding]');
+  if (submit) {
+    const label = submit.textContent;
+    submit.form.addEventListener('submit', e => {
+      if (e.defaultPrevented) return;
+      submit.disabled = true;
+      submit.textContent = submit.dataset.adding + '…';
+      submit.form.setAttribute('aria-busy', 'true');
+    });
+    window.addEventListener('pageshow', () => {
+      submit.disabled = false;
+      submit.textContent = label;
+      submit.form.removeAttribute('aria-busy');
+    });
+  }
   const dialog = document.querySelector('#add-site-dialog');
   if (!dialog || !dialog.showModal) return;
   document.querySelectorAll('[data-add-site]').forEach(link => link.addEventListener('click', e => {
@@ -911,31 +981,4 @@
     dialog.showModal();
   }));
   dialog.querySelector('[data-dismiss]').addEventListener('click', () => dialog.close());
-})();
-
-// Save just this switch. A page reload would discard unsaved language edits.
-(() => {
-  const form = document.querySelector('[data-dht-form]');
-  if (!form) return;
-  const toggle = form.querySelector('[role=switch]');
-  const result = form.querySelector('[data-dht-result]');
-  toggle.addEventListener('change', async () => {
-    const data = new FormData(form);
-    data.set('guide_dht', toggle.checked ? 'on' : 'off');
-    toggle.disabled = true;
-    result.textContent = '';
-    try {
-      const res = await fetch(form.action, {method:'POST', body:new URLSearchParams(data), headers:{Accept:'application/json'}});
-      if (res.status !== 204) throw Error('save');
-      toggle.defaultChecked = toggle.checked;
-      result.classList.add('saved');
-      result.textContent = result.dataset.saved;
-    } catch {
-      toggle.checked = toggle.defaultChecked;
-      result.classList.remove('saved');
-      result.textContent = result.dataset.failed;
-    } finally {
-      toggle.disabled = false;
-    }
-  });
 })();

@@ -76,6 +76,26 @@ type Props = {
 };
 type Visit = { route: string; y: number };
 
+// Track each edited group independently. Saving the last edited group must
+// still warn about drafts elsewhere on the same workbench page.
+function hasChanges(form: HTMLFormElement) {
+  return Array.from(form.elements).some((node) => {
+    if (node instanceof HTMLInputElement) {
+      if (node.disabled || node.type === "hidden") return false;
+      if (node.type === "radio" || node.type === "checkbox")
+        return node.checked !== node.defaultChecked;
+      return node.validity.badInput || node.value !== node.defaultValue;
+    }
+    if (node instanceof HTMLTextAreaElement)
+      return node.value !== node.defaultValue;
+    if (node instanceof HTMLSelectElement) {
+      const initial = Array.from(node.options).findIndex((o) => o.defaultSelected);
+      return node.selectedIndex !== Math.max(0, initial);
+    }
+    return false;
+  });
+}
+
 export function Workbench({
   quickSearch,
   initial,
@@ -99,8 +119,7 @@ export function Workbench({
   const sequence = useRef(0),
     panel = useRef<HTMLDivElement>(null),
     modal = useRef<HTMLDialogElement>(null);
-  const dirty = useRef(false);
-  const editing = useRef<HTMLFormElement | null>(null);
+  const editing = useRef(new Set<HTMLFormElement>());
   const [automatic, setAutomatic] = useState(true);
   const [period, setPeriod] = useState("hours"),
     [series, setSeries] = useState("");
@@ -139,7 +158,7 @@ export function Workbench({
         : 0;
   const managing = instance.permissions?.includes("workspace:manage");
   const allowLeave = () =>
-    !dirty.current || window.confirm(t("放弃未保存的修改？"));
+    editing.current.size === 0 || window.confirm(t("放弃未保存的修改？"));
   function dismiss() {
     if (!pending && allowLeave()) {
       sequence.current++;
@@ -155,8 +174,11 @@ export function Workbench({
       Array.from(box.querySelectorAll<HTMLElement>("[data-anchor]")).find(
         (v) => v.dataset.anchor === anchor,
       );
-    if (el) el.scrollIntoView({ block: "start" });
-    else box.scrollTop = y;
+    if (el) {
+      const fold = el.querySelector(":scope > details");
+      if (fold instanceof HTMLDetailsElement) fold.open = true;
+      el.scrollIntoView({ block: "start" });
+    } else box.scrollTop = y;
   }
   async function load(
     target: string,
@@ -185,8 +207,7 @@ export function Workbench({
     if (target === "/device") {
       sequence.current++;
       history.current = [];
-      dirty.current = false;
-      editing.current = null;
+      editing.current.clear();
       fail("");
       notify("");
       setPage(undefined);
@@ -227,7 +248,7 @@ export function Workbench({
       );
       if (
         sequence.current !== ticket ||
-        (passive && (dirty.current || document.hidden))
+        (passive && (editing.current.size > 0 || document.hidden))
       )
         return;
       if (result.status === "invalid")
@@ -251,8 +272,7 @@ export function Workbench({
             : mode === "refresh" || (mode === "apply" && route === next)
               ? y
               : 0;
-      dirty.current = false;
-      editing.current = null;
+      editing.current.clear();
       setPage(result);
       setRoute(next);
       reset((v) => v + 1);
@@ -304,7 +324,7 @@ export function Workbench({
       const focused =
         panel.current?.contains(document.activeElement) &&
         document.activeElement?.matches("input,textarea,select");
-      if (refreshing || dirty.current || document.hidden || focused) return;
+      if (refreshing || editing.current.size > 0 || document.hidden || focused) return;
       refreshing = true;
       try {
         await load(route, "auto");
@@ -342,8 +362,7 @@ export function Workbench({
       .submitter as HTMLButtonElement | null;
     if (
       c.value === "apply" &&
-      editing.current &&
-      editing.current !== e.currentTarget &&
+      [...editing.current].some((form) => form !== e.currentTarget) &&
       !allowLeave()
     )
       return;
@@ -649,8 +668,14 @@ export function Workbench({
             onSubmit={(e) => submit(e, c)}
             onChange={(e) => {
               if (c.value === "apply" && c.target !== "/admin/resources/bulk") {
-                dirty.current = true;
-                editing.current = e.currentTarget;
+                const form = e.currentTarget;
+                if (hasChanges(form)) {
+                  editing.current.add(form);
+                  form.dataset.pending = t("未保存");
+                } else {
+                  editing.current.delete(form);
+                  delete form.dataset.pending;
+                }
               }
             }}
           >

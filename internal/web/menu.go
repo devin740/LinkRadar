@@ -61,7 +61,7 @@ func (s *Server) menu(ctx context.Context) []MenuItem {
 }
 
 func (s *Server) buildMenu(ctx context.Context, hide, details bool) ([]MenuItem, error) {
-	cats := publicTree(s.loadCategoryCounts("", details), hide)
+	cats := publicTree(s.loadPublicCounts("", details, hide), hide)
 	if details && len(cats) == 0 {
 		return nil, errors.New("category counts unavailable")
 	}
@@ -92,6 +92,9 @@ func (s *Server) buildMenu(ctx context.Context, hide, details bool) ([]MenuItem,
 			for _, g := range s.facetGroups(ctx, sectionFor(sec.Slug), publicMembers(sec.Cats, hide), "") {
 				mg := MenuGroup{Label: g.Label}
 				for i, v := range g.Values {
+					if sectionFor(sec.Slug) == "document" && g.Key == "genre" && (v.Value == "论文" || v.Value == "报告") {
+						continue
+					}
 					if i >= 14 {
 						break
 					}

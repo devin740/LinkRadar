@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devin740/LinkRadar/internal/classify"
 	"github.com/devin740/LinkRadar/internal/netsearch"
 	"github.com/devin740/LinkRadar/internal/textsearch"
 )
@@ -105,6 +106,7 @@ func Indexed(ctx context.Context, pool *pgxpool.Pool, f Filter, before time.Time
 			SELECT r.id,r.title,r.first_seen_at FROM resources r
 			WHERE r.status='published' AND r.search_tsv @@ $1::tsquery
 			AND r.first_seen_at < $2 AND (NOT $3 OR r.category<>'adult')
+			AND NOT EXISTS (SELECT FROM resource_content_flags f WHERE f.resource_id=r.id AND ($3 OR f.rating='spam'))
 			ORDER BY (lower(r.title)=lower($4)) DESC,(strpos(lower(r.title),lower($4))>0) DESC,
 			r.first_seen_at DESC,r.id DESC LIMIT 160
 		) SELECT r.id,r.title,l.provider FROM matched r JOIN LATERAL (
@@ -121,7 +123,7 @@ func Indexed(ctx context.Context, pool *pgxpool.Pool, f Filter, before time.Time
 					break
 				}
 				key := textsearch.Normalize(h.Title)
-				if seen[key] || !plan.MatchesTitle(h.Title) {
+				if seen[key] || !plan.MatchesTitle(h.Title) || classify.TitleRating(h.Title).Hidden(hideAdult) {
 					continue
 				}
 				seen[key] = true
@@ -165,7 +167,7 @@ func Indexed(ctx context.Context, pool *pgxpool.Pool, f Filter, before time.Time
 				if err = rows.Scan(&h.Title, &h.Page, &h.Label, &by); err != nil {
 					break
 				}
-				if !strings.HasPrefix(h.Page, "https://") {
+				if !strings.HasPrefix(h.Page, "https://") || classify.TitleRating(h.Title).Hidden(hideAdult) {
 					continue
 				}
 				if len(out.References) == indexPageSize {

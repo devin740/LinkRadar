@@ -64,20 +64,24 @@ func (s *Server) codeLevel(ctx context.Context, lang, parent string) []CodeCat {
 // and the 24 bins, oldest first. A busy first import must not show more
 // new projects than the total number of projects in the catalogue.
 type repoSnapshot struct {
-	Counts map[string]int
-	Total  int
-	Hourly []int
+	GeneratedAt time.Time
+	Counts      map[string]int
+	Total       int
+	Hourly      []int
 }
 
 func (s *Server) repoStats() repoSnapshot {
-	return cached(s, "codecounts", 2*time.Minute, func(ctx context.Context) (repoSnapshot, error) {
-		var stats repoSnapshot
+	return cached(s, "codecounts", 45*time.Second, func(ctx context.Context) (repoSnapshot, error) {
+		stats := repoSnapshot{GeneratedAt: time.Now()}
 		rows, err := s.Pool.Query(ctx, `
-			SELECT p, -1, count(*) FROM repos, unnest(cat_path) p WHERE NOT is_fork GROUP BY p
+			WITH paths AS MATERIALIZED (
+				SELECT cat_path, CASE WHEN first_seen_at > now()-interval '24 hours' AND first_seen_at <= now()
+					THEN 23-floor(extract(epoch FROM (now()-first_seen_at))/3600)::int ELSE -1 END AS bucket,
+					count(*) n FROM repos WHERE NOT is_fork GROUP BY 1,2
+			)
+			SELECT p, -1, sum(n)::bigint FROM paths CROSS JOIN LATERAL unnest(cat_path) p GROUP BY p
 			UNION ALL
-			SELECT '', CASE WHEN first_seen_at > now()-interval '24 hours' AND first_seen_at <= now()
-				THEN 23-floor(extract(epoch FROM (now()-first_seen_at))/3600)::int ELSE -1 END,
-				count(*) FROM repos WHERE NOT is_fork GROUP BY 2`)
+			SELECT '', bucket, sum(n)::bigint FROM paths GROUP BY bucket`)
 		if err != nil {
 			return stats, err
 		}

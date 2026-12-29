@@ -103,6 +103,8 @@
 curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | bash
 ```
 
+Lors de la première installation, saisissez dans le terminal le nom du compte administrateur (Entrée pour `admin`), puis deux fois le mot de passe (12 à 72 octets, saisie masquée). Connectez-vous sur `/admin`. Les mises à jour conservent le compte existant.
+
 Le script télécharge LinkRadar dans `~/linkradar`, génère des secrets aléatoires, récupère l’image multi-architecture précompilée (amd64 et arm64) et démarre l’ensemble. Si l’image est indisponible, il compile depuis les sources. Relancez-le à tout moment pour mettre à jour ; votre `.env` et vos données sont conservés.
 
 | Option | Défaut | Signification |
@@ -122,9 +124,8 @@ curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/ins
 git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
 ./scripts/init.sh        # crée .env avec des secrets aléatoires
 docker compose up -d     # ajoutez --build pour compiler depuis les sources
+docker compose exec web linkradar setup-admin
 ```
-
-Ouvrez `http://<server>:7373` sur un réseau de confiance. Saisissez `LR_SETUP_TOKEN` du fichier `.env` du serveur, choisissez la langue et créez le premier compte administrateur. Aucun identifiant par défaut. Connectez-vous via `/admin`. Les comptes existants sont conservés.
 
 <details>
 <summary><b>Mettre à jour, sauvegarder, désinstaller</b></summary>

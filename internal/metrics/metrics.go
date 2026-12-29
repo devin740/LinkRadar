@@ -24,9 +24,10 @@ const (
 )
 
 type HourPoint struct {
-	Start   time.Time `json:"start"`
-	Created int       `json:"created"`
-	Updated int       `json:"updated"`
+	Repositories int       `json:"repositories"`
+	Start        time.Time `json:"start"`
+	Created      int       `json:"created"`
+	Updated      int       `json:"updated"`
 }
 
 type NamedCount struct {
@@ -64,6 +65,48 @@ type Worker struct {
 	Alive   bool      `json:"alive"`
 	Started time.Time `json:"started"`
 	Seen    time.Time `json:"seen"`
+}
+
+// WorkerStatus is cheap to refresh independently of inventory aggregates.
+type WorkerStatus struct {
+	Rows       []Worker
+	Alive      int
+	DiskPaused bool
+}
+
+func ReadWorkers(ctx context.Context, p *pgxpool.Pool) (*WorkerStatus, error) {
+	rows, err := p.Query(ctx, `SELECT worker_id, seen_at > now() - interval '1 minute' AND NOT info @> '{"stopped":true}',
+	started_at,seen_at,coalesce(info->>'disk_paused','false')='true' FROM worker_heartbeats ORDER BY seen_at DESC LIMIT 10`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	status := &WorkerStatus{}
+	for rows.Next() {
+		var w Worker
+		var paused bool
+		if err := rows.Scan(&w.ID, &w.Alive, &w.Started, &w.Seen, &paused); err != nil {
+			return nil, err
+		}
+		if w.Alive {
+			status.Alive++
+			status.DiskPaused = status.DiskPaused || paused
+		}
+		status.Rows = append(status.Rows, w)
+	}
+	return status, rows.Err()
+}
+
+// WithWorkers never mutates a snapshot shared by other requests.
+func (o Overview) WithWorkers(w *WorkerStatus) *Overview {
+	o.Workers, o.WorkersAlive, o.DiskPaused = w.Rows, w.Alive, w.DiskPaused
+	o.summarizeHealth()
+	return &o
+}
+
+// Stale identifies a previous generation served while the library is recounted.
+func (o *Overview) Stale() bool {
+	return time.Since(o.GeneratedAt) > 90*time.Second
 }
 
 type Overview struct {
@@ -265,21 +308,8 @@ func (c *Collector) compute(ctx context.Context, paused bool) (*Overview, error)
 	}
 	_ = p.QueryRow(ctx, `SELECT coalesce(extract(epoch FROM now() - min(run_after)),0) FROM jobs WHERE state='queued' AND run_after <= now()`).Scan(&o.OldestQueued)
 
-	rows, err = p.Query(ctx, `SELECT worker_id, seen_at > now() - interval '1 minute', started_at, seen_at,coalesce(info->>'disk_paused','false')='true' FROM worker_heartbeats ORDER BY seen_at DESC LIMIT 10`)
-	if err == nil {
-		for rows.Next() {
-			var w Worker
-			var pausedByDisk bool
-			_ = rows.Scan(&w.ID, &w.Alive, &w.Started, &w.Seen, &pausedByDisk)
-			if w.Alive && pausedByDisk {
-				o.DiskPaused = true
-			}
-			if w.Alive {
-				o.WorkersAlive++
-			}
-			o.Workers = append(o.Workers, w)
-		}
-		rows.Close()
+	if workers, err := ReadWorkers(ctx, p); err == nil {
+		o.Workers, o.WorkersAlive, o.DiskPaused = workers.Rows, workers.Alive, workers.DiskPaused
 	}
 	o.LinkValidPct = -1
 	{
@@ -315,33 +345,47 @@ func (c *Collector) compute(ctx context.Context, paused bool) (*Overview, error)
 	if err != nil {
 		return nil, err
 	}
+	o.summarizeHealth()
+	return o, nil
+}
+
+// Health describes the last completed attempt for each enabled source.
+// A partial run is useful, but it must not be counted as a healthy source.
+func (o *Overview) summarizeHealth() {
+	o.SourcesOK, o.SourcesTotal = 0, 0
+	serious, waiting := 0, 0
 	for _, s := range o.Sources {
-		if s.Enabled {
-			o.SourcesTotal++
-			if s.Level == Good {
-				o.SourcesOK++
-			}
+		if !s.Enabled {
+			continue
+		}
+		o.SourcesTotal++
+		switch s.Level {
+		case Good:
+			o.SourcesOK++
+		case Critical, Serious:
+			serious++
+		case Idle:
+			waiting++
 		}
 	}
-	// overall level
 	switch {
+	case o.DiskPaused:
+		o.Level, o.LevelText = Critical, "采集已暂停，请检查存储空间。"
 	case o.WorkersAlive == 0:
-		o.Level = Critical
-	case paused:
-		o.Level = Warning
-	case o.SourcesTotal > 0 && o.SourcesOK*2 < o.SourcesTotal:
-		o.Level = Serious // most sources failing
+		o.Level, o.LevelText = Critical, "采集已停止"
+	case o.Paused:
+		o.Level, o.LevelText = Warning, "采集已暂停"
+	case o.SourcesTotal == 0:
+		o.Level, o.LevelText = Idle, "未启用来源"
+	case serious*2 > o.SourcesTotal:
+		o.Level, o.LevelText = Serious, "采集异常"
+	case o.SourcesOK+waiting < o.SourcesTotal:
+		o.Level, o.LevelText = Warning, "部分来源降级"
+	case waiting > 0:
+		o.Level, o.LevelText = Idle, "等待首次运行"
 	default:
-		o.Level = Good
+		o.Level, o.LevelText = Good, "采集运行正常"
 	}
-	o.LevelText = map[string]string{Good: "采集运行正常", Warning: "部分来源降级", Serious: "采集异常", Critical: "采集已停止"}[o.Level]
-	if o.DiskPaused {
-		o.Level = Critical
-		o.LevelText = "采集已暂停，请检查存储空间。"
-	} else if paused && o.WorkersAlive > 0 {
-		o.LevelText = "采集已暂停"
-	}
-	return o, nil
 }
 
 // Keep all calendar charts on the same UTC+8 boundary as the language table.
@@ -408,6 +452,9 @@ func resourceTotals(ctx context.Context, p inventoryReader, o *Overview) error {
 		if bucket != nil {
 			if i := 47 - int(hour.Sub(*bucket)/time.Hour); i >= 0 && i < 48 {
 				o.Hourly[i].Created += total
+				if isRepo {
+					o.Hourly[i].Repositories += total
+				}
 			}
 			if i := 29 - int(day.Sub(dashboardDay(*bucket))/(24*time.Hour)); i >= 0 && i < 30 {
 				o.Daily30[i] += total
@@ -449,10 +496,10 @@ func (c *Collector) sources(ctx context.Context) ([]SourceHealth, error) {
 			return nil, err
 		}
 		s.Level = sourceLevel(s)
-		if s.Level == Warning { // occasional failures are normal for web sources; not shown as a state
-			s.Level = Good
-		}
 		s.LevelText = levelText[s.Level]
+		if s.Enabled && s.Level == Idle {
+			s.LevelText = "等待首次运行"
+		}
 		out = append(out, s)
 	}
 	rows.Close()
@@ -505,7 +552,7 @@ func sourceLevel(s SourceHealth) string {
 	window := time.Duration(max(s.Interval*3, 7200)) * time.Second
 	if s.LastSuccess == nil {
 		if s.LastRun == nil || (s.Status == "idle" && time.Since(*s.LastRun) < window) {
-			return Good // not run yet
+			return Idle // waiting for the first completed attempt
 		}
 		return Serious
 	}

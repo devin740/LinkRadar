@@ -64,6 +64,7 @@
 
 - 内置官方软件发布页、系统镜像、开放课程、公共数据和公开代码仓库。管理员可自行添加已获授权的网站。
 - 默认只搜索本机收录库。联网搜索与 DHT 均默认关闭，需在后台分别启用。
+- 自主爬虫可从已收录网站和自选种子继续发现新站、资源链接和开源项目，支持持续跨站发现。默认关闭，开启后新资源默认待审核。
 - 在[采集设置](docs/SOURCES.md)单独管理爬虫网址、搜索模板、站点订阅和 DHT。支持同站详情、订阅、站点地图、访问间隔和排除列表。旧版升级后要重新确认来源。
 
 ### 🔍 永远新鲜的搜索引擎
@@ -111,6 +112,8 @@
 curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/install.sh | bash
 ```
 
+首次安装时，在终端输入管理员用户名（直接回车默认使用 `admin`），再输入两次密码（12–72 字节，输入时不显示）。打开网站的 `/admin` 即可登录。升级保留已有账号。
+
 安装脚本会把 LinkRadar 下载到 `~/linkradar`，生成随机密钥，拉取预构建的多架构镜像（amd64 / arm64）并启动全部服务；镜像拉取失败时自动改为从源码构建（国内网络会自动切换 Go 模块代理）。再次运行即可升级，`.env` 与数据都会保留。
 
 | 选项 | 默认值 | 说明 |
@@ -130,9 +133,8 @@ curl -fsSL https://raw.githubusercontent.com/devin740/LinkRadar/main/scripts/ins
 git clone https://github.com/devin740/LinkRadar.git && cd LinkRadar
 ./scripts/init.sh        # 生成带随机密钥的 .env
 docker compose up -d     # 加 --build 则从源码构建
+docker compose exec web linkradar setup-admin
 ```
-
-首次在可信网络打开 `http://<服务器>:7373`，从服务器 `.env` 读取 `LR_SETUP_TOKEN`，选择界面语言并自行创建管理员账号和密码。没有默认登录凭据。之后从 `/admin` 登录，升级保留已有账号。
 
 轻量安装可用 `docker compose -f compose.yaml -f compose.light.yaml up -d`，不启动动态浏览器。默认可免登录浏览和搜索，进入设置及管理操作需管理员登录。旧部署如已设置 `LR_PRIVATE_MODE=true`，改为 `false` 后重建 Web 服务即可开放浏览。更新前须停止旧版 Web 和 Worker，并验证备份。参见[运维与兼容性](docs/OPERATIONS.md)及[本轮验收](docs/CORE_ACCEPTANCE.md)。
 

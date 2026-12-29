@@ -6,7 +6,7 @@
     <header class="detail-head">
       <span class="detail-ico" aria-hidden="true">{{template "glyph" (resourceIcon .Category)}}</span>
       <div class="detail-title">
-        <h1>{{.Title}}</h1>
+        <h1 {{if not ($.Query.Get "task")}}data-resource="{{.ID}}"{{end}}>{{.Title}}</h1>
         <div class="res-meta">
           <a class="pill cat" href="/c/{{.Category}}">{{t .CategoryName}}</a>
           {{if eq .Category "uncategorized"}}<span class="small faint">{{t "自动分类无法确定"}}</span>{{end}}
@@ -15,6 +15,12 @@
         </div>
       </div>
     </header>
+    <div class="detail-tools">
+      {{if not ($.Query.Get "task")}}<button type="button" data-star data-error="{{t "保存失败，请刷新后重试"}}" data-add="{{t "收藏"}}" data-remove="{{t "取消收藏"}}" hidden>{{t "收藏"}}</button>{{end}}
+      {{with .CopyLinks}}<button type="button" data-copy="{{.}}">{{t "批量复制链接"}}</button>{{end}}
+      {{with .Similar}}{{template "library-switch" (dict "Title" (t "查找相似资源") "Q" .)}}{{end}}
+      {{if .Meta.Files}}<a href="#files-h">{{t "文件目录"}}</a>{{end}}
+    </div>
     {{with .Editions}}<details class="stack"><summary>{{t "版本"}} · {{len .}}</summary>
       {{range .}}<a href="/r/{{.ID}}">{{.Title}}</a>{{end}}
     </details>{{end}}
@@ -45,7 +51,14 @@
             {{if .TorrentState.peers_observed_at}} · {{tf "做种 %v / 下载 %v" .TorrentState.seeders .TorrentState.leechers}} ({{datetime .TorrentState.peers_observed_at}}){{end}}</p>
           {{else}}
             <div class="actions">
-              <a class="btn primary" href="{{.URL}}" target="_blank" rel="noopener noreferrer nofollow">{{if eq .Provider "steam"}}{{t "访问网站"}} · Steam{{else}}{{t "打开分享页"}}{{end}}</a>
+              {{if eq .CheckState "invalid"}}{{with $.Data.Similar}}{{template "library-switch" (dict "Title" (t "查找替代资源") "Q" .)}}{{end}}{{end}}
+              {{if .FlathubPage}}
+              <a class="btn primary" href="{{.FlathubPage}}" target="_blank" rel="noopener noreferrer nofollow">{{t "查看安装方式"}} · Flathub</a>
+              {{if ne .CheckState "invalid"}}<a class="btn" href="{{.URL}}" target="_blank" rel="noopener noreferrer nofollow">{{t "下载"}} .flatpakref</a>{{end}}
+              {{else}}
+              <a class="btn{{if ne .CheckState "invalid"}} primary{{end}}" href="{{.URL}}" target="_blank" rel="noopener noreferrer nofollow">{{t (.Action $.Data.ActionCategory)}}{{if eq .Provider "steam"}} · Steam{{end}}</a>
+              {{end}}
+              {{with .DOI}}<button type="button" data-copy="{{.}}">{{t "复制 DOI"}}</button>{{end}}
               <button type="button" data-copy="{{.URL}}">{{t "复制链接"}}</button>
               {{if .Code}}<span class="code-pill">{{t "提取码"}} <strong>{{.Code}}</strong> <button type="button" class="sm" data-copy="{{.Code}}">{{t "复制"}}</button></span>{{end}}
             </div>
@@ -60,9 +73,10 @@
 
     {{if .Meta.Files}}
     <section class="panel" aria-labelledby="files-h">
-      <div class="panel-head"><h2 id="files-h">{{t "文件目录"}}</h2><span class="sub">{{if .Meta.FilesCount}}{{.Meta.FilesCount}} · {{end}}{{tf "显示前 %d 个" (len .Meta.Files)}}</span></div>
-      <div class="table-wrap"><table class="files"><thead><tr><th>{{t "路径"}}</th><th class="num">{{t "大小"}}</th></tr></thead><tbody>
-      {{range .Meta.Files}}<tr><td>{{.Path}}</td><td class="num">{{size .Size}}</td></tr>{{end}}
+      <div class="panel-head"><h2 id="files-h">{{t "文件目录"}}</h2><span class="sub">{{if gt .Meta.FilesCount (len .Meta.Files)}}{{.Meta.FilesCount}} · {{tf "显示前 %d 个" (len .Meta.Files)}}{{else}}{{len .Meta.Files}}{{end}}</span></div>
+      {{$sizes := .HasFileSizes}}
+      <div class="table-wrap"><table class="files"><thead><tr><th>{{t "路径"}}</th>{{if $sizes}}<th class="num">{{t "大小"}}</th>{{end}}</tr></thead><tbody>
+      {{range .Meta.Files}}<tr><td>{{.Path}}</td>{{if $sizes}}<td class="num">{{if gt .Size 0}}{{size .Size}}{{else}}—{{end}}</td>{{end}}</tr>{{end}}
       </tbody></table></div>
     </section>
     {{end}}
@@ -74,19 +88,38 @@
         {{if .Links}}<div><dt>{{t "链接状态"}}</dt><dd class="detail-checks">
           {{range .Links}}<div>{{template "provbadge" .Provider}} · {{if eq .Provider "magnet"}}{{if .TorrentState.metadata_fetched_at}}{{t "元数据已获取"}}{{else}}{{t "元数据未知"}}{{end}}{{else}}{{checkLabel .CheckState}}{{if .CheckedAt}} · {{ago .CheckedAt}}{{end}}{{end}}</div>{{end}}
         </dd></div>{{end}}
-        <div><dt>{{t "大小"}}</dt><dd>{{size .Meta.Size}}</dd></div>
-        <div><dt>{{t "文件数"}}</dt><dd>{{if .Meta.FilesCount}}{{.Meta.FilesCount}}{{else}}{{t "未知"}}{{end}}</dd></div>
+        {{if gt .Meta.Size 0}}<div><dt>{{t "大小"}}</dt><dd>{{size .Meta.Size}}</dd></div>{{end}}
+        {{if .Meta.FilesCount}}<div><dt>{{t "文件数"}}</dt><dd>{{.Meta.FilesCount}}</dd></div>{{end}}
+        {{with .LanguageInfo}}
+        {{with .Document}}<div><dt>{{t "来源标注语种"}}</dt><dd>{{resourceLabel .}}</dd></div>{{end}}
+        {{with .Journal}}<div><dt>{{t "期刊推测"}}</dt><dd>{{resourceLabel .}}</dd></div>{{end}}
+        {{with .Title}}<div><dt>{{t "标题语言"}}</dt><dd>{{resourceLabel (list .)}}</dd></div>{{end}}
+        {{with .Page}}<div><dt>{{t "页面语言"}}</dt><dd>{{resourceLabel (list .)}}</dd></div>{{end}}
+        {{with .Inferred}}<div><dt>{{t "推测语言"}}</dt><dd>{{resourceLabel .}}</dd></div>{{end}}
+        {{with .Audio}}<div><dt>{{t "音频语言"}}</dt><dd>{{resourceLabel .}}</dd></div>{{end}}
+        {{with .Subtitle}}<div><dt>{{t "字幕语言"}}</dt><dd>{{resourceLabel .}}</dd></div>{{end}}
+        {{end}}
         {{if .Meta.Year}}<div><dt>{{t "年份"}}</dt><dd>{{.Meta.Year}}</dd></div>{{end}}
-        <div><dt>{{t "来源发布时间"}}</dt><dd>{{if .SourcePublished}}{{date .SourcePublished}}{{else}}{{t "未知"}}{{end}}</dd></div>
+        {{with .SourcePublished}}<div><dt>{{t "来源发布时间"}}</dt><dd>{{date .}}</dd></div>{{end}}
         <div><dt>{{t "本站首次发现"}}</dt><dd>{{datetime .FirstSeen}}</dd></div>
         <div><dt>{{t "最近更新"}}</dt><dd>{{datetime .Updated}}</dd></div>
       </dl></div>
     </section>
-    <section class="panel"><div class="panel-head"><h2>{{t "来源记录"}}</h2><span class="sub">{{len .Occurrences}}</span></div>
+    {{if .Occurrences}}<section class="panel"><div class="panel-head"><h2>{{t "来源记录"}}</h2><span class="sub">{{len .Occurrences}}</span></div>
       <ul class="mini-list">
       {{range .Occurrences}}<li><span>{{t .SourceName}}</span><span class="small faint">{{if .PageIsWeb}}<a href="{{.PageURL}}" target="_blank" rel="noopener noreferrer nofollow">{{t "原始页面"}}</a> · {{end}}{{date .FirstSeen}}</span></li>{{end}}
       </ul>
     </section>
+    {{end}}
+    {{if and (not $.Demo) (not ($.Query.Get "task"))}}
+    <div class="panel panel-body" id="feedback">
+      {{if eq ($.Query.Get "reported") "1"}}<p role="status">{{t "已提交反馈"}}</p>{{else}}
+      <details><summary>{{t "反馈问题"}}</summary>
+        <form action="/r/{{.ID}}/feedback" method="post" class="detail-tools">
+        <select name="reason" aria-label="{{t "反馈问题"}}" required><option value="category">{{t "分类错误"}}</option><option value="invalid">{{t "链接失效"}}</option><option value="quality">{{t "内容质量"}}</option><option value="sensitive">{{t "敏感内容"}}</option></select>
+        <button type="submit">{{t "提交反馈"}}</button></form>
+      </details>{{end}}
+    </div>{{end}}
   </aside>
 </div>
 {{end}}

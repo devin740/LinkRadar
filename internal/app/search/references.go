@@ -2,11 +2,13 @@ package search
 
 import (
 	"context"
+	"github.com/devin740/LinkRadar/internal/classify"
 	"github.com/devin740/LinkRadar/internal/netsearch"
 	"github.com/devin740/LinkRadar/internal/settings"
 	"github.com/devin740/LinkRadar/internal/textsearch"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"slices"
 )
 
 // References are publisher metadata. They are never counted as downloadable links.
@@ -29,9 +31,10 @@ func References(ctx context.Context, pool *pgxpool.Pool, st settings.Settings, f
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (netsearch.Reference, error) {
+	refs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (netsearch.Reference, error) {
 		var ref netsearch.Reference
 		err := row.Scan(&ref.Title, &ref.Page, &ref.Rights, &ref.Variant)
 		return ref, err
 	})
+	return slices.DeleteFunc(refs, func(ref netsearch.Reference) bool { return classify.TitleRating(ref.Title).Hidden(st.HideAdult) }), err
 }

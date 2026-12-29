@@ -12,9 +12,10 @@
 <div class="page-head row">
   <div><h1>{{t "运行状态"}}</h1><p class="sub">{{t "自动采集由后台独立运行，本页数据来自数据库中的真实运行记录。"}}</p></div>
   <span class="spacer"></span>
-  <span class="live-dot"><span class="pulse {{.Level}}" data-live="pulse" aria-hidden="true"></span><span data-live-age data-ts="{{.GeneratedAt.Unix}}">{{t "数据更新于"}} {{datetime .GeneratedAt}}</span></span>
+  {{if .Loading}}<span data-dashboard-pending aria-busy="true">{{t "采集统计"}}…</span>{{else}}<span class="live-dot"><span class="pulse {{.Level}}" data-live="pulse" aria-hidden="true"></span><span data-live-age data-ts="{{.GeneratedAt.Unix}}">{{t "数据更新于"}} {{datetime .GeneratedAt}}</span></span>{{end}}
 </div>
 
+{{if not .Loading}}
 <div class="overall lvl-{{.Level}}" data-overall>
   <span class="overall-symbol">{{template "icon-pulse"}}</span>
   <div>
@@ -29,9 +30,18 @@
 
 
 {{template "status-summary" .}}
+{{end}}
+{{with .Seeds}}
+<section class="panel section seed-panel" id="seed-progress">
+ <div class="panel-head"><h2>{{t "最近添加的网站"}}</h2><a class="more small" href="/admin/sources#seed-sites">{{t "全部种子网站"}} →</a></div>
+ <div data-recent-seeds>{{template "seed-table" .}}</div>
+</section>
+{{end}}
+{{template "console" $}}
+{{if not .Loading}}
 {{with .Engines}}
 <section class="panel section">
-  <div class="panel-head"><h2>{{t "采集统计"}}</h2><span class="sub">{{t "种子网址"}} {{.SeedURLs}} · {{t "域名"}} {{.SeedDomains}} · {{t "资源链接"}} {{$.Data.Links}} (+{{.LinksDay}} / 24h)</span></div>
+  <div class="panel-head"><h2>{{t "采集统计"}}</h2><span class="sub">{{t "已启用来源的种子网址"}} {{.SeedURLs}} · {{t "域名"}} {{.SeedDomains}} · {{t "资源链接"}} {{$.Data.Links}} (+{{.LinksDay}} / 24h)</span></div>
   <div class="table-wrap"><table>
     <thead><tr><th>{{t "分类"}}</th><th>{{t "总计"}}</th><th>+ 1h</th><th>+ 24h</th><th>{{t "待处理"}}</th><th>{{t "来源"}}</th><th>{{t "成功"}} / {{t "24 小时运行"}}</th></tr></thead>
     <tbody>
@@ -49,7 +59,7 @@
     <div class="panel-head"><h2>{{t "资源语言"}}</h2><span class="sub">{{t "数据更新于"}} <time datetime="{{.AsOf.Format "2006-01-02T15:04:05Z07:00"}}">{{datetime .AsOf}}</time> UTC+8</span></div>
     <div class="lr-count-table" tabindex="0" role="region" aria-label="{{t "资源语言"}}">
       <table>
-        <thead><tr><th>{{t "语言"}}</th><th>{{t "总计"}}</th><th>{{t "1 小时"}}</th><th>{{t "24 小时"}}</th><th>{{t "7 天"}}</th><th>{{t "30 天"}}</th><th>{{t "种子网址"}}</th></tr></thead>
+        <thead><tr><th>{{t "语言"}}</th><th>{{t "总计"}}</th><th>{{t "1 小时"}}</th><th>{{t "24 小时"}}</th><th>{{t "7 天"}}</th><th>{{t "30 天"}}</th><th>{{t "种子网址（含自动发现）"}}</th></tr></thead>
         <tbody>{{template "language-count-row" .All}}{{range .Languages}}{{template "language-count-row" .}}{{end}}</tbody>
       </table>
     </div>
@@ -79,12 +89,13 @@
 {{end}}
 <section class="panel section">
   <div class="panel-head"><h2>{{t "每小时新增与更新"}}</h2><span class="sub">{{t "最近 48 小时 · 北京时间"}}</span>
+    <label class="small" data-hour-control hidden><input type="checkbox" aria-controls="hourly-all hourly-resources"> {{t "仅看资源（不含代码）"}}</label>
     <div class="actions legend"><span><span class="sw s1"></span>{{t "新增"}}</span><span><span class="sw s2"></span>{{t "更新"}}</span></div></div>
-  <div class="panel-body">{{hourlyChart .Hourly true}}
-    <details class="table-view"><summary>{{t "查看数据表"}}</summary>{{hourlyTable .Hourly}}</details></div>
+  <div class="panel-body">
+    <div id="hourly-all">{{template "hourly-view" .Hourly}}</div>
+    <div id="hourly-resources" hidden>{{template "hourly-view" (resourceHours .Hourly)}}</div>
+  </div>
 </section>
-
-{{template "console" $}}
 
 <section class="panel section">
   <div class="panel-head"><h2>{{t "数据来源"}}</h2><span class="sub">{{t "24 小时运行"}} · {{t "近 7 天"}}</span></div>
@@ -93,7 +104,7 @@
     <tbody>
     {{range .Sources}}{{if .Enabled}}<tr{{if or (eq .Kind "webcrawl") (eq .Kind "netsearch")}} class="pinned"{{end}}>
       <td><strong>{{t .Name}}</strong>{{if eq .Kind "webcrawl"}} <span class="pill cat">{{t "主要收录方式"}}</span>
-        <div class="small faint">{{tf "已覆盖 %d 个网站，其中 %d 个有资源；从 %d 个种子网址出发持续发现新网站" $.Data.WebSites $.Data.ResourceSites $.Data.SeedCount}}</div>
+        <div class="small faint">{{tf "已覆盖 %d 个网站，其中 %d 个有资源；种子网址共 %d 个（含自动发现）" $.Data.WebSites $.Data.ResourceSites $.Data.SeedCount}}</div>
         {{end}}</td>
       <td data-label="{{t "状态"}}">{{statusBadge .Level .LevelText}}{{if .Cooldown}}<div class="small faint">{{t "冷却至"}} {{datetime .Cooldown}}</div>{{end}}</td>
       <td data-label="{{t "上次成功"}}">{{since .LastSuccess}}</td>
@@ -121,5 +132,11 @@
 </div>
 {{template "sysdetail" .Detail}}
 {{end}}
+{{end}}
 {{template "bottom" .}}{{end}}
 {{define "engine-row"}}<td>{{.Total}}</td><td>{{.Hour}}</td><td>{{.Day}}</td><td>{{.Pending}}</td><td>{{.Sources}}</td><td>{{.Success}} / {{.Runs}}</td>{{end}}
+
+{{define "hourly-view"}}
+  {{hourlyChart . true}}
+  <details class="table-view"><summary>{{t "查看数据表"}}</summary>{{hourlyTable .}}</details>
+{{end}}

@@ -2,14 +2,18 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
-	"github.com/devin740/LinkRadar/internal/i18n"
-	"github.com/devin740/LinkRadar/internal/metrics"
 	"net/http"
+	"strconv"
 
 	"strings"
 	"time"
+
+	"github.com/devin740/LinkRadar/internal/i18n"
+	"github.com/devin740/LinkRadar/internal/metrics"
 )
 
 // baseURL returns the public origin used in feeds and sitemaps.
@@ -29,20 +33,38 @@ func (s *Server) baseURL(r *http.Request) string {
 func (s *Server) handleStatusPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	st := s.st(ctx)
-	if a := s.currentAdmin(r); !st.PublicStatus && (a == nil || a.MustChange) {
+	a := s.currentAdmin(r)
+	if !st.PublicStatus && (a == nil || a.MustChange) {
 		s.notFound(w, r)
 		return
 	}
 	lang, _ := s.uiLanguage(r)
-	o, err := s.overview(ctx, st.CollectionPaused)
-	if err != nil {
-		s.fail(w, r, err)
+	// Cold scans of million-row libraries must not delay live activity.
+	// Give small databases a chance to finish in the original request.
+	first, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
+	defer cancel()
+	s.loadOverview(st.CollectionPaused, false)
+	var seeds *seedPanel
+	if a != nil && !a.MustChange {
+		view := s.seedProgress(r, true)
+		seeds = &view
+	}
+	pending := s.coldPending(first, "overview:"+strconv.FormatBool(st.CollectionPaused))
+	if !pending {
+		s.loadDetail(false)
+		loadCached(s, "resource-distribution", 3*time.Minute, false, s.distributionDB)
+		pending = s.coldPending(first, "detail", "resource-distribution")
+	}
+	if pending {
+		w.Header().Set("X-LR-Pending", "1")
+		s.render(w, r, "status", "运行状态", map[string]any{"Loading": true, "Seeds": seeds, "Activity": s.activity(ctx).Localized(lang)})
 		return
 	}
-	// On a cold server, let the essential overview finish before scanning
-	// the library for languages. Overlap the latter with the detail panels.
-	series := make(chan *resourceDistribution, 1)
-	go func() { series <- s.distribution(lang, true) }()
+	o := s.loadOverview(st.CollectionPaused, false)
+	if o == nil {
+		s.fail(w, r, errors.New("overview unavailable"))
+		return
+	}
 	oc := *o
 	oc.LastRun = s.latestRun(o.LastRun)
 	oc.Sources = publicSources(o.Sources)
@@ -55,7 +77,7 @@ func (s *Server) handleStatusPage(w http.ResponseWriter, r *http.Request) {
 	}
 	oc.Detail = s.detail(ctx)
 	activity, collect := s.activity(ctx).Localized(lang), s.collectStats(ctx)
-	breakdown := <-series
+	breakdown := s.distribution(lang, true)
 	seedCount := 0
 	if breakdown != nil {
 		// The overview is refreshed more often. Use one timestamp for all
@@ -70,12 +92,14 @@ func (s *Server) handleStatusPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.render(w, r, "status", "运行状态", struct {
+		Loading bool
+		Seeds   *seedPanel
 		*metrics.Overview
 		Activity     Activity
 		SeedCount    int
 		Collect      CollectStats
 		Distribution *resourceDistribution
-	}{&oc, activity, seedCount, collect, breakdown})
+	}{false, seeds, &oc, activity, seedCount, collect, breakdown})
 }
 
 func applyDistribution(oc *metrics.Overview, breakdown *resourceDistribution) {
@@ -128,6 +152,15 @@ func (s *Server) handleStatusAPI(w http.ResponseWriter, r *http.Request) {
 		"discovered_sites": o.DiscoveredSites, "pending_sites": o.PendingSites, "web_sites": o.WebSites, "resource_sites": o.ResourceSites,
 		"crawl_queue": o.CrawlQueue, "pages_day": o.PagesDay, "pages_hour": o.PagesHour,
 		"workers_alive": o.WorkersAlive, "sources": srcs, "hourly": o.Hourly,
+	}
+	if st.PublicStatus && r.Header.Get("X-LR-Partial") == "home" {
+		data := map[string]any{"Overview": o, "Collect": s.collectStats(ctx)}
+		for _, fragment := range []string{"home-stats", "home-graphs"} {
+			var buf bytes.Buffer
+			if err := s.pages[lang]["home"].ExecuteTemplate(&buf, fragment, data); err == nil {
+				body[fragment] = buf.String()
+			}
+		}
 	}
 	if r.URL.Query().Get("breakdown") == "1" {
 		if d := s.distribution(lang, false); d != nil {
@@ -235,7 +268,7 @@ func (s *Server) handleSitemap(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	rows, err := s.Pool.Query(ctx, `SELECT id, content_updated_at FROM resources WHERE status='published' AND NOT ($1 AND category='adult')
+	rows, err := s.Pool.Query(ctx, `SELECT id, content_updated_at FROM resources r WHERE status='published' AND resource_content_visible(r,$1)
 		ORDER BY content_updated_at DESC LIMIT 5000`, s.st(ctx).HideAdult)
 	if err == nil {
 		for rows.Next() {

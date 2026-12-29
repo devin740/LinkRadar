@@ -710,3 +710,35 @@
 .registry-actions [role="alert"] {
   color: var(--accent);
 }
+
+/* Keep the existing columns and give editable rows a clear focus state. */
+.controls .preferenceGroup h3 {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 16px 0 2px;
+}
+.controls .preferenceGroup .flag { cursor: pointer; }
+.controls .preferenceGroup .pref:last-child { border-bottom: none; }
+.controls .pref input[type="number"] { font-variant-numeric: tabular-nums; }
+.controls [aria-expanded="true"] { color: var(--signal); border-color: var(--signal); }
+.wb-fields form:is([data-target="/admin/collect"], [data-target="/admin/settings"], [data-target="/admin/preferences"])[data-pending] {
+  box-shadow: -2px 0 0 var(--accent);
+}
+.wb-fields form:is([data-target="/admin/collect"], [data-target="/admin/settings"], [data-target="/admin/preferences"])[data-pending]::after {
+  content: attr(data-pending);
+  color: var(--signal);
+  font-size: 12px;
+  align-self: center;
+}
+:is(.settings, .wb-fields, .wb-menu) :is(button, input, summary, select, textarea):focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.settings, .wb-fields, .wb-menu) :is(button, summary, select, textarea) {
+    transition: color .14s, border-color .14s, background-color .14s;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wb-switch input[type="checkbox"]::before { transition: none; }
+}

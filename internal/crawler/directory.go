@@ -10,6 +10,7 @@ import (
 	"github.com/devin740/LinkRadar/internal/linkid"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,8 +23,8 @@ import (
 )
 
 // Curated public homepages complement the machine-readable feeds. Both
-// workers start from DefaultSeeds. Newly discovered off-site links remain
-// directory candidates and never grant permission to crawl a new origin.
+// workers start from DefaultSeeds. An off-site link is a candidate only.
+// Automatic sampling requires both verification and a separate opt-in.
 //
 //go:embed directory_seeds.txt
 var directorySeedText string
@@ -56,6 +57,9 @@ func (d *Directory) Discover(ctx context.Context, env *sources.Env, mode string,
 		return r, nil
 	}
 	d.Cfg.Defaults()
+	if d.Fetch != nil {
+		d.Fetch = d.Fetch.PublicOnly()
+	}
 	d.exclude = ExcludedHosts(d.Cfg.ExcludeHosts)
 	d.robots = map[string]*Robots{}
 	d.blocked = map[string]time.Time{}
@@ -97,6 +101,10 @@ func (c *Crawler) enqueueDirectory(ctx context.Context, entries []directoryEntry
 }
 
 func (c *Crawler) admitDirectory(ctx context.Context, entries []directoryEntry, origin string, priority, room int) (int, error) {
+	return c.admitSites(ctx, entries, origin, priority, room, false)
+}
+
+func (c *Crawler) admitSites(ctx context.Context, entries []directoryEntry, origin string, priority, room int, resourceLead bool) (int, error) {
 	if len(entries) == 0 || room <= 0 {
 		return 0, nil
 	}
@@ -110,11 +118,11 @@ func (c *Crawler) admitDirectory(ctx context.Context, entries []directoryEntry, 
 		}
 		refs = append(refs, ref)
 	}
-	result, err := c.Pool.Exec(ctx, `INSERT INTO directory_frontier(host,url,origin,priority,depth)
- SELECT h,u,ref,$4,coalesce((SELECT depth+1 FROM directory_frontier WHERE host=$3),0) FROM unnest($1::text[],$2::text[],$6::text[]) WITH ORDINALITY t(h,u,ref,ord)
+	result, err := c.Pool.Exec(ctx, `INSERT INTO directory_frontier(host,url,origin,priority,resource_lead,depth)
+ SELECT h,u,ref,$4::smallint,$7,CASE WHEN $4::smallint=2 THEN least(32767,coalesce((SELECT depth+1 FROM directory_frontier WHERE host=$3),1)) ELSE 0 END FROM unnest($1::text[],$2::text[],$6::text[]) WITH ORDINALITY t(h,u,ref,ord)
  WHERE NOT EXISTS(SELECT FROM directory_frontier d WHERE d.host=h)
  AND NOT EXISTS(SELECT FROM sites s WHERE s.host=h AND s.status IN ('hidden','blocked'))
- ORDER BY ord LIMIT $5 ON CONFLICT DO NOTHING`, hosts, urls, origin, priority, room, refs)
+ ORDER BY ord LIMIT $5 ON CONFLICT DO NOTHING`, hosts, urls, origin, priority, room, refs, resourceLead)
 	return int(result.RowsAffected()), err
 }
 
@@ -146,6 +154,13 @@ func (c *Crawler) directoryRoots(ctx context.Context, room int) error {
 		if err := add(DefaultSeeds, "directory", 3); err != nil {
 			return err
 		}
+	}
+	if c.Cfg.AutoCrawl && !c.Cfg.NoCross && room > 0 {
+		n, err := c.resumeKnownSites(ctx, min(128, max(1, room/4)))
+		if err != nil {
+			return err
+		}
+		room -= n
 	}
 	if c.Cfg.NoProjects || room <= 0 {
 		return nil
@@ -185,7 +200,7 @@ func (c *Crawler) directoryBatch(ctx context.Context, env *sources.Env, r *sourc
 		}
 	}
 	var queued int
-	if err := c.Pool.QueryRow(ctx, `SELECT count(*) FROM directory_frontier WHERE fetched_at IS NULL`).Scan(&queued); err != nil {
+	if err := c.Pool.QueryRow(ctx, `SELECT count(*) FROM directory_frontier WHERE checked_at IS NULL`).Scan(&queued); err != nil {
 		return err
 	}
 	if queued < c.Cfg.QueueCap {
@@ -201,12 +216,20 @@ func (c *Crawler) directoryBatch(ctx context.Context, env *sources.Env, r *sourc
 			custom = append(custom, e.Host)
 		}
 	}
-	// The directory cursor lease serializes batches. Split the selection between
-	// projects and cross-site links so a prolific root cannot starve the other.
+	// A lead found deep in an archive need not wait behind the whole
+	// directory backlog. Interleave it with ordinary and project roots.
 	rows, err := c.Pool.Query(ctx, `SELECT host,url,origin,depth FROM (
- (SELECT host,url,origin,depth,priority,next_at FROM directory_frontier WHERE next_at<=now() AND ((priority=4 AND host=ANY($2::text[])) OR (priority=3 AND NOT $3) OR (priority=2 AND NOT $4 AND depth<=$5)) ORDER BY priority DESC,next_at,host LIMIT $1)
- UNION ALL (SELECT host,url,origin,depth,priority,next_at FROM directory_frontier WHERE next_at<=now() AND priority=1 AND NOT $6 ORDER BY next_at,host LIMIT $1)) q
- ORDER BY row_number() OVER(PARTITION BY priority=1 ORDER BY priority DESC,next_at,host) * CASE WHEN priority=1 THEN 2 ELSE 1 END, priority DESC LIMIT $1`, budget, custom, c.Cfg.NoBuiltinSeeds, c.Cfg.NoCross, c.Cfg.MaxDepth, c.Cfg.NoProjects)
+ (SELECT host,url,origin,depth,priority,next_at,1 AS lane FROM directory_frontier
+ WHERE next_at<=now() AND ((priority=4 AND host=ANY($2::text[])) OR (priority=3 AND NOT $3)
+ OR (priority=2 AND NOT $4 AND depth<=$5 AND (NOT resource_lead OR checked_at IS NOT NULL)))
+ ORDER BY priority DESC,next_at,host LIMIT $1)
+ UNION ALL (SELECT host,url,origin,depth,priority,next_at,2 FROM directory_frontier
+ WHERE next_at<=now() AND priority=1 AND NOT $6 ORDER BY next_at,host LIMIT $1)
+ UNION ALL (SELECT host,url,origin,depth,priority,next_at,3 FROM directory_frontier
+ WHERE next_at<=now() AND priority=2 AND NOT $4 AND depth<=$5 AND resource_lead AND checked_at IS NULL AND $7
+ ORDER BY next_at,host LIMIT $1)) q
+ ORDER BY (row_number() OVER(PARTITION BY lane ORDER BY priority DESC,next_at,host)-1)*lane,
+ priority DESC,next_at,host LIMIT $1`, budget, custom, c.Cfg.NoBuiltinSeeds, c.Cfg.NoCross, c.Cfg.crossLimit(), c.Cfg.NoProjects, c.Cfg.AutoCrawl)
 	if err != nil {
 		return err
 	}
@@ -228,10 +251,13 @@ func (c *Crawler) directoryBatch(ctx context.Context, env *sources.Env, r *sourc
 	var once sync.Once
 	var firstErr error
 	iv := max(time.Second, env.Source.RequestInterval())
-	if err := c.Pool.QueryRow(ctx, `SELECT count(*) FROM directory_frontier WHERE fetched_at IS NULL`).Scan(&queued); err != nil {
+	if err := c.Pool.QueryRow(ctx, `SELECT count(*) FROM directory_frontier WHERE checked_at IS NULL`).Scan(&queued); err != nil {
 		return err
 	}
 	room := max(0, c.Cfg.QueueCap-queued)
+	if c.Cfg.AutoCrawl && !c.Cfg.NoCross {
+		room -= room / 4 // The separately leased resource crawler shares this queue.
+	}
 	for attemptsIndex, e := range batch {
 		for run.Err() == nil {
 			pace.refresh(run, time.Now())
@@ -253,6 +279,7 @@ func (c *Crawler) directoryBatch(ctx context.Context, env *sources.Env, r *sourc
 			if perHost == 0 && attemptsIndex < room {
 				perHost = 1
 			}
+			defer c.trackSite(run, "directory", e.URL)()
 			reason, err := c.directoryVisit(run, e, iv, &st, perHost, pages)
 			if err == nil && ctx.Err() == nil {
 				if reason != "" && reason != "robots" && reason != "excluded" && reason != "blocked" && reason != "duplicate" && reason != "noindex" && reason != "quality" {
@@ -313,6 +340,28 @@ type directoryLinks struct {
 	hosts, projects, pages []string
 	links                  []directoryEntry
 	seen                   map[string]bool
+	best                   string
+	score                  int
+	targets                []pageTarget
+}
+
+func (out *directoryLinks) signal(u *url.URL, score int) {
+	if score <= out.score || u.RawQuery != "" || u.User != nil || u.RawPath != "" {
+		return
+	}
+	if samplePage(HomeURL(u), u.Path) != HomeURL(u) || u.Path == "/" {
+		out.best = u.Path
+		out.score = score
+	}
+}
+
+func avoidLink(a *goquery.Selection) bool {
+	for _, token := range strings.Fields(strings.ToLower(a.AttrOr("rel", ""))) {
+		if token == "nofollow" || token == "sponsored" || token == "ugc" {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Crawler) directoryLinks(doc *goquery.Document, base *url.URL, e directoryEntry, out *directoryLinks) {
@@ -320,7 +369,7 @@ func (c *Crawler) directoryLinks(doc *goquery.Document, base *url.URL, e directo
 		if i >= 1500 {
 			return false
 		}
-		if strings.Contains(strings.ToLower(a.AttrOr("rel", "")), "nofollow") {
+		if avoidLink(a) {
 			return true
 		}
 		raw := a.AttrOr("href", "")
@@ -338,16 +387,26 @@ func (c *Crawler) directoryLinks(doc *goquery.Document, base *url.URL, e directo
 			}
 			return true
 		}
-		if _, err := linkid.Parse(u.String()); err == nil {
+		if l, err := linkid.Parse(u.String()); err == nil {
+			if l.Provider != linkid.Direct || (u.Host == base.Host && u.Scheme == base.Scheme) {
+				out.signal(base, 2)
+			}
 			return true
 		}
-		if u.Host == base.Host && u.Scheme == base.Scheme && u.RawQuery == "" && u.Path != "/" && len(out.pages) < 10 {
+		if u.Host == base.Host && u.Scheme == base.Scheme && u.RawQuery == "" && u.Path != "/" {
 			if n := Normalize(base, raw); n != "" && !out.seen[n] {
 				out.seen[n] = true
-				out.pages = append(out.pages, n)
+				score := linkRelevance(u, a)
+				if score >= 5 {
+					out.signal(u, 1)
+				}
+				if len(out.pages) < 64 || score >= 5 && len(out.pages) < 128 {
+					out.pages = append(out.pages, n)
+					out.targets = append(out.targets, pageTarget{url: n, priority: score})
+				}
 			}
-		} else if !c.Cfg.NoCross && e.Depth < c.Cfg.MaxDepth && len(out.links) < 200 {
-			if dest, ok := c.directoryRoot(base, raw); ok && !out.seen[dest.Host] {
+		} else if !c.Cfg.NoCross && (c.Cfg.AutoContinuous || e.Depth < c.Cfg.MaxDepth) && len(out.links) < 200 {
+			if dest, ok := c.directoryRoot(base, raw); ok && dest.Host != e.Host && !out.seen[dest.Host] {
 				out.seen[dest.Host] = true
 				out.hosts = append(out.hosts, dest.Host)
 				out.links = append(out.links, dest)
@@ -385,7 +444,7 @@ func (c *Crawler) directoryVisit(ctx context.Context, e directoryEntry, iv time.
 			continue
 		}
 		st.requests.Add(1)
-		resp, err := c.Fetch.Do(ctx, page.String(), fetch.Options{AllowedHosts: []string{u.Hostname()}, Timeout: 10 * time.Second, RequestInterval: max(iv, rb.CrawlDelay), MaxWait: 15 * time.Second, MaxBytes: 2 << 20, RedirectAllowed: allowed})
+		resp, err := c.fetchFor(e.Host).Do(ctx, page.String(), fetch.Options{AllowedHosts: []string{u.Hostname()}, Timeout: 10 * time.Second, RequestInterval: max(iv, rb.CrawlDelay), MaxWait: 15 * time.Second, MaxBytes: 2 << 20, RedirectAllowed: allowed})
 		if err != nil {
 			if ctx.Err() != nil {
 				if i == 0 {
@@ -412,14 +471,8 @@ func (c *Crawler) directoryVisit(ctx context.Context, e directoryEntry, iv time.
 			}
 			continue
 		}
-		policy := strings.ToLower(strings.Join(resp.Header.Values("X-Robots-Tag"), ","))
-		doc.Find("meta[name]").Each(func(_ int, m *goquery.Selection) {
-			n := strings.ToLower(m.AttrOr("name", ""))
-			if n == "robots" || n == "linkradar" {
-				policy += " " + strings.ToLower(m.AttrOr("content", ""))
-			}
-		})
-		if strings.Contains(policy, "noindex") || strings.Contains(policy, "none") {
+		policy := pageIndexPolicy(doc, resp.Header)
+		if noIndex(policy) {
 			if i == 0 {
 				return "noindex", nil
 			}
@@ -480,6 +533,20 @@ func (c *Crawler) directoryVisit(ctx context.Context, e directoryEntry, iv time.
 		out.seen[base.String()] = true
 		if !strings.Contains(policy, "nofollow") {
 			c.directoryLinks(doc, base, e, &out)
+			if i == 0 && len(out.targets) > 0 {
+				// Spend scarce directory visits on download/catalogue pages first.
+				sort.SliceStable(out.targets, func(i, j int) bool { return out.targets[i].priority > out.targets[j].priority })
+				for j, t := range out.targets {
+					out.pages[j+1] = t.url
+				}
+			}
+			if out.score > 0 {
+				if _, err = c.Pool.Exec(ctx, `UPDATE directory_frontier SET resource_signal=$2,resource_path=$3,
+ probe_due=CASE WHEN resource_signal<$2 OR resource_path<>$3 THEN least(probe_due,now()) ELSE probe_due END
+ WHERE host=$1`, e.Host, out.score, out.best); err != nil {
+					return "", err
+				}
+			}
 		}
 		// Commit new leads before an optional internal visit can time out.
 		richHome := i == 0 && len(out.links) >= 8 && len(out.projects) > 0
@@ -490,10 +557,11 @@ func (c *Crawler) directoryVisit(ctx context.Context, e directoryEntry, iv time.
 			out.projects = nil
 		}
 		if room > 0 && len(out.links) > 0 {
-			if err = c.enqueueDirectory(ctx, out.links, e.Host, 2, room); err != nil {
-				return "", err
+			n, admitErr := c.admitDirectory(ctx, out.links, e.Host, 2, room)
+			if admitErr != nil {
+				return "", admitErr
 			}
-			room -= len(out.links)
+			room -= n
 			out.links = nil
 		}
 		if richHome {
@@ -512,4 +580,36 @@ func (c *Crawler) directoryVisit(ctx context.Context, e directoryEntry, iv time.
  ON CONFLICT DO NOTHING RETURNING to_site)
  UPDATE sites SET inbound=inbound+1 WHERE id IN(SELECT to_site FROM added)`, id, out.hosts, e.Origin)
 	return "", err
+}
+
+// Re-verify previously indexed sites that predate the directory queue. Never
+// use an imported URL as a resource grant, or revive removed manual seeds.
+func (c *Crawler) resumeKnownSites(ctx context.Context, room int) (int, error) {
+	var last int64
+	rows, err := c.Pool.Query(ctx, `SELECT s.id,s.url FROM sites s WHERE s.id>(SELECT site_id FROM directory_progress)
+ AND s.status='ok' AND s.discovered_from<>'seed' AND s.category<>'adult'
+ AND NOT EXISTS (SELECT 1 FROM directory_frontier d WHERE d.host=s.host) ORDER BY s.id LIMIT $1`, room)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	var entries []directoryEntry
+	for rows.Next() {
+		var raw string
+		if err = rows.Scan(&last, &raw); err != nil {
+			return 0, err
+		}
+		if e, ok := c.directoryRoot(nil, raw); ok {
+			entries = append(entries, e)
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return 0, err
+	}
+	n, err := c.admitDirectory(ctx, entries, "existing", 2, room)
+	if err != nil {
+		return 0, err
+	}
+	_, err = c.Pool.Exec(ctx, `UPDATE directory_progress SET site_id=$1`, last)
+	return n, err
 }

@@ -15,7 +15,7 @@ func (a *API) activity(ctx context.Context, p principal, hide bool) (out wire.Pa
 	st := a.Settings.Get(ctx)
 	v := &wire.Activity{Paused: st.CollectionPaused, NetworkPaused: a.LocalID != "" && st.DesktopNetworkPaused}
 	err = a.Pool.QueryRow(ctx, `WITH workers AS (
-   SELECT worker_id FROM worker_heartbeats WHERE role='worker' AND seen_at>now()-interval '35 seconds'
+   SELECT worker_id FROM worker_heartbeats WHERE NOT info @> '{"stopped":true}' AND role='worker' AND seen_at>now()-interval '35 seconds'
  ), live AS (
    SELECT kind,state,payload,priority,lease_owner FROM jobs
    WHERE kind IN ('discover','ingest_staged') AND
@@ -41,7 +41,7 @@ func (a *API) activity(ctx context.Context, p principal, hide bool) (out wire.Pa
 	}
 	// Aggregate all lanes, even while automatic collection is paused. Only a
 	// live worker holding an unexpired lease can be shown as executing.
-	err = a.Pool.QueryRow(ctx, `WITH workers AS (SELECT worker_id FROM worker_heartbeats WHERE role='worker' AND seen_at>now()-interval '35 seconds'),
+	err = a.Pool.QueryRow(ctx, `WITH workers AS (SELECT worker_id FROM worker_heartbeats WHERE NOT info @> '{"stopped":true}' AND role='worker' AND seen_at>now()-interval '35 seconds'),
  busy AS (SELECT j.id,j.kind,j.started_at,coalesce(s.name,'') AS source,coalesce(j.payload->>'mode','') AS mode,
  coalesce(j.lease_until>now() AND j.lease_owner IN (SELECT worker_id FROM workers),false) alive
  FROM jobs j LEFT JOIN sources s ON s.id=j.payload->>'source_id' WHERE j.state='running')
@@ -120,7 +120,7 @@ func (a *API) sources(ctx context.Context, f search.Filter) (out wire.Page, err 
  LEFT JOIN LATERAL (
     SELECT j.state,j.payload->>'mode' mode FROM jobs j WHERE j.kind='discover' AND j.payload->>'source_id'=s.id
       AND (j.state='queued' OR (j.state='running' AND j.lease_until>now() AND EXISTS(
-          SELECT FROM worker_heartbeats w WHERE w.worker_id=j.lease_owner AND w.seen_at>now()-interval '35 seconds')))
+          SELECT FROM worker_heartbeats w WHERE NOT w.info @> '{"stopped":true}' AND w.worker_id=j.lease_owner AND w.seen_at>now()-interval '35 seconds')))
     ORDER BY j.state='running' DESC,j.priority DESC,j.id LIMIT 1
  ) work ON true
  LEFT JOIN LATERAL (SELECT status,zero_reason,stats FROM crawl_runs WHERE source_id=s.id AND finished_at IS NOT NULL ORDER BY started_at DESC LIMIT 1) last ON true

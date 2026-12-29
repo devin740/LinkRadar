@@ -232,12 +232,7 @@ async function test() {
       "任务",
     ]);
     await expect(page.locator('nav [aria-label="开源软件库"]')).toHaveCount(0);
-    await expect(page.locator('nav [aria-label="代码"] small')).toHaveText(
-      /\d/,
-    );
-    await expect(page.locator('nav [aria-label="网站"] small')).toHaveText(
-      /\d/,
-    );
+    await expect(page.locator("nav [data-group] small")).toHaveCount(0);
     await expect(page.locator(".nowRunning")).toHaveCount(0);
     await snap("workspace");
     if (process.env.LR_UI_LIVE !== "1") {
@@ -290,7 +285,7 @@ async function test() {
       await expect(firstRepo).toHaveText("Fixture/Project-2");
       await expect(repoPager.locator("[aria-current=page]")).toHaveText("1");
       await repoPager.locator("select").selectOption("24");
-      const query = page.getByLabel("搜索项目", { exact: true });
+      const query = page.getByLabel("筛选名称", { exact: true });
       await query.fill("Project-3");
       await query.press("Enter");
       await click("7日净增");
@@ -417,7 +412,7 @@ async function test() {
     await expect(page.locator(".storeGrid article")).toHaveCount(1);
     await click("网站");
     await click("首页");
-    await click("恢复采集");
+    await click("开始采集");
     fs.writeFileSync(env.LR_TEST_CLOSE, "");
     await expect
       .poll(() => fs.existsSync(env.LR_TEST_CLOSE + ".ack"))
@@ -433,14 +428,14 @@ async function test() {
         .poll(async () =>
           Number(
             (
-              await page.locator(".quick strong").first().innerText()
+              await page.locator(".indexTotals strong").first().innerText()
             ).replaceAll(",", ""),
           ),
         )
         .toBeGreaterThan(0);
       console.log(
         "Production agent auto refresh counts",
-        await page.locator(".quick strong").allInnerTexts(),
+        await page.locator(".indexTotals strong").allInnerTexts(),
       );
     } else {
       await expect(page.locator(".recentCards .rowMain")).toHaveCount(2);
@@ -814,15 +809,16 @@ async function test() {
       await snap("projectDetail");
       await click("返回列表");
       await click("首页");
-      await expect(page.locator(".platforms>div").first()).toBeVisible({
+      await expect(page.locator(".indexTotals strong").first()).toBeVisible({
         timeout: 45000,
       });
-      await snap("homeMetrics");
+      await snap("homeOverview");
       await click("来源");
       await expect(page.locator(".collectionSources button")).toHaveCount(4);
       await expect(page.locator('[data-section="crawler"]')).toContainText(
         /\d+ 种子/,
       );
+      await expect(page.locator(".inventory")).toContainText("种子设置");
       await snap("liveSources");
       await inventory();
       console.log(
@@ -926,7 +922,7 @@ async function test() {
     }
     await click("来源");
     await click("暂停采集");
-    await expect(page.locator(".live")).toHaveText("采集已暂停");
+    await expect(page.locator(".activityLine strong").first()).toHaveText("采集已暂停");
     await page.locator(".issues").dispatchEvent("click");
     await expect(page.locator(".rowMain")).toHaveCount(1);
     await page.locator(".rowMain").first().dispatchEvent("click");

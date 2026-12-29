@@ -93,3 +93,22 @@ func TestLiveDirectory(t *testing.T) {
 	}
 	t.Log(n, edges, resources)
 }
+
+func TestRepoQueueUsesLastSlotForANewName(t *testing.T) {
+	ctx := t.Context()
+	c := &Crawler{Pool: testdb.New(t)}
+	_, err := c.Pool.Exec(ctx, `UPDATE sources SET enabled=true WHERE id='github';
+	 INSERT INTO repo_discoveries(full_name,discovered_from)
+	 SELECT 'already/'||n,'first.example' FROM generate_series(1,49999) n`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.queueRepos(ctx, "second.example", []string{"already/1", "zz/project", "zz/project"}); err != nil {
+		t.Fatal(err)
+	}
+	var ok bool
+	err = c.Pool.QueryRow(ctx, `SELECT count(*)=50000 AND count(*) FILTER (WHERE discovered_from='second.example' AND full_name='zz/project')=1 FROM repo_discoveries`).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatalf("duplicate used the remaining admission slot: %v", err)
+	}
+}

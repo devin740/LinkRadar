@@ -33,6 +33,7 @@ func (s *Server) adminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/saved", a(s.adminSaved))
 	mux.HandleFunc("GET /admin", a(s.adminDashboard))
 	mux.HandleFunc("GET /admin/sources", a(s.adminSources))
+	mux.HandleFunc("GET /admin/seed-progress", a(s.recentSeeds))
 	mux.HandleFunc("GET /admin/sources/{id}", a(s.adminSource))
 	mux.HandleFunc("POST /admin/sources/{id}", a(s.adminSourceUpdate))
 	mux.HandleFunc("POST /admin/sources/{id}/action", a(s.adminSourceAction))
@@ -59,6 +60,7 @@ func (s *Server) adminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin/add-site", a(s.addSite))
 	mux.HandleFunc("POST /admin/add-site", a(s.addSite))
 	mux.HandleFunc("GET /admin/collect", a(s.adminCollect))
+	mux.HandleFunc("GET /admin/collect/reasons", a(s.adminDirectoryReasons))
 	mux.HandleFunc("GET /admin/registry", a(s.adminRegistry))
 	mux.HandleFunc("POST /admin/collect", a(s.adminCollectUpdate))
 	mux.HandleFunc("GET /admin/password", a(s.adminPasswordForm))
@@ -133,7 +135,7 @@ type WorkerRow struct {
 }
 
 func (s *Server) workers(ctx context.Context) []WorkerRow {
-	rows, err := s.Pool.Query(ctx, `SELECT worker_id, role, version, started_at, seen_at, seen_at > now() - interval '1 minute', info FROM worker_heartbeats ORDER BY seen_at DESC LIMIT 20`)
+	rows, err := s.Pool.Query(ctx, `SELECT worker_id, role, version, started_at, seen_at, seen_at > now() - interval '1 minute' AND NOT info @> '{"stopped":true}', info FROM worker_heartbeats ORDER BY seen_at DESC LIMIT 20`)
 	if err != nil {
 		return nil
 	}
@@ -150,12 +152,13 @@ func (s *Server) workers(ctx context.Context) []WorkerRow {
 }
 
 type EventRow struct {
-	ID      int64
-	Level   string
-	Kind    string
-	Source  string
-	Message string
-	Created time.Time
+	ResourceID string
+	ID         int64
+	Level      string
+	Kind       string
+	Source     string
+	Message    string
+	Created    time.Time
 }
 
 func (s *Server) recentEvents(ctx context.Context, n int) []EventRow {
@@ -276,12 +279,12 @@ func (s *Server) adminSources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	health := map[string]metrics.SourceHealth{}
-	if o, err := s.overview(r.Context(), s.st(r.Context()).CollectionPaused); err == nil {
+	if o := s.loadOverview(s.st(r.Context()).CollectionPaused, false); o != nil {
 		for _, h := range o.Sources {
 			health[h.ID] = h
 		}
 	}
-	s.render(w, r, "admin_sources", "来源", map[string]any{"Paging": paging, "Diagnostics": s.diagnostics(r.Context()), "List": list, "Health": health})
+	s.render(w, r, "admin_sources", "来源", map[string]any{"Seeds": s.seedProgress(r, false), "Paging": paging, "Diagnostics": s.diagnostics(r.Context()), "List": list, "Health": health})
 }
 
 type RunRow struct {
@@ -397,8 +400,8 @@ func (s *Server) adminSourceUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if id == "native-dht" {
 		minInterval = 10
-		spacing = num("request_interval_ms", 125, dht.MinSpacingMS, 600000)
-		pages, items, timeout = num("page_budget", 24, 1, dht.MaxSamplers), num("item_budget", 32, 1, dht.MaxLookups), num("timeout_seconds", 50, 5, 120)
+		spacing = num("request_interval_ms", 50, dht.MinSpacingMS, 600000)
+		pages, items, timeout = num("page_budget", 24, 1, dht.MaxSamplers), num("item_budget", 96, 1, dht.MaxLookups), num("timeout_seconds", 30, 5, 120)
 	}
 	_, err := s.Pool.Exec(ctx, `UPDATE sources SET name=$2, enabled=$3, interval_seconds=$4, backfill_enabled=$5, backfill_interval_seconds=$6,
 		request_interval_ms=$7, page_budget=$8, item_budget=$9, timeout_seconds=$10, max_retries=$11, cooldown_seconds=$12, max_concurrency=$13, config=CASE WHEN $15 THEN config||$14::jsonb ELSE $14::jsonb END, updated_at=now()
@@ -1260,8 +1263,12 @@ func (s *Server) requestChecks(ctx context.Context, tx pgx.Tx, resources []int64
 }
 
 func (s *Server) diagnostics(ctx context.Context) string {
-	var data string
-	if err := s.Pool.QueryRow(ctx, "select jsonb_pretty(payload) from core_diagnostics").Scan(&data); err != nil {
+	data := cached(s, "core-diagnostics", time.Minute, func(ctx context.Context) (string, error) {
+		var payload string
+		err := s.Pool.QueryRow(ctx, "select jsonb_pretty(payload) from core_diagnostics").Scan(&payload)
+		return payload, err
+	})
+	if data == "" {
 		return "统计暂不可用"
 	}
 	return data

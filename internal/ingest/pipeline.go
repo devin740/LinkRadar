@@ -209,8 +209,12 @@ func (p *Pipeline) ingestTx(ctx context.Context, tx pgx.Tx, eng *classify.Engine
 	// Apply current moderation even to work staged before a settings change.
 	review := false
 	if c.SourceID == "webcrawl" || strings.HasPrefix(c.SourceID, "web:") {
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sources WHERE id='webcrawl' AND config @> '{"review_first":true}')`).Scan(&review); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sources WHERE id='webcrawl' AND config @> '{"review_first":true}')
+ OR ($1::boolean AND NOT EXISTS(SELECT FROM sources WHERE id='webcrawl' AND enabled AND config @> '{"auto_crawl":true,"auto_publish":true}'))`, c.Automatic).Scan(&review); err != nil {
 			return false, err
+		}
+		if c.Automatic && !opt.AutoPublish {
+			review = true
 		}
 		if review {
 			opt.AutoPublish = false
@@ -507,7 +511,7 @@ func (p *Pipeline) ingestTx(ctx context.Context, tx pgx.Tx, eng *classify.Engine
 		}
 		sort.Strings(hints)
 		hints = uniq(hints)
-		in := classify.Input{Title: title, Description: desc, SourceHints: hints, UpstreamType: curMeta.UpstreamType, Files: curMeta.Files, Profile: curMeta.Profile}
+		in := classify.Input{Title: title, Description: desc, SourceHints: hints, UpstreamType: curMeta.UpstreamType, Files: curMeta.Files, Profile: curMeta.Profile, NativeDHT: curMeta.Upstream == "native-dht" || c.SourceID == "native-dht" || c.SourceID == "dht"}
 		uncertain, err = ApplyClassification(ctx, tx, eng, resourceID, in, locked("category"), locked("tags"), false)
 		if err != nil {
 			return false, err
@@ -689,7 +693,7 @@ func ApplyClassification(ctx context.Context, tx pgx.Tx, eng *classify.Engine, r
 		if _, err := tx.Exec(ctx, `UPDATE resources SET name_key=$2 WHERE id=$1 AND name_key<>$2`, resourceID, key); err != nil {
 			return false, err
 		}
-		if in.LibraryCategory == "" {
+		if in.LibraryCategory == "" && !in.NativeDHT {
 			// Keep the partial index predicate explicit: a generic PostgreSQL
 			// plan cannot infer a nonempty name_key from a bound parameter.
 			err := tx.QueryRow(ctx, `SELECT category FROM (SELECT category, count(*) n, sum(count(*)) OVER () total FROM resources WHERE name_key=$1 AND name_key<>'' AND id<>$2 AND status='published'
@@ -743,6 +747,16 @@ func UpdateSearchVector(ctx context.Context, tx pgx.Tx, resourceID int64) error 
 	var tags []string
 	var meta Meta
 	if err := tx.QueryRow(ctx, `SELECT title, description, tags, meta FROM resources WHERE id=$1`, resourceID).Scan(&title, &desc, &tags, &meta); err != nil {
+		return err
+	}
+	rating := meta.ContentRating(title)
+	if rating == "" {
+		if _, err := tx.Exec(ctx, "DELETE FROM resource_content_flags WHERE resource_id=$1", resourceID); err != nil {
+			return err
+		}
+	} else if _, err := tx.Exec(ctx, `INSERT INTO resource_content_flags(resource_id,rating) VALUES($1,$2)
+	ON CONFLICT(resource_id) DO UPDATE SET rating=excluded.rating
+	WHERE resource_content_flags.rating IS DISTINCT FROM excluded.rating`, resourceID, string(rating)); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO resource_languages(resource_id,codes) VALUES($1,$2)
