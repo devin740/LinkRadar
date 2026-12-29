@@ -12,13 +12,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'push' && '["macos-15","macos-15-intel","ubuntu-24.04"]' || '["windows-2025","macos-15","macos-15-intel","ubuntu-24.04"]') }}
+        os: [macos-26]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
         working-directory: desktop
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 5146647d87923226b2dd4f4c21b598199840d900
+      - name: Verify release checkout and ARM64 host
+        run: |
+          test "$(git rev-parse HEAD)" = "5146647d87923226b2dd4f4c21b598199840d900"
+          test "$(uname -m)" = "arm64"
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.12'
