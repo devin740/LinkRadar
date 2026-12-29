@@ -418,7 +418,7 @@ func (c *Crawler) readPublisher(ctx context.Context, out *publisherResult, iv ti
 	if strings.HasPrefix(raw, arxivRoot) || (strings.HasPrefix(raw, "https://www.ebi.ac.uk/") && !strings.Contains(raw, "PUB_YEAR:")) {
 		refresh = 6 * time.Hour
 	}
-	if (strings.HasPrefix(raw, doajFeed) && !strings.HasSuffix(raw, "page=1")) || strings.Contains(raw, "PUB_YEAR:") || strings.HasPrefix(raw, ocwBase) || strings.HasPrefix(raw, aclVolumesRoot) || strings.HasPrefix(raw, mlRoot+"v") {
+	if strings.HasPrefix(raw, hkShow) || (strings.HasPrefix(raw, doajFeed) && !strings.HasSuffix(raw, "page=1")) || strings.Contains(raw, "PUB_YEAR:") || strings.HasPrefix(raw, ocwBase) || strings.HasPrefix(raw, aclVolumesRoot) || strings.HasPrefix(raw, mlRoot+"v") {
 		refresh = 14 * 24 * time.Hour
 	}
 	state.Due = time.Now().Add(refresh).Unix()

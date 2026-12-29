@@ -5,7 +5,10 @@ import (
 	"bytes"
 	"fmt"
 	"net/url"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestWorldPublishers(t *testing.T) {
@@ -30,9 +33,49 @@ func TestWorldPublishers(t *testing.T) {
 	}
 }
 
+func TestHKPublisherListAndDetail(t *testing.T) {
+	const root = "https://data.gov.hk/tc-data/api/3/action/package_list"
+	const detail = "https://data.gov.hk/tc-data/api/3/action/package_show?id=sample"
+	const legacy = "https://data.gov.hk/tc-data/api/3/action/package_search?rows=100&start=0&sort=name%20asc&fq=num_resources%3A%5B1%20TO%20%2A%5D"
+	u, _ := url.Parse(root)
+	l, err := readCatalogue(u, []byte(`{"success":true,"result":["sample","../path","sample","next_1","bad&sort=id","https://example.org/"]}`))
+	if err != nil || !slices.Equal(l.dirs, []string{"sample", "next_1"}) || len(l.items) != 0 || !slices.Contains(publisherPages, root) {
+		t.Fatalf("catalogue list: %v %v", l.dirs, err)
+	}
+	now := time.Now()
+	v := visits{legacy: {Failures: 7}}
+	for _, page := range publisherPages {
+		if strings.HasPrefix(page, "https://data.gov.hk/tc-data/api/3/action/package_search") {
+			t.Fatalf("unsupported search endpoint %s", page)
+		}
+		v[page] = visit{Due: now.Add(time.Hour).Unix()}
+	}
+	v[root] = visit{Due: now.Add(time.Hour).Unix(), Children: append(l.dirs, "bad&id=injected")}
+	due, _, pending := (&Crawler{}).duePages(v, now, 15)
+	if len(due) != 1 || due[0].String() != detail || pending != 2 {
+		t.Fatalf("unexpected requests %v, pending %d", due, pending)
+	}
+	const valid = `{"success":true,"result":{"name":"sample","title":"公開資料","license_id":null,"state":"active","private":false,"resources":[{"state":"active","url":"https://example.org/file","inLanguage":"tc, en"}]}}`
+	got, err := readCatalogue(due[0], []byte(valid))
+	if err != nil || len(got.items) != 1 || got.items[0].ItemKey != "https://data.gov.hk/tc-data/dataset/sample" || len(got.items[0].Meta.Languages) != 3 {
+		t.Fatalf("%v %v", got.items, err)
+	}
+	for _, bad := range []string{strings.Replace(valid, "false", "true", 1), strings.Replace(valid, "null", `"restricted"`, 1), strings.ReplaceAll(valid, "active", "deleted"), strings.Replace(valid, `"url"`, `"not_url"`, 1)} {
+		if v, e := readCatalogue(due[0], []byte(bad)); e != nil || !v.validEmpty || len(v.items) > 0 {
+			t.Fatal("ineligible record", v, e)
+		}
+	}
+	if _, err := readCatalogue(due[0], []byte(strings.Replace(valid, "sample", "unrelated", 1))); err == nil {
+		t.Fatal("accepted mismatched record")
+	}
+	if _, err := readCatalogue(u, []byte(`{"success":true}`)); err == nil {
+		t.Fatal("accepted missing list")
+	}
+}
+
 func TestWorldPublicRecords(t *testing.T) {
 	l := catalogue{seen: make(map[string]bool)}
-	err := portals[0].read(&l, []byte(`{"success":true,"result":{"results":[{"name":"sample","title":"開放資料","state":"active"},{"name":"hidden","title":"private","private":true,"state":"active"},{"name":"restricted","title":"restricted","license_id":"restricted","state":"active"}]}}`))
+	err := hkPortal.read(&l, []byte(`{"success":true,"result":{"results":[{"name":"sample","title":"開放資料","state":"active"},{"name":"hidden","title":"private","private":true,"state":"active"},{"name":"restricted","title":"restricted","license_id":"restricted","state":"active"}]}}`))
 	if err != nil || len(l.items) != 1 || l.items[0].ItemKey != "https://data.gov.hk/tc-data/dataset/sample" || l.items[0].Meta.Languages[0].Language != "und" {
 		t.Fatalf("%+v %v", l.items, err)
 	}

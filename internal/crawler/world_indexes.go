@@ -80,15 +80,10 @@ func worldPages() map[string]func(*catalogue, []byte) error {
 		}
 	}
 	m[pairs] = directory(pairs, "", "Tatoeba · ManyThings", "dataset", sentencePair)
+	m[hkList] = (*catalogue).hongKongList
 	for _, p := range portals {
-		// The projected CKAN response drops resources[].inLanguage. Read
-		// smaller complete pages for HK, with the same bounded download size.
-		rows, fields := 1000, "&fl=id,name,title,license_id,state"
-		if p.api == hkAPI {
-			rows, fields = 100, ""
-		}
 		for i := 0; i < p.pages; i++ {
-			raw := fmt.Sprintf("https://%s/api/3/action/package_search?rows=%d&start=%d&sort=name%%20asc&fq=num_resources%%3A%%5B1%%20TO%%20%%2A%%5D%s", p.api, rows, i*rows, fields)
+			raw := fmt.Sprintf("https://%s/api/3/action/package_search?rows=1000&start=%d&sort=name%%20asc&fq=num_resources%%3A%%5B1%%20TO%%20%%2A%%5D&fl=id,name,title,license_id,state", p.api, i*1000)
 			m[raw] = p.read
 		}
 	}
@@ -205,10 +200,15 @@ type portal struct {
 	pages       int
 }
 
-const hkAPI = "data.gov.hk/tc-data"
+const (
+	hkAPI  = "data.gov.hk/tc-data"
+	hkList = "https://" + hkAPI + "/api/3/action/package_list"
+	hkShow = "https://" + hkAPI + "/api/3/action/package_show?id="
+)
+
+var hkPortal = portal{api: hkAPI, detail: hkAPI + "/dataset/"}
 
 var portals = []portal{
-	{hkAPI, hkAPI + "/dataset/", 40},
 	{"data.gov.au/data", "data.gov.au/data/dataset/", 6},
 	{"data.gov.lv/dati", "data.gov.lv/dati/dataset/", 2},
 	{"data.gov.mk", "data.gov.mk/dataset/", 1},
@@ -216,19 +216,67 @@ var portals = []portal{
 }
 var datasetID = regexp.MustCompile(`^[a-zA-Z0-9_-]{2,160}$`)
 
+type portalRecord struct {
+	Name, Title, State string
+	Private            bool
+	License            string `json:"license_id"`
+	Resources          []struct {
+		State, URL, InLanguage string
+	}
+}
+
+// DATA.GOV.HK accepts package_list and package_show, but not package_search.
+// Keep only IDs. childPage validates them again on every cursor read.
+func (l *catalogue) hongKongList(b []byte) error {
+	var j struct {
+		Success bool
+		Result  []string
+	}
+	if err := json.Unmarshal(b, &j); err != nil {
+		return err
+	}
+	if !j.Success || j.Result == nil {
+		return fmt.Errorf("missing dataset list")
+	}
+	for _, id := range j.Result {
+		if datasetID.MatchString(id) && !l.seen[id] {
+			l.dirs = append(l.dirs, id)
+			l.seen[id] = true
+			if len(l.dirs) == 8192 {
+				break
+			}
+		}
+	}
+	l.validEmpty = len(j.Result) == 0
+	return nil
+}
+
+func (l *catalogue) hongKongDetail(id string, b []byte) error {
+	var j struct {
+		Success bool
+		Result  portalRecord
+	}
+	if err := json.Unmarshal(b, &j); err != nil {
+		return err
+	}
+	if !j.Success || j.Result.Name != id {
+		return fmt.Errorf("missing or mismatched dataset")
+	}
+	// A valid detail response can describe a withdrawn or empty dataset.
+	l.validEmpty = true
+	for _, file := range j.Result.Resources {
+		if file.State == "active" && strings.TrimSpace(file.URL) != "" {
+			hkPortal.add(l, j.Result)
+			break
+		}
+	}
+	return nil
+}
+
 func (p portal) read(l *catalogue, b []byte) error {
 	var j struct {
 		Success bool
-		Result  struct {
-			Results []struct {
-				Name, Title, State string
-				Private            bool
-				License            string `json:"license_id"`
-				Resources          []struct {
-					State, URL, InLanguage string
-				}
-			}
-		}
+		Result  struct{ Results []portalRecord }
 	}
 	if err := json.Unmarshal(b, &j); err != nil {
 		return err
@@ -237,49 +285,53 @@ func (p portal) read(l *catalogue, b []byte) error {
 		return fmt.Errorf("catalogue unavailable")
 	}
 	for _, r := range j.Result.Results {
-		if !datasetID.MatchString(r.Name) || r.State != "active" || r.Private {
-			continue
+		p.add(l, r)
+	}
+	return nil
+}
+
+func (p portal) add(l *catalogue, r portalRecord) {
+	if !datasetID.MatchString(r.Name) || r.State != "active" || r.Private {
+		return
+	}
+	switch strings.ToLower(r.License) {
+	case "cc0-1.0", "cc-by-4.0", "cc-by-4", "cc-zero-1.0", "cc-zero", "cc-by", "cc-by-sa-4.0", "odc-uy":
+	case "":
+		if p.api != hkAPI {
+			return
 		}
-		switch strings.ToLower(r.License) {
-		case "cc0-1.0", "cc-by-4.0", "cc-by-4", "cc-zero-1.0", "cc-zero", "cc-by", "cc-by-sa-4.0", "odc-uy":
-		case "":
-			if p.api != hkAPI {
-				continue
-			}
-		default:
-			continue
-		}
-		page := "https://" + p.detail + r.Name
-		before := len(l.items)
-		l.localized(page, page, r.Title, r.License, "dataset", "")
-		if len(l.items) > before {
-			l.items[before].Meta.Languages = []ingest.LanguageEvidence{{Aspect: "catalog", Source: "dataset_catalogue", Language: "und", Confidence: 95}}
-			if p.api == hkAPI {
-				seen := map[string]bool{}
-				for _, file := range r.Resources {
-					if file.State != "active" || file.URL == "" {
+	default:
+		return
+	}
+	page := "https://" + p.detail + r.Name
+	before := len(l.items)
+	l.localized(page, page, r.Title, r.License, "dataset", "")
+	if len(l.items) > before {
+		l.items[before].Meta.Languages = []ingest.LanguageEvidence{{Aspect: "catalog", Source: "dataset_catalogue", Language: "und", Confidence: 95}}
+		if p.api == hkAPI {
+			seen := map[string]bool{}
+			for _, file := range r.Resources {
+				if file.State != "active" || strings.TrimSpace(file.URL) == "" {
+					continue
+				}
+				for _, tag := range strings.Split(file.InLanguage, ",") {
+					var lang string
+					switch strings.ToLower(strings.TrimSpace(tag)) {
+					case "zh", "zh-hans", "zh-hant", "zh-cn", "zh-hk", "zh-tw", "tc", "sc":
+						lang = "zh"
+					case "en", "en-hk", "en-us", "en-gb":
+						lang = "en"
+					default:
 						continue
 					}
-					for _, tag := range strings.Split(file.InLanguage, ",") {
-						var lang string
-						switch strings.ToLower(strings.TrimSpace(tag)) {
-						case "zh", "zh-hans", "zh-hant", "zh-cn", "zh-hk", "zh-tw", "tc", "sc":
-							lang = "zh"
-						case "en", "en-hk", "en-us", "en-gb":
-							lang = "en"
-						default:
-							continue
-						}
-						if !seen[lang] {
-							l.language(lang, "publisher_catalogue")
-							seen[lang] = true
-						}
+					if !seen[lang] {
+						l.language(lang, "publisher_catalogue")
+						seen[lang] = true
 					}
 				}
 			}
 		}
 	}
-	return nil
 }
 
 // Read only a fixed member, in memory. Resume at CSV/XML record boundaries

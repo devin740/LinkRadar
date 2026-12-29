@@ -71,7 +71,7 @@ func TestDesktopPreviewAndIndependentVisibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, hide := range []bool{true, false} {
-		out, err := a.overview(ctx, hide)
+		out, err := a.overview(ctx, hide, "", true)
 		if err != nil || len(out.Recent) != 1 || out.Recent[0].Title != "Open course" {
 			t.Fatalf("hide=%v recent=%+v err=%v", hide, out.Recent, err)
 		}

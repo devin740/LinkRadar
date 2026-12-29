@@ -1,14 +1,75 @@
 package crawler
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/PuerkitoBio/goquery"
 	"github.com/devin740/LinkRadar/internal/linkid"
 	"github.com/devin740/LinkRadar/internal/testdb"
 )
+
+func TestDirectoryMalformedMetadata(t *testing.T) {
+	ctx := t.Context()
+	c := Crawler{Pool: testdb.New(t), Classify: &SiteClassifier{}}
+	if err := c.Classify.Load(ctx, c.Pool); err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse("https://metadata.example/")
+	id, _, err := c.ensureSite(ctx, u, "directory")
+	if err != nil {
+		t.Fatal(err)
+	}
+	site, err := c.siteByID(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Attribute values can carry raw NULs even after HTML parsing.
+	html := "<title>资料 📚</title><meta name='description' content='资料\x00\t合集'>" +
+		"<meta name='keywords' content='图书\xff\xfe公开'><body>正常正文</body>"
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(html))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := readPage(doc)
+	if err := c.updateSite(ctx, &site, item{Host: u.Host, SiteID: id, IsHome: true}, m, 200); err != nil {
+		t.Fatal(err)
+	}
+	var title, description, keywords string
+	if err := c.Pool.QueryRow(ctx, `SELECT title,description,keywords FROM sites WHERE id=$1`, id).Scan(&title, &description, &keywords); err != nil {
+		t.Fatal(err)
+	}
+	if title != "资料 📚" || description != "资料 合集" || keywords != "图书 公开" {
+		t.Fatalf("stored %q / %q / %q", title, description, keywords)
+	}
+}
+
+func TestDirectoryBudgetExpiryIsNotAVisitDecision(t *testing.T) {
+	c := Crawler{Pool: testdb.New(t)}
+	e, ok := c.directoryRoot(nil, "https://budget.example/")
+	if !ok {
+		t.Fatal("invalid fixture")
+	}
+	ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+	// The batch uses the reason to distinguish a completed check from
+	// an in-flight lookup cancelled when the 42-second run budget expired.
+	reason, err := c.directoryVisit(ctx, e, time.Second, &runStats{}, 1, 1)
+	if !errors.Is(err, context.DeadlineExceeded) || reason != "" {
+		t.Fatalf("interrupted site check returned %q, %v", reason, err)
+	}
+	if _, err := c.Pool.Exec(t.Context(), `INSERT INTO sites(host,url,status) VALUES($1,$2,'blocked')`, e.Host, e.URL); err != nil {
+		t.Fatal(err)
+	}
+	if reason, err := c.directoryVisit(t.Context(), e, time.Second, &runStats{}, 1, 1); err != nil || reason != "blocked" {
+		t.Fatalf("blocked site returned %q, %v", reason, err)
+	}
+}
 
 func TestDirectoryPermissions(t *testing.T) {
 	cfg := Config{DirectorySeeds: []string{"https://dir.example/"}, NoBuiltinSeeds: true}
