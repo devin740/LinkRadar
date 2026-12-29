@@ -133,3 +133,51 @@ func TestGitHubSearchWindowPacing(t *testing.T) {
 		}
 	}
 }
+
+func TestGitHubRecentLeadsShareExistingBudget(t *testing.T) {
+	ctx := t.Context()
+	pool := testdb.New(t)
+	a := &githubAdapter{rt: &Runtime{Pool: pool}}
+	_, err := pool.Exec(ctx, `INSERT INTO sources(id,name,kind,enabled,config) VALUES
+	 ('webcrawl','web','webcrawl',true,'{"auto_crawl":true}'),
+	 ('directory','directory','directory',true,'{}')
+	 ON CONFLICT (id) DO UPDATE SET enabled=true,config=excluded.config;
+	 INSERT INTO directory_frontier(host,url,priority,origin,resource_lead)
+	 VALUES ('new.example','https://new.example/',2,'start',true);
+	 INSERT INTO repo_discoveries(full_name,discovered_from,next_at,attempts) VALUES
+	  ('ordinary/first','other',now()-interval '3 days',0),
+	  ('ordinary/second','other',now()-interval '2 days',0),
+	  ('recent/delayed','new.example',now()+interval '1 day',0),
+	  ('recent/retry','new.example',now()-interval '9 hours',1),
+	  ('recent/fresh','new.example',now()-interval '1 hour',0),
+	  ('recent/second','new.example',now(),0)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(oldest bool, want ...string) {
+		t.Helper()
+		got, err := a.projectLeads(ctx, len(want), oldest)
+		if err != nil || len(got) != len(want) {
+			t.Fatalf("queue %v: %v", got, err)
+		}
+		seen := map[string]bool{}
+		for i, item := range got {
+			if item.Name != want[i] || seen[item.Name] || item.Site != (item.Name[:6] == "recent") {
+				t.Fatalf("got %v, want %v", got, want)
+			}
+			seen[item.Name] = true
+		}
+	}
+	check(false, "recent/fresh")
+	check(true, "ordinary/first")
+	check(false, "recent/fresh", "ordinary/first")
+	check(false, "recent/fresh", "recent/second", "ordinary/first", "ordinary/second")
+	if _, err := pool.Exec(ctx, `UPDATE sources SET enabled=false WHERE id='directory'`); err != nil {
+		t.Fatal(err)
+	}
+	check(false, "ordinary/first", "ordinary/second")
+	if _, err := pool.Exec(ctx, `DELETE FROM repo_discoveries WHERE discovered_from='other'`); err != nil {
+		t.Fatal(err)
+	}
+	check(false, "recent/retry", "recent/fresh", "recent/second")
+}

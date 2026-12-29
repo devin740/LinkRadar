@@ -407,7 +407,9 @@ body.site { font-size: 15px; }
 .primary-nav .mega .mega-all { padding: 0; }
 /* Let the search field yield to longer translated category names, even on focus. */
 @media (min-width: 1221px) {
-  .primary-nav { overflow: visible; min-width: max-content; }
+  /* Long translated labels must not push the admin actions off screen. */
+  .primary-nav { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .topbar .topbar-tools { flex: none; }
   .topbar-tools, .quick-search, .quick-search input { min-width: 0; }
   .topbar-tools > :not(.quick-search) { flex: none; }
   .topbar .brand { min-width: 0; flex: none; max-width: 160px; }
@@ -417,7 +419,9 @@ body.site { font-size: 15px; }
   .topbar-row { gap: 12px; }
   .primary-nav { gap: 0; }
   .primary-nav .nav-item > a { padding-inline: 7px; }
+  .topbar-row:has(.admin-shortcut) .primary-nav .nav-item > a {padding-inline:4px}
   .primary-nav .nav-item > a[aria-current="page"]::after { left: 7px; right: 7px; }
+  .topbar-row:has(.admin-shortcut) .primary-nav .nav-item > a[aria-current="page"]::after {left:4px;right:4px}
 }
 tr.pinned td { background: color-mix(in srgb, var(--accent-weak) 45%, transparent); }
 @media (max-width: 960px) {
@@ -1170,6 +1174,9 @@ dialog.add-site-panel { max-height:92dvh; overflow:auto }
 .dht-form [data-dht-result] {display:inline-block;color:var(--text-2)}
 .switch input:focus-visible + span {outline:2px solid var(--accent);outline-offset:4px}
 .switch input:disabled + span {opacity:.65;cursor:wait}
+.pref-pane details.pref-more {padding:0;margin:0;border:none;background:none}
+.pref-pane details.pref-fold {border-inline:none;border-radius:0;margin:0;padding:0;background:none}
+.pref-pane .sw-title[for] {display:block}
 .pref-more > summary {list-style:none;cursor:pointer;align-items:center}
 .pref-more > summary::-webkit-details-marker {display:none}
 .pref-more:not([open]) > summary {border-bottom:0}
@@ -1177,7 +1184,7 @@ dialog.add-site-panel { max-height:92dvh; overflow:auto }
 .pref-more[open] > summary::after {transform:rotate(225deg);margin-block:4px 0}
 .pref-more > summary:hover h2 {color:var(--accent)}
 .pref-state {font-size:.86rem;color:var(--text-3);margin-right:4px}
-.pref-state.on {color:var(--ok, #23ae78)}
+.pref-state.on {color:var(--good-ink)}
 label.seed-label {display:block;margin:16px 0 6px}
 .seed-label span {font-weight:400;margin-left:6px}
 .seed-label textarea {display:block;width:100%;margin-top:8px;line-height:1.6;min-height:8rem;resize:vertical}
@@ -1225,8 +1232,55 @@ label.seed-label {display:block;margin:16px 0 6px}
 .pref-finder input {width:100%;min-height:38px}
 #pref-results {position:absolute;top:calc(100% + 6px);right:0;width:min(400px,85vw);max-height:min(46vh,400px);overflow:auto;padding:8px;background:var(--surface);color:var(--text-2);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 28px #0003;z-index:12}
 #pref-results button {display:flex;width:100%;align-items:center;justify-content:space-between;text-align:left;white-space:normal;gap:10px;background:transparent;border:0;padding:10px 12px;line-height:1.5;height:auto}
-#pref-results small {color:var(--text-3);flex:none}
+#pref-results small {color:var(--text-3);flex:none;max-width:42%;text-align:end;overflow-wrap:anywhere}
 #pref-results button:is(:focus,:hover),.pref-match {background:var(--accent-weak);color:var(--accent);outline:1px solid var(--accent);border-radius:6px}
+#pref-results button {overflow-wrap:anywhere}
+#pref-results button:focus-visible {outline-width:2px}
+.pref-page :is(label[for],label.check,.check-inline,.sw-title[for]) {cursor:pointer}
+.pref-page .pref-warning, .pref-page .pref-warning a {color:var(--warning-ink)}
+.pref-progress {font-variant-numeric:tabular-nums;line-height:1.8;overflow-wrap:anywhere}
+.pref-page .pref-state {display:inline-flex;align-items:center;gap:6px;font-weight:550}
+.pref-page .pref-state::before {content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.pref-page .pref-state.on::before {background:var(--good);box-shadow:0 0 0 3px var(--good-bg)}
+.pref-tabs .pref-edited {position:relative}
+.pref-tabs .pref-edited::before {content:"";position:absolute;top:6px;right:3px;width:6px;height:6px;border-radius:50%;background:var(--signal)}
+.pref-page h2[data-pending]::after {content:attr(data-pending);font-size:.76rem;background:var(--warning-bg);color:var(--warning-ink);border-radius:5px;margin-inline-start:8px;padding:2px 6px;font-weight:550;vertical-align:middle}
+.pref-page form[aria-busy] {opacity:.72}
+.pref-page .pref-toast {position:fixed;z-index:100;bottom:max(22px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);max-width:min(580px,92vw);width:max-content;overflow-wrap:anywhere;padding:11px 18px;border:1px solid var(--line);border-inline-start:4px solid var(--good);border-radius:var(--radius-sm);box-shadow:var(--shadow-lg);color:var(--text);background:var(--surface);font-size:.9rem;pointer-events:none}
+.pref-page .pref-toast:empty {display:none}
+.pref-page .pref-toast.failed {border-inline-start-color:var(--critical);color:var(--critical-ink)}
+.pref-page .pref-match {outline-offset:4px;box-shadow:0 0 0 4px var(--accent-weak)}
+.pref-page label.pref-match:has(:focus) {outline:none;color:var(--accent)}
+.pref-page .pref-match :is(input,textarea,select):focus-visible {outline:none;box-shadow:0 0 0 2px var(--accent-weak)}
+.pref-page .pref-match :is(input,textarea,select):focus {border-color:var(--accent)}
+.pref-pane .form-grid label:has(input[type=number]) {font-variant-numeric:tabular-nums}
+.pref-pane .check-inline input, .pref-pane .check input {flex:none}
+.pref-pane .switch input[type=checkbox] {width:100%;height:100%}
+:is(.pref-page,.visitor-settings) :is(button,a,summary,select,textarea,input:not([type=checkbox])):focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+.pref-page input:user-invalid {border-color:var(--critical);box-shadow:0 0 0 2px var(--critical-bg)}
+.pref-page .pref-pane :is(.hint,.sw-text p,.panel-head .sub) {line-height:1.6}
+@media (hover:hover) and (pointer:fine) {
+  .pref-page :is(.pref-fold,.pref-more)>summary:hover::after {border-color:var(--accent)}
+  .pref-page :is(.check-inline,.check,label[for]):hover {color:var(--accent)}
+  :is(.pref-page,.visitor-settings) :is(input:not([type=checkbox]),select,textarea):hover:not(:focus) {border-color:var(--hover-line)}
+  .pref-page .switch:hover span {box-shadow:0 0 0 3px var(--accent-weak)}
+}
+@media (prefers-reduced-motion:no-preference) {
+  :is(.pref-page,.visitor-settings) :is(button,input,select,textarea,summary,summary::after,.pref-tabs a) {transition:color .14s,background-color .14s,border-color .14s,box-shadow .14s,transform .14s}
+  .pref-page .pref-toast:not(:empty) {animation:pref-in .16s ease-out}
+  @keyframes pref-in {from {opacity:0;transform:translate(-50%,5px)}}
+}
+@media (prefers-reduced-motion:reduce) {
+  .switch span, .switch span::after {transition:none}
+}
+@media (max-width:640px) {
+  :is(.pref-page,.visitor-settings) :is(input:not([type=checkbox]),select,textarea) {font-size:16px}
+  .pref-page .switch input[type=checkbox] {inset:-10px -3px;width:46px;height:42px}
+  .pref-page .pref-tabs a {overflow-wrap:anywhere}
+  .pref-page .pref-pane button {white-space:normal;overflow-wrap:anywhere;max-width:100%}
+  .pref-page .seed-tools {min-width:0}
+  .pref-page .pref-toast {bottom:calc(14px + env(safe-area-inset-bottom))}
+}
 .pref-head .row {gap:14px}
 .pref-pane :is(.switch-row, .pref-fold, .panel, [id]),#source-engines {scroll-margin-top:120px}
 .pref-pane .panel-body {min-width:0}

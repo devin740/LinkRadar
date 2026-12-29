@@ -29,6 +29,11 @@
 {{define "mname"}}{{$l := index . 0}}{{$zh := index . 1}}{{$en := index . 2}}{{if $en}}{{if hasPrefix $l "zh"}}{{$zh}}{{else}}{{$en}}{{end}}{{else}}{{t $zh}}{{end}}{{end}}
 {{define "icon-globe"}}<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>{{end}}
 
+{{define "pref-page"}}
+<script src="{{asset "settings.js"}}" defer></script>
+<div class="pref-page" data-dirty="{{t "未保存"}}" data-saving="{{t "正在保存…"}}" data-failed="{{t "保存失败，请重试"}}" data-expired="{{t "登录已过期，本次操作未保存，请重新登录。"}}" data-saved="{{t "已保存"}}">
+{{end}}
+
 {{define "head"}}<!DOCTYPE html>
 <html lang="{{.L}}"{{if ne .Site.Theme "auto"}} data-theme="{{.Site.Theme}}"{{end}} data-default-theme="{{.Site.Theme}}">
 <head>

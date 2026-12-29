@@ -21,12 +21,12 @@ import (
 // source rows (and the crawler's JSON config) and take effect on the next run.
 
 type collectSource struct {
-	ID, Name, Kind, Status, BaseURL string
-	Enabled, Backfill               bool
-	IntervalMin, RequestMS          int
-	PageBudget, Concurrency         int
-	Config                          map[string]any
-	LastError                       string
+	ID, Name, Kind, Status, BaseURL     string
+	Enabled, Backfill                   bool
+	IntervalMin, IntervalSec, RequestMS int
+	PageBudget, Concurrency             int
+	Config                              map[string]any
+	LastError                           string
 }
 
 func (s *Server) loadCollectSources(r *http.Request) (map[string]*collectSource, []*collectSource, []*collectSource) {
@@ -45,6 +45,7 @@ func (s *Server) loadCollectSources(r *http.Request) (map[string]*collectSource,
 		if rows.Scan(&c.ID, &c.Name, &c.Kind, &c.Status, &c.BaseURL, &c.Enabled, &c.Backfill, &iv, &c.RequestMS, &c.PageBudget, &c.Concurrency, &raw, &c.LastError) != nil {
 			continue
 		}
+		c.IntervalSec = iv
 		c.IntervalMin = max(1, iv/60)
 		_ = json.Unmarshal(raw, &c.Config)
 		if isNative(r.Context()) && (c.ID == "webcrawl" || c.ID == "directory") {
@@ -100,6 +101,38 @@ func (s *Server) adminDirectoryReasons(w http.ResponseWriter, r *http.Request) {
 	_ = s.pages[lang]["admin_collect"].ExecuteTemplate(w, "directory-reasons", reasons)
 }
 
+type automaticProgress struct {
+	Checked, Productive, Pending                 int64
+	Leads, Indexed, Links, Projects, NewProjects int64
+}
+
+// Attribute a link only to the automatic page that first inserted it. A
+// rediscovery of a link from another provider or a manual seed is not new.
+// Count pending GitHub leads separately from successful new inserts. Both
+// are scoped to discovered/probed sites, excluding GitHub's own search.
+func (s *Server) automaticProgress(ctx context.Context) (*automaticProgress, error) {
+	var p automaticProgress
+	err := s.Pool.QueryRow(ctx, `WITH recent AS (SELECT now()-interval '24 hours' AS since),
+	 leads AS (SELECT d.host, s.first_seen_at FROM directory_frontier d
+	  LEFT JOIN sites s ON s.host=d.host AND s.status='ok'
+	  WHERE d.resource_lead AND d.queued_at >= (SELECT since FROM recent))
+	 SELECT count(*), count(*) FILTER (WHERE s.auto_seed_at IS NOT NULL AND s.status='ok'),
+	  (SELECT count(*) FROM crawl_frontier WHERE automatic AND state IN ('queued','running')),
+	  (SELECT count(*) FROM leads),
+	  (SELECT count(*) FROM leads WHERE first_seen_at >= (SELECT since FROM recent)),
+	  (SELECT count(DISTINCT o.link_id) FROM link_occurrences o
+	   JOIN resource_links l ON l.id=o.link_id AND l.created_at=o.first_seen_at
+	   JOIN crawl_frontier f ON f.url=o.page_url AND f.automatic AND o.source_id='web:'||f.host
+	   WHERE o.source_id LIKE 'web:%' AND o.first_seen_at >= (SELECT since FROM recent)),
+	  (SELECT count(*) FROM repo_discoveries r JOIN directory_frontier v ON v.host=r.discovered_from
+	   WHERE (v.resource_lead OR v.probed_at IS NOT NULL) AND r.discovered_at >= (SELECT since FROM recent)),
+	  (SELECT coalesce(sum((stats->>'site_projects')::int),0) FROM crawl_runs
+	   WHERE source_id='github' AND finished_at >= (SELECT since FROM recent))
+	 FROM directory_frontier d JOIN sites s ON s.host=d.host WHERE d.probed_at IS NOT NULL`).
+		Scan(&p.Checked, &p.Productive, &p.Pending, &p.Leads, &p.Indexed, &p.Links, &p.Projects, &p.NewProjects)
+	return &p, err
+}
+
 func (s *Server) adminCollect(w http.ResponseWriter, r *http.Request) {
 	byID, engines, sites := s.loadCollectSources(r)
 	paging := workbenchPaging(r)
@@ -136,20 +169,11 @@ func (s *Server) adminCollect(w http.ResponseWriter, r *http.Request) {
 	_ = s.Pool.QueryRow(r.Context(), "SELECT count(*) FROM repo_discoveries").Scan(&pending)
 	eff := cc
 	eff.Defaults()
-	type progress struct{ Checked, Productive, Pending int64 }
-	var auto *progress
+	var auto *automaticProgress
 	if byID["webcrawl"] != nil && byID["directory"] != nil {
-		auto = cached(s, "automatic-progress", 30*time.Second, func(ctx context.Context) (*progress, error) {
-			var p progress
-			err := s.Pool.QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE s.auto_seed_at IS NOT NULL AND s.status='ok'),
-			 (SELECT count(*) FROM crawl_frontier WHERE automatic AND state IN ('queued','running'))
-			 FROM directory_frontier d JOIN sites s ON s.host=d.host WHERE d.probed_at IS NOT NULL`).Scan(&p.Checked, &p.Productive, &p.Pending)
-			if err != nil {
-				return nil, err
-			}
-			return &p, nil
-		})
+		auto = cached(s, "automatic-progress", 30*time.Second, s.automaticProgress)
 	}
+	st := s.st(r.Context())
 	topics := ""
 	if c := byID["netsearch"]; c != nil {
 		if t, ok := c.Config["topics"].([]any); ok {
@@ -165,7 +189,7 @@ func (s *Server) adminCollect(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "admin_collect", "采集设置", map[string]any{
 		"BuiltinRev": builtinRevision(cc.NoBuiltinSeeds, dc.NoBuiltinSeeds), "MixedBuiltin": byID["directory"] != nil && cc.NoBuiltinSeeds != dc.NoBuiltinSeeds,
 		"Paging": paging, "MissingRenderer": isNative(r.Context()) && s.Cfg.BrowserURL == "", "Crawler": byID["webcrawl"], "CC": eff, "AutoProgress": auto, "Seeds": strings.Join(cc.CustomSeeds(), "\n"), "Exclude": strings.Join(cc.ExcludeHosts, "\n"),
-		"SearxReady": netsearch.SearxReady(), "TorznabReady": netsearch.TorznabURL() != "", "OnlineEnabled": s.st(r.Context()).OnlineSearchEnabled, "DC": dc, "Directory": byID["directory"], "PendingRepos": pending, "DirectoryReasons": reasons, "InlineReasons": inlineReasons, "DirectoryExclude": strings.Join(dc.ExcludeHosts, "\n"), "DownloadPaths": strings.Join(cc.DownloadPaths, "\n"), "Revision": seedRevision(cc.Seeds), "Builtin": len(crawler.DefaultSeeds), "GitHub": byID["github"], "Harvest": byID["netsearch"], "Topics": topics, "Engines": engines, "Sites": sites,
+		"SearxReady": netsearch.SearxReady(), "TorznabReady": netsearch.TorznabURL() != "", "OnlineEnabled": st.OnlineSearchEnabled, "Global": st, "DC": dc, "Directory": byID["directory"], "PendingRepos": pending, "DirectoryReasons": reasons, "InlineReasons": inlineReasons, "DirectoryExclude": strings.Join(dc.ExcludeHosts, "\n"), "DownloadPaths": strings.Join(cc.DownloadPaths, "\n"), "Revision": seedRevision(cc.Seeds), "Builtin": len(crawler.DefaultSeeds), "GitHub": byID["github"], "Harvest": byID["netsearch"], "Topics": topics, "Engines": engines, "Sites": sites,
 	})
 }
 
@@ -258,7 +282,13 @@ func (s *Server) adminCollectUpdate(w http.ResponseWriter, r *http.Request) {
 		_, err = s.Pool.Exec(ctx, `UPDATE sources SET enabled=$1, interval_seconds=$2, config = config || $3::jsonb, updated_at=now() WHERE id='netsearch'`,
 			on("enabled"), num("interval_min", 15, 1, 1440)*60, string(b))
 	case "github":
-		cfg := map[string]any{"admin_set": true, "no_web_repos": on("no_web_repos"), "no_release": on("no_release"), "request_budget": num("request_budget", 80, 8, 80)}
+		// Older clients submit negative checkboxes. Only invert the explicitly
+		// versioned, positive choices in the new form.
+		noWeb, noRelease := on("no_web_repos"), on("no_release")
+		if r.PostFormValue("github_options") == "positive" {
+			noWeb, noRelease = !on("web_repos"), !on("releases")
+		}
+		cfg := map[string]any{"admin_set": true, "no_web_repos": noWeb, "no_release": noRelease, "request_budget": num("request_budget", 80, 8, 80)}
 		if tok := strings.TrimSpace(r.FormValue("token")); tok != "" {
 			cfg["token"] = tok
 		}

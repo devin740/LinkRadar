@@ -4,6 +4,20 @@
 .site :is(.rc-time,.cat-tile-count,.mini-list small,.rc-state) { font-size:.82rem }
 .site :is(button,summary,a,select):focus-visible, .admin :is(button,summary,a,select):focus-visible { outline:2px solid var(--accent); outline-offset:2px }
 .site .home-hero { margin-bottom:24px }
+.site :is(.stat-value,.cm-rate,.console-mini strong,.console-mini b,.live-badge,.stat-ring) {font-variant-numeric:tabular-nums}
+.site :is(.cat-tile,.res-card,.app-cell,.project,.console-mini):focus-within {border-color:var(--hover-line)}
+.site .cat-tile:focus-within .cat-tile-head,.site .stat-link:focus-visible .stat-label {color:var(--accent)}
+:is(.site,.admin) :is(.menu-pop,.theme-menu) button[aria-pressed=true] {background:var(--accent-weak);color:var(--accent);font-weight:600}
+:is(.site,.admin) :is(button,.btn,.chip,.view-toggle a):not(:disabled):active {filter:brightness(.94)}
+:is(.site,.admin) :is(.stat-link,.side-link,.menu-pop a):focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
+@media (prefers-reduced-motion:no-preference) {
+  .admin :is(.side-link,button,.btn),.site :is(.stat-link,.console-mini,.personal-items a,.search-box) {
+    transition:background-color .14s,border-color .14s,box-shadow .14s,color .14s
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  :is(.site,.admin) :is(.search-box,.search-box input,.quick-search input,.live-dot,.menu-pop,.mega,.res-card,.cat-tile,.project) {transition:none;animation:none}
+}
 .site .category-facets .filter-tools { margin:4px 0 }
 .site .cat-tile-subs { gap:4px 10px }
 .site .cat-tile { align-content:start }

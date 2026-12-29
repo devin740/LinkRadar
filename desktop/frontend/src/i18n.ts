@@ -17,6 +17,10 @@ const catalogs = import.meta.glob<Record<string, string>>(
   { eager: true, import: "default" },
 );
 const extras: Record<string, [string, string]> = {
+  "从一个网站到另一个网站算一跳。站内页数、排除域名和限速仍然有效。": [
+    "A hop follows a link to another site. Page limits, exclusions and rate limits still apply.",
+    "別のサイトへ移動すると 1 ホップです。ページ上限、除外ドメイン、速度制限は引き続き有効です。",
+  ],
   下载安装包: ["Download installer", "インストーラーをダウンロード"],
   下载文件: ["Download file", "ファイルをダウンロード"],
   "仅保存在本机。保存的搜索只查询收录库，不会发送通知。": [
@@ -784,7 +788,7 @@ const extras: Record<string, [string, string]> = {
   "备份间隔（小时）": ["Backup interval (hours)", "バックアップ間隔（時間）"],
   "检查间隔（天）": ["Check interval (days)", "検査間隔（日）"],
   "搜索时限（秒）": ["Search timeout (seconds)", "検索制限（秒）"],
-  每分钟搜索上限: ["Searches per minute", "毎分の検索上限"],
+  "每个 IP 每分钟联网搜索次数": ["Online searches per IP per minute", "IP ごとの毎分のオンライン検索回数"],
   代理地址: ["Proxy address", "プロキシアドレス"],
   "已设置，留空保留": [
     "Leave blank to keep current proxy",

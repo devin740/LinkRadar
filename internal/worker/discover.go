@@ -462,6 +462,9 @@ func (rt *Runtime) finishRun(ctx context.Context, runID int64, src sources.Sourc
 	}
 	fields := map[string]any{"list_pages": stats.ListPages, "list_items": stats.ListItems, "new_items": stats.NewItems, "detail_pages": stats.DetailPages,
 		"dht": stats.DHT, "web_yield": stats.WebYield, "detail_errors": stats.DetailErrors, "candidates": stats.Candidates, "links": stats.Links, "skipped_known": stats.Skipped, "requests": stats.Requests, "notes": notes}
+	if src.Kind == "github" {
+		fields["site_projects"] = stats.SiteProjects
+	}
 	if src.Kind == "github" || src.Kind == "directory" {
 		fields["created"] = stats.NewItems
 		fields["updated"] = max(0, stats.Candidates-stats.NewItems)

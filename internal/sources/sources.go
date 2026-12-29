@@ -157,6 +157,7 @@ type WebYield struct {
 }
 
 type Stats struct {
+	SiteProjects int       `json:"site_projects,omitempty"` // Newly indexed from verified leads on discovered/probed sites.
 	WebYield     *WebYield `json:"web_yield,omitempty"`
 	DHT          any       `json:"dht,omitempty"`
 	ListPages    int       `json:"list_pages"`

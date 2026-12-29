@@ -32,12 +32,16 @@ type workspaceResponse struct {
 	rejected string
 }
 
-// Preserve the submitted desktop form on errors. Browser clients retain
-// their existing redirect and flash message.
+// Keep the submitted form on validation errors. Plain browser submissions
+// retain their redirect and flash message.
 func rejectFlash(w http.ResponseWriter, r *http.Request, back, msg string) {
 	if res, ok := w.(*workspaceResponse); ok {
 		res.status = 422
 		res.rejected = msg
+		return
+	}
+	if r.Header.Get("X-LinkRadar-Settings") == "section" && (r.URL.Path == "/admin/collect" || r.URL.Path == "/admin/settings") {
+		http.Error(w, msg, http.StatusUnprocessableEntity)
 		return
 	}
 	redirectFlash(w, r, back, msg)

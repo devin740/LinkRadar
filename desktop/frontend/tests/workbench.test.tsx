@@ -101,3 +101,26 @@ it("asks once before a filter replaces a second form with unsaved edits", async 
   fireEvent.click(screen.getByRole("button", { name: "过滤" }));
   expect(confirm).toHaveBeenCalledTimes(1);
 });
+
+it("protects earlier group edits when saving the last group edited", async () => {
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const route = "/admin/collect";
+  mount(route, [
+    { role: "form", target: route, value: "apply", parent: -1 },
+    { role: "textarea", name: "seeds", parent: 0 },
+    { role: "form", target: route, value: "apply", parent: -1 },
+    { role: "input", name: "auto_sites", style: "number", value: "24", parent: 2 },
+    { role: "submit", text: "保存自主爬虫设置", parent: 2 },
+  ]);
+  const seeds = await screen.findByRole("textbox");
+  fireEvent.change(seeds, { target: { value: "https://example.org/" } });
+  fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "12" } });
+  const save = screen.getByRole("button", { name: "保存自主爬虫设置" });
+  fireEvent.click(save);
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(api.Workbench).toHaveBeenCalledTimes(1);
+  fireEvent.change(seeds, { target: { value: "" } });
+  fireEvent.click(save);
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(api.Workbench).toHaveBeenCalledTimes(2);
+});

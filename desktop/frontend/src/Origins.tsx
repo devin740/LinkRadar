@@ -307,6 +307,9 @@ export function DiscoveryDialog({
                   />
                   {t("持续跨站发现，不限跳数")}
                 </label>
+                <small>
+                  {t("从一个网站到另一个网站算一跳。站内页数、排除域名和限速仍然有效。")}
+                </small>
                 <label className="feedChoice">
                   <input
                     type="checkbox"

@@ -1,19 +1,19 @@
 {{define "admin_settings.html"}}{{template "top" .}}
 {{with .Data}}{{$s := .S}}{{$d := .D}}
-<div class="pref-page">
+{{template "pref-page"}}
 <div class="pref-head">
-  <div><h1>{{t "系统设置"}}</h1><p class="sub">{{t "保存后 10 秒内生效，无需重启。"}}</p></div>
+  <div><h1>{{t "系统设置"}}</h1><p class="sub">{{template "mname" (list (lang) "按组保存，10 秒内生效。也可以在这里查找采集设置。" "Save each group separately. Changes apply within 10 seconds. You can also search collection settings here.")}}</p></div>
   <div class="row"><a href="/admin/sources#seed-sites">{{t "种子网站"}}</a><a href="/admin/collect">{{t "采集设置"}} →</a></div>
 </div>
 <div class="pref-tools">
 <div class="pref-finder" hidden data-pref-finder>
-  <input type="search" placeholder="{{t "查找设置"}}" aria-label="{{t "查找设置"}}" autocomplete="off" aria-controls="pref-results">
-  <div id="pref-results" hidden data-empty="{{t "没有匹配的设置"}}"></div>
+  <input type="search" placeholder="{{t "查找设置"}}" aria-label="{{t "查找设置"}}" autocomplete="off" enterkeyhint="search" aria-controls="pref-results">
+  <div id="pref-results" hidden aria-live="polite" data-empty="{{t "没有匹配的设置"}}"></div>
 </div>
 <nav class="tabs pref-tabs" aria-label="{{t "设置分区"}}">
-  <a href="#preferences">{{t "常规"}}</a>
-  <a href="#search">{{t "搜索与网络"}}</a>
-  <a href="#statistics">{{t "运行与数据"}}</a>
+  <a href="#preferences">{{t "语言与采集"}}</a>
+  <a href="#search">{{t "搜索与接入"}}</a>
+  <a href="#statistics">{{t "统计与存储"}}</a>
   <a href="#deployment">{{t "部署与重置"}}</a>
 </nav>
 </div>
@@ -27,13 +27,13 @@
   </form>
 </section>
 <section class="panel" id="collection">
-  <div class="panel-head"><h2>{{t "采集与发布"}}</h2></div>
+  <div class="panel-head"><h2>{{t "采集与发布"}}</h2><span class="sub">{{template "mname" (list (lang) "管理全站采集与审核，网站发现规则见" "Site-wide controls. For discovery rules, see")}} <a href="/admin/collect#automatic">{{t "自主爬虫"}}</a></span></div>
   {{if or $.OfferDHT $.DHTActive}}
   <form class="panel-body dht-form" method="post" action="/admin/preferences" data-dht-form>
     {{template "csrf" $}}<input type="hidden" name="ui" value="auto"><input type="hidden" name="discovery_only" value="1"><input type="hidden" name="next" value="/admin/settings">
     <div class="switch-row" id="dht">
       <div class="sw-text"><label class="sw-title" for="pref-dht">{{t "DHT 网络发现"}}</label>
-        <div id="pref-dht-note" class="hint">{{t "从 DHT 网络自动发现磁力资源。开启后，其他节点可看到服务器的公网 IP。"}}</div>
+        <div id="pref-dht-note" class="hint">{{template "mname" (list (lang) "这个开关单独保存。" "Saved separately. ")}}{{t "从 DHT 网络自动发现磁力资源。开启后，其他节点可看到服务器的公网 IP。"}}</div>
         <span role="status" class="hint" data-dht-result data-saved="{{t "已保存"}}" data-failed="{{t "保存失败，请重试"}}"></span>
       </div>
       <label class="switch"><input id="pref-dht" type="checkbox" name="guide_dht" value="on" role="switch" {{if $.DHTActive}}checked{{end}} aria-describedby="pref-dht-note"><span></span></label>
@@ -45,18 +45,18 @@
   <form method="post" action="/admin/settings" class="panel-body">
     {{template "csrf" $}}<input type="hidden" name="section" value="collection">
     <div class="switch-row"><div class="sw-text"><label for="crawler-cpu" class="sw-title">{{t "爬虫性能"}}</label>
-      <div class="hint" id="crawler-cpu-note">{{template "mname" (list (lang) "按采集进程可用的 CPU 配额调节并发与抓取间隔。短时用量可能超过目标，站点限速仍然生效。" "Adjust concurrency and request intervals based on the worker’s CPU quota. Brief spikes may exceed the target. Site rate limits still apply.")}}</div></div>
+      <div class="hint" id="crawler-cpu-note">{{template "mname" (list (lang) "控制爬虫的 CPU 使用目标。日常用中档，设备繁忙时选低档。瞬时用量可能更高。" "Adjust concurrency and request intervals based on the worker’s CPU quota. Brief spikes may exceed the target. Site rate limits still apply.")}}</div></div>
       <select id="crawler-cpu" name="crawler_cpu" aria-describedby="crawler-cpu-note">
         <option value="20" {{if eq $s.CrawlerCPU 20}}selected{{end}}>{{t "低 · 20%"}}</option>
         <option value="50" {{if eq $s.CrawlerCPU 50}}selected{{end}}>{{t "中 · 50%"}}</option>
         <option value="80" {{if eq $s.CrawlerCPU 80}}selected{{end}}>{{t "高 · 80%"}}</option>
       </select></div>
-    <div class="switch-row"><div class="sw-text"><div class="sw-title">{{t "暂停全部自动采集"}}</div><div class="hint">{{template "mname" (list (lang) "维护或排查时使用。调度器不再派发采集任务；手动“立即运行”与在线搜索不受影响。" "Use during maintenance or troubleshooting. The scheduler stops issuing collection jobs. Manual runs and online searches remain available.")}}</div></div>
-      <label class="switch"><input type="checkbox" name="collection_paused" {{if $s.CollectionPaused}}checked{{end}} aria-label="{{t "暂停全部自动采集"}}"><span></span></label></div>
-    <div class="switch-row"><div class="sw-text"><div class="sw-title">{{t "新资源自动发布"}}</div><div class="hint">{{template "mname" (list (lang) "关闭后新发现的资源进入“待审核”，需在资源页手动发布。" "When off, newly discovered resources await review. Publish them manually on the Resources page.")}}</div></div>
-      <label class="switch"><input type="checkbox" name="auto_publish" {{if $s.AutoPublish}}checked{{end}} aria-label="{{t "新资源自动发布"}}"><span></span></label></div>
-    <div class="switch-row"><div class="sw-text"><div class="sw-title">{{t "显示成人内容"}}</div><div class="hint">{{t "在影视和网站中显示成人分类。"}}</div></div>
-      <label class="switch"><input type="checkbox" name="show_adult" {{if not $s.HideAdult}}checked{{end}} aria-label="{{t "显示成人内容"}}"><span></span></label></div>
+    <div class="switch-row"><div class="sw-text"><label class="sw-title" for="pref-collection_paused">{{t "暂停全部自动采集"}}</label><div class="hint">{{template "mname" (list (lang) "暂停新一轮自动采集。手动运行和联网搜索仍然可用。" "Use during maintenance or troubleshooting. The scheduler stops issuing collection jobs. Manual runs and online searches remain available.")}}</div></div>
+      <label class="switch"><input id="pref-collection_paused" type="checkbox" name="collection_paused" {{if $s.CollectionPaused}}checked{{end}} aria-label="{{t "暂停全部自动采集"}}"><span></span></label></div>
+    <div class="switch-row"><div class="sw-text"><label class="sw-title" for="pref-auto_publish">{{t "新资源自动发布"}}</label><div class="hint">{{template "mname" (list (lang) "关闭后，新资源需在资源页审核。开启后，各爬虫仍可单独要求审核。" "When off, new resources await review. Individual crawlers can still require review when this is on.")}}</div></div>
+      <label class="switch"><input id="pref-auto_publish" type="checkbox" name="auto_publish" {{if $s.AutoPublish}}checked{{end}} aria-label="{{t "新资源自动发布"}}"><span></span></label></div>
+    <div class="switch-row"><div class="sw-text"><label class="sw-title" for="pref-show_adult">{{t "显示成人内容"}}</label><div class="hint">{{t "在影视和网站中显示成人分类。"}}</div></div>
+      <label class="switch"><input id="pref-show_adult" type="checkbox" name="show_adult" {{if not $s.HideAdult}}checked{{end}} aria-label="{{t "显示成人内容"}}"><span></span></label></div>
     <div style="margin-top:12px"><button type="submit" class="primary">{{t "保存"}}</button></div>
   </form>
 </section>
@@ -67,13 +67,13 @@
   <form method="post" action="/admin/settings" class="panel-body form-grid">
     {{template "csrf" $}}<input type="hidden" name="section" value="search">
     <input type="hidden" name="hybrid_default_present" value="1">
-    <label class="check wide"><input type="checkbox" name="hybrid_default" {{if $s.HybridDefault}}checked{{end}}> {{t "联网搜索时额外显示本地收录（默认关闭，可切回仅看本轮）"}}</label>
+    <label class="check wide"><input type="checkbox" name="online_search_enabled" {{if $s.OnlineSearchEnabled}}checked{{end}}> {{template "mname" (list (lang) "允许用户联网搜索。默认仍然搜索本机收录库。" "Let visitors search online. The local index remains the default.")}}</label>
     <p class="wide"><a href="/admin/collect#engines">{{t "配置联网搜索来源"}}</a></p>
-    <label class="check wide"><input type="checkbox" name="online_search_enabled" {{if $s.OnlineSearchEnabled}}checked{{end}}> {{t "允许用户选择联网搜索，默认搜索本机收录库"}}</label>
+    <label class="check wide"><input type="checkbox" name="hybrid_default" {{if $s.HybridDefault}}checked{{end}}> {{template "mname" (list (lang) "联网搜索时同时显示本机收录的结果" "Include local results in online searches")}}</label>
     <div class="wide"><a class="btn" href="/admin/saved">{{t "保存的搜索"}} →</a></div>
-    <label>{{t "每 IP 每分钟在线搜索"}} <input name="online_search_per_minute" type="number" min="1" max="60" value="{{$s.OnlineSearchPerMinute}}"></label>
-    <label>{{t "每 IP 每分钟本地搜索"}} <input name="local_search_per_minute" type="number" min="10" max="1000" value="{{$s.LocalSearchPerMinute}}"></label>
-    <label>{{t "单次在线搜索预算（秒）"}} <input name="search_budget_seconds" type="number" min="20" max="300" value="{{$s.SearchBudgetSeconds}}"><span class="hint">{{template "mname" (list (lang) "超时后任务标记为 timeout，已入库结果保留" "Timed-out tasks keep results already added to the index.")}}</span></label>
+    <label>{{template "mname" (list (lang) "每个 IP 每分钟联网搜索次数" "Online searches per IP per minute")}} <input name="online_search_per_minute" type="number" required min="1" max="60" value="{{$s.OnlineSearchPerMinute}}"></label>
+    <label>{{template "mname" (list (lang) "每个 IP 每分钟本地搜索次数" "Local searches per IP per minute")}} <input name="local_search_per_minute" type="number" required min="10" max="1000" value="{{$s.LocalSearchPerMinute}}"></label>
+    <label>{{template "mname" (list (lang) "联网搜索最长等待时间（秒）" "Online search timeout (seconds)")}} <input name="search_budget_seconds" type="number" required min="20" max="300" value="{{$s.SearchBudgetSeconds}}"><span class="hint">{{template "mname" (list (lang) "超过时限后停止等待，保留已收录结果。" "Timed-out tasks keep results already added to the index.")}}</span></label>
     <div class="wide"><button type="submit" class="primary">{{t "保存"}}</button></div>
   </form>
 </section>
@@ -112,7 +112,7 @@
 </div>
 <div class="pref-pane">
 <section class="panel" id="statistics">
-  <div class="panel-head"><h2>{{t "运行与统计"}}</h2></div>
+  <div class="panel-head"><h2>{{t "运行与统计"}}</h2><span class="sub">{{template "mname" (list (lang) "选择访客能看什么，以及如何使用搜索记录" "Choose what visitors see and how searches are used")}}</span></div>
   <form method="post" action="/admin/settings" class="panel-body form-grid">
     {{template "csrf" $}}<input type="hidden" name="section" value="statistics">
     <label class="check"><input type="checkbox" name="public_status" {{if $s.PublicStatus}}checked{{end}}> {{t "公开“运行状态”页与状态条"}}</label>
@@ -127,8 +127,8 @@
   <form method="post" action="/admin/settings" class="panel-body form-grid">
     {{template "csrf" $}}<input type="hidden" name="section" value="check">
     <label class="check wide"><input type="checkbox" name="link_check_enabled" {{if $s.LinkCheckEnabled}}checked{{end}}> {{t "定期检查网盘分享链接（每 10 分钟一批）"}}</label>
-    <label>{{t "有效链接复查间隔（天）"}} <input name="check_interval_days" type="number" min="1" max="90" value="{{$s.CheckIntervalDays}}"></label>
-    <label>{{t "每批检查数量"}} <input name="check_batch" type="number" min="5" max="100" value="{{$s.CheckBatch}}"></label>
+    <label>{{t "有效链接复查间隔（天）"}} <input name="check_interval_days" type="number" required min="1" max="90" value="{{$s.CheckIntervalDays}}"></label>
+    <label>{{t "每批检查数量"}} <input name="check_batch" type="number" required min="5" max="100" value="{{$s.CheckBatch}}"></label>
     <p class="hint wide">{{template "mname" (list (lang) "失效链接 30 天后复查；受限/未知次日复查。整批 80% 以上判为失效时视为检查器异常，结果不应用。" "Broken links are rechecked in 30 days. Restricted or unknown links are checked the next day. If at least 80% of a batch appears invalid, the checker discards the batch as unreliable.")}}</p>
     <div class="wide"><button type="submit" class="primary">{{t "保存"}}</button></div>
   </form>
@@ -139,11 +139,11 @@
   <div class="panel-body row"><a class="btn primary" href="/admin/backups">{{t "立即备份 / 下载备份"}}</a><span class="hint">{{template "mname" (list (lang) "备份、下载、自动备份间隔与恢复说明都在「数据备份」页。" "Manage backup files, schedules and restore instructions on the Database backup page.")}}</span></div>
 </section>
 <section class="panel" id="retention">
-  <details class="pref-more"><summary class="panel-head"><h2>{{t "数据保留"}}</h2></summary>
+  <details class="pref-more"><summary class="panel-head"><h2>{{t "数据保留"}}</h2><span class="sub">{{template "mname" (list (lang) "磁盘空间、自动暂停和记录清理" "Disk space, automatic pauses and history cleanup")}}</span></summary>
   <form method="post" action="/admin/settings" class="panel-body form-grid">
     {{template "csrf" $}}<input type="hidden" name="section" value="retention">
-    <label>{{t "数据库与备份预算（MiB）"}}<input type="number" min="0" max="1073741824" name="budget_mib" value="{{$s.BudgetMiB}}"></label>
-    <label>{{t "每个卷保留可用空间（MiB）"}}<input type="number" min="0" max="1073741824" name="reserve_mib" value="{{$s.ReserveMiB}}"></label>
+    <label>{{template "mname" (list (lang) "数据库和备份共用上限（MiB）" "Database and backup limit (MiB)")}}<input required type="number" min="0" max="1073741824" name="budget_mib" value="{{$s.BudgetMiB}}"><span class="hint" data-mib hidden></span></label>
+    <label>{{template "mname" (list (lang) "每个磁盘至少留空（MiB）" "Free space to reserve per volume (MiB)")}}<input required type="number" min="0" max="1073741824" name="reserve_mib" value="{{$s.ReserveMiB}}"><span class="hint" data-mib hidden></span></label>
     <div class="wide stack">{{with .Storage}}
       {{if .Paused}}<strong role="alert">{{t .Reason}} {{template "mname" (list (lang) "· 暂停新增采集。释放空间或调整预算后自动复查。" "· New collection is paused. Space is checked again automatically after you free up space or adjust the budget.")}}</strong>{{end}}
       <span>{{if .Known}}{{t "数据库"}} {{size .DB}} ({{t "含索引"}} {{if .IndexKnown}}{{size .Indexes}}{{else}}{{t "未知"}}{{end}}) · {{t "备份"}} {{size .Backups}}{{else}}{{t "容量暂不可测"}}{{end}} · {{t "缓存未单独计量"}}</span>
@@ -151,9 +151,9 @@
       {{if not .DataVolume}}<span>{{template "mname" (list (lang) "无法确认数据库卷余量。请将数据库所在卷挂载到 web 和 worker，并配置 LR_STORAGE_PATH。" "Couldn’t determine free space on the database volume. Mount it in both web and worker and configure LR_STORAGE_PATH.")}}</span>{{end}}
       <span class="hint">{{template "mname" (list (lang) "0 表示不额外限制。磁盘达 95% 暂停，全部低于 94% 且预算与预留恢复余量后逐步补采。手动暂停优先。搜索、日志与数据库维护仍可能写盘。" "Set 0 for no extra limit. Collection pauses when a disk reaches 95% capacity. It resumes gradually when all disks fall below 94% and the budget and free-space requirements are met. A manual pause takes priority. Searches, logs and database maintenance may still write to disk.")}}</span>
     {{end}}</div>
-    <label>{{t "采集运行记录（天）"}} <input name="retain_runs_days" type="number" min="3" max="365" value="{{$s.RetainRunsDays}}"><span class="hint">{{t "每个来源至少保留最近 50 次"}}</span></label>
-    <label>{{t "事件日志（天）"}} <input name="retain_events_days" type="number" min="3" max="365" value="{{$s.RetainEventsDays}}"></label>
-    <label>{{t "已完成任务（天）"}} <input name="retain_jobs_days" type="number" min="1" max="90" value="{{$s.RetainJobsDays}}"></label>
+    <label>{{t "采集运行记录（天）"}} <input name="retain_runs_days" type="number" required min="3" max="365" value="{{$s.RetainRunsDays}}"><span class="hint">{{t "每个来源至少保留最近 50 次"}}</span></label>
+    <label>{{t "事件日志（天）"}} <input name="retain_events_days" type="number" required min="3" max="365" value="{{$s.RetainEventsDays}}"></label>
+    <label>{{t "已完成任务（天）"}} <input name="retain_jobs_days" type="number" required min="1" max="90" value="{{$s.RetainJobsDays}}"></label>
     <p class="hint wide">{{template "mname" (list (lang) "资源、链接与来源记录长期保存，不受此处影响。" "These limits do not affect long-term resource, link or source records.")}}</p>
     <div class="wide"><button type="submit" class="primary">{{t "保存"}}</button></div>
   </form>
@@ -172,7 +172,7 @@
   </div>
   <div class="panel" id="reset"><div class="panel-head"><h2>{{t "恢复默认"}}</h2></div>
     <form method="post" action="/admin/settings" class="panel-body">{{template "csrf" $}}<input type="hidden" name="section" value="reset">
-      <p class="small muted">{{t "将所有分组的系统设置恢复为部署时的默认值。"}}</p>
+      <p class="small muted">{{template "mname" (list (lang) "重置所有系统设置，包括代理、访问令牌和自动发布。请先确认部署时的默认配置。" "Reset all system settings, including proxy, access tokens and publishing. Check your deployment defaults first.")}}</p>
       <button type="submit" class="danger" data-confirm="{{t "确定恢复全部默认设置？"}}">{{t "恢复默认设置"}}</button></form>
   </div>
 </div>
